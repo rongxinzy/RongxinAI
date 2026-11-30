@@ -1,10 +1,12 @@
 import { zhiyuanBranding } from './defaultBranding';
+import { lingceBranding } from './editions/lingce';
 import { xiaoruanBranding } from './editions/xiaoruan';
 import type { ProductBrandingConfig } from './types';
 
 const registeredEditions: Record<string, ProductBrandingConfig> = {
   zhiyuan: zhiyuanBranding,
   xiaoruan: xiaoruanBranding,
+  lingce: lingceBranding,
 };
 
 function resolveCurrentEditionId(): string {
@@ -34,8 +36,9 @@ function resolveCurrentEditionId(): string {
       const app = electron?.app || electron?.remote?.app;
       if (app && typeof app.getName === 'function') {
         const name = app.getName();
-        if (name && (name.includes('晓软') || name.toLowerCase().includes('xiaoruan'))) {
-          return 'xiaoruan';
+        if (name) {
+          if (name.includes('晓软') || name.toLowerCase().includes('xiaoruan')) return 'xiaoruan';
+          if (name.includes('灵策') || name.toLowerCase().includes('lingce')) return 'lingce';
         }
       }
     } catch {

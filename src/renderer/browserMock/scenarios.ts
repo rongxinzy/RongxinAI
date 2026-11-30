@@ -12,9 +12,8 @@ import { createSiteDemoOverrides } from './siteDemo';
 type ElectronApi = Window['electron'];
 
 export function editionWindowInjection(edition: PreviewEdition): void {
-  if (edition === PreviewEditionConst.Xiaoruan) {
-    (window as unknown as { __APP_EDITION__?: string }).__APP_EDITION__ =
-      PreviewEditionConst.Xiaoruan;
+  if (edition !== PreviewEditionConst.Zhiyuan) {
+    (window as unknown as { __APP_EDITION__?: string }).__APP_EDITION__ = edition;
   }
 }
 

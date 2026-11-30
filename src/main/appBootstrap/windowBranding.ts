@@ -6,6 +6,7 @@ import { setImmediate as yieldToMain } from 'node:timers/promises';
 import { app, shell, type BrowserWindow } from 'electron';
 
 import { APP_USER_MODEL_ID } from '../appConstants';
+import { getBranding } from '../../shared/branding';
 import { runtimeAppName, WINDOWS_TASKBAR_APP_USER_MODEL_ID } from './appEnv';
 import { findStaleTaskbarShortcuts, type StartMenuShortcut } from './windowsTaskbarShortcut';
 
@@ -21,15 +22,22 @@ export const getAppIconPath = (): string | undefined => {
     return path.join(process.resourcesPath, 'app-icons', packagedIconName);
   }
 
+  // Custom editions keep their dev icons in build/icons-<edition>/.
+  const edition = getBranding().editionId;
+  const iconsDir =
+    edition !== 'zhiyuan'
+      ? path.join(__dirname, '..', 'build', `icons-${edition}`)
+      : path.join(__dirname, '..', 'build', 'icons');
+
   // 2026/09/21 lixiang  开发态优先用 ico：任务栏按 Windows Shell 取图标，png 常仍显示 Electron 原子图。
   if (process.platform === 'win32') {
-    const icoPath = path.join(__dirname, '..', 'build', 'icons', 'win', 'icon.ico');
+    const icoPath = path.join(iconsDir, 'win', 'icon.ico');
     if (fs.existsSync(icoPath)) return icoPath;
-    const pngPath = path.join(__dirname, '..', 'build', 'icons', 'png', '256x256.png');
+    const pngPath = path.join(iconsDir, 'png', '256x256.png');
     if (fs.existsSync(pngPath)) return pngPath;
     return undefined;
   }
-  return path.join(__dirname, '..', 'build', 'icons', 'png', '256x256.png');
+  return path.join(iconsDir, 'png', '256x256.png');
 };
 
 export const applyWindowsWindowIcon = (window: BrowserWindow): void => {

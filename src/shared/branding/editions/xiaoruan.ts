@@ -10,6 +10,7 @@ export const xiaoruanBranding: ProductBrandingConfig = {
   dataDirName: 'XiaoRuanAIAgent',
   dbFileName: 'xiaoruan.sqlite',
   defaultTheme: 'xiaoruan-light',
+  websiteUrl: '',
   promptIdentity: {
     chinese: '我是晓软AI智能体。',
     english: 'I am XiaoRuan AI Agent.',

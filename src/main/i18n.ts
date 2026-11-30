@@ -22,6 +22,7 @@ import { enMain2 } from './i18n/en-2';
 import { enMain3 } from './i18n/en-3';
 import { enMain4 } from './i18n/en-4';
 import { companionMessages } from '../shared/companion/messages';
+import { applyBrandText } from '../shared/branding/brandText';
 
 const translations: Record<LanguageType, Record<string, string>> = {
   zh: { ...zhMain1, ...zhMain2, ...zhMain3, ...companionMessages.zh },
@@ -52,5 +53,5 @@ export function t(key: string, params?: Record<string, string | number>): string
       text = text.replace(`{${k}}`, String(v));
     }
   }
-  return text;
+  return applyBrandText(text);
 }

@@ -1,3 +1,5 @@
+import { applyBrandText } from '@shared/branding/brandText';
+
 import { configService } from '../config';
 
 import { getPackagedDefaultLanguage, resolveFirstRunLanguage } from './defaultLanguage';
@@ -122,9 +124,9 @@ class I18nService {
       console.warn(`Translation missing for key: ${key} in language: ${this.currentLanguage}`);
       // 尝试从另一种语言获取
       const fallbackTranslation = translations[this.currentLanguage === 'zh' ? 'en' : 'zh'][key];
-      return fallbackTranslation || key;
+      return applyBrandText(fallbackTranslation || key);
     }
-    return translation;
+    return applyBrandText(translation);
   }
 
   subscribe(listener: () => void): () => void {

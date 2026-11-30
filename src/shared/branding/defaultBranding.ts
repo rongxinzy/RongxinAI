@@ -10,6 +10,7 @@ export const zhiyuanBranding: ProductBrandingConfig = {
   dataDirName: 'ZhiYuanAgent',
   dbFileName: 'zhiyuan.sqlite',
   defaultTheme: 'zenith-light',
+  websiteUrl: 'https://www.rongxzyai.com',
   promptIdentity: {
     chinese: '我是知远智能体。',
     english: 'I am ZhiYuan Agent.',

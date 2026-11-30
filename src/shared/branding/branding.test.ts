@@ -46,6 +46,23 @@ describe('Product Branding Resolver', () => {
     expect(brandingFromEnv.editionId).toBe('xiaoruan');
   });
 
+  it('resolves LingCe branding when specified via argument or env', () => {
+    const brandingFromArg = getBranding('lingce');
+    expect(brandingFromArg.editionId).toBe('lingce');
+    expect(brandingFromArg.productName).toBe('灵策智能体');
+    expect(brandingFromArg.shortName).toBe('灵策');
+    expect(brandingFromArg.englishName).toBe('LingCe Agent');
+    expect(brandingFromArg.dataDirName).toBe('LingCeAgent');
+    expect(brandingFromArg.appUserModelId).toBe('com.lingce.app');
+    expect(brandingFromArg.features.enableCommunityFreeModels).toBe(false);
+    expect(brandingFromArg.features.enableCommunityAuth).toBe(false);
+    expect(brandingFromArg.features.enableOnlineUpdate).toBe(false);
+
+    process.env.APP_EDITION = 'lingce';
+    const brandingFromEnv = getBranding();
+    expect(brandingFromEnv.editionId).toBe('lingce');
+  });
+
   it('falls back to ZhiYuan branding for unknown edition IDs', () => {
     const branding = getBranding('unknown-custom');
     expect(branding.editionId).toBe('zhiyuan');

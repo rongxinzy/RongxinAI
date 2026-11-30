@@ -26,6 +26,9 @@ export interface ProductBrandingConfig {
   /** Default theme ID applied on clean installs, e.g. 'zenith-light' */
   defaultTheme: string;
 
+  /** Official website URL shown on the About page; empty string hides the link */
+  websiteUrl: string;
+
   /** System prompt identity statements used by agent engines and handlers */
   promptIdentity: {
     chinese: string;

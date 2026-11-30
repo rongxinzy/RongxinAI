@@ -10,6 +10,22 @@ import renderer from 'vite-plugin-electron-renderer';
 
 import { ELECTRON_MAIN_EXTERNALS } from './scripts/electron-runtime-dependencies.mjs';
 import { documentWasmAssets } from './scripts/document-wasm-assets.mjs';
+import { getBranding } from './src/shared/branding';
+
+// Custom editions swap the favicon and document title produced by index.html.
+const editionBranding = getBranding();
+
+function editionHtmlBranding() {
+  return {
+    name: 'edition-html-branding',
+    transformIndexHtml(html: string) {
+      if (editionBranding.editionId === 'zhiyuan') return html;
+      return html
+        .replaceAll('./zhiyuan-icon-primary', `./${editionBranding.appId}-icon-primary`)
+        .replace(/<title>[^<]*<\/title>/, `<title>${editionBranding.englishName}</title>`);
+    },
+  };
+}
 
 // https://vitejs.dev/config/
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
@@ -148,6 +164,7 @@ export default defineConfig(async ({ command }) => {
       __ZHIYUAN_DEFAULT_LOCALE__: JSON.stringify(defaultLocale),
     },
     plugins: [
+      editionHtmlBranding(),
       (await import('@tailwindcss/vite')).default(),
       react(),
       rejectDuplicateHighlighterModules(),

@@ -10,6 +10,7 @@ import {
   SHARED_DEV_USER_DATA_ENV,
   resolveUserDataDirName,
 } from '../appConstants';
+import { getBranding } from '../../shared/branding';
 import { isEnterpriseBuild } from '../enterpriseExtension/host';
 import { ZHIYUAN_ENTERPRISE_RENDERER_PROTOCOL_PRIVILEGES } from '../enterpriseExtension/rendererProtocol';
 import { ZHIYUAN_ENTERPRISE_RENDERER_SCHEME } from '../enterpriseExtension/rendererBridge';
@@ -55,6 +56,11 @@ export const WINDOWS_TASKBAR_APP_USER_MODEL_ID = app.isPackaged
 
 /** Set the app identity and register privileged schemes. Must run before app ready. */
 export const applyAppIdentity = (): void => {
+  // Propagate the resolved edition to preload/renderer processes, which inherit
+  // this process environment and cannot ask the main process synchronously.
+  if (!process.env.APP_EDITION) {
+    process.env.APP_EDITION = getBranding().editionId;
+  }
   // 设置应用程序名称
   app.name = runtimeAppName;
   app.setName(runtimeAppName);

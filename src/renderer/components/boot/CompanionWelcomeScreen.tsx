@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+
+import { getBranding } from '@shared/branding';
+
 import { i18nService } from '../../services/i18n';
 import welcomeArt from '../../assets/desktop-pet/companions-welcome.png';
 
@@ -45,6 +48,11 @@ export function CompanionWelcomeScreen({ exiting, failed = false, onExitComplete
   }, [failed, reducedMotion]);
 
   const ending = exiting && (minDisplayElapsed || failed || reducedMotion);
+  // Custom editions show their own lockup artwork instead of the ZhiYuan
+  // companion mascots; the welcome-art hook already provides the entrance
+  // and exit motion.
+  const branding = getBranding();
+  const isUpstreamEdition = branding.editionId === 'zhiyuan';
 
   useEffect(() => {
     if (!ending) return;
@@ -73,19 +81,41 @@ export function CompanionWelcomeScreen({ exiting, failed = false, onExitComplete
           className="theme-welcome-art m-0 flex shrink-0 items-center justify-center"
           aria-hidden={artFailed ? true : undefined}
         >
-          {!artFailed && (
-            <img
-              src={welcomeArt}
-              width={1899}
-              height={828}
-              alt={i18nService.t('welcomeCompanionsAlt')}
-              className="h-full w-full select-none object-contain"
-              draggable={false}
-              decoding="async"
-              fetchPriority="high"
-              onError={() => setArtFailed(true)}
-            />
-          )}
+          {!artFailed &&
+            (isUpstreamEdition ? (
+              <img
+                src={welcomeArt}
+                width={1899}
+                height={828}
+                alt={i18nService.t('welcomeCompanionsAlt')}
+                className="h-full w-full select-none object-contain"
+                draggable={false}
+                decoding="async"
+                fetchPriority="high"
+                onError={() => setArtFailed(true)}
+              />
+            ) : (
+              <>
+                <img
+                  src={`${branding.appId}-logo-light.svg`}
+                  alt={branding.productName}
+                  className="logo-light h-full w-full select-none object-contain"
+                  draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
+                  onError={() => setArtFailed(true)}
+                />
+                <img
+                  src={`${branding.appId}-logo-dark.svg`}
+                  alt=""
+                  className="logo-dark h-full w-full select-none object-contain"
+                  draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
+                  onError={() => setArtFailed(true)}
+                />
+              </>
+            ))}
         </figure>
         <p role="status" aria-live="polite" className="theme-home-caption text-center">
           {i18nService.t(

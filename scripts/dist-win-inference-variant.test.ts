@@ -170,6 +170,38 @@ test('Xiaoruan uses the shared Windows preparation and its own NSIS target', () 
   }
 });
 
+test('LingCe uses the shared Windows preparation and its own NSIS target', () => {
+  expect(packageJson.scripts['dist:win:lingce']).toBe('node scripts/build-windows.cjs --lingce');
+  const f = captureBuild(['--lingce'], { ZHIYUAN_UPDATE_VARIANT: 'cuda' });
+  f.execute();
+  expect(f.ensureWindowsJobRunner).toHaveBeenCalledExactlyOnceWith({ projectRoot: root });
+  expect(f.calls.map(call => call.args)).toEqual([
+    ['run', 'channel:runtime:win-x64'],
+    ['run', 'engram:runtime:win-x64'],
+    ['run', 'prepare:update-release'],
+    ['scripts/ensure-build-version.js'],
+    ['run', 'build'],
+    [
+      'x',
+      'electron-builder',
+      '--win',
+      'nsis',
+      '--x64',
+      '--config',
+      'electron-builder.lingce.cjs',
+      '--publish',
+      'never',
+    ],
+  ]);
+  for (const { options } of f.calls) {
+    expect(options.env).toMatchObject({
+      APP_EDITION: 'lingce',
+      ZHIYUAN_UPDATE_VARIANT: 'lite',
+      ZHIYUAN_ENTERPRISE_BUILD: '0',
+    });
+  }
+});
+
 test.each([{ args: [] }, { args: ['--signed'] }, { args: ['--enterprise'] }])(
   'a failed NSIS package cannot assemble a shell from stale files with args $args',
   ({ args }) => {

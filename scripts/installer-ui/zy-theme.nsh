@@ -23,12 +23,22 @@
 ; Palette. NSIS SetCtlColors takes 0x00RRGGBB values (it converts to GDI
 ; COLORREF internally); the generator's flat zones must match ZY_COLOR_BG
 ; exactly so label brushes blend into the bitmap art.
+; Custom editions pre-define ZY_COLOR_BRAND / ZY_COLOR_BG and
+; ZY_BRAND_ASSETS_DIR (bitmap directory, same file names) before including
+; nsis-installer.nsh; the defaults below keep the upstream ZhiYuan branding.
 ; ---------------------------------------------------------------------------
-!define ZY_COLOR_BRAND  0x0F6BF2   ; #0F6BF2 primary actions / progress fill
+!ifndef ZY_BRAND_ASSETS_DIR
+  !define ZY_BRAND_ASSETS_DIR "${PROJECT_DIR}\build\installer-assets"
+!endif
+!ifndef ZY_COLOR_BRAND
+  !define ZY_COLOR_BRAND 0x0F6BF2  ; #0F6BF2 primary actions / progress fill
+!endif
 !define ZY_COLOR_TEXT   0x1F2937   ; #1F2937 body text
 !define ZY_COLOR_MUTED  0x6B7280   ; #6B7280 secondary text
 !define ZY_COLOR_BORDER 0xE5E7EB   ; #E5E7EB track / hairlines
-!define ZY_COLOR_BG     0xF5F9FF   ; #F5F9FF flat zone under the bitmap art
+!ifndef ZY_COLOR_BG
+  !define ZY_COLOR_BG   0xF5F9FF   ; #F5F9FF flat zone under the bitmap art
+!endif
 
 ; ---------------------------------------------------------------------------
 ; Typography (points; Segoe UI covers Latin, GDI font linking picks up
@@ -132,18 +142,18 @@
 ; ---------------------------------------------------------------------------
 !macro ZY_StageUiAssets
   SetOutPath "$PLUGINSDIR"
-  File /oname=zy-band.bmp "${PROJECT_DIR}\build\installer-assets\zy-band.bmp"
-  File /oname=zy-bg.bmp "${PROJECT_DIR}\build\installer-assets\zy-bg.bmp"
-  File /oname=zy-wordmark.bmp "${PROJECT_DIR}\build\installer-assets\zy-wordmark.bmp"
-  File /oname=zy-bar-fill.bmp "${PROJECT_DIR}\build\installer-assets\zy-bar-fill.bmp"
-  File /oname=zy-bar-complete.bmp "${PROJECT_DIR}\build\installer-assets\zy-bar-complete.bmp"
-  File /oname=zy-bar-track.bmp "${PROJECT_DIR}\build\installer-assets\zy-bar-track.bmp"
-  File /oname=zy-done.bmp "${PROJECT_DIR}\build\installer-assets\zy-done.bmp"
+  File /oname=zy-band.bmp "${ZY_BRAND_ASSETS_DIR}\zy-band.bmp"
+  File /oname=zy-bg.bmp "${ZY_BRAND_ASSETS_DIR}\zy-bg.bmp"
+  File /oname=zy-wordmark.bmp "${ZY_BRAND_ASSETS_DIR}\zy-wordmark.bmp"
+  File /oname=zy-bar-fill.bmp "${ZY_BRAND_ASSETS_DIR}\zy-bar-fill.bmp"
+  File /oname=zy-bar-complete.bmp "${ZY_BRAND_ASSETS_DIR}\zy-bar-complete.bmp"
+  File /oname=zy-bar-track.bmp "${ZY_BRAND_ASSETS_DIR}\zy-bar-track.bmp"
+  File /oname=zy-done.bmp "${ZY_BRAND_ASSETS_DIR}\zy-done.bmp"
   ; The license text is generated next to the bitmaps; guard the build so a
   ; missing dev artifact degrades to a runtime notice instead of a compile
   ; error (ZY_UI_LICENSE_MISSING).
-  !if /fileexists "${PROJECT_DIR}\build\installer-assets\license.txt"
-    File /oname=zy-license.txt "${PROJECT_DIR}\build\installer-assets\license.txt"
+  !if /fileexists "${ZY_BRAND_ASSETS_DIR}\license.txt"
+    File /oname=zy-license.txt "${ZY_BRAND_ASSETS_DIR}\license.txt"
     StrCpy $zyLicenseAvailable "1"
   !else
     StrCpy $zyLicenseAvailable "0"

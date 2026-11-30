@@ -13,6 +13,9 @@ import { providersApi } from './preload/providers';
 import { skillsAndMcpApi } from './preload/skillsAndMcp';
 
 // ─── Exposed API ────────────────────────────────────────────────────────────
+// Active product edition for src/shared/branding (read via window.__APP_EDITION__).
+contextBridge.exposeInMainWorld('__APP_EDITION__', process.env.APP_EDITION ?? '');
+
 contextBridge.exposeInMainWorld('electron', {
   platform: process.platform,
   arch: process.arch,

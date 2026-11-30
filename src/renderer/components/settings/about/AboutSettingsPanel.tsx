@@ -16,8 +16,6 @@ import { i18nService } from '../../../services/i18n';
 import { showAppToast } from '../../../services/toastNotification';
 import { useIsEnterpriseBuild } from '../useIsEnterpriseBuild';
 
-const OFFICIAL_WEBSITE_URL = 'https://www.rongxzyai.com';
-
 interface AboutSettingsPanelProps {
   setError: (message: string | null) => void;
   setNoticeMessage: (message: string | null) => void;
@@ -28,6 +26,7 @@ export default function AboutSettingsPanel({
   setNoticeMessage,
 }: AboutSettingsPanelProps) {
   const update = useAppUpdateState();
+  const branding = getBranding();
   const [appVersion, setAppVersion] = useState('');
   const [isDevBuild, setIsDevBuild] = useState(false);
   const isEnterpriseBuild = useIsEnterpriseBuild();
@@ -112,9 +111,9 @@ export default function AboutSettingsPanel({
   return (
     <div className="flex min-h-full flex-col items-center pt-6 pb-3">
       {/* Product identity. The sidebar owns the only brand mark. */}
-      <span className="text-xl font-semibold text-foreground">{getBranding().productName}</span>
+      <span className="text-xl font-semibold text-foreground">{branding.productName}</span>
       <span className="text-xs text-muted-foreground mt-1">
-        {getBranding().englishName} · v{appVersion}
+        {branding.englishName} · v{appVersion}
       </span>
       <span className="text-xs text-muted-foreground mt-0.5">{i18nService.t('aboutTagline')}</span>
 
@@ -330,44 +329,53 @@ export default function AboutSettingsPanel({
                 </div>
               ) : null}
             </div>
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <span className="text-sm text-foreground">GitHub</span>
-              <a
-                href="https://github.com/rongxinzy/RongxinAI"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="theme-surface-settings-link"
-              >
-                {i18nService.t('mcpViewOnGithub')}
-              </a>
-            </div>
+            {branding.editionId === 'zhiyuan' ? (
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                <span className="text-sm text-foreground">GitHub</span>
+                <a
+                  href="https://github.com/rongxinzy/RongxinAI"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="theme-surface-settings-link"
+                >
+                  {i18nService.t('mcpViewOnGithub')}
+                </a>
+              </div>
+            ) : null}
           </>
         )}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm text-foreground">{i18nService.t('aboutOfficialWebsite')}</span>
-          <a
-            href={OFFICIAL_WEBSITE_URL}
-            onClick={event => {
-              event.preventDefault();
-              void window.electron.shell.openExternal(OFFICIAL_WEBSITE_URL);
-            }}
-            rel="noopener noreferrer"
-            className="theme-surface-settings-link"
+        {branding.websiteUrl ? (
+          <div
+            className={`flex items-center justify-between px-4 py-3 ${branding.editionId === 'zhiyuan' ? 'border-b border-border' : ''}`}
           >
-            {OFFICIAL_WEBSITE_URL}
-          </a>
-        </div>
-        <div className="flex items-center justify-between px-4 py-3">
-          <span className="text-sm text-foreground">{i18nService.t('aboutUsLabel')}</span>
-          <a
-            href="http://www.rongxzy.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="theme-surface-settings-link"
-          >
-            {i18nService.t('aboutCompanyName')}
-          </a>
-        </div>
+            <span className="text-sm text-foreground">{i18nService.t('aboutOfficialWebsite')}</span>
+            <a
+              href={branding.websiteUrl}
+              onClick={event => {
+                event.preventDefault();
+                void window.electron.shell.openExternal(branding.websiteUrl);
+              }}
+              rel="noopener noreferrer"
+              className="theme-surface-settings-link"
+            >
+              {branding.websiteUrl}
+            </a>
+          </div>
+        ) : null}
+        {/* Upstream company and repository links belong to the ZhiYuan edition only. */}
+        {branding.editionId === 'zhiyuan' ? (
+          <div className="flex items-center justify-between px-4 py-3">
+            <span className="text-sm text-foreground">{i18nService.t('aboutUsLabel')}</span>
+            <a
+              href="http://www.rongxzy.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="theme-surface-settings-link"
+            >
+              {i18nService.t('aboutCompanyName')}
+            </a>
+          </div>
+        ) : null}
       </div>
       <div className="mt-auto w-full pt-14 pb-2 flex flex-col items-center gap-2">
         {isDevBuild && (

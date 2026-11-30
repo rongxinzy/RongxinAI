@@ -326,7 +326,7 @@ Var /GLOBAL zyDeleteRealAppData
 !ifdef MUI_UNWELCOMEFINISHPAGE_BITMAP
   !undef MUI_UNWELCOMEFINISHPAGE_BITMAP
 !endif
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${PROJECT_DIR}\build\installer-assets\zy-side.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "${ZY_BRAND_ASSETS_DIR}\zy-side.bmp"
 
 !define ELEVATED_ACTION_SCRIPT "nsis-elevated-actions.ps1"
 !define ELEVATED_ACTION_RESULT "elevated-action-result.txt"

@@ -1,13 +1,15 @@
 'use strict';
 
-function packageWindowsInstaller(run, { signed, enterprise, xiaoruan, edition }) {
+function packageWindowsInstaller(run, { signed, enterprise, xiaoruan, lingce, edition }) {
   const config = signed
     ? 'electron-builder.windows-signed.cjs'
     : enterprise
       ? 'electron-builder.enterprise.cjs'
       : xiaoruan
         ? 'electron-builder.xiaoruan.cjs'
-        : 'electron-builder.json';
+        : lingce
+          ? 'electron-builder.lingce.cjs'
+          : 'electron-builder.json';
 
   if (edition === 'cpu' || edition === 'cuda') {
     run(process.execPath, ['scripts/prepare-inference-edition-runtime.cjs']);
@@ -23,7 +25,7 @@ function packageWindowsInstaller(run, { signed, enterprise, xiaoruan, edition })
     '--publish',
     'never',
   ]);
-  if (!xiaoruan) {
+  if (!xiaoruan && !lingce) {
     run(process.execPath, [
       'scripts/installer-shell/build-distribution.cjs',
       ...(signed ? ['--signed'] : []),

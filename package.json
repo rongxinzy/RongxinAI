@@ -147,6 +147,8 @@
     "dist:win:enterprise": "node scripts/build-windows.cjs --enterprise",
     "dist:win:xiaoruan": "node scripts/build-windows.cjs --xiaoruan",
     "build:xiaoruan": "cross-env APP_EDITION=xiaoruan bun run build",
+    "dist:win:lingce": "node scripts/build-windows.cjs --lingce",
+    "build:lingce": "cross-env APP_EDITION=lingce bun run build",
     "dist:win:lite": "bun run dist:win:offline",
     "dist:win:cpu": "cross-env ZHIYUAN_UPDATE_VARIANT=cpu bun run dist:win:offline",
     "dist:win:cuda": "cross-env ZHIYUAN_UPDATE_VARIANT=cuda bun run dist:win:offline",
