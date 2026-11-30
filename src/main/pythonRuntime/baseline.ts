@@ -1,7 +1,9 @@
 import { constants } from 'node:fs';
-import { cp, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { seedWindowsConsoleScripts } from './windowsConsoleScripts';
+
+const BASELINE_COPY_CONCURRENCY = 12;
 
 type PythonLayout = { purelib: string; platlib: string; scripts: string; abi: string };
 type BaselineRun = (
@@ -90,14 +92,136 @@ async function seedConsoleScripts(
   }
 }
 
+async function runBoundedPool<T>(
+  items: readonly T[],
+  concurrency: number,
+  signal: AbortSignal,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  if (items.length === 0) return;
+  const limit = Math.max(1, Math.min(concurrency, items.length));
+  let nextIndex = 0;
+  let failed = false;
+  let hasFirstError = false;
+  let firstError: unknown;
+  const runWorker = async () => {
+    while (!failed && nextIndex < items.length) {
+      try {
+        signal.throwIfAborted();
+        const item = items[nextIndex++];
+        await worker(item);
+      } catch (error) {
+        failed = true;
+        if (!hasFirstError) {
+          hasFirstError = true;
+          firstError = error;
+        }
+        throw error;
+      }
+    }
+  };
+  const results = await Promise.allSettled(Array.from({ length: limit }, runWorker));
+  if (hasFirstError) throw firstError;
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+}
+
+/**
+ * Bounded concurrent recursive copy that dereferences symlinks and uses
+ * COPYFILE_FICLONE (CoW clone on APFS/Btrfs/ReFS, independent copy on NTFS;
+ * never hard links) so large baseline site-packages trees copy quickly on Windows
+ * while remaining fully isolated and cancellable.
+ */
+async function copyDirectoryConcurrent(
+  sourceRoot: string,
+  targetRoot: string,
+  signal: AbortSignal,
+  concurrency = BASELINE_COPY_CONCURRENCY,
+): Promise<void> {
+  const files: Array<{ src: string; dst: string }> = [];
+  let currentLevel: Array<{
+    srcDir: string;
+    realDir: string;
+    dstDir: string;
+    ancestors: Set<string>;
+  }> = [
+    {
+      srcDir: sourceRoot,
+      realDir: sourceRoot,
+      dstDir: targetRoot,
+      ancestors: new Set([sourceRoot]),
+    },
+  ];
+
+  while (currentLevel.length > 0) {
+    signal.throwIfAborted();
+    const nextLevel: typeof currentLevel = [];
+    await runBoundedPool(currentLevel, concurrency, signal, async dir => {
+      await mkdir(dir.dstDir, { recursive: true });
+      const entries = await readdir(dir.srcDir, { withFileTypes: true });
+      for (const entry of entries) {
+        signal.throwIfAborted();
+        const srcEntry = join(dir.srcDir, entry.name);
+        const dstEntry = join(dir.dstDir, entry.name);
+        if (entry.isDirectory()) {
+          const nextRealDir = join(dir.realDir, entry.name);
+          const nextAncestors = new Set(dir.ancestors);
+          nextAncestors.add(nextRealDir);
+          nextLevel.push({
+            srcDir: srcEntry,
+            realDir: nextRealDir,
+            dstDir: dstEntry,
+            ancestors: nextAncestors,
+          });
+        } else if (entry.isFile()) {
+          files.push({ src: srcEntry, dst: dstEntry });
+        } else if (entry.isSymbolicLink()) {
+          const info = await stat(srcEntry);
+          if (info.isDirectory()) {
+            const real = await realpath(srcEntry);
+            if (dir.ancestors.has(real)) {
+              throw new Error(`Symlink cycle detected in Python baseline: ${srcEntry}`);
+            }
+            const nextAncestors = new Set(dir.ancestors);
+            nextAncestors.add(real);
+            nextLevel.push({
+              srcDir: srcEntry,
+              realDir: real,
+              dstDir: dstEntry,
+              ancestors: nextAncestors,
+            });
+          } else if (info.isFile()) {
+            files.push({ src: srcEntry, dst: dstEntry });
+          }
+        }
+      }
+    });
+    currentLevel = nextLevel;
+  }
+
+  await runBoundedPool(files, concurrency, signal, async file => {
+    // FICLONE attempts a copy-on-write clone and falls back to ordinary copying
+    // when unsupported. Both create independent files, unlike hard links.
+    await copyFile(file.src, file.dst, constants.COPYFILE_FICLONE);
+  });
+}
+
 /** Runs only inside the Python Runner, never on Electron's main thread. */
 export async function seedPythonBaseline(options: {
   sourcePython: string;
   targetPython: string;
   run: BaselineRun;
   signal: AbortSignal;
+  concurrency?: number;
 }): Promise<void> {
-  const { sourcePython, targetPython, run, signal } = options;
+  const {
+    sourcePython,
+    targetPython,
+    run,
+    signal,
+    concurrency = BASELINE_COPY_CONCURRENCY,
+  } = options;
   signal.throwIfAborted();
   const source = await layout(sourcePython, run);
   signal.throwIfAborted();
@@ -116,17 +240,7 @@ export async function seedPythonBaseline(options: {
     const copyKey = `${sourcePath}\0${targetPath}`;
     if (copies.has(copyKey)) continue;
     copies.add(copyKey);
-    await cp(sourcePath, targetPath, {
-      recursive: true,
-      dereference: true,
-      // FICLONE attempts a copy-on-write clone and falls back to ordinary copying
-      // when unsupported. Both create independent files, unlike hard links.
-      mode: constants.COPYFILE_FICLONE,
-      filter: () => {
-        signal.throwIfAborted();
-        return true;
-      },
-    });
+    await copyDirectoryConcurrent(sourcePath, targetPath, signal, concurrency);
   }
   signal.throwIfAborted();
   await seedConsoleScripts(source.scripts, target.scripts, targetPython, run, signal);

@@ -154,9 +154,20 @@ export function buildPiSkillScriptTool(options: {
       const args = Array.isArray(params.args)
         ? params.args.filter((value): value is string => typeof value === 'string')
         : [];
-      if (!allowedSkillIds.some(value => value.trim() === skillId)) {
+      const selectedSkillIds = allowedSkillIds.map(value => value.trim()).filter(Boolean);
+      if (!skillId || !selectedSkillIds.includes(skillId)) {
+        const requested = skillId || '(missing skillId)';
+        if (selectedSkillIds.length === 0) {
+          throw new Error(
+            `Skill script denied [SKILL_NOT_SELECTED]: ${requested}. ` +
+              'No skills are currently selected in this session. ' +
+              'For general Python or office-file tasks (such as Excel, PDF, or Word), ' +
+              'use `python_execute` directly (the bundled office/PDF core is already available).',
+          );
+        }
         throw new Error(
-          `Skill script denied [SKILL_NOT_SELECTED]: ${skillId || '(missing skillId)'}.`,
+          `Skill script denied [SKILL_NOT_SELECTED]: ${requested} is not selected in this session. ` +
+            `Currently selected skills: ${selectedSkillIds.join(', ')}.`,
         );
       }
 

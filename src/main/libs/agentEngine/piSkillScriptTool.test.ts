@@ -119,9 +119,38 @@ test('Pi emits an error tool result for failed scripts and retains diagnostics',
 
 test('Pi emits an error without executing an unselected skill', async () => {
   const events = await runTool([]);
-  expect(events.find(event => event.type === PiToolEventType.ExecutionEnd)).toMatchObject({
+  const end = events.find(event => event.type === PiToolEventType.ExecutionEnd);
+  expect(end).toMatchObject({
     isError: true,
   });
+  const encoded = JSON.stringify(end);
+  expect(encoded).toContain('SKILL_NOT_SELECTED');
+  expect(encoded).toContain('No skills are currently selected');
+  expect(encoded).toContain('python_execute');
+  expect(runManagedSkillScript).not.toHaveBeenCalled();
+});
+
+test('SKILL_NOT_SELECTED lists selected skills when other skills are active', async () => {
+  const tool = buildPiSkillScriptTool({
+    workspaceRoot: '/workspace',
+    allowedSkillIds: ['docx', 'pptx'],
+  }) as unknown as AgentTool;
+  await expect(
+    tool.execute('other', { skillId: 'xlsx', script: 'scripts/xlsx_reader.py' }),
+  ).rejects.toThrow(
+    /SKILL_NOT_SELECTED.*xlsx is not selected.*Currently selected skills: docx, pptx/,
+  );
+  expect(runManagedSkillScript).not.toHaveBeenCalled();
+});
+
+test('SKILL_NOT_SELECTED directs to python_execute when no skills are selected', async () => {
+  const tool = buildPiSkillScriptTool({
+    workspaceRoot: '/workspace',
+    allowedSkillIds: [],
+  }) as unknown as AgentTool;
+  await expect(
+    tool.execute('empty', { skillId: 'xlsx', script: 'scripts/xlsx_reader.py' }),
+  ).rejects.toThrow(/SKILL_NOT_SELECTED.*No skills are currently selected.*python_execute/);
   expect(runManagedSkillScript).not.toHaveBeenCalled();
 });
 
