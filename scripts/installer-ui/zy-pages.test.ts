@@ -42,7 +42,7 @@ test('destroys all wizard-owned progress controls before displaying completion',
 test('enforces consent on page leave and keeps the offline component contract', () => {
   expect(body('ZYHeroLeave')).toMatch(/NSD_GetState.*heroLicense[\s\S]*Abort/);
   expect(pages).not.toContain('$heroInference');
-  expect(installer).toContain('Delete "$APPDATA\\ZhiYuanAgent\\pending-local-inference-install"');
+  expect(installer).toContain('Delete "${ZY_APPDATA_ROOT}\\pending-local-inference-install"');
   expect(installer).toContain('!insertmacro RecordEditionComponents');
 });
 

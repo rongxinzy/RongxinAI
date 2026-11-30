@@ -9,7 +9,13 @@ const config = {
   productName: '灵策智能体',
   executableName: '灵策智能体',
   appId: 'com.lingce.app',
+  // extraMetadata.name gives this build its own sanitizedName, which drives
+  // both the default install directory (Programs\lingce-agent instead of
+  // falling back to the shared zhiyuan-agent) and the packaged runtime
+  // edition resolution in src/shared/branding (app.getName() contains
+  // "lingce"). Same mechanism as electron-builder.enterprise.cjs.
   extraMetadata: {
+    name: 'lingce-agent',
     author: { name: '灵策' },
   },
   protocols: [],

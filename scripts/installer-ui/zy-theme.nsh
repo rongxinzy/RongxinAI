@@ -40,6 +40,17 @@
   !define ZY_COLOR_BG   0xF5F9FF   ; #F5F9FF flat zone under the bitmap art
 !endif
 
+; Product full name in wizard strings (title, installing, launch, uninstall).
+!ifndef ZY_PRODUCT_ZH
+  !define ZY_PRODUCT_ZH "知远智能体"
+!endif
+!ifndef ZY_PRODUCT_ZHT
+  !define ZY_PRODUCT_ZHT "知遠智能體"
+!endif
+!ifndef ZY_PRODUCT_EN
+  !define ZY_PRODUCT_EN "ZhiYuan Agent"
+!endif
+
 ; ---------------------------------------------------------------------------
 ; Typography (points; Segoe UI covers Latin, GDI font linking picks up
 ; Microsoft YaHei UI for CJK glyphs on Chinese Windows)

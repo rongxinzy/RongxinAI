@@ -1,5 +1,5 @@
 ; zy-pages.nsh — page functions and string table for the fully custom
-; ZhiYuan Agent installer UI. Included by scripts/nsis-installer.nsh, which
+; ${ZY_PRODUCT_EN} installer UI. Included by scripts/nsis-installer.nsh, which
 ; owns the template hook macros (customWelcomePage, customFinishPage, ...).
 ;
 ; Page inventory:
@@ -137,9 +137,9 @@ Var /GLOBAL zyFinishTitle
 !macroend
 
 !insertmacro ZY_LangString ZY_UI_TITLE \
-  "知远智能体 / ZhiYuan Agent" \
-  "知遠智能體 / ZhiYuan Agent" \
-  "ZhiYuan Agent"
+  "${ZY_PRODUCT_ZH} / ${ZY_PRODUCT_EN}" \
+  "${ZY_PRODUCT_ZHT} / ${ZY_PRODUCT_EN}" \
+  "${ZY_PRODUCT_EN}"
 !insertmacro ZY_LangString ZY_UI_TAGLINE \
   "本地优先的全能 AI 智能体，装好离线环境即可使用。" \
   "本地優先的全能 AI 智能體，準備好離線環境即可使用。" \
@@ -169,9 +169,9 @@ Var /GLOBAL zyFinishTitle
   "取消" \
   "Cancel"
 !insertmacro ZY_LangString ZY_UI_INSTALLING_TITLE \
-  "正在安装知远智能体" \
-  "正在安裝知遠智能體" \
-  "Installing ZhiYuan Agent"
+  "正在安装${ZY_PRODUCT_ZH}" \
+  "正在安裝${ZY_PRODUCT_ZHT}" \
+  "Installing ${ZY_PRODUCT_EN}"
 !insertmacro ZY_LangString ZY_UI_FINISH_TITLE \
   "安装完成" \
   "安裝完成" \
@@ -181,21 +181,21 @@ Var /GLOBAL zyFinishTitle
   "完成" \
   "Finish"
 !insertmacro ZY_LangString ZY_UI_LAUNCH \
-  "启动知远智能体" \
-  "啟動知遠智能體" \
-  "Launch ZhiYuan Agent"
+  "启动${ZY_PRODUCT_ZH}" \
+  "啟動${ZY_PRODUCT_ZHT}" \
+  "Launch ${ZY_PRODUCT_EN}"
 !insertmacro ZY_LangString ZY_UI_LAUNCH_FAILED \
   "未能启动应用。请重试，或关闭安装器后从开始菜单启动。" \
   "無法啟動應用程式。請重試，或關閉安裝程式後從開始功能表啟動。" \
   "The app could not be started. Retry, or close setup and use the Start menu."
 !insertmacro ZY_LangString ZY_UI_UNINSTALL_TITLE \
-  "确定要卸载知远智能体吗？" \
-  "確定要解除安裝知遠智能體嗎？" \
-  "Are you sure you want to uninstall ZhiYuan Agent?"
+  "确定要卸载${ZY_PRODUCT_ZH}吗？" \
+  "確定要解除安裝${ZY_PRODUCT_ZHT}嗎？" \
+  "Are you sure you want to uninstall ${ZY_PRODUCT_EN}?"
 !insertmacro ZY_LangString ZY_UI_UNINSTALL_CONFIRM \
-  "此操作将删除知远智能体及其本地离线运行环境。" \
-  "此操作將刪除知遠智能體及其本機離線執行環境。" \
-  "This will remove ZhiYuan Agent and its local offline runtime environment."
+  "此操作将删除${ZY_PRODUCT_ZH}及其本地离线运行环境。" \
+  "此操作將刪除${ZY_PRODUCT_ZHT}及其本機離線執行環境。" \
+  "This will remove ${ZY_PRODUCT_EN} and its local offline runtime environment."
 !insertmacro ZY_LangString ZY_UI_UNINSTALL_BUTTON \
   "卸载" \
   "解除安裝" \

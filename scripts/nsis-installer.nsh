@@ -45,6 +45,16 @@ Var /GLOBAL zyDeleteRealAppData
 !define /ifndef INSTALL_REGISTRY_KEY "Software\${APP_GUID}"
 !define /ifndef UNINSTALL_REGISTRY_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${UNINSTALL_APP_KEY}"
 
+; Brand isolation hooks. OEM overlays (e.g. nsis-installer-lingce.nsh)
+; pre-define these before including this script so the installer's data
+; roots, runtime cache and user-visible brand name never touch the ZhiYuan
+; installation on the same machine.
+!define /ifndef ZY_APPDATA_ROOT "$APPDATA\ZhiYuanAgent"
+!define /ifndef ZY_RUNTIME_ROOT "$LOCALAPPDATA\ZhiYuanAgent\runtimes"
+!define /ifndef ZY_BRAND_ZH "知远"
+!define /ifndef ZY_BRAND_ZHT "知遠"
+!define /ifndef ZY_BRAND_EN "ZhiYuan"
+
 ; electron-builder's CHECK_APP_RUNNING treats any process whose image path
 ; starts with $INSTDIR as "app still running". Sidecars (cc-connect,
 ; llama-server, python, git) survive a force-killed main process, so kill by
@@ -59,7 +69,7 @@ Var /GLOBAL zyDeleteRealAppData
 !macroend
 
 !macro ValidateInstallRoot MODE
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-install-root.ps1" -InstallDir "$INSTDIR" -ExecutableName "${PRODUCT_FILENAME}.exe" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -AppDataRoot "$APPDATA\ZhiYuanAgent" -Mode ${MODE}'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-install-root.ps1" -InstallDir "$INSTDIR" -ExecutableName "${PRODUCT_FILENAME}.exe" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -AppDataRoot "${ZY_APPDATA_ROOT}" -Mode ${MODE}'
   Pop $0
   Pop $1
   ${If} $0 != "0"
@@ -75,7 +85,7 @@ Var /GLOBAL zyDeleteRealAppData
   StrCpy $R7 0
   ${Do}
     IntOp $R7 $R7 + 1
-    nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\manage-install-processes.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -SelfPid $9 -Mode stop'
+    nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\manage-install-processes.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -SelfPid $9 -Mode stop'
     Pop $0
     Pop $1
     ${If} $0 == "0"
@@ -98,7 +108,7 @@ Var /GLOBAL zyDeleteRealAppData
 ; Exit status is the bounded process count; no stdout parsing is needed.
 !macro CountInstallDirProcesses RESULT
   System::Call 'kernel32::GetCurrentProcessId()i .r9'
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\manage-install-processes.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -SelfPid $9 -Mode count'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\manage-install-processes.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -SelfPid $9 -Mode count'
   Pop ${RESULT}
   ; Discard the captured stdout without clobbering ${RESULT} or caller's error register ($R8)
   Pop $R6
@@ -160,7 +170,7 @@ Var /GLOBAL zyDeleteRealAppData
 !ifndef BUILD_UNINSTALLER
 !macro OpenTimingLogForAppend HANDLE
   ; NSIS append mode preserves existing data but starts at offset zero.
-  FileOpen ${HANDLE} "$APPDATA\ZhiYuanAgent\install-timing.log" a
+  FileOpen ${HANDLE} "${ZY_APPDATA_ROOT}\install-timing.log" a
   FileSeek ${HANDLE} 0 END
 !macroend
 
@@ -180,7 +190,7 @@ Var /GLOBAL zyDeleteRealAppData
     !insertmacro ValidateInstallRoot install
     StrCpy $preparedInstallRoot $INSTDIR
 
-    DetailPrint "[Installer] Stopping running 知远 processes"
+    DetailPrint "[Installer] Stopping running ${ZY_BRAND_ZH} processes"
     System::Call 'kernel32::GetTickCount()i .r7'
     !insertmacro StopAppProcesses
     System::Call 'kernel32::GetTickCount()i .r6'
@@ -191,7 +201,7 @@ Var /GLOBAL zyDeleteRealAppData
 
     DetailPrint "[Installer] Migrating user-created Skills"
     System::Call 'kernel32::GetTickCount()i .r7'
-    nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\migrate-user-skills.ps1" -Source "$INSTDIR\resources\SKILLs" -Destination "$APPDATA\ZhiYuanAgent\SKILLs"'
+    nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\migrate-user-skills.ps1" -Source "$INSTDIR\resources\SKILLs" -Destination "${ZY_APPDATA_ROOT}\SKILLs"'
     Pop $0
     Pop $1
     System::Call 'kernel32::GetTickCount()i .r6'
@@ -215,8 +225,8 @@ Var /GLOBAL zyDeleteRealAppData
     ; Windows refuses to rename a directory that any process has as its working
     ; directory. Move the installer's CWD to a normal user directory: the plugin
     ; directory can live under the low-integrity Temp\Low on some systems.
-    CreateDirectory "$APPDATA\ZhiYuanAgent\installer-tmp"
-    System::Call 'kernel32::SetCurrentDirectory(t "$APPDATA\ZhiYuanAgent\installer-tmp")'
+    CreateDirectory "${ZY_APPDATA_ROOT}\installer-tmp"
+    System::Call 'kernel32::SetCurrentDirectory(t "${ZY_APPDATA_ROOT}\installer-tmp")'
     OldInstallDetachRetry_${TOKEN}:
     ${If} ${FileExists} "$INSTDIR\*.*"
       System::Call 'kernel32::GetTickCount()i .r4'
@@ -253,7 +263,7 @@ Var /GLOBAL zyDeleteRealAppData
         ; Abort would only cancel the page leave in interactive installs.
         Quit
       ${EndIf}
-      FileOpen $8 "$APPDATA\ZhiYuanAgent\old-install-path.txt" w
+      FileOpen $8 "${ZY_APPDATA_ROOT}\old-install-path.txt" w
       ; Keep Unicode directory names exact on every Windows system codepage.
       FileWriteUTF16LE /BOM $8 "$3"
       FileClose $8
@@ -283,13 +293,13 @@ Var /GLOBAL zyDeleteRealAppData
 !endif
 
 !insertmacro ZY_LangString ZY_INSTALL_ROOT_INVALID \
-  "所选目录不安全或不属于知远。操作已停止，未更改该目录。" \
-  "所選目錄不安全或不屬於知遠。操作已停止，未變更該目錄。" \
-  "This directory is unsafe or does not belong to ZhiYuan. The operation stopped without changing it."
+  "所选目录不安全或不属于${ZY_BRAND_ZH}。操作已停止，未更改该目录。" \
+  "所選目錄不安全或不屬於${ZY_BRAND_ZHT}。操作已停止，未變更該目錄。" \
+  "This directory is unsafe or does not belong to ${ZY_BRAND_EN}. The operation stopped without changing it."
 !insertmacro ZY_LangString ZY_PROCESS_STOP_FAILED \
-  "无法安全关闭应用进程。请退出知远后重试。" \
-  "無法安全關閉應用程式。請結束知遠後重試。" \
-  "Application processes could not be stopped safely. Exit ZhiYuan and try again."
+  "无法安全关闭应用进程。请退出${ZY_BRAND_ZH}后重试。" \
+  "無法安全關閉應用程式。請結束${ZY_BRAND_ZHT}後重試。" \
+  "Application processes could not be stopped safely. Exit ${ZY_BRAND_EN} and try again."
 !insertmacro ZY_LangString ZY_LOW_INTEGRITY \
   "安装器当前以受限（低完整性）权限运行，无法写入用户目录。请将安装包复制到“下载”或桌面等普通文件夹后重新运行。" \
   "安裝器目前以受限（低完整性）權限執行，無法寫入使用者目錄。請將安裝包複製到「下載」或桌面等一般資料夾後重新執行。" \
@@ -408,58 +418,58 @@ Var /GLOBAL zyDeleteRealAppData
   ; The build loads every bundled NSIS language, and makensis promotes an
   ; unset-per-language LangString (warning 6040) to an error, so every
   ; bundled language gets an entry; untranslated ones fall back to English.
-  LangString ZY_APP_UNCLOSABLE 2052 "检测到知远进程仍在运行，且无法自动关闭。$\r$\n$\r$\n可能是以管理员身份运行的。请手动退出知远（右键点击任务栏托盘图标并选择退出），然后点击“重试”。"
-  LangString ZY_APP_UNCLOSABLE 1028 "偵測到知遠處理程序仍在執行，且無法自動關閉。$\r$\n$\r$\n可能是以系統管理員身分執行的。請手動結束知遠（在工作列通知區域圖示上按一下右鍵並選擇結束），然後按一下「重試」。"
-  LangString ZY_APP_UNCLOSABLE 1033 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1031 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1036 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 3082 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1041 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1042 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1040 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1043 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1030 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1053 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1044 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1035 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1049 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 2070 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1046 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1045 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1058 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1029 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1051 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1038 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1025 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1055 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1054 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_APP_UNCLOSABLE 1066 "ZhiYuan is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ZhiYuan manually (right-click its system tray icon and choose Exit), then click Retry."
-  LangString ZY_DIR_OCCUPIED 2052 "无法更新安装目录，目录正被其他程序占用。$\r$\n$\r$\n未检测到正在运行的知远进程。最常见的原因是文件资源管理器正在浏览该目录：$\r$\n$INSTDIR$\r$\n$\r$\n请关闭占用该目录的窗口或程序，然后点击“重试”。"
-  LangString ZY_DIR_OCCUPIED 1028 "無法更新安裝目錄，目錄正被其他程式佔用。$\r$\n$\r$\n未偵測到正在執行的知遠處理程序。最常見的原因是檔案總管正在瀏覽該目錄：$\r$\n$INSTDIR$\r$\n$\r$\n請關閉佔用該目錄的視窗或程式，然後按一下「重試」。"
-  LangString ZY_DIR_OCCUPIED 1033 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1031 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1036 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 3082 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1041 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1042 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1040 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1043 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1030 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1053 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1044 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1035 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1049 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 2070 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1046 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1045 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1058 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1029 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1051 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1038 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1025 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1055 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1054 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
-  LangString ZY_DIR_OCCUPIED 1066 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ZhiYuan process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_APP_UNCLOSABLE 2052 "检测到${ZY_BRAND_ZH}进程仍在运行，且无法自动关闭。$\r$\n$\r$\n可能是以管理员身份运行的。请手动退出${ZY_BRAND_ZH}（右键点击任务栏托盘图标并选择退出），然后点击“重试”。"
+  LangString ZY_APP_UNCLOSABLE 1028 "偵測到${ZY_BRAND_ZHT}處理程序仍在執行，且無法自動關閉。$\r$\n$\r$\n可能是以系統管理員身分執行的。請手動結束${ZY_BRAND_ZHT}（在工作列通知區域圖示上按一下右鍵並選擇結束），然後按一下「重試」。"
+  LangString ZY_APP_UNCLOSABLE 1033 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1031 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1036 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 3082 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1041 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1042 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1040 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1043 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1030 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1053 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1044 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1035 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1049 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 2070 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1046 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1045 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1058 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1029 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1051 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1038 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1025 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1055 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1054 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_APP_UNCLOSABLE 1066 "${ZY_BRAND_EN} is still running and could not be closed automatically.$\r$\n$\r$\nIt may have been started with administrator rights. Exit ${ZY_BRAND_EN} manually (right-click its system tray icon and choose Exit), then click Retry."
+  LangString ZY_DIR_OCCUPIED 2052 "无法更新安装目录，目录正被其他程序占用。$\r$\n$\r$\n未检测到正在运行的${ZY_BRAND_ZH}进程。最常见的原因是文件资源管理器正在浏览该目录：$\r$\n$INSTDIR$\r$\n$\r$\n请关闭占用该目录的窗口或程序，然后点击“重试”。"
+  LangString ZY_DIR_OCCUPIED 1028 "無法更新安裝目錄，目錄正被其他程式佔用。$\r$\n$\r$\n未偵測到正在執行的${ZY_BRAND_ZHT}處理程序。最常見的原因是檔案總管正在瀏覽該目錄：$\r$\n$INSTDIR$\r$\n$\r$\n請關閉佔用該目錄的視窗或程式，然後按一下「重試」。"
+  LangString ZY_DIR_OCCUPIED 1033 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1031 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1036 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 3082 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1041 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1042 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1040 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1043 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1030 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1053 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1044 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1035 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1049 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 2070 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1046 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1045 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1058 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1029 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1051 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1038 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1025 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1055 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1054 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
+  LangString ZY_DIR_OCCUPIED 1066 "The installation directory cannot be updated because it is in use by another program.$\r$\n$\r$\nNo running ${ZY_BRAND_EN} process was detected. The most common cause is a File Explorer window browsing this directory:$\r$\n$INSTDIR$\r$\n$\r$\nClose the window or program using this directory, then click Retry."
 !macroend
 
 ; Welcome, install options and license agreement live on a single custom
@@ -547,15 +557,15 @@ Var /GLOBAL zyDeleteRealAppData
   !insertmacro ApplyRequestedInstallerLanguage
   !insertmacro StageInstallSafetyScripts
   SetDetailsPrint textonly
-  CreateDirectory "$APPDATA\ZhiYuanAgent"
+  CreateDirectory "${ZY_APPDATA_ROOT}"
   ; Fail fast with an actionable message when this process cannot write the
   ; per-user directories. Low-integrity launches (a restricted folder that the
   ; system runs sandboxed) otherwise surface as an opaque access-denied abort.
   ClearErrors
-  FileOpen $2 "$APPDATA\ZhiYuanAgent\.write-probe" w
+  FileOpen $2 "${ZY_APPDATA_ROOT}\.write-probe" w
   IfErrors LowIntegrityDetected
   FileClose $2
-  Delete "$APPDATA\ZhiYuanAgent\.write-probe"
+  Delete "${ZY_APPDATA_ROOT}\.write-probe"
   Goto LowIntegrityProbeDone
   LowIntegrityDetected:
     IfSilent +2
@@ -569,7 +579,7 @@ Var /GLOBAL zyDeleteRealAppData
   !insertmacro ZY_StageUiAssets
   File /oname=migrate-user-skills.ps1 "${PROJECT_DIR}\scripts\installer\migrate-user-skills.ps1"
   System::Call 'kernel32::GetTickCount()i .r9'
-  FileOpen $8 "$APPDATA\ZhiYuanAgent\install-start-tick.txt" w
+  FileOpen $8 "${ZY_APPDATA_ROOT}\install-start-tick.txt" w
   FileWrite $8 "$9"
   FileClose $8
   ; The timing log appends across runs (bounded by the run-start markers) so
@@ -636,12 +646,12 @@ Var /GLOBAL zyDeleteRealAppData
   ; mirror it into the uninstall entry so ARP/enterprise tooling can resolve
   ; the installation directory.
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "InstallLocation" "$INSTDIR"
-  CreateDirectory "$APPDATA\ZhiYuanAgent"
-  CreateDirectory "$LOCALAPPDATA\ZhiYuanAgent\runtimes"
+  CreateDirectory "${ZY_APPDATA_ROOT}"
+  CreateDirectory "${ZY_RUNTIME_ROOT}"
   ; Marks the end of the application file extraction span (customInit up to
   ; here is otherwise uninstrumented, which hid the slowest phase on user
   ; machines behind a motionless progress page).
-  FileOpen $2 "$APPDATA\ZhiYuanAgent\install-start-tick.txt" r
+  FileOpen $2 "${ZY_APPDATA_ROOT}\install-start-tick.txt" r
   IfErrors CustomInstallStartMarked
   FileRead $2 $R5
   FileClose $2
@@ -684,7 +694,7 @@ Var /GLOBAL zyDeleteRealAppData
   StrCmp $1 $R7 0 OfflineComponentInstallFailed
   ; Keep the journal in the persistent cache: $PLUGINSDIR is deleted after a forced quit.
   ; A separate script avoids NSIS macro expansion corrupting PowerShell quotes.
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\recover-component-switch.ps1" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes"'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\recover-component-switch.ps1" -RuntimeRoot "${ZY_RUNTIME_ROOT}"'
   Pop $0
   Pop $1
   StrCmp $0 "0" 0 OfflineComponentInstallFailed
@@ -695,7 +705,7 @@ Var /GLOBAL zyDeleteRealAppData
 
   ; Verify all reusable cache entries in one PowerShell process before deciding
   ; which archives NSIS needs to unpack from the installer.
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-offline-components.ps1" -Mode cache -PluginDir "$PLUGINSDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -ComponentTargetsPath "$PLUGINSDIR\component-targets.json" -SevenZipPath "$PLUGINSDIR\7za.exe" -TimingLogPath "$APPDATA\ZhiYuanAgent\install-timing.log"'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-offline-components.ps1" -Mode cache -PluginDir "$PLUGINSDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -ComponentTargetsPath "$PLUGINSDIR\component-targets.json" -SevenZipPath "$PLUGINSDIR\7za.exe" -TimingLogPath "${ZY_APPDATA_ROOT}\install-timing.log"'
   Pop $0
   Pop $1
   StrCmp $0 "0" ComponentCacheValidated
@@ -711,7 +721,7 @@ Var /GLOBAL zyDeleteRealAppData
   ; per-component phases land in the timing log via -TimingLogPath.
   DetailPrint "[Installer] Validating and expanding offline components"
   !insertmacro ZY_ProgressPhase EXPANDING "$(ZY_PHASE_EXPANDING)"
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-offline-components.ps1" -Mode expand -PluginDir "$PLUGINSDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -ComponentTargetsPath "$PLUGINSDIR\component-targets.json" -SevenZipPath "$PLUGINSDIR\7za.exe" -TimingLogPath "$APPDATA\ZhiYuanAgent\install-timing.log"'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\validate-offline-components.ps1" -Mode expand -PluginDir "$PLUGINSDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -ComponentTargetsPath "$PLUGINSDIR\component-targets.json" -SevenZipPath "$PLUGINSDIR\7za.exe" -TimingLogPath "${ZY_APPDATA_ROOT}\install-timing.log"'
   Pop $0
   Pop $1
   StrCmp $0 "0" ComponentBatchExpanded
@@ -739,7 +749,7 @@ Var /GLOBAL zyDeleteRealAppData
 
   DetailPrint "[Installer] Activating offline components"
   !insertmacro ZY_ProgressPhase ACTIVATING "$(ZY_PHASE_ACTIVATING)"
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -ManifestPath "$PLUGINSDIR\component-manifest.json" -TargetsPath "$PLUGINSDIR\component-targets.json" -StatePath "$LOCALAPPDATA\ZhiYuanAgent\runtimes\component-switch-state.txt"'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -ManifestPath "$PLUGINSDIR\component-manifest.json" -TargetsPath "$PLUGINSDIR\component-targets.json" -StatePath "${ZY_RUNTIME_ROOT}\component-switch-state.txt"'
   Pop $0
   Pop $1
   StrCmp $0 "0" ComponentPointersReady
@@ -750,7 +760,7 @@ Var /GLOBAL zyDeleteRealAppData
   DetailPrint "[Installer] Connecting bundled runtimes"
   !insertmacro ZY_ProgressPhase CONNECTING "$(ZY_PHASE_CONNECTING)"
   SetOutPath "$INSTDIR"
-  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\link-runtime-junctions.ps1" -ResourceRoot "$INSTDIR\resources" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -ManifestPath "$PLUGINSDIR\component-manifest.json"'
+  nsExec::ExecToStack 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\link-runtime-junctions.ps1" -ResourceRoot "$INSTDIR\resources" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -ManifestPath "$PLUGINSDIR\component-manifest.json"'
   Pop $0
   Pop $1
   StrCmp $0 "0" RuntimeLinksReady
@@ -773,7 +783,7 @@ Var /GLOBAL zyDeleteRealAppData
 
   OfflineComponentInstallFailed:
     nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "\
-      $$runtimeRoot = \"$LOCALAPPDATA\ZhiYuanAgent\runtimes\";\
+      $$runtimeRoot = \"${ZY_RUNTIME_ROOT}\";\
       $$statePath = Join-Path $$runtimeRoot \"component-switch-state.txt\";\
       if (Test-Path -LiteralPath $$statePath) {\
         $$states = @(Get-Content -LiteralPath $$statePath | Where-Object { $$_ -match \"^[^=|]+\\|(?:True|False)\\z\" });\
@@ -828,14 +838,14 @@ Var /GLOBAL zyDeleteRealAppData
       ; Silent updates (/S) must never stop on a dialog: the failure is
       ; recorded in the timing log and the install still completes.
       IfSilent +2
-        MessageBox MB_OK|MB_ICONEXCLAMATION "Microsoft Visual C++ Runtime 未能自动安装。知远仍会完成安装，但部分本地组件可能暂时不可用。"
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Microsoft Visual C++ Runtime 未能自动安装。${ZY_BRAND_ZH}仍会完成安装，但部分本地组件可能暂时不可用。"
   VcRuntimeReady:
 
   ; Local inference stays an in-app concern: download, verification,
   ; extraction, cancellation and retry all happen inside the application.
   ; Old installers may have left a first-launch request marker behind; remove
   ; it so a stale marker never redirects a fresh install.
-  Delete "$APPDATA\ZhiYuanAgent\pending-local-inference-install"
+  Delete "${ZY_APPDATA_ROOT}\pending-local-inference-install"
 
   ; Cleanup begins only after core application and runtime links are ready, so
   ; it no longer competes with resource expansion on slow disks.
@@ -845,17 +855,17 @@ Var /GLOBAL zyDeleteRealAppData
   ; an old installation cleanup from ever walking into an immutable shared pack.
   DetailPrint "[Installer] Cleaning unused offline component versions"
   System::Call 'kernel32::GetTickCount()i .r7'
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup-after-install.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes" -ManifestPath "$PLUGINSDIR\component-manifest.json" -OldInstallPathFile "$APPDATA\ZhiYuanAgent\old-install-path.txt"'
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\cleanup-after-install.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}" -ManifestPath "$PLUGINSDIR\component-manifest.json" -OldInstallPathFile "${ZY_APPDATA_ROOT}\old-install-path.txt"'
   Pop $0
   System::Call 'kernel32::GetTickCount()i .r6'
   IntOp $5 $6 - $7
   !insertmacro OpenTimingLogForAppend $2
   FileWrite $2 "phase=component-cleanup-complete elapsed_ms=$5 exit=$0$\r$\n"
   FileClose $2
-  Delete "$LOCALAPPDATA\ZhiYuanAgent\runtimes\component-switch-state.txt"
+  Delete "${ZY_RUNTIME_ROOT}\component-switch-state.txt"
 
   !insertmacro ZY_ProgressPhase FINALIZING "$(ZY_PHASE_FINALIZING)"
-  FileOpen $2 "$APPDATA\ZhiYuanAgent\install-start-tick.txt" r
+  FileOpen $2 "${ZY_APPDATA_ROOT}\install-start-tick.txt" r
   IfErrors InstallTimingDone
   FileRead $2 $R5
   FileClose $2
@@ -864,7 +874,7 @@ Var /GLOBAL zyDeleteRealAppData
   !insertmacro OpenTimingLogForAppend $2
   FileWrite $2 "phase=install-complete total_ms=$R6 component_set=ready$\r$\n"
   FileClose $2
-  Delete "$APPDATA\ZhiYuanAgent\install-start-tick.txt"
+  Delete "${ZY_APPDATA_ROOT}\install-start-tick.txt"
   InstallTimingDone:
   DetailPrint "Installation complete"
   ; Final phase: fills the bar to 100% and swaps in the complete artwork.
@@ -901,11 +911,11 @@ Var /GLOBAL zyDeleteRealAppData
   ; application root. The component junction/link/detach logic is shared with
   ; the WebView2 setup shell via scripts\installer\uninstall-cleanup.ps1.
   SetOutPath "$TEMP"
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\ZhiYuanAgent\runtimes"'
+  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}"'
   Pop $0
 
   ; electron-builder's DELETE_APP_DATA list only covers $APPDATA\<product
-  ; name> variants; the app's real userData directory is %APPDATA%\ZhiYuanAgent
+  ; name> variants; the app's real userData directory is %APPDATA%\${ZY_BRAND_EN}Agent
   ; (APP_DATA_DIR_NAME — sessions, memory projection, migrated SKILLs).
   ; Normal uninstallation preserves this tree. Only the explicit destructive
   ; --delete-app-data option may remove it; a packaging default must not opt
@@ -921,7 +931,7 @@ Var /GLOBAL zyDeleteRealAppData
     ${if} $installMode == "all"
       SetShellVarContext current
     ${endif}
-    RMDir /r "$APPDATA\ZhiYuanAgent"
+    RMDir /r "${ZY_APPDATA_ROOT}"
     ${if} $installMode == "all"
       SetShellVarContext all
     ${endif}
