@@ -13,11 +13,23 @@ describe('prewarmWorkspacePythonIfEligible', () => {
     prewarmWorkspacePythonIfEligible(
       '/workspace/project',
       { chatMode: false, fileToolsEnabled: true },
-      { env: {}, getService: () => ({ prepare }) },
+      { env: {}, getService: () => ({ prepare, hasPreinstalledRuntime: () => true }) },
     );
 
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(prepare).toHaveBeenCalledWith({ workspace: '/workspace/project' });
+  });
+
+  it('skips pre-warm when no bundled Python runtime is configured', () => {
+    const prepare = vi.fn();
+
+    prewarmWorkspacePythonIfEligible(
+      '/workspace/project',
+      { chatMode: false, fileToolsEnabled: true },
+      { env: {}, getService: () => ({ prepare, hasPreinstalledRuntime: () => false }) },
+    );
+
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it('skips Chat sessions, text-only sessions, and empty workspaces', () => {

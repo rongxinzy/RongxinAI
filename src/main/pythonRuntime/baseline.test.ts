@@ -200,6 +200,84 @@ test('copies baseline files with bounded concurrency and honors cancellation', a
   vi.mocked(copyFile).mockImplementation(realCopyFile);
 });
 
+test('waits for all in-flight copy workers to settle before rejecting on failure', async () => {
+  const f = await fixture();
+  for (let i = 0; i < 6; i++) {
+    await writeFile(join(f.source.purelib, `file_${i}.py`), `N = ${i}`);
+  }
+
+  const realCopyFile = vi.mocked(copyFile).getMockImplementation()!;
+  let releaseSlowWorker!: () => void;
+  const slowWorkerStarted = new Promise<void>(resolve => {
+    let callCount = 0;
+    vi.mocked(copyFile).mockImplementation(async (...args) => {
+      const idx = callCount++;
+      if (idx === 0) {
+        resolve();
+        await new Promise<void>(done => {
+          releaseSlowWorker = done;
+        });
+        slowWorkerFinished = true;
+        return await realCopyFile(...args);
+      }
+      if (idx === 1) {
+        await slowWorkerStarted;
+        throw new Error('copy failure on worker 2');
+      }
+      return await realCopyFile(...args);
+    });
+  });
+
+  let slowWorkerFinished = false;
+  let settled = false;
+  try {
+    const promise = seedPythonBaseline({
+      ...f,
+      signal: new AbortController().signal,
+      concurrency: 2,
+    }).then(
+      () => {
+        settled = true;
+      },
+      error => {
+        settled = true;
+        throw error;
+      },
+    );
+
+    await slowWorkerStarted;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    // Worker 2 already threw, but seedPythonBaseline must wait for worker 1 to settle.
+    expect(settled).toBe(false);
+    expect(slowWorkerFinished).toBe(false);
+
+    releaseSlowWorker();
+    await expect(promise).rejects.toThrow('copy failure on worker 2');
+    expect(slowWorkerFinished).toBe(true);
+    // No remaining files were started after worker 2 failed.
+    expect(vi.mocked(copyFile)).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.mocked(copyFile).mockImplementation(realCopyFile);
+  }
+});
+
+test.skipIf(process.platform === 'win32')(
+  'detects symlink loops pointing to non-root ancestor directories on the first hop',
+  async () => {
+    const f = await fixture();
+    const dirA = join(f.source.purelib, 'a');
+    const dirB = join(dirA, 'b');
+    await mkdir(dirB, { recursive: true });
+    await writeFile(join(dirA, 'top.py'), 'TOP = 1');
+    await symlink(dirA, join(dirB, 'loop'));
+
+    await expect(
+      seedPythonBaseline({ ...f, signal: new AbortController().signal }),
+    ).rejects.toThrow(/Symlink cycle detected in Python baseline:.*loop/);
+    expect(copyFile).not.toHaveBeenCalled();
+  },
+);
+
 test('generates safe Windows entry points relative to the workspace Python', async () => {
   const f = await fixture();
   const run = vi.fn(async () => ({

@@ -631,7 +631,8 @@ export function prewarmWorkspacePythonIfEligible(
   resourceState: Pick<PiResourceState, 'chatMode' | 'fileToolsEnabled'>,
   options?: {
     env?: NodeJS.ProcessEnv;
-    getService?: () => Pick<PythonRuntimeService, 'prepare'>;
+    getService?: () => Pick<PythonRuntimeService, 'prepare'> &
+      Partial<Pick<PythonRuntimeService, 'hasPreinstalledRuntime'>>;
   },
 ): void {
   if (resourceState.chatMode || !resourceState.fileToolsEnabled || !workspaceRoot) return;
@@ -639,6 +640,7 @@ export function prewarmWorkspacePythonIfEligible(
   if (env.VITEST || env.NODE_ENV === 'test') return;
   try {
     const service = (options?.getService ?? getPythonRuntimeService)();
+    if (service.hasPreinstalledRuntime && !service.hasPreinstalledRuntime()) return;
     void service.prepare({ workspace: workspaceRoot }).catch(error => {
       console.debug(
         `[PiRuntime] background workspace Python pre-warm failed for ${workspaceRoot}:`,

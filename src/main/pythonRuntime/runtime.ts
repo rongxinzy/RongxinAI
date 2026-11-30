@@ -80,21 +80,27 @@ export function resolveOperationTimeouts(request: PythonRunnerRequest): {
   const { operation, input } = request;
   const maxTimeoutMs =
     'scriptPath' in input || input.skill ? MAX_EXTENDED_TIMEOUT_MS : MAX_STANDARD_TIMEOUT_MS;
-  const clamp = (value: number, max = maxTimeoutMs) =>
-    Math.max(MIN_OPERATION_TIMEOUT_MS, Math.min(value, max));
+  const clamp = (value: number | undefined, fallback: number, max = maxTimeoutMs) => {
+    const resolved = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    return Math.max(MIN_OPERATION_TIMEOUT_MS, Math.min(resolved, max));
+  };
 
   const executionDefault = input.skill
     ? DEFAULT_PROVISIONING_TIMEOUT_MS
     : DEFAULT_EXECUTION_TIMEOUT_MS;
-  const executionMs = clamp(input.timeoutMs ?? executionDefault);
+  const executionMs = clamp(input.timeoutMs, executionDefault);
 
   // For Execute, input.timeoutMs bounds user script execution only; workspace
   // provisioning/seeding/skill install gets its own generous budget (at least 5 min)
   // so cold NTFS seeding never starves or loops under a 60s script timeout.
   const provisioningMs =
     operation === PythonRuntimeOperation.Execute
-      ? clamp(Math.max(DEFAULT_PROVISIONING_TIMEOUT_MS, executionMs), MAX_EXTENDED_TIMEOUT_MS)
-      : clamp(input.timeoutMs ?? DEFAULT_PROVISIONING_TIMEOUT_MS);
+      ? clamp(
+          Math.max(DEFAULT_PROVISIONING_TIMEOUT_MS, executionMs),
+          DEFAULT_PROVISIONING_TIMEOUT_MS,
+          MAX_EXTENDED_TIMEOUT_MS,
+        )
+      : clamp(input.timeoutMs, DEFAULT_PROVISIONING_TIMEOUT_MS);
 
   return { provisioningMs, executionMs };
 }

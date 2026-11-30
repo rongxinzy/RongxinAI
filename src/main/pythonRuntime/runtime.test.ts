@@ -158,6 +158,24 @@ test('decouples provisioning timeout budget from execute script timeout', () => 
       input: { workspace: '/ws', timeoutMs: 12_000 },
     }),
   ).toEqual({ provisioningMs: 12_000, executionMs: 12_000 });
+
+  for (const invalidTimeout of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    expect(
+      resolveOperationTimeouts({
+        ...base,
+        operation: PythonRuntimeOperation.Execute,
+        input: { workspace: '/ws', code: 'print(1)', timeoutMs: invalidTimeout },
+      }),
+    ).toEqual({ provisioningMs: 300_000, executionMs: 60_000 });
+
+    expect(
+      resolveOperationTimeouts({
+        ...base,
+        operation: PythonRuntimeOperation.Prepare,
+        input: { workspace: '/ws', timeoutMs: invalidTimeout },
+      }),
+    ).toEqual({ provisioningMs: 300_000, executionMs: 60_000 });
+  }
 });
 
 async function createFakeRuntimeFixture(options: {

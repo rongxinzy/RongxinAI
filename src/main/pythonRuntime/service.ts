@@ -43,6 +43,10 @@ export class PythonRuntimeService {
     },
   ) {}
 
+  hasPreinstalledRuntime(): boolean {
+    return this.options.preinstalledRuntime !== undefined;
+  }
+
   execute(input: PythonExecuteInput, signal?: AbortSignal): Promise<PythonExecutionResult> {
     return this.schedule(PythonRuntimeOperation.Execute, input, signal);
   }

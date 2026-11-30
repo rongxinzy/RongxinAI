@@ -96,19 +96,29 @@ async function runBoundedPool<T>(
   const limit = Math.max(1, Math.min(concurrency, items.length));
   let nextIndex = 0;
   let failed = false;
+  let hasFirstError = false;
+  let firstError: unknown;
   const runWorker = async () => {
     while (!failed && nextIndex < items.length) {
-      signal.throwIfAborted();
-      const item = items[nextIndex++];
       try {
+        signal.throwIfAborted();
+        const item = items[nextIndex++];
         await worker(item);
       } catch (error) {
         failed = true;
+        if (!hasFirstError) {
+          hasFirstError = true;
+          firstError = error;
+        }
         throw error;
       }
     }
   };
-  await Promise.all(Array.from({ length: limit }, runWorker));
+  const results = await Promise.allSettled(Array.from({ length: limit }, runWorker));
+  if (hasFirstError) throw firstError;
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
 }
 
 /**
@@ -124,8 +134,18 @@ async function copyDirectoryConcurrent(
   concurrency = BASELINE_COPY_CONCURRENCY,
 ): Promise<void> {
   const files: Array<{ src: string; dst: string }> = [];
-  let currentLevel: Array<{ srcDir: string; dstDir: string; ancestors: Set<string> }> = [
-    { srcDir: sourceRoot, dstDir: targetRoot, ancestors: new Set([sourceRoot]) },
+  let currentLevel: Array<{
+    srcDir: string;
+    realDir: string;
+    dstDir: string;
+    ancestors: Set<string>;
+  }> = [
+    {
+      srcDir: sourceRoot,
+      realDir: sourceRoot,
+      dstDir: targetRoot,
+      ancestors: new Set([sourceRoot]),
+    },
   ];
 
   while (currentLevel.length > 0) {
@@ -139,7 +159,15 @@ async function copyDirectoryConcurrent(
         const srcEntry = join(dir.srcDir, entry.name);
         const dstEntry = join(dir.dstDir, entry.name);
         if (entry.isDirectory()) {
-          nextLevel.push({ srcDir: srcEntry, dstDir: dstEntry, ancestors: dir.ancestors });
+          const nextRealDir = join(dir.realDir, entry.name);
+          const nextAncestors = new Set(dir.ancestors);
+          nextAncestors.add(nextRealDir);
+          nextLevel.push({
+            srcDir: srcEntry,
+            realDir: nextRealDir,
+            dstDir: dstEntry,
+            ancestors: nextAncestors,
+          });
         } else if (entry.isFile()) {
           files.push({ src: srcEntry, dst: dstEntry });
         } else if (entry.isSymbolicLink()) {
@@ -151,7 +179,12 @@ async function copyDirectoryConcurrent(
             }
             const nextAncestors = new Set(dir.ancestors);
             nextAncestors.add(real);
-            nextLevel.push({ srcDir: srcEntry, dstDir: dstEntry, ancestors: nextAncestors });
+            nextLevel.push({
+              srcDir: srcEntry,
+              realDir: real,
+              dstDir: dstEntry,
+              ancestors: nextAncestors,
+            });
           } else if (info.isFile()) {
             files.push({ src: srcEntry, dst: dstEntry });
           }
