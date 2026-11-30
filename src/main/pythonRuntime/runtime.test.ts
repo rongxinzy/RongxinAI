@@ -1,11 +1,17 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { access, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { bundledRuntimeId } from './bundledRuntime';
-import { resolvePreinstalledRuntime } from './runtime';
+import {
+  resolveOperationTimeouts,
+  resolvePreinstalledRuntime,
+  runPythonOperation,
+} from './runtime';
 import { assertWindowsJobRunnerAvailable, isolatedEnvironment, runProcess } from './process';
 import type { PythonRunnerRequest } from '../../shared/pythonRuntime';
+import { PythonRuntimeOperation } from '../../shared/pythonRuntime/constants';
 
 const requestWith = (preinstalled?: PythonRunnerRequest['preinstalledRuntime']) =>
   ({ preinstalledRuntime: preinstalled }) as PythonRunnerRequest;
@@ -98,3 +104,191 @@ test('missing Windows job-runner helper fails closed with a build hint', async (
     ),
   ).rejects.toThrow('bun run python:build:job-runner');
 });
+
+test('decouples provisioning timeout budget from execute script timeout', () => {
+  const base = { storageRoot: '/storage' };
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Execute,
+      input: { workspace: '/ws', code: 'print(1)' },
+    }),
+  ).toEqual({ provisioningMs: 300_000, executionMs: 60_000 });
+
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Execute,
+      input: { workspace: '/ws', code: 'print(1)', timeoutMs: 5_000 },
+    }),
+  ).toEqual({ provisioningMs: 300_000, executionMs: 5_000 });
+
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Execute,
+      input: {
+        workspace: '/ws',
+        scriptPath: '/skills/a/run.py',
+        skill: { skillId: 'a', requirementsPath: '/skills/a/requirements.txt' },
+      },
+    }),
+  ).toEqual({ provisioningMs: 300_000, executionMs: 300_000 });
+
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Execute,
+      input: { workspace: '/ws', scriptPath: '/skills/a/run.py', timeoutMs: 1_500_000 },
+    }),
+  ).toEqual({ provisioningMs: 900_000, executionMs: 900_000 });
+
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Install,
+      input: { workspace: '/ws', packages: ['packaging'] },
+    }),
+  ).toEqual({ provisioningMs: 300_000, executionMs: 60_000 });
+
+  expect(
+    resolveOperationTimeouts({
+      ...base,
+      operation: PythonRuntimeOperation.Prepare,
+      input: { workspace: '/ws', timeoutMs: 12_000 },
+    }),
+  ).toEqual({ provisioningMs: 12_000, executionMs: 12_000 });
+});
+
+async function createFakeRuntimeFixture(options: {
+  venvDelaySec?: number;
+  scriptDelaySec?: number;
+}) {
+  const root = await mkdtemp(join(tmpdir(), 'python-phase-timeout-'));
+  const workspace = join(root, 'workspace');
+  const storageRoot = join(root, 'storage');
+  await mkdir(workspace, { recursive: true });
+  await mkdir(storageRoot, { recursive: true });
+  const fakePython = join(root, 'python3');
+  const fakeUv = join(root, 'uv');
+  const scriptDelay = options.scriptDelaySec ?? 0;
+  const venvDelay = options.venvDelaySec ?? 0;
+
+  const pythonSetup =
+    scriptDelay > 0
+      ? [
+          '  cat > "$target/bin/python" << \'EOF\'',
+          '#!/bin/sh',
+          `  sleep ${scriptDelay}`,
+          '  echo "executed-ok"',
+          'EOF',
+          '  chmod +x "$target/bin/python"',
+        ]
+      : ['  ln -s /bin/echo "$target/bin/python"'];
+
+  await writeFile(fakePython, '#!/bin/sh\necho "base"\n', { mode: 0o755 });
+  await writeFile(
+    fakeUv,
+    [
+      '#!/bin/sh',
+      'set -eu',
+      'if [ "$1" = "venv" ]; then',
+      `  ${venvDelay > 0 ? `sleep ${venvDelay}` : ':'}`,
+      '  eval "target=\\${$#}"',
+      '  mkdir -p "$target/bin"',
+      ...pythonSetup,
+      '  exit 0',
+      'fi',
+      'if [ "$1" = "pip" ] && [ "$2" = "check" ]; then',
+      '  exit 0',
+      'fi',
+      'if [ "$1" = "pip" ] && [ "$2" = "freeze" ]; then',
+      '  echo "packaging==24.0"',
+      '  exit 0',
+      'fi',
+      'exit 0',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+
+  const realWorkspace = await realpath(workspace);
+  const key = createHash('sha256').update(realWorkspace).digest('hex');
+  const stateRoot = join(storageRoot, 'workspaces-v2', key);
+  const request: PythonRunnerRequest = {
+    operation: PythonRuntimeOperation.Execute,
+    storageRoot,
+    preinstalledRuntime: {
+      pythonPath: fakePython,
+      uvPath: fakeUv,
+      runtimeId: bundledRuntimeId(),
+    },
+    input: { workspace, code: 'print("ok")' },
+  };
+  return { root, stateRoot, request };
+}
+
+test.skipIf(process.platform === 'win32')(
+  'cold provisioning exceeding execution timeout still commits environment and runs user script',
+  async () => {
+    const f = await createFakeRuntimeFixture({ venvDelaySec: 0.5, scriptDelaySec: 0 });
+    try {
+      const result = await runPythonOperation(f.request, new AbortController().signal, {
+        timeouts: { provisioningMs: 5000, executionMs: 350 },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain('print("ok")');
+      await expect(access(join(f.stateRoot, 'current.json'))).resolves.toBeUndefined();
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'execution timeout aborts user script without discarding the committed workspace environment',
+  async () => {
+    const f = await createFakeRuntimeFixture({ venvDelaySec: 0.05, scriptDelaySec: 5 });
+    try {
+      await expect(
+        runPythonOperation(f.request, new AbortController().signal, {
+          timeouts: { provisioningMs: 5000, executionMs: 200 },
+        }),
+      ).rejects.toThrow('Python operation timed out.');
+      // Provisioning committed current.json before user script timed out.
+      await expect(access(join(f.stateRoot, 'current.json'))).resolves.toBeUndefined();
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'provisioning timeout and parent cancellation abort promptly and clean up uncommitted candidate',
+  async () => {
+    const timedOut = await createFakeRuntimeFixture({ venvDelaySec: 5 });
+    try {
+      await expect(
+        runPythonOperation(timedOut.request, new AbortController().signal, {
+          timeouts: { provisioningMs: 200, executionMs: 1000 },
+        }),
+      ).rejects.toThrow('Python environment provisioning timed out.');
+      expect(await readdir(timedOut.stateRoot)).toEqual([]);
+    } finally {
+      await rm(timedOut.root, { recursive: true, force: true });
+    }
+
+    const cancelled = await createFakeRuntimeFixture({ venvDelaySec: 5 });
+    try {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error('Parent cancelled.')), 150);
+      await expect(
+        runPythonOperation(cancelled.request, controller.signal, {
+          timeouts: { provisioningMs: 5000, executionMs: 5000 },
+        }),
+      ).rejects.toThrow('Parent cancelled.');
+      expect(await readdir(cancelled.stateRoot)).toEqual([]);
+    } finally {
+      await rm(cancelled.root, { recursive: true, force: true });
+    }
+  },
+);

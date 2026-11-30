@@ -66,11 +66,73 @@ type EnvironmentRecord = {
   requirements: string[];
   skillLocks: Record<string, string>;
 };
+
+const MIN_OPERATION_TIMEOUT_MS = 100;
+const DEFAULT_EXECUTION_TIMEOUT_MS = 60_000;
+const DEFAULT_PROVISIONING_TIMEOUT_MS = 300_000;
+const MAX_STANDARD_TIMEOUT_MS = 600_000;
+const MAX_EXTENDED_TIMEOUT_MS = 900_000;
+
+export function resolveOperationTimeouts(request: PythonRunnerRequest): {
+  provisioningMs: number;
+  executionMs: number;
+} {
+  const { operation, input } = request;
+  const maxTimeoutMs =
+    'scriptPath' in input || input.skill ? MAX_EXTENDED_TIMEOUT_MS : MAX_STANDARD_TIMEOUT_MS;
+  const clamp = (value: number, max = maxTimeoutMs) =>
+    Math.max(MIN_OPERATION_TIMEOUT_MS, Math.min(value, max));
+
+  const executionDefault = input.skill
+    ? DEFAULT_PROVISIONING_TIMEOUT_MS
+    : DEFAULT_EXECUTION_TIMEOUT_MS;
+  const executionMs = clamp(input.timeoutMs ?? executionDefault);
+
+  // For Execute, input.timeoutMs bounds user script execution only; workspace
+  // provisioning/seeding/skill install gets its own generous budget (at least 5 min)
+  // so cold NTFS seeding never starves or loops under a 60s script timeout.
+  const provisioningMs =
+    operation === PythonRuntimeOperation.Execute
+      ? clamp(Math.max(DEFAULT_PROVISIONING_TIMEOUT_MS, executionMs), MAX_EXTENDED_TIMEOUT_MS)
+      : clamp(input.timeoutMs ?? DEFAULT_PROVISIONING_TIMEOUT_MS);
+
+  return { provisioningMs, executionMs };
+}
+
+async function withPhaseTimeout<T>(
+  parentSignal: AbortSignal,
+  timeoutMs: number,
+  timeoutMessage: string,
+  fn: (phaseSignal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  parentSignal.throwIfAborted();
+  const phaseController = new AbortController();
+  const onParentAbort = () => {
+    phaseController.abort(parentSignal.reason ?? new Error('Python operation cancelled.'));
+  };
+  parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  const timer = setTimeout(() => {
+    phaseController.abort(new Error(timeoutMessage));
+  }, timeoutMs);
+  try {
+    return await fn(phaseController.signal);
+  } finally {
+    clearTimeout(timer);
+    parentSignal.removeEventListener('abort', onParentAbort);
+  }
+}
+
 export async function runPythonOperation(
   request: PythonRunnerRequest,
   signal: AbortSignal,
+  options?: { timeouts?: { provisioningMs?: number; executionMs?: number } },
 ): Promise<PythonExecutionResult> {
   const input = request.input;
+  const resolvedTimeouts = resolveOperationTimeouts(request);
+  const provisioningTimeoutMs =
+    options?.timeouts?.provisioningMs ?? resolvedTimeouts.provisioningMs;
+  const executionTimeoutMs = options?.timeouts?.executionMs ?? resolvedTimeouts.executionMs;
+
   await assertWindowsJobRunnerAvailable(request.jobRunnerPath);
   const runtime = await resolvePreinstalledRuntime(request);
   if (input.runtimeId !== undefined && input.runtimeId !== runtime.runtimeId)
@@ -83,66 +145,14 @@ export async function runPythonOperation(
   // the packaged dependency baseline and never load the old environment layout.
   const stateRoot = join(resolve(request.storageRoot), 'workspaces-v2', key);
   const currentFile = join(stateRoot, 'current.json');
-  let current: EnvironmentRecord | undefined;
-  try {
-    current = JSON.parse(await readFile(currentFile, 'utf8'));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  if (
-    current &&
-    (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(current.environmentId) ||
-      typeof current.runtimeId !== 'string')
-  )
-    throw new Error('Invalid Python environment record.');
-  if (current) {
-    if (!Array.isArray(current.requirements) || current.requirements.length > 4096)
-      throw new Error('Invalid Python environment requirements.');
-    for (const requirement of current.requirements) validatePackages([requirement]);
-  }
-  const baselineManifest = runtime.sharedPython
-    ? join(dirname(dirname(runtime.sharedPython)), 'runtime.json')
-    : undefined;
-  if (baselineManifest && (await stat(baselineManifest)).size > 1024 * 1024)
-    throw new Error('The Python dependency baseline manifest is too large.');
-  const baselineId = baselineManifest
-    ? createHash('sha256')
-        .update(await readFile(baselineManifest, { signal }))
-        .digest('hex')
-    : '';
-  const skill = input.skill
-    ? await resolveSkillRequirements(runtime.sharedPython ?? '', input.skill, signal)
-    : undefined;
-  const rebuild =
-    request.operation === PythonRuntimeOperation.Install && 'rebuild' in input && input.rebuild;
-  if (
-    current &&
-    (current.runtimeId !== runtime.runtimeId || current.baselineId !== baselineId) &&
-    !rebuild
-  )
-    throw new Error(
-      'Python runtime version changed. Explicitly rebuild this workspace environment before continuing.',
-    );
-  const packages =
-    request.operation === PythonRuntimeOperation.Install && 'packages' in input
-      ? validatePackages(input.packages)
-      : [];
-  if (request.operation === PythonRuntimeOperation.Install && packages.length === 0 && !rebuild)
-    throw new Error('At least one package or an explicit rebuild is required.');
-  if (
-    request.operation === PythonRuntimeOperation.Execute &&
-    !('scriptPath' in input && typeof input.scriptPath === 'string') &&
-    (!('code' in input) || typeof input.code !== 'string' || input.code.length > 1024 * 1024)
-  )
-    throw new Error('Python code must be at most 1 MiB.');
   const uvCacheDir = request.uvCacheDir ?? join(resolve(request.storageRoot), 'uv-cache');
   const env = buildWorkspaceExecutionEnv(uvCacheDir, 'env' in input ? input.env : undefined);
   const networkEnv = runtimeNetworkEnvironment(uvCacheDir);
-  const run = (cmd: string, args: string[]) =>
+  const runWithSignal = (phaseSignal: AbortSignal) => (cmd: string, args: string[]) =>
     runProcess(cmd, args, {
       cwd: workspace,
       env: cmd === runtime.uv ? networkEnv : env,
-      signal,
+      signal: phaseSignal,
       jobRunnerPath: request.jobRunnerPath,
     });
   const pythonIn = (record: EnvironmentRecord) =>
@@ -151,190 +161,279 @@ export async function runPythonOperation(
       record.environmentId,
       process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
     );
-  const skillRequirements = skill
-    ? [
-        ...skill.requirements,
-        ...(skill.lock && current?.skillLocks?.[skill.skillId] !== skill.lock.sha256
-          ? (skill.lockedRequirements ?? [])
-          : []),
-      ]
-    : [];
-  const needsSkillInstall =
-    skill &&
-    (!current || !(await requirementsSatisfied(pythonIn(current), skillRequirements, run)));
-  if (
-    needsSkillInstall &&
-    skill?.confirmationPackages?.length &&
-    !input.skill?.confirmDependencyInstall
-  )
-    throw new Error(
-      `Skill dependencies require confirmation for ${skill.skillId}: ${skill.confirmationPackages.join(', ')}. Ask the user to confirm this download, then retry with confirmDependencyInstall=true.`,
-    );
-  let installOutput = { stdout: '', stderr: '', exitCode: 0, truncated: false };
-  if (!current || request.operation === PythonRuntimeOperation.Install || needsSkillInstall) {
-    const candidate: EnvironmentRecord = {
-      runtimeId: runtime.runtimeId,
-      baselineId,
-      environmentId: `${runtime.runtimeId}-${randomUUID()}`,
-      requirements: [],
-      // An install can change dependencies of previously used Skills. Their
-      // locks must be revalidated before reuse, even when packages were copied.
-      skillLocks: {},
-    };
-    const candidateRoot = join(stateRoot, candidate.environmentId);
-    await mkdir(stateRoot, { recursive: true });
-    let committed = false;
-    try {
-      const created = await run(runtime.uv, [
-        'venv',
-        '--no-config',
-        '--no-python-downloads',
-        '--python',
-        runtime.python,
-        candidateRoot,
-      ]);
-      if (created.exitCode !== 0)
-        throw new Error(`Unable to create Python environment: ${created.stderr}`);
-      const sourcePython = current && !rebuild ? pythonIn(current) : runtime.sharedPython;
-      if (sourcePython) {
-        await seedPythonBaseline({ sourcePython, targetPython: pythonIn(candidate), run, signal });
+
+  const provisioned = await withPhaseTimeout(
+    signal,
+    provisioningTimeoutMs,
+    'Python environment provisioning timed out.',
+    async provisioningSignal => {
+      const run = runWithSignal(provisioningSignal);
+      let current: EnvironmentRecord | undefined;
+      try {
+        current = JSON.parse(await readFile(currentFile, 'utf8'));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       }
-      const overridden = new Set(packages.map(packageName));
-      const requested = rebuild
+      if (
+        current &&
+        (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,255}$/.test(current.environmentId) ||
+          typeof current.runtimeId !== 'string')
+      )
+        throw new Error('Invalid Python environment record.');
+      if (current) {
+        if (!Array.isArray(current.requirements) || current.requirements.length > 4096)
+          throw new Error('Invalid Python environment requirements.');
+        for (const requirement of current.requirements) validatePackages([requirement]);
+      }
+      const baselineManifest = runtime.sharedPython
+        ? join(dirname(dirname(runtime.sharedPython)), 'runtime.json')
+        : undefined;
+      if (baselineManifest && (await stat(baselineManifest)).size > 1024 * 1024)
+        throw new Error('The Python dependency baseline manifest is too large.');
+      const baselineId = baselineManifest
+        ? createHash('sha256')
+            .update(await readFile(baselineManifest, { signal: provisioningSignal }))
+            .digest('hex')
+        : '';
+      const skill = input.skill
+        ? await resolveSkillRequirements(
+            runtime.sharedPython ?? '',
+            input.skill,
+            provisioningSignal,
+          )
+        : undefined;
+      const rebuild =
+        request.operation === PythonRuntimeOperation.Install && 'rebuild' in input && input.rebuild;
+      if (
+        current &&
+        (current.runtimeId !== runtime.runtimeId || current.baselineId !== baselineId) &&
+        !rebuild
+      )
+        throw new Error(
+          'Python runtime version changed. Explicitly rebuild this workspace environment before continuing.',
+        );
+      const packages =
+        request.operation === PythonRuntimeOperation.Install && 'packages' in input
+          ? validatePackages(input.packages)
+          : [];
+      if (request.operation === PythonRuntimeOperation.Install && packages.length === 0 && !rebuild)
+        throw new Error('At least one package or an explicit rebuild is required.');
+      if (
+        request.operation === PythonRuntimeOperation.Execute &&
+        !('scriptPath' in input && typeof input.scriptPath === 'string') &&
+        (!('code' in input) || typeof input.code !== 'string' || input.code.length > 1024 * 1024)
+      )
+        throw new Error('Python code must be at most 1 MiB.');
+
+      const skillRequirements = skill
         ? [
-            ...(current?.requirements ?? []).filter(
-              requirement => !overridden.has(packageName(requirement)),
-            ),
-            ...packages,
-          ]
-        : packages;
-      // The baseline already contains most frozen packages. Rebuilding must not
-      // resolve or redownload those distributions just to restore a few extras.
-      const desired = rebuild
-        ? await missingRequirements(pythonIn(candidate), requested, run)
-        : requested;
-      if (desired.length) {
-        const requestedFile = join(candidateRoot, 'workspace-requirements.txt');
-        await writeFile(requestedFile, `${desired.join('\n')}\n`);
-        installOutput = await run(runtime.uv, [
-          'pip',
-          'install',
-          '--no-config',
-          '--no-python-downloads',
-          '--python',
-          pythonIn(candidate),
-          '--only-binary',
-          ':all:',
-          '--link-mode',
-          'copy',
-          '--requirement',
-          requestedFile,
-        ]);
-        if (installOutput.exitCode !== 0)
-          return {
-            ...installOutput,
-            runtimeId: runtime.runtimeId,
-            environmentId: current?.environmentId ?? '',
-          };
-      }
-      if (rebuild && !(await requirementsSatisfied(pythonIn(candidate), requested, run)))
-        throw new Error('The rebuilt Python environment does not match its locked requirements.');
-      if (skill) {
-        if (skill.lock) {
-          // Install a verified immutable snapshot, never a mutable requirements
-          // path supplied by a model or changed after manifest verification.
-          const lockPath = join(candidateRoot, 'skill-requirements.txt');
-          await writeFile(lockPath, skill.lock.content);
-          installOutput = await run(runtime.uv, [
-            'pip',
-            'install',
-            '--no-config',
-            '--no-python-downloads',
-            '--python',
-            pythonIn(candidate),
-            '--only-binary',
-            ':all:',
-            '--link-mode',
-            'copy',
-            '--require-hashes',
-            '--no-deps',
-            '--requirement',
-            lockPath,
-          ]);
-          if (installOutput.exitCode !== 0)
-            return {
-              ...installOutput,
-              runtimeId: runtime.runtimeId,
-              environmentId: current?.environmentId ?? '',
-            };
-          candidate.skillLocks[skill.skillId] = skill.lock.sha256;
-        } else if (!(await requirementsSatisfied(pythonIn(candidate), skill.requirements, run))) {
-          installOutput = await run(runtime.uv, [
-            'pip',
-            'install',
-            '--no-config',
-            '--no-python-downloads',
-            '--python',
-            pythonIn(candidate),
-            '--only-binary',
-            ':all:',
-            '--link-mode',
-            'copy',
             ...skill.requirements,
-          ]);
-          if (installOutput.exitCode !== 0)
-            return {
-              ...installOutput,
-              runtimeId: runtime.runtimeId,
-              environmentId: current?.environmentId ?? '',
-            };
-        }
-        if (!(await requirementsSatisfied(pythonIn(candidate), skill.requirements, run)))
-          throw new Error('Skill dependencies do not satisfy the declared requirements.');
-      }
-      const checked = await run(runtime.uv, [
-        'pip',
-        'check',
-        '--no-config',
-        '--python',
-        pythonIn(candidate),
-      ]);
-      if (checked.exitCode !== 0)
-        return {
-          ...checked,
+            ...(skill.lock && current?.skillLocks?.[skill.skillId] !== skill.lock.sha256
+              ? (skill.lockedRequirements ?? [])
+              : []),
+          ]
+        : [];
+      const needsSkillInstall =
+        skill &&
+        (!current || !(await requirementsSatisfied(pythonIn(current), skillRequirements, run)));
+      if (
+        needsSkillInstall &&
+        skill?.confirmationPackages?.length &&
+        !input.skill?.confirmDependencyInstall
+      )
+        throw new Error(
+          `Skill dependencies require confirmation for ${skill.skillId}: ${skill.confirmationPackages.join(', ')}. Ask the user to confirm this download, then retry with confirmDependencyInstall=true.`,
+        );
+      let installOutput = { stdout: '', stderr: '', exitCode: 0, truncated: false };
+      if (!current || request.operation === PythonRuntimeOperation.Install || needsSkillInstall) {
+        const candidate: EnvironmentRecord = {
           runtimeId: runtime.runtimeId,
-          environmentId: current?.environmentId ?? '',
+          baselineId,
+          environmentId: `${runtime.runtimeId}-${randomUUID()}`,
+          requirements: [],
+          // An install can change dependencies of previously used Skills. Their
+          // locks must be revalidated before reuse, even when packages were copied.
+          skillLocks: {},
         };
-      const frozen = await run(runtime.uv, [
-        'pip',
-        'freeze',
-        '--no-config',
-        '--python',
-        pythonIn(candidate),
-      ]);
-      if (frozen.exitCode !== 0)
-        throw new Error(`Unable to record Python environment: ${frozen.stderr}`);
-      // Freeze is host-generated and may exceed the model's 40-package limit.
-      candidate.requirements = frozen.stdout.split(/\r?\n/).filter(Boolean);
-      for (const requirement of candidate.requirements) validatePackages([requirement]);
-      signal.throwIfAborted();
-      const next = `${currentFile}.${randomUUID()}.tmp`;
-      await writeFile(next, JSON.stringify(candidate));
-      await rename(next, currentFile);
-      current = candidate;
-      committed = true;
-    } finally {
-      if (!committed) await rm(candidateRoot, { recursive: true, force: true });
-    }
-  }
-  if (!current || !(await exists(pythonIn(current))))
-    throw new Error('Python environment is missing. Rebuild it explicitly.');
-  const result = {
-    ...installOutput,
-    runtimeId: runtime.runtimeId,
-    environmentId: current.environmentId,
-    pythonPath: pythonIn(current),
-  };
+        const candidateRoot = join(stateRoot, candidate.environmentId);
+        await mkdir(stateRoot, { recursive: true });
+        let committed = false;
+        try {
+          const created = await run(runtime.uv, [
+            'venv',
+            '--no-config',
+            '--no-python-downloads',
+            '--python',
+            runtime.python,
+            candidateRoot,
+          ]);
+          if (created.exitCode !== 0)
+            throw new Error(`Unable to create Python environment: ${created.stderr}`);
+          const sourcePython = current && !rebuild ? pythonIn(current) : runtime.sharedPython;
+          if (sourcePython) {
+            await seedPythonBaseline({
+              sourcePython,
+              targetPython: pythonIn(candidate),
+              run,
+              signal: provisioningSignal,
+            });
+          }
+          const overridden = new Set(packages.map(packageName));
+          const requested = rebuild
+            ? [
+                ...(current?.requirements ?? []).filter(
+                  requirement => !overridden.has(packageName(requirement)),
+                ),
+                ...packages,
+              ]
+            : packages;
+          // The baseline already contains most frozen packages. Rebuilding must not
+          // resolve or redownload those distributions just to restore a few extras.
+          const desired = rebuild
+            ? await missingRequirements(pythonIn(candidate), requested, run)
+            : requested;
+          if (desired.length) {
+            const requestedFile = join(candidateRoot, 'workspace-requirements.txt');
+            await writeFile(requestedFile, `${desired.join('\n')}\n`);
+            installOutput = await run(runtime.uv, [
+              'pip',
+              'install',
+              '--no-config',
+              '--no-python-downloads',
+              '--python',
+              pythonIn(candidate),
+              '--only-binary',
+              ':all:',
+              '--link-mode',
+              'copy',
+              '--requirement',
+              requestedFile,
+            ]);
+            if (installOutput.exitCode !== 0)
+              return {
+                earlyReturn: {
+                  ...installOutput,
+                  runtimeId: runtime.runtimeId,
+                  environmentId: current?.environmentId ?? '',
+                },
+              };
+          }
+          if (rebuild && !(await requirementsSatisfied(pythonIn(candidate), requested, run)))
+            throw new Error(
+              'The rebuilt Python environment does not match its locked requirements.',
+            );
+          if (skill) {
+            if (skill.lock) {
+              // Install a verified immutable snapshot, never a mutable requirements
+              // path supplied by a model or changed after manifest verification.
+              const lockPath = join(candidateRoot, 'skill-requirements.txt');
+              await writeFile(lockPath, skill.lock.content);
+              installOutput = await run(runtime.uv, [
+                'pip',
+                'install',
+                '--no-config',
+                '--no-python-downloads',
+                '--python',
+                pythonIn(candidate),
+                '--only-binary',
+                ':all:',
+                '--link-mode',
+                'copy',
+                '--require-hashes',
+                '--no-deps',
+                '--requirement',
+                lockPath,
+              ]);
+              if (installOutput.exitCode !== 0)
+                return {
+                  earlyReturn: {
+                    ...installOutput,
+                    runtimeId: runtime.runtimeId,
+                    environmentId: current?.environmentId ?? '',
+                  },
+                };
+              candidate.skillLocks[skill.skillId] = skill.lock.sha256;
+            } else if (
+              !(await requirementsSatisfied(pythonIn(candidate), skill.requirements, run))
+            ) {
+              installOutput = await run(runtime.uv, [
+                'pip',
+                'install',
+                '--no-config',
+                '--no-python-downloads',
+                '--python',
+                pythonIn(candidate),
+                '--only-binary',
+                ':all:',
+                '--link-mode',
+                'copy',
+                ...skill.requirements,
+              ]);
+              if (installOutput.exitCode !== 0)
+                return {
+                  earlyReturn: {
+                    ...installOutput,
+                    runtimeId: runtime.runtimeId,
+                    environmentId: current?.environmentId ?? '',
+                  },
+                };
+            }
+            if (!(await requirementsSatisfied(pythonIn(candidate), skill.requirements, run)))
+              throw new Error('Skill dependencies do not satisfy the declared requirements.');
+          }
+          const checked = await run(runtime.uv, [
+            'pip',
+            'check',
+            '--no-config',
+            '--python',
+            pythonIn(candidate),
+          ]);
+          if (checked.exitCode !== 0)
+            return {
+              earlyReturn: {
+                ...checked,
+                runtimeId: runtime.runtimeId,
+                environmentId: current?.environmentId ?? '',
+              },
+            };
+          const frozen = await run(runtime.uv, [
+            'pip',
+            'freeze',
+            '--no-config',
+            '--python',
+            pythonIn(candidate),
+          ]);
+          if (frozen.exitCode !== 0)
+            throw new Error(`Unable to record Python environment: ${frozen.stderr}`);
+          // Freeze is host-generated and may exceed the model's 40-package limit.
+          candidate.requirements = frozen.stdout.split(/\r?\n/).filter(Boolean);
+          for (const requirement of candidate.requirements) validatePackages([requirement]);
+          provisioningSignal.throwIfAborted();
+          const next = `${currentFile}.${randomUUID()}.tmp`;
+          await writeFile(next, JSON.stringify(candidate));
+          await rename(next, currentFile);
+          current = candidate;
+          committed = true;
+        } finally {
+          if (!committed) await rm(candidateRoot, { recursive: true, force: true });
+        }
+      }
+      if (!current || !(await exists(pythonIn(current))))
+        throw new Error('Python environment is missing. Rebuild it explicitly.');
+      return {
+        current,
+        result: {
+          ...installOutput,
+          runtimeId: runtime.runtimeId,
+          environmentId: current.environmentId,
+          pythonPath: pythonIn(current),
+        },
+      };
+    },
+  );
+
+  if ('earlyReturn' in provisioned && provisioned.earlyReturn) return provisioned.earlyReturn;
+  const { current, result } = provisioned;
   if (request.operation !== PythonRuntimeOperation.Execute) return result;
   env.VIRTUAL_ENV = join(stateRoot, current.environmentId);
   env.PATH = [dirname(pythonIn(current)), env.PATH]
@@ -350,6 +449,11 @@ export async function runPythonOperation(
   const args = execution.scriptPath
     ? ['-u', execution.scriptPath, ...(execution.args ?? [])]
     : ['-u', '-c', execution.code ?? ''];
-  const executed = await run(pythonIn(current), args);
+  const executed = await withPhaseTimeout(
+    signal,
+    executionTimeoutMs,
+    'Python operation timed out.',
+    executionSignal => runWithSignal(executionSignal)(pythonIn(current), args),
+  );
   return { ...result, ...executed };
 }

@@ -78,6 +78,8 @@ beforeEach(() => {
       workspace === '/alias-a' ? '/workspace-a' : workspace,
     );
   vi.spyOn(console, 'debug').mockImplementation(() => {});
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(async () => {
@@ -299,3 +301,39 @@ test.each(['cancel', 'shutdown'] as const)(
     expect(mocked.fork).not.toHaveBeenCalled();
   },
 );
+
+test('logs failures with console.warn and provisioning or slow operations with console.info', async () => {
+  const service = createService();
+
+  const failed = observe(service.execute({ workspace: '/workspace-fail', code: 'boom' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+  runners[0].fail('Python operation timed out.');
+  expect(await failed).toMatchObject({ ok: false });
+  expect(console.warn).toHaveBeenCalledWith(
+    expect.stringMatching(
+      /\[PythonRuntime\] execute failed after \d+ms \(waited \d+ms\): Python operation timed out\./,
+    ),
+  );
+
+  const prepared = observe(service.prepare({ workspace: '/workspace-prepare' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(2));
+  runners[1].complete();
+  expect(await prepared).toMatchObject({ ok: true });
+  expect(console.info).toHaveBeenCalledWith(
+    expect.stringMatching(/\[PythonRuntime\] prepare waited \d+ms and ran for \d+ms/),
+  );
+
+  vi.mocked(console.info).mockClear();
+  vi.mocked(console.debug).mockClear();
+  vi.useFakeTimers();
+  const slow = observe(service.execute({ workspace: '/workspace-slow', code: 'slow' }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(runners).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(5_500);
+  runners[2].complete();
+  expect(await slow).toMatchObject({ ok: true });
+  expect(console.info).toHaveBeenCalledWith(
+    expect.stringMatching(/\[PythonRuntime\] execute waited \d+ms and ran for 5500ms/),
+  );
+  expect(console.debug).not.toHaveBeenCalled();
+});

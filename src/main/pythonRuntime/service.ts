@@ -14,6 +14,7 @@ import { runtimeNetworkEnvironment } from './process';
 
 const MAX_RUNNING_OPERATIONS = 2;
 const MAX_WAITING_OPERATIONS = 64;
+const SLOW_OPERATION_LOG_MS = 5_000;
 type QueuedOperation = {
   workspace: string;
   request: PythonRunnerRequest;
@@ -110,13 +111,33 @@ export class PythonRuntimeService {
       item.signal?.removeEventListener('abort', item.abort);
       this.runningWorkspaces.add(item.workspace);
       const startedAt = Date.now();
+      const waitedMs = startedAt - item.queuedAt;
       void this.launch(item.request, item.signal)
-        .then(item.resolve, item.reject)
+        .then(
+          result => {
+            const durationMs = Date.now() - startedAt;
+            const summary = `[PythonRuntime] ${item.request.operation} waited ${waitedMs}ms and ran for ${durationMs}ms`;
+            if (
+              durationMs >= SLOW_OPERATION_LOG_MS ||
+              item.request.operation !== PythonRuntimeOperation.Execute
+            ) {
+              console.info(summary);
+            } else {
+              console.debug(summary);
+            }
+            item.resolve(result);
+          },
+          error => {
+            const durationMs = Date.now() - startedAt;
+            const message = error instanceof Error ? error.message : String(error);
+            console.warn(
+              `[PythonRuntime] ${item.request.operation} failed after ${durationMs}ms (waited ${waitedMs}ms): ${message}`,
+            );
+            item.reject(error);
+          },
+        )
         .finally(() => {
           this.runningWorkspaces.delete(item.workspace);
-          console.debug(
-            `[PythonRuntime] ${item.request.operation} waited ${startedAt - item.queuedAt}ms and ran for ${Date.now() - startedAt}ms`,
-          );
           this.drain();
         });
     }
