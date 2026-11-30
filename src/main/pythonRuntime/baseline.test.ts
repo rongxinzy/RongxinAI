@@ -72,10 +72,17 @@ test('seeds packages once into independent files without changing the bundled ba
 
   await seedPythonBaseline({ ...f, signal: new AbortController().signal });
 
-  const expectedCount = process.platform === 'win32' ? 3 : 5;
-  expect(copyFile).toHaveBeenCalledTimes(expectedCount);
-  for (const call of vi.mocked(copyFile).mock.calls) {
+  const aliasTarget = join(f.target.scripts, 'python3.exe');
+  const calls = vi.mocked(copyFile).mock.calls;
+  const baselineCalls = calls.filter(call => call[1] !== aliasTarget);
+  expect(calls).toHaveLength(process.platform === 'win32' ? 4 : 5);
+  expect(baselineCalls).toHaveLength(process.platform === 'win32' ? 3 : 5);
+  for (const call of baselineCalls) {
     expect(call[2]).toBe(constants.COPYFILE_FICLONE);
+  }
+  if (process.platform === 'win32') {
+    const aliasCall = calls.find(call => call[1] === aliasTarget);
+    expect(aliasCall?.[2]).toBe(constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
   }
   const targetFile = join(f.target.purelib, 'pandas.py');
   const [original, copied] = await Promise.all([stat(packageFile), stat(targetFile)]);
@@ -185,7 +192,7 @@ test('copies baseline files with bounded concurrency and honors cancellation', a
   await seedPythonBaseline({ ...f, signal: new AbortController().signal, concurrency: 4 });
   expect(maxInFlight).toBeGreaterThan(1);
   expect(maxInFlight).toBeLessThanOrEqual(4);
-  expect(copyFile).toHaveBeenCalledTimes(16);
+  expect(copyFile).toHaveBeenCalledTimes(process.platform === 'win32' ? 17 : 16);
 
   vi.mocked(copyFile).mockClear();
   const copying = new AbortController();
