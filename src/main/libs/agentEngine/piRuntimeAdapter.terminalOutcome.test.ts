@@ -1,7 +1,13 @@
-import { adapter, mockSession, setupPiRuntimeAdapterSuite } from './piRuntimeAdapter.testHarness';
+import {
+  createTestPiRuntime,
+  adapter,
+  mockSession,
+  setupPiRuntimeAdapterSuite,
+} from './piRuntimeAdapter.testHarness';
 import { expect, test, vi } from 'vitest';
 import { CoworkErrorKind } from '../../../common/coworkError';
-import { PiAssistantStopReason } from './piToolConstants';
+import { PiAssistantStopReason, PiContentBlockType } from './piToolConstants';
+import { t } from '../../i18n';
 import Database from 'better-sqlite3';
 import { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import { initializeWorkbenchTaskSchema } from '../../workbenchTask/schema';
@@ -9,9 +15,17 @@ import { WorkbenchExecutionStatus } from '../../../shared/workbenchTask';
 
 setupPiRuntimeAdapterSuite();
 
-test.each([PiAssistantStopReason.Aborted, PiAssistantStopReason.ToolUse])(
-  'settling with %s reports interruption without harness continuation or completion',
-  async stopReason => {
+test.each([
+  ...[
+    PiAssistantStopReason.Aborted,
+    PiAssistantStopReason.ToolUse,
+    PiAssistantStopReason.Length,
+  ].map(stopReason => ({ stopReason, thinkingOnly: false })),
+  { stopReason: PiAssistantStopReason.Stop, thinkingOnly: true },
+  { stopReason: PiAssistantStopReason.Aborted, thinkingOnly: true },
+])(
+  'settling with $stopReason thinkingOnly=$thinkingOnly reports interruption without harness continuation',
+  async ({ stopReason, thinkingOnly }) => {
     const complete = vi.fn();
     const error = vi.fn();
     adapter.on('complete', complete);
@@ -19,13 +33,16 @@ test.each([PiAssistantStopReason.Aborted, PiAssistantStopReason.ToolUse])(
     await adapter.startSession('terminal-failure', 'Finish the task', { sessionMode: 'work' });
     const listener = mockSession.subscribe.mock.calls.at(-1)![0];
     // An earlier normal answer cannot make a later interrupted turn successful.
-    for (const reason of [PiAssistantStopReason.Stop, stopReason]) {
+    for (const [index, reason] of [PiAssistantStopReason.Stop, stopReason].entries()) {
       listener({ type: 'turn_start' });
       listener({
         type: 'message_end',
         message: {
           role: 'assistant',
-          content: [{ type: 'text', text: 'Partial result' }],
+          content:
+            index === 1 && thinkingOnly
+              ? [{ type: PiContentBlockType.Thinking, thinking: 'Still thinking.' }]
+              : [{ type: PiContentBlockType.Text, text: 'Partial result' }],
           stopReason: reason,
         },
       });
@@ -35,12 +52,21 @@ test.each([PiAssistantStopReason.Aborted, PiAssistantStopReason.ToolUse])(
     listener({ type: 'agent_settled' });
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
     expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
+    expect(error.mock.calls[0][1].message).toBe(
+      t(
+        stopReason === PiAssistantStopReason.Length
+          ? 'coworkOutputTruncated'
+          : stopReason === PiAssistantStopReason.Stop
+            ? 'taskThinkingOnly'
+            : 'modelPoolStreamInterrupted',
+      ),
+    );
     expect(complete).not.toHaveBeenCalled();
     expect(mockSession.prompt).toHaveBeenCalledOnce();
   },
 );
 
-test('settling with length completes without StreamInterrupted when output is truncated at maxTokens', async () => {
+test('settling with length reports interruption when output is truncated at maxTokens', async () => {
   const complete = vi.fn();
   const error = vi.fn();
   adapter.on('complete', complete);
@@ -58,8 +84,9 @@ test('settling with length completes without StreamInterrupted when output is tr
   });
   listener({ type: 'agent_end' });
   listener({ type: 'agent_settled' });
-  await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce());
-  expect(error).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+  expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
+  expect(complete).not.toHaveBeenCalled();
 });
 
 test('a native continuation can recover length before settlement', async () => {
@@ -89,7 +116,7 @@ test('a settled response completes directly without a workbench verification gat
   const db = new Database(':memory:');
   initializeWorkbenchTaskSchema(db);
   const service = new WorkbenchTaskService(db);
-  adapter.setWorkbenchTaskService(service);
+  const adapter = createTestPiRuntime({ workbenchTaskService: service });
   const complete = vi.fn();
   const error = vi.fn();
   adapter.on('complete', complete);
@@ -110,6 +137,59 @@ test('a settled response completes directly without a workbench verification gat
     );
   } finally {
     adapter.stopAllSessions();
+    db.close();
+  }
+});
+
+test('Pi settles a failure on its own run when another run was reserved later', async () => {
+  const db = new Database(':memory:');
+  initializeWorkbenchTaskSchema(db);
+  const service = new WorkbenchTaskService(db);
+  const runtime = createTestPiRuntime({ workbenchTaskService: service });
+  runtime.on('error', vi.fn());
+  const sessionId = 'scoped-failure';
+  try {
+    await runtime.startSession(sessionId, 'First run', { sessionMode: 'work' });
+    const running = service.getCurrent(sessionId)!.runs[0];
+    const reserved = service.reserveRun({ sessionId, goal: 'Reserved' });
+    const listener = mockSession.subscribe.mock.calls.at(-1)![0];
+    listener({ type: 'turn_start' });
+    listener({
+      type: 'message_end',
+      message: {
+        role: 'assistant',
+        content: [],
+        stopReason: PiAssistantStopReason.Aborted,
+      },
+    });
+    listener({ type: 'agent_settled' });
+    expect(service.repository.getRun(running.id)?.status).toBe(WorkbenchExecutionStatus.Failed);
+    expect(service.repository.getRun(reserved.runId)?.status).toBe(WorkbenchExecutionStatus.Queued);
+  } finally {
+    runtime.stopAllSessions();
+    db.close();
+  }
+});
+
+test('a rejected native continuation ends its Workbench run', async () => {
+  const db = new Database(':memory:');
+  initializeWorkbenchTaskSchema(db);
+  const service = new WorkbenchTaskService(db);
+  const runtime = createTestPiRuntime({ workbenchTaskService: service });
+  runtime.on('error', vi.fn());
+  const sessionId = 'rejected-continuation';
+  try {
+    await runtime.startSession(sessionId, 'First run', { sessionMode: 'work' });
+    mockSession.subscribe.mock.calls.at(-1)![0]({ type: 'agent_settled' });
+    mockSession.prompt.mockRejectedValueOnce(new Error('Rejected before native settlement'));
+    await expect(runtime.continueSession(sessionId, 'Second run')).rejects.toThrow(
+      'Rejected before native settlement',
+    );
+    const run = service.getCurrent(sessionId)!.runs[0];
+    expect(run.status).toBe(WorkbenchExecutionStatus.Failed);
+    expect(run.failure).toEqual({ message: 'Rejected before native settlement' });
+  } finally {
+    runtime.stopAllSessions();
     db.close();
   }
 });

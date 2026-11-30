@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import React from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const reduxState = vi.hoisted(() => ({
@@ -31,7 +32,7 @@ vi.mock('react-redux', () => ({
     }),
 }));
 
-import { TiptapPromptEditor } from './TiptapPromptEditor';
+import { TiptapPromptEditor, type TiptapPromptEditorHandle } from './TiptapPromptEditor';
 
 beforeEach(() => {
   reduxState.dispatch.mockClear();
@@ -39,6 +40,19 @@ beforeEach(() => {
 });
 
 describe('TiptapPromptEditor', () => {
+  test('disables editing during compaction and restores the same draft and editor afterwards', () => {
+    const onChange = vi.fn();
+    const view = render(<TiptapPromptEditor value="Unsent draft" onChange={onChange} />);
+    const editor = screen.getByRole('textbox');
+    view.rerender(<TiptapPromptEditor value="Unsent draft" onChange={onChange} disabled />);
+    expect(editor.getAttribute('contenteditable')).toBe('false');
+    expect(editor.textContent).toBe('Unsent draft');
+    view.rerender(<TiptapPromptEditor value="Unsent draft" onChange={onChange} />);
+    expect(screen.getByRole('textbox')).toBe(editor);
+    expect(editor.getAttribute('contenteditable')).toBe('true');
+    expect(editor.textContent).toBe('Unsent draft');
+    expect(onChange).not.toHaveBeenCalled();
+  });
   test('renders textbox with aria-multiline and syncs external value changes', () => {
     const onChange = vi.fn();
     const { rerender } = render(
@@ -142,5 +156,39 @@ describe('TiptapPromptEditor', () => {
     const restored = document.querySelector('[data-mention-kind="file"]');
     expect(restored?.getAttribute('data-id')).toBe('/tmp/report.png');
     expect(restored?.getAttribute('data-label')).toBe('report.png');
+  });
+
+  test('clears editor content under React.StrictMode after initial abandoned instance is destroyed', async () => {
+    const ref = React.createRef<TiptapPromptEditorHandle>();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <React.StrictMode>
+        <TiptapPromptEditor
+          ref={ref}
+          value="hello strict mode"
+          externalVersion={0}
+          onChange={onChange}
+        />
+      </React.StrictMode>,
+    );
+
+    const textbox = screen.getByRole('textbox');
+    expect(textbox.textContent).toContain('hello strict mode');
+
+    // Wait >1ms for the discarded StrictMode EditorInstanceManager's scheduleDestroy timer to fire
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 30));
+    });
+
+    act(() => {
+      ref.current?.clear();
+    });
+    rerender(
+      <React.StrictMode>
+        <TiptapPromptEditor ref={ref} value="" externalVersion={1} onChange={onChange} />
+      </React.StrictMode>,
+    );
+
+    expect(textbox.textContent).toBe('');
   });
 });

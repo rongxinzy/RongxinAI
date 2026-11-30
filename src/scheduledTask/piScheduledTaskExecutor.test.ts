@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { expect, test, vi } from 'vitest';
 
+import type { PiContinueOptions } from '../main/libs/agentEngine/piRuntimeTypes';
 import { CoworkSessionSource } from '../shared/cowork/constants';
 import { WorkbenchApprovalMode } from '../shared/workbenchTask';
 
@@ -71,7 +72,7 @@ function createCoworkStore() {
         systemPrompt: 'Default prompt',
         executionMode: 'local',
       }),
-      getWorkspace: () => ({ id: task.workspaceId, path: session.cwd }),
+      workspaces: { getWorkspace: () => ({ id: task.workspaceId, path: session.cwd }) },
       createSession: vi.fn(() => session),
       getSession: (id: string) =>
         id === session.id
@@ -81,7 +82,7 @@ function createCoworkStore() {
                 {
                   id: 'answer',
                   type: 'assistant',
-                  content: 'done',
+                  content: 'previous answer',
                   timestamp: 1,
                   metadata: { isFinalAnswer: true },
                 },
@@ -92,14 +93,15 @@ function createCoworkStore() {
   };
 }
 
-test('runs a canonical task in its workspace and waits for complete', async () => {
-  const startSession = vi.fn(async (id: string) => {
-    queueMicrotask(() => runtime.emit('complete', id));
-  });
+test('runs a canonical task in its workspace and returns its settled output', async () => {
+  const continueSession = vi.fn(
+    async (_id: string, _prompt: string, options: PiContinueOptions) => {
+      options.onSettled?.({ ok: true, output: 'done' });
+    },
+  );
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => false,
-    startSession,
-    continueSession: async () => undefined,
+    isSessionRunning: () => false,
+    continueSession,
     stopSession: () => undefined,
   });
   const { session, store } = createCoworkStore();
@@ -121,7 +123,7 @@ test('runs a canonical task in its workspace and waits for complete', async () =
     [],
     CoworkSessionSource.Scheduled,
   );
-  expect(startSession).toHaveBeenCalledWith(
+  expect(continueSession).toHaveBeenCalledWith(
     session.id,
     'run',
     expect.objectContaining({
@@ -129,19 +131,22 @@ test('runs a canonical task in its workspace and waits for complete', async () =
       unattended: true,
       skillIds: session.activeSkillIds,
       modelOverride: session.modelOverride,
+      systemPrompt: session.systemPrompt,
+      scheduledTaskRun: true,
     }),
   );
-  expect(startSession.mock.calls[0]?.[2]).not.toHaveProperty('confirmationMode');
+  expect(continueSession.mock.calls[0]?.[2]).not.toHaveProperty('confirmationMode');
 });
 
 test('reuses the workspace session referenced by a managed session key', async () => {
-  const startSession = vi.fn(async (id: string) => {
-    queueMicrotask(() => runtime.emit('complete', id));
-  });
+  const continueSession = vi.fn(
+    async (_id: string, _prompt: string, options: PiContinueOptions) => {
+      options.onSettled?.({ ok: true, output: null });
+    },
+  );
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => false,
-    startSession,
-    continueSession: async () => undefined,
+    isSessionRunning: () => false,
+    continueSession,
     stopSession: () => undefined,
   });
   const { session, store } = createCoworkStore();
@@ -153,9 +158,9 @@ test('reuses the workspace session referenced by a managed session key', async (
 
   await expect(
     new PiScheduledTaskExecutor(runtime as never, store as never).execute(mainSessionTask, run),
-  ).resolves.toEqual({ sessionId: session.id, output: 'done' });
+  ).resolves.toEqual({ sessionId: session.id, output: null });
   expect(store.createSession).not.toHaveBeenCalled();
-  expect(startSession).toHaveBeenCalledWith(
+  expect(continueSession).toHaveBeenCalledWith(
     session.id,
     'run',
     expect.objectContaining({ workspaceRoot: session.cwd }),
@@ -163,16 +168,10 @@ test('reuses the workspace session referenced by a managed session key', async (
 });
 
 test('reuses one stable dedicated session for every run of a task-bound task', async () => {
-  const startSession = vi.fn(async (id: string) => {
-    runtimeActive = true;
-    queueMicrotask(() => runtime.emit('complete', id));
-  });
-  let runtimeActive = false;
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => runtimeActive,
-    startSession,
-    continueSession: vi.fn(async (id: string) => {
-      queueMicrotask(() => runtime.emit('complete', id));
+    isSessionRunning: () => false,
+    continueSession: vi.fn(async (_id: string, _prompt: string, options: PiContinueOptions) => {
+      options.onSettled?.({ ok: true, output: 'done' });
     }),
     stopSession: () => undefined,
   });
@@ -207,11 +206,16 @@ test('reuses one stable dedicated session for every run of a task-bound task', a
     [],
     CoworkSessionSource.Scheduled,
   );
-  expect(startSession).toHaveBeenCalledWith(`scheduled-task:${task.id}`, 'run', expect.anything());
+  expect(runtime.continueSession).toHaveBeenCalledWith(
+    `scheduled-task:${task.id}`,
+    'run',
+    expect.anything(),
+  );
 
   await new PiScheduledTaskExecutor(runtime as never, store as never).execute(taskBoundTask, run);
   expect(store.createSession).toHaveBeenCalledTimes(1);
-  expect(runtime.continueSession).toHaveBeenCalledWith(
+  expect(runtime.continueSession).toHaveBeenNthCalledWith(
+    2,
     `scheduled-task:${task.id}`,
     'run',
     expect.objectContaining({
@@ -222,22 +226,18 @@ test('reuses one stable dedicated session for every run of a task-bound task', a
 });
 
 test('serializes overlapping runs for a task-bound session', async () => {
-  let runtimeActive = false;
   let dedicatedExists = false;
-  let releaseFirst: (() => void) | null = null;
-  const startSession = vi.fn(async (id: string) => {
-    runtimeActive = true;
-    await new Promise<void>(resolve => {
-      releaseFirst = resolve;
-    });
-    queueMicrotask(() => runtime.emit('complete', id));
-  });
+  const firstTurn = Promise.withResolvers<void>();
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => runtimeActive,
-    startSession,
-    continueSession: vi.fn(async (id: string) => {
-      queueMicrotask(() => runtime.emit('complete', id));
-    }),
+    isSessionRunning: () => false,
+    continueSession: vi
+      .fn(async (_id: string, _prompt: string, options: PiContinueOptions) => {
+        options.onSettled?.({ ok: true, output: 'next result' });
+      })
+      .mockImplementationOnce(async (_id, _prompt, options) => {
+        await firstTurn.promise;
+        options.onSettled?.({ ok: true, output: 'done' });
+      }),
     stopSession: () => undefined,
   });
   const { session, store } = createCoworkStore();
@@ -255,13 +255,13 @@ test('serializes overlapping runs for a task-bound session', async () => {
   const second = executor.execute(taskBoundTask, { ...run, id: 'run-2' });
   await new Promise(resolve => setTimeout(resolve, 0));
 
-  expect(startSession).toHaveBeenCalledTimes(1);
-  expect(runtime.continueSession).not.toHaveBeenCalled();
+  expect(runtime.continueSession).toHaveBeenCalledTimes(1);
 
-  releaseFirst?.();
+  firstTurn.resolve();
   await first;
   await second;
-  expect(runtime.continueSession).toHaveBeenCalledWith(
+  expect(runtime.continueSession).toHaveBeenNthCalledWith(
+    2,
     `scheduled-task:${task.id}`,
     'run',
     expect.anything(),
@@ -270,30 +270,79 @@ test('serializes overlapping runs for a task-bound session', async () => {
 
 test('rejects immediately and removes listeners when Pi stops before completion', async () => {
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => false,
-    startSession: async (id: string) => {
-      queueMicrotask(() => runtime.emit('sessionStopped', id));
+    isSessionRunning: () => false,
+    continueSession: async (_id: string, _prompt: string, options: PiContinueOptions) => {
+      options.onSettled?.({ ok: false, error: 'Scheduled task was stopped' });
     },
-    continueSession: async () => undefined,
     stopSession: vi.fn(),
   });
-  const { session, store } = createCoworkStore();
+  const { store } = createCoworkStore();
 
   await expect(
     new PiScheduledTaskExecutor(runtime as never, store as never).execute(task, run),
-  ).rejects.toThrow(`Scheduled task Pi session stopped before completion: ${session.id}`);
+  ).rejects.toThrow('Scheduled task was stopped');
   expect(runtime.listenerCount('complete')).toBe(0);
   expect(runtime.listenerCount('error')).toBe(0);
   expect(runtime.listenerCount('sessionStopped')).toBe(0);
 });
 
+test('two different tasks bound to the same session get separate settled outputs', async () => {
+  const { session, store } = createCoworkStore();
+  const inputs: PiContinueOptions[] = [];
+  const runtime = Object.assign(new EventEmitter(), {
+    isSessionRunning: () => false,
+    continueSession: vi.fn(async (_id: string, _prompt: string, options: PiContinueOptions) => {
+      inputs.push(options);
+    }),
+    stopSession: vi.fn(),
+  });
+  const executor = new PiScheduledTaskExecutor(runtime as never, store as never);
+  const firstTask = { ...task, sessionTarget: SessionTarget.Main, sessionKey: session.id };
+  const first = executor.execute(firstTask, run);
+  const second = executor.execute(
+    { ...firstTask, id: 'second-task', sessionKey: `zhiyuan:${session.id}` },
+    { ...run, id: 'second-run', taskId: 'second-task' },
+  );
+
+  await vi.waitFor(() => expect(inputs).toHaveLength(1));
+  const onUnrelatedError = vi.fn();
+  runtime.on('error', onUnrelatedError);
+  runtime.emit('error', session.id, { message: 'Independent foreground input rejected' });
+  runtime.off('error', onUnrelatedError);
+  runtime.emit('complete', session.id);
+  expect(inputs).toHaveLength(1);
+  inputs[0].onSettled?.({ ok: true, output: 'first task answer' });
+  await expect(first).resolves.toEqual({ sessionId: session.id, output: 'first task answer' });
+
+  await vi.waitFor(() => expect(inputs).toHaveLength(2));
+  inputs[1].onSettled?.({ ok: true, output: null });
+  await expect(second).resolves.toEqual({ sessionId: session.id, output: null });
+  expect(runtime.listenerCount('error')).toBe(0);
+  expect(runtime.listenerCount('sessionStopped')).toBe(0);
+});
+
+test('does not attach to or stop a session that is already running', async () => {
+  const { session, store } = createCoworkStore();
+  const runtime = Object.assign(new EventEmitter(), {
+    isSessionRunning: () => true,
+    continueSession: vi.fn(),
+    stopSession: vi.fn(),
+  });
+  const mainSessionTask = { ...task, sessionTarget: SessionTarget.Main, sessionKey: session.id };
+  await expect(
+    new PiScheduledTaskExecutor(runtime as never, store as never).execute(mainSessionTask, run),
+  ).rejects.toThrow('its session is running');
+  expect(runtime.continueSession).not.toHaveBeenCalled();
+  expect(runtime.stopSession).not.toHaveBeenCalled();
+  expect(runtime.listenerCount('error')).toBe(0);
+});
+
 test('removes completion listeners when starting Pi fails', async () => {
   const runtime = Object.assign(new EventEmitter(), {
-    isSessionActive: () => false,
-    startSession: async () => {
+    isSessionRunning: () => false,
+    continueSession: async () => {
       throw new Error('model unavailable');
     },
-    continueSession: async () => undefined,
     stopSession: vi.fn(),
   });
   const { store } = createCoworkStore();

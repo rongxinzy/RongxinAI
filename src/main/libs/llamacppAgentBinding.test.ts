@@ -3,7 +3,6 @@ import { expect, test } from 'vitest';
 import {
   assessLlamaCppAgentEligibility,
   buildLlamaCppRunningModelBinding,
-  deriveLlamaCppAgentMaxTokens,
   LLAMACPP_AGENT_MIN_CONTEXT_WINDOW,
   LlamaCppAgentEligibilityReason,
 } from './llamacppAgentBinding';
@@ -19,10 +18,8 @@ test('buildLlamaCppRunningModelBinding uses runtime context length for Agent con
   ).toEqual({
     id: 'qwen-local',
     name: 'qwen-local',
-    supportsImage: false,
     contextWindow: 32768,
-    contextTokens: 32768,
-    maxTokens: 4096,
+    maxTokens: 32768,
     agentEligibility: {
       eligible: true,
       reason: LlamaCppAgentEligibilityReason.Eligible,
@@ -34,11 +31,41 @@ test('buildLlamaCppRunningModelBinding uses runtime context length for Agent con
   });
 });
 
-test('buildLlamaCppRunningModelBinding caps Agent maxTokens below the runtime context window', () => {
-  expect(deriveLlamaCppAgentMaxTokens(4096)).toBe(1024);
-  expect(deriveLlamaCppAgentMaxTokens(8192)).toBe(2048);
-  expect(deriveLlamaCppAgentMaxTokens(16384)).toBe(4096);
-  expect(deriveLlamaCppAgentMaxTokens(32768)).toBe(4096);
+test.each([4096, 8192, 16384, 32768, 65536])(
+  'uses Pi native default output ceiling for a %i-token runtime',
+  window => {
+    expect(
+      buildLlamaCppRunningModelBinding({ name: 'local', runtime_context_length: window }),
+    ).toMatchObject({ contextWindow: window, maxTokens: window });
+  },
+);
+
+test('publishes model preferences without advertising capacity beyond the loaded runtime', () => {
+  const running = { name: 'qwen-local', runtime_context_length: 32768 };
+  expect(
+    buildLlamaCppRunningModelBinding(running, {
+      'qwen-local': { ctxSize: 65536, maxTokens: 1024 },
+    }),
+  ).toMatchObject({
+    contextWindow: 32768,
+    maxTokens: 1024,
+    agentEligibility: { eligible: true, runtimeContextWindow: 32768 },
+  });
+  expect(
+    buildLlamaCppRunningModelBinding(running, {
+      'qwen-local': { ctxSize: 16384, maxTokens: 65536 },
+    }),
+  ).toMatchObject({
+    contextWindow: 16384,
+    maxTokens: 16384,
+    agentEligibility: {
+      eligible: false,
+      reason: LlamaCppAgentEligibilityReason.RuntimeContextTooSmall,
+      runtimeContextWindow: 16384,
+      requiredContextWindow: 32768,
+      canIncreaseContextWindow: true,
+    },
+  });
 });
 
 test('buildLlamaCppRunningModelBinding keeps running models with unknown runtime context but marks them ineligible for Agent', () => {
@@ -51,7 +78,6 @@ test('buildLlamaCppRunningModelBinding keeps running models with unknown runtime
   ).toEqual({
     id: 'qwen-local',
     name: 'qwen-local',
-    supportsImage: false,
     agentEligibility: {
       eligible: false,
       reason: LlamaCppAgentEligibilityReason.RuntimeContextUnknown,
@@ -72,10 +98,8 @@ test('buildLlamaCppRunningModelBinding keeps smaller runtime contexts but marks 
   ).toEqual({
     id: 'qwen-local',
     name: 'qwen-local',
-    supportsImage: false,
     contextWindow: 4096,
-    contextTokens: 4096,
-    maxTokens: 1024,
+    maxTokens: 4096,
     agentEligibility: {
       eligible: false,
       reason: LlamaCppAgentEligibilityReason.RuntimeContextTooSmall,

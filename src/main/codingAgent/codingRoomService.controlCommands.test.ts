@@ -20,7 +20,7 @@ test('runs builtin control commands locally instead of forwarding them to the ag
     completeExternalWorkbenchRun: () => undefined,
   });
   const workspaceRoot = '/workspace/commands';
-  const created = await service.createMission({
+  const created = await service.seedSession({
     workspaceRoot,
     profileId: CodingAgentProfileId.Builtin,
   });
@@ -60,7 +60,7 @@ test('runs builtin control commands locally instead of forwarding them to the ag
 test('answers the mcp command from the runtime instead of the agent', async () => {
   const db = openCodingRoomDatabase();
   const startBuiltinSession = vi.fn(async () => undefined);
-  const describeBuiltinMcp = vi.fn((target?: string) => ({
+  const describeBuiltinMcp = vi.fn(async (target?: string) => ({
     gatewayAvailable: true,
     target: target ?? null,
     servers: [{ name: 'github', enabled: true, connected: true, toolCount: 1 }],
@@ -76,7 +76,7 @@ test('answers the mcp command from the runtime instead of the agent', async () =
     completeExternalWorkbenchRun: () => undefined,
   });
   const workspaceRoot = '/workspace/mcp-command';
-  const created = await service.createMission({
+  const created = await service.seedSession({
     workspaceRoot,
     profileId: CodingAgentProfileId.Builtin,
   });
@@ -123,7 +123,7 @@ test('treats a too-small builtin compaction as a no-op instead of a failure', as
     completeExternalWorkbenchRun: () => undefined,
   });
   const workspaceRoot = '/workspace/compact-noop';
-  const created = await service.createMission({
+  const created = await service.seedSession({
     workspaceRoot,
     profileId: CodingAgentProfileId.Builtin,
   });
@@ -151,7 +151,7 @@ test('reports a missing builtin session instead of failing to compact', async ()
     completeExternalWorkbenchRun: () => undefined,
   });
   const workspaceRoot = '/workspace/compact-no-session';
-  const created = await service.createMission({
+  const created = await service.seedSession({
     workspaceRoot,
     profileId: CodingAgentProfileId.Builtin,
   });
@@ -184,7 +184,7 @@ test('queues a builtin control command while the session is running', async () =
     completeExternalWorkbenchRun: () => undefined,
   });
   const workspaceRoot = '/workspace/queued-command';
-  const created = await service.createMission({
+  const created = await service.seedSession({
     workspaceRoot,
     profileId: CodingAgentProfileId.Builtin,
   });

@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import type { LlamaCppModelLaunchInput, LlamaCppServiceConfig } from '../../shared/llamacpp';
 import { buildLlamaCppServeEnv, buildLlamaServerModelArgs } from './llamacppServe';
 import { LlamaCppModelPortAllocator } from './llamacppModelPortAllocator';
-import { stopLlamaCppModelProcess } from './llamacppModelProcessStop';
+import { stopOwnedProcess } from './ownedProcessStop';
 
 const LOCAL_MODEL_HOST = '127.0.0.1';
 const STARTUP_POLL_INTERVAL_MS = 250;
@@ -40,6 +40,7 @@ type LlamaCppModelProcessManagerOptions = {
   getExecutablePath: () => Promise<string | null>;
   getServiceConfig: () => LlamaCppServiceConfig;
   startupTimeoutMs: () => number;
+  shutdownSignal?: AbortSignal;
 };
 
 export class LlamaCppModelProcessManager extends EventEmitter {
@@ -66,6 +67,8 @@ export class LlamaCppModelProcessManager extends EventEmitter {
   }
 
   async ensureRunning(input: LlamaCppModelLaunchInput): Promise<LlamaCppModelProcessSnapshot> {
+    const { shutdownSignal } = this.options;
+    shutdownSignal?.throwIfAborted();
     const modelName = input.model.trim();
     const modelPath = input.modelPath?.trim();
     if (!modelName) throw new Error('Model name is required.');
@@ -79,9 +82,14 @@ export class LlamaCppModelProcessManager extends EventEmitter {
     if (existing) return await existing.startup;
 
     const executablePath = await this.options.getExecutablePath();
+    shutdownSignal?.throwIfAborted();
     if (!executablePath) throw new Error('llama.cpp runtime is not installed.');
 
     const lease = await this.portAllocator.reserve(modelName);
+    if (shutdownSignal?.aborted) {
+      this.portAllocator.release(modelName);
+      shutdownSignal.throwIfAborted();
+    }
     const config = this.options.getServiceConfig();
     const child = spawn(
       executablePath,
@@ -98,9 +106,6 @@ export class LlamaCppModelProcessManager extends EventEmitter {
       modelPath,
       port: lease.port,
       baseUrl: `http://${LOCAL_MODEL_HOST}:${lease.port}`,
-      ...(resolveRuntimeContextLength(input, config)
-        ? { runtimeContextLength: resolveRuntimeContextLength(input, config) }
-        : {}),
       ...(child.pid ? { pid: child.pid } : {}),
     };
     const startup = this.waitUntilHealthy(snapshot, child);
@@ -124,7 +129,9 @@ export class LlamaCppModelProcessManager extends EventEmitter {
     });
 
     try {
-      return await startup;
+      const ready = await startup;
+      record.runtimeContextLength = ready.runtimeContextLength;
+      return ready;
     } catch (error) {
       await this.stop(modelName).catch((): undefined => undefined);
       throw error;
@@ -136,7 +143,7 @@ export class LlamaCppModelProcessManager extends EventEmitter {
     const record = this.processes.get(normalizedModelName);
     if (!record) return;
     if (record.stopping) return await record.stopping;
-    record.stopping = stopLlamaCppModelProcess(record.child)
+    record.stopping = stopOwnedProcess(record.child)
       .then(() => {
         if (this.processes.get(normalizedModelName) === record) {
           this.processes.delete(normalizedModelName);
@@ -150,7 +157,15 @@ export class LlamaCppModelProcessManager extends EventEmitter {
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all(Array.from(this.processes.keys()).map(modelName => this.stop(modelName)));
+    const results = await Promise.allSettled(
+      Array.from(this.processes.keys(), modelName => this.stop(modelName)),
+    );
+    const failures = results.flatMap(result =>
+      result.status === 'rejected' ? [result.reason] : [],
+    );
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1)
+      throw new AggregateError(failures, 'Failed to stop local model processes.');
   }
 
   private subscribeToOutput(record: ManagedModelProcess): void {
@@ -180,24 +195,32 @@ export class LlamaCppModelProcessManager extends EventEmitter {
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error(`Model process exited before becoming ready: ${snapshot.modelName}.`);
       }
+      let healthy = false;
       try {
-        const response = await fetch(`${snapshot.baseUrl}/health`, {
-          signal: AbortSignal.timeout(500),
-        });
-        if (response.ok) return snapshot;
+        healthy = (
+          await fetch(`${snapshot.baseUrl}/health`, {
+            signal: AbortSignal.timeout(500),
+          })
+        ).ok;
       } catch {
         // The process has not bound its local port yet.
+      }
+      if (healthy) {
+        const propsResponse = await fetch(`${snapshot.baseUrl}/props`, {
+          signal: AbortSignal.timeout(1000),
+        });
+        if (!propsResponse.ok) throw new Error('Model runtime properties are unavailable.');
+        const props = (await propsResponse.json()) as {
+          default_generation_settings?: { n_ctx?: unknown };
+        };
+        const actual = props?.default_generation_settings?.n_ctx;
+        if (typeof actual !== 'number' || !Number.isSafeInteger(actual) || actual <= 0) {
+          throw new Error('Model runtime did not report a valid context window.');
+        }
+        return { ...snapshot, runtimeContextLength: actual };
       }
       await new Promise(resolve => setTimeout(resolve, STARTUP_POLL_INTERVAL_MS));
     }
     throw new Error(`Model process did not become ready before timeout: ${snapshot.modelName}.`);
   }
-}
-
-function resolveRuntimeContextLength(
-  input: LlamaCppModelLaunchInput,
-  config: LlamaCppServiceConfig,
-): number | undefined {
-  const configured = input.options?.ctxSize ?? Number.parseInt(config.ctxSize ?? '', 10);
-  return Number.isSafeInteger(configured) && configured > 0 ? configured : undefined;
 }

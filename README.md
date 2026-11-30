@@ -46,7 +46,7 @@
 
 ## Get started
 
-1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases): **Windows** x64 lite and CUDA installers (`.exe`); **macOS** Apple Silicon and Intel CPU builds (`.dmg` and `.zip`); **Linux** x64 lite and CUDA packages (`.deb` and AppImage).
+1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases): **Windows** x64 lite and CUDA installers (`.exe`); **macOS** Apple Silicon and Intel CPU builds (`.dmg` and `.zip`); **Linux** x64 CUDA packages (`.deb` and AppImage).
 2. **Open the app** and chat with the built-in free model — no API key required.
 3. **Pick a project folder**, describe your task, then follow progress and approve actions as it works.
 
@@ -154,7 +154,7 @@ The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled 
 | --- | --- | --- |
 | `lite` | Windows x64 only | None (no llama.cpp) |
 | `cpu` | Windows x64, Linux x64, macOS arm64 and x64 | llama.cpp CPU + Vulkan on Windows/Linux; Metal on macOS |
-| `cuda` | Windows x64, Linux x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback. **Windows x64 cuda** also bundles the Strata dual-engine (Qwen + DeepSeek CUDA13 engines + control runtime); see [STRATA-DUAL-ENGINE.md](STRATA-DUAL-ENGINE.md). |
+| `cuda` | Windows x64, Linux x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback |
 
 | Command | Output |
 | --- | --- |

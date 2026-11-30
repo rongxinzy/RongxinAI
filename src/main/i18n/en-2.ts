@@ -1,8 +1,9 @@
 export const enMain2 = {
+  coworkOutputTruncated:
+    'The response reached its output or context limit before completion. Shorten the request or adjust the model context and output settings, then try again.',
+  coworkSessionNotFound: 'This conversation no longer exists.',
   coworkWorkContextWindowTooSmall:
     'Model "{model}" context window ({current} tokens) is below the minimum {required} required for Work mode. Choose a model with a larger context window or switch to Chat mode.',
-  coworkReasoningOutputTruncated:
-    'The model reached its output limit during reasoning before it could answer. Increase the maximum output tokens or lower the reasoning effort.',
   coworkErrorGatewayDraining: 'AI engine is restarting. Please wait a moment and try again.',
   coworkErrorNetworkError: 'Network connection failed. Please check your network settings.',
   coworkErrorRateLimit: 'Too many requests. Please try again later.',
@@ -60,14 +61,6 @@ export const enMain2 = {
   llamacppModelLoadInProgress: 'A model is already loading. Wait for it to finish and try again.',
   llamacppServiceStartupPortInUse:
     'The local inference service port is already in use. Check the port setting or close the conflicting process and try again.',
-  llamacppServiceStartupProcessExited:
-    'The local inference service exited during startup. Please try again later.',
-  llamacppServiceStartupTimeout:
-    'The local inference service startup timed out. Please try again later.',
-  llamacppServiceStartupBackendUnavailable:
-    'The selected local inference runtime backend is unavailable. Check the GPU driver or runtime configuration.',
-  llamacppServiceStartupRuntimeDamaged:
-    'The local inference runtime is unavailable or may be damaged. Reinstall the application and try again.',
   llamacppServiceStartupUnknown:
     'The local inference service failed to start. Please try again later.',
   llamacppModelLaunchLogWindowTitle: 'Model startup logs',
