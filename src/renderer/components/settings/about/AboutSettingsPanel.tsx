@@ -125,7 +125,7 @@ export default function AboutSettingsPanel({
             <span className="text-sm text-muted-foreground">{appVersion}</span>
           </div>
         </div>
-        {!isEnterpriseBuild && (
+        {!isEnterpriseBuild && branding.features.enableOnlineUpdate && (
           <>
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
               <div className="min-w-0">

@@ -7,10 +7,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_UPDATE_POLL_INTERVAL_MS } from '../../shared/appUpdate/constants';
 
 const sleepState = vi.hoisted(() => ({ started: false }));
+const brandingState = vi.hoisted(() => ({ enableOnlineUpdate: true }));
 
 vi.mock('electron-updater', () => ({
   autoUpdater: { on: vi.fn(), removeListener: vi.fn() },
 }));
+
+vi.mock('../../shared/branding', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../shared/branding')>();
+  return {
+    ...actual,
+    getBranding: () => ({
+      ...actual.getBranding(),
+      features: {
+        ...actual.getBranding().features,
+        enableOnlineUpdate: brandingState.enableOnlineUpdate,
+      },
+    }),
+  };
+});
 
 vi.mock('electron', async () => {
   const actual = await vi.importActual<typeof import('electron')>('electron');
@@ -190,4 +205,30 @@ it('owns update checks across polling, resume and quit', async () => {
       coordinator.dispose();
     }
   });
+});
+
+it('skips polling and resume checks when the edition disables online updates', async () => {
+  brandingState.enableOnlineUpdate = false;
+  try {
+    await withStoreFixture(async ({ opening, store, runtime }) => {
+      const init = runtime.initStore();
+      opening.resolve(store);
+      await init;
+      const coordinator = runtime.getAppUpdateCoordinator();
+      const check = vi.spyOn(coordinator, 'checkNow');
+      try {
+        const initialTimerCount = vi.getTimerCount();
+        runtime.startAppUpdatePolling();
+        runtime.startAppUpdatePolling();
+        expect(vi.getTimerCount()).toBe(initialTimerCount);
+        runtime.checkForAppUpdateOnResume();
+        expect(check).not.toHaveBeenCalled();
+      } finally {
+        await runtime.shutdownAppUpdates();
+        coordinator.dispose();
+      }
+    });
+  } finally {
+    brandingState.enableOnlineUpdate = true;
+  }
 });

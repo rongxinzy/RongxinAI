@@ -7,6 +7,7 @@ import {
   APP_UPDATE_STARTUP_DELAY_JITTER_MS,
   APP_UPDATE_STARTUP_DELAY_MIN_MS,
 } from '../../shared/appUpdate/constants';
+import { getBranding } from '../../shared/branding';
 import { AppUpdateCoordinator } from '../libs/appUpdateCoordinator';
 import { McpCredentialVault } from '../libs/mcpCredentialVault';
 import { McpStore } from '../mcpStore';
@@ -148,6 +149,7 @@ const checkForAppUpdate = (): void => {
 };
 
 export const checkForAppUpdateOnResume = (): void => {
+  if (!getBranding().features.enableOnlineUpdate) return;
   if (Date.now() - lastSuccessfulAppUpdateCheckAt >= APP_UPDATE_POLL_INTERVAL_MS) {
     checkForAppUpdate();
   }
@@ -158,7 +160,14 @@ let stopAppUpdateTimers: (() => void) | undefined;
 export const startAppUpdatePolling = (): void => {
   // Enterprise builds receive updates through the enterprise distribution
   // channel; the client never runs startup or periodic update checks.
-  if (isEnterprise || lifecycleRuntime.isQuitting || stopAppUpdateTimers) return;
+  // Editions without the online update feature (OEM builds) never check either.
+  if (
+    isEnterprise ||
+    !getBranding().features.enableOnlineUpdate ||
+    lifecycleRuntime.isQuitting ||
+    stopAppUpdateTimers
+  )
+    return;
   const startupDelay =
     APP_UPDATE_STARTUP_DELAY_MIN_MS +
     Math.floor(Math.random() * APP_UPDATE_STARTUP_DELAY_JITTER_MS);

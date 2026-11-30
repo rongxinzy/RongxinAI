@@ -1,5 +1,7 @@
 import React from 'react';
 
+import { getBranding } from '@shared/branding';
+
 import { AppUpdateStatus } from '../../../shared/appUpdate/constants';
 import { useAppUpdateState } from '../../app/useAppUpdateState';
 import AppUpdateBadge from './AppUpdateBadge';
@@ -19,6 +21,7 @@ const AppUpdateSidebarEntry: React.FC<AppUpdateSidebarEntryProps> = ({
 }) => {
   const state = useAppUpdateState();
   const info = state.info;
+  if (!getBranding().features.enableOnlineUpdate) return null;
   if (collapsed || !info) return null;
   const visible =
     state.status === AppUpdateStatus.Ready ||
