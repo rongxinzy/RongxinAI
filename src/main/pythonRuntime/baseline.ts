@@ -3,7 +3,7 @@ import { copyFile, mkdir, readFile, readdir, realpath, stat, writeFile } from 'n
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { seedWindowsConsoleScripts } from './windowsConsoleScripts';
 
-export const BASELINE_COPY_CONCURRENCY = 12;
+const BASELINE_COPY_CONCURRENCY = 12;
 
 type PythonLayout = { purelib: string; platlib: string; scripts: string; abi: string };
 type BaselineRun = (

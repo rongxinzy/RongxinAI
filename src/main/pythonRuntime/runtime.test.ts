@@ -192,17 +192,14 @@ async function createFakeRuntimeFixture(options: {
   const scriptDelay = options.scriptDelaySec ?? 0;
   const venvDelay = options.venvDelaySec ?? 0;
 
-  const pythonSetup =
-    scriptDelay > 0
-      ? [
-          '  cat > "$target/bin/python" << \'EOF\'',
-          '#!/bin/sh',
-          `  sleep ${scriptDelay}`,
-          '  echo "executed-ok"',
-          'EOF',
-          '  chmod +x "$target/bin/python"',
-        ]
-      : ['  ln -s /bin/echo "$target/bin/python"'];
+  const pythonSetup = [
+    '  cat > "$target/bin/python" << \'EOF\'',
+    '#!/bin/sh',
+    ...(scriptDelay > 0 ? [`sleep ${scriptDelay}`] : []),
+    'echo "$*"',
+    'EOF',
+    '  chmod +x "$target/bin/python"',
+  ];
 
   await writeFile(fakePython, '#!/bin/sh\necho "base"\n', { mode: 0o755 });
   await writeFile(
@@ -248,10 +245,10 @@ async function createFakeRuntimeFixture(options: {
 test.skipIf(process.platform === 'win32')(
   'cold provisioning exceeding execution timeout still commits environment and runs user script',
   async () => {
-    const f = await createFakeRuntimeFixture({ venvDelaySec: 0.5, scriptDelaySec: 0 });
+    const f = await createFakeRuntimeFixture({ venvDelaySec: 1.2, scriptDelaySec: 0 });
     try {
       const result = await runPythonOperation(f.request, new AbortController().signal, {
-        timeouts: { provisioningMs: 5000, executionMs: 350 },
+        timeouts: { provisioningMs: 10_000, executionMs: 1000 },
       });
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain('print("ok")');
