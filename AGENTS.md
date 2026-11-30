@@ -207,7 +207,9 @@ bun run dist:mac|dist:win|dist:linux
 - 只提交本会话改动：`git add <显式路径>`，禁止 `git add -A` / `.`；提交前 `git status` 核对。
 - 禁止 `git reset --hard`、`git checkout .`、`git clean -fd`、`git commit --no-verify`、`git push --force`。
 - `git stash` 必带 `-m` 并尽快 pop；冲突只解自己改过的文件，否则中止问用户。
+- 改高频共享文件（`AGENTS.md`、`package.json`、`src/shared/ipc/channels.ts` 等）前先 `git fetch origin main` 对齐基线。
 - 评审 PR 用 `gh pr view` / `gh pr diff` / `gh api`，不 checkout 他人分支；报缺陷前对照 HEAD 验证根因，不确定按「疑似」上报。
+- **维护本文件**：只保留跨模块红线与指向专项文档（`DESIGN.md`、`docs/`、`DEVOPS.md`、`README.md`）的指针，不抄正文、不把单次 bugfix 实现细节追加进 `AGENTS.md`（细节放专项单测或模块文档）；删改路径或脚本时顺手 grep 更新引用，写命令/门禁说明前先核对 `package.json` 与 `.github/workflows/`。
 - **提交与 PR**：Conventional Commits（全英文 `type(scope): summary`，小写祈使 ≤72 字符无句号，body 写 why，破坏性加 `!` + `BREAKING CHANGE:`，每个 issue 写 `closes #N`，无 emoji/客套话）。PR 三段说明、bug fix 要素、review 与合并规则遵循 [DEVOPS.md](DEVOPS.md)；本仓补充：说明适用的 Electron 行为变化（IPC/存储/窗口），UI 变更记录适用的设计依据、验收结果、获准偏离及未验证项和原因，有未通过的设计项或缺必要验收时不得建议合并。
 - **CI 与发布**：日常必需检查仅 `ci-gate`（lint、typecheck、两片单测），重检查统一在发布前手动 `release-preflight.yml`，发版与分支保护细节见 [DEVOPS.md](DEVOPS.md) 与 [RELEASING.md](RELEASING.md)。
 - **项目管理**：使用 [知远数字员工平台](https://github.com/orgs/rongxinzy/projects/2)（团队 `opensource`），需求/缺陷/PR 统一入 Project 并互链，不另建台账。
