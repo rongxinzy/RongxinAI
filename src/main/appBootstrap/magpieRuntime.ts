@@ -3,6 +3,7 @@ import path from 'path';
 
 import { app } from 'electron';
 import { getBranding } from '../../shared/branding';
+import { ManagedProviderAccessMode } from '../../shared/managedProviders';
 
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { getStore, getStoreIfOpen } from './runtimeServices';
@@ -91,6 +92,10 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
         event.senderFrame === lifecycleRuntime.mainWindow.webContents.mainFrame,
       ),
     modelService,
+    () =>
+      organization
+        ? aisphereService.policy().mode === ManagedProviderAccessMode.Exclusive
+        : zhiyuanManagedProviderBridge.accessPolicy().mode === ManagedProviderAccessMode.Exclusive,
   );
   const stopManagedGateway = async (): Promise<void> => {
     const gateway = enterpriseGateway;

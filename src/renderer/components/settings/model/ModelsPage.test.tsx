@@ -171,6 +171,40 @@ describe('ModelsPage', () => {
     expect(onOpenLocalModels).toHaveBeenCalledOnce();
   });
 
+  test('managed-only mode hides external provider entry points in the zero state', async () => {
+    render(<ModelsPage managedModelsOnly />);
+
+    await waitFor(() => expect(screen.getByText('modelsZeroTitle')).toBeInTheDocument());
+    expect(screen.queryByText('modelsZeroPopularTitle')).not.toBeInTheDocument();
+    expect(screen.queryByText('DeepSeek')).not.toBeInTheDocument();
+    expect(screen.queryByText('modelsZeroSubsTitle')).not.toBeInTheDocument();
+    expect(screen.getByText('modelsZeroOrgTitle')).toBeInTheDocument();
+  });
+
+  test('managed-only mode hides add, personal rows, and subscriptions when configured', async () => {
+    mockProviders.mockResolvedValue([
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        api: 'openai-completions',
+        baseUrl: 'https://api.deepseek.com/v1',
+        models: ['deepseek-chat'],
+        hasKey: true,
+        source: 'user',
+      },
+    ]);
+
+    render(<ModelsPage managedModelsOnly />);
+
+    await waitFor(() =>
+      expect(screen.getByText('modelsProvidersSectionTitle')).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: 'magpieAddProvider' })).not.toBeInTheDocument();
+    expect(screen.queryByText('DeepSeek')).not.toBeInTheDocument();
+    expect(screen.queryByText('modelsSubsRowTitle')).not.toBeInTheDocument();
+    expect(screen.getByText('modelsZeroOrgTitle')).toBeInTheDocument();
+  });
+
   test('renders organization banner, paused personal provider badge, and supports disconnect', async () => {
     mockAvailableModels = [{ id: 'org-gpt', name: 'Org GPT', providerKey: 'aisphere' }];
     mockDefaultSelectedModel = mockAvailableModels[0];

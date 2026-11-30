@@ -15,6 +15,7 @@ export interface ModelsZeroStateProps {
   onConnectOrganization: () => void;
   enablingSubscriptions?: boolean;
   showLocalModelsOption?: boolean;
+  managedOnly?: boolean;
 }
 
 export function ModelsZeroState({
@@ -25,6 +26,7 @@ export function ModelsZeroState({
   onConnectOrganization,
   enablingSubscriptions = false,
   showLocalModelsOption = true,
+  managedOnly = false,
 }: ModelsZeroStateProps) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
@@ -35,44 +37,46 @@ export function ModelsZeroState({
         <p className="text-sm text-muted-foreground">{i18nService.t('modelsZeroSubtitle')}</p>
       </div>
 
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-            {i18nService.t('modelsZeroPopularTitle')}
-          </h3>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="gap-1.5"
-            onClick={onOpenCustomWizard}
-          >
-            <Plus className="size-3.5" />
-            <span>{i18nService.t('providerWizardCustomCardTitle')}</span>
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {POPULAR_PROVIDER_PRESETS.map(preset => (
-            <button
-              key={preset.key}
+      {!managedOnly && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              {i18nService.t('modelsZeroPopularTitle')}
+            </h3>
+            <Button
               type="button"
-              onClick={() => onSelectPreset(preset)}
-              className="group flex items-center gap-3 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-foreground/25 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              variant="ghost"
+              size="sm"
+              className="gap-1.5"
+              onClick={onOpenCustomWizard}
             >
-              <ProviderAvatar name={preset.name} providerKey={preset.key} size="lg" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-foreground">{preset.name}</div>
-                <div className="truncate text-xs text-muted-foreground">{preset.shortDesc}</div>
-              </div>
-              <ArrowRight
-                className="size-4 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100"
-                aria-hidden="true"
-              />
-            </button>
-          ))}
-        </div>
-      </section>
+              <Plus className="size-3.5" />
+              <span>{i18nService.t('providerWizardCustomCardTitle')}</span>
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {POPULAR_PROVIDER_PRESETS.map(preset => (
+              <button
+                key={preset.key}
+                type="button"
+                onClick={() => onSelectPreset(preset)}
+                className="group flex items-center gap-3 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-foreground/25 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <ProviderAvatar name={preset.name} providerKey={preset.key} size="lg" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-foreground">{preset.name}</div>
+                  <div className="truncate text-xs text-muted-foreground">{preset.shortDesc}</div>
+                </div>
+                <ArrowRight
+                  className="size-4 shrink-0 text-muted-foreground opacity-60 transition-opacity group-hover:opacity-100"
+                  aria-hidden="true"
+                />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
@@ -104,29 +108,31 @@ export function ModelsZeroState({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <ProviderAvatar providerKey="subscription" size="md" />
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">
-                  {i18nService.t('modelsZeroSubsTitle')}
-                </div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {i18nService.t('modelsZeroSubsDesc')}
+          {!managedOnly && (
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <ProviderAvatar providerKey="subscription" size="md" />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-foreground">
+                    {i18nService.t('modelsZeroSubsTitle')}
+                  </div>
+                  <div className="truncate text-xs text-muted-foreground">
+                    {i18nService.t('modelsZeroSubsDesc')}
+                  </div>
                 </div>
               </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                disabled={enablingSubscriptions}
+                onClick={onEnableLocalSubscriptions}
+              >
+                {i18nService.t('modelsZeroSubsAction')}
+              </Button>
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="shrink-0"
-              disabled={enablingSubscriptions}
-              onClick={onEnableLocalSubscriptions}
-            >
-              {i18nService.t('modelsZeroSubsAction')}
-            </Button>
-          </div>
+          )}
 
           <div className="flex items-center justify-between gap-4 px-4 py-3">
             <div className="flex min-w-0 items-center gap-3">

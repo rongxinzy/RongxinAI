@@ -40,12 +40,14 @@ export interface ModelsPageProps {
   onNavigateTab?: (tab: 'advanced' | 'usage') => void;
   onOpenLocalModels?: () => void;
   showLocalModelsEntry?: boolean;
+  managedModelsOnly?: boolean;
 }
 
 export function ModelsPage({
   onNavigateTab,
   onOpenLocalModels,
   showLocalModelsEntry = true,
+  managedModelsOnly = false,
 }: ModelsPageProps) {
   const { status, isStarting, startError, retryStart } = useModelServiceAutoStart();
   const running = status?.state === 'running';
@@ -327,6 +329,7 @@ export function ModelsPage({
       {isZeroState ? (
         <ModelsZeroState
           showLocalModelsOption={showLocalModelsEntry}
+          managedOnly={managedModelsOnly}
           enablingSubscriptions={subsBusy}
           onSelectPreset={selected => {
             setWizardPreset(selected);
@@ -387,6 +390,7 @@ export function ModelsPage({
           <ConfiguredProvidersSection
             personalProviders={personalProviders}
             orgConnected={orgConnected}
+            managedOnly={managedModelsOnly}
             providerErrors={providerErrors}
             testingProviderId={testingProviderId}
             showLocalModelsEntry={showLocalModelsEntry}

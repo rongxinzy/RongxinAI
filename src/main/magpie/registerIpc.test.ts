@@ -56,3 +56,45 @@ test('closing model settings stops admission and waits for a pending preference 
     vi.restoreAllMocks();
   }
 });
+
+test('managed-exclusive editions reject external provider mutations', async () => {
+  const handle = vi.spyOn(ipcMain, 'handle');
+  const saveProvider = vi.fn();
+  const setSubscriptionAccounts = vi.fn(() => Promise.resolve([]));
+  const manager = {
+    saveProvider,
+    setSubscriptionAccounts,
+    shutdown: vi.fn(),
+  } as unknown as MagpieManager;
+  const models = new MagpieModelService(manager, {
+    readDefaultModelId: () => null,
+    writeDefaultModelId: () => {},
+  });
+  try {
+    const close = registerMagpieIpc(
+      manager,
+      () => true,
+      models,
+      () => true,
+    );
+    const event = {} as Parameters<(typeof handle)['mock']['calls'][number][1]>[0];
+    const invoke = (channel: string) => handle.mock.calls.find(([name]) => name === channel)![1];
+    await expect(
+      invoke(magpieContract.saveProvider.channel)(event, {
+        id: 'provider-external',
+        name: 'External',
+        api: 'openai-completions',
+        baseUrl: 'https://external.test/v1',
+        models: ['external-model'],
+      }),
+    ).rejects.toThrow('managed model providers');
+    await expect(
+      invoke(magpieContract.setSubscriptionAccounts.channel)(event, true),
+    ).rejects.toThrow('managed model providers');
+    expect(saveProvider).not.toHaveBeenCalled();
+    expect(setSubscriptionAccounts).not.toHaveBeenCalled();
+    await close();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

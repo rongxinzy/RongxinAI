@@ -12,6 +12,7 @@ export function registerMagpieIpc(
   manager: MagpieManager,
   trusted: (event: IpcMainInvokeEvent) => boolean,
   models: MagpieModelService,
+  isManagedExclusive: () => boolean = () => false,
 ): () => Promise<void> {
   const usage = manager.routingUsage;
   const pending = new Set<Promise<unknown>>();
@@ -40,9 +41,12 @@ export function registerMagpieIpc(
   handleIpcContract(magpieContract, {
     catalog: gated(() => models.catalog()),
     selectDefault: gated((_event, id) => models.selectDefault(id)),
-    setSubscriptionAccounts: gated((_event, enabled) =>
-      routeMutation(manager.setSubscriptionAccounts(enabled)),
-    ),
+    setSubscriptionAccounts: gated((_event, enabled) => {
+      if (enabled && isManagedExclusive()) {
+        throw new Error('This edition only allows managed model providers.');
+      }
+      return routeMutation(manager.setSubscriptionAccounts(enabled));
+    }),
     status: gated(() => manager.status()),
     start: gated(() => manager.start()),
     stop: gated(() => manager.stop()),
@@ -56,6 +60,9 @@ export function registerMagpieIpc(
     saveProvider: gated((_event, input) => {
       if (input?.id?.startsWith(HOST_PROVIDER_PREFIX)) {
         throw new Error('Host-managed providers cannot be modified via user settings');
+      }
+      if (isManagedExclusive()) {
+        throw new Error('This edition only allows managed model providers.');
       }
       return routeMutation(manager.saveProvider(input));
     }),

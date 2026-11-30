@@ -471,6 +471,7 @@ export default function SettingsPage({
                     onNavigateTab={tab => handleTabChange(tab)}
                     onOpenLocalModels={onOpenLocalModels}
                     showLocalModelsEntry={Boolean(onOpenLocalModels) && !managedModelsOnly}
+                    managedModelsOnly={managedModelsOnly}
                   />
                 )}
               </div>
