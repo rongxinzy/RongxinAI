@@ -9,6 +9,9 @@ const config = {
   productName: '灵策智能体',
   executableName: '灵策智能体',
   appId: 'com.lingce.app',
+  extraMetadata: {
+    author: { name: '灵策' },
+  },
   protocols: [],
   extraResources: baseConfig.extraResources.map(entry => {
     if (entry.to === 'app-icons/icon.ico') {
