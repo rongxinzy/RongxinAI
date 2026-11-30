@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import {
-  cp,
+  copyFile,
   mkdir,
   mkdtemp,
   readFile,
@@ -18,12 +18,12 @@ import { seedWindowsConsoleScripts } from './windowsConsoleScripts';
 
 vi.mock('node:fs/promises', async importOriginal => {
   const original = await importOriginal<typeof import('node:fs/promises')>();
-  return { ...original, cp: vi.fn(original.cp) };
+  return { ...original, copyFile: vi.fn(original.copyFile) };
 });
 
 const roots: string[] = [];
 afterEach(async () => {
-  vi.mocked(cp).mockClear();
+  vi.mocked(copyFile).mockClear();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -60,27 +60,45 @@ test('seeds packages once into independent files without changing the bundled ba
   const f = await fixture();
   const packageFile = join(f.source.purelib, 'pandas.py');
   const nativeFile = join(f.source.purelib, 'numpy.so');
+  const nestedDir = join(f.source.purelib, 'pkg', 'sub');
+  await mkdir(nestedDir, { recursive: true });
   await writeFile(packageFile, 'VALUE = "bundled"');
   await writeFile(nativeFile, 'native extension');
-  if (process.platform !== 'win32')
+  await writeFile(join(nestedDir, 'mod.py'), 'NESTED = True');
+  if (process.platform !== 'win32') {
     await symlink(packageFile, join(f.source.purelib, 'package-alias.py'));
+    await symlink(nestedDir, join(f.source.purelib, 'linked-sub'));
+  }
 
   await seedPythonBaseline({ ...f, signal: new AbortController().signal });
 
-  expect(cp).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(cp).mock.calls[0][2]).toMatchObject({
-    dereference: true,
-    mode: constants.COPYFILE_FICLONE,
-  });
+  const aliasTarget = join(f.target.scripts, 'python3.exe');
+  const calls = vi.mocked(copyFile).mock.calls;
+  const baselineCalls = calls.filter(call => call[1] !== aliasTarget);
+  expect(calls).toHaveLength(process.platform === 'win32' ? 4 : 5);
+  expect(baselineCalls).toHaveLength(process.platform === 'win32' ? 3 : 5);
+  for (const call of baselineCalls) {
+    expect(call[2]).toBe(constants.COPYFILE_FICLONE);
+  }
+  if (process.platform === 'win32') {
+    const aliasCall = calls.find(call => call[1] === aliasTarget);
+    expect(aliasCall?.[2]).toBe(constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+  }
   const targetFile = join(f.target.purelib, 'pandas.py');
   const [original, copied] = await Promise.all([stat(packageFile), stat(targetFile)]);
   expect(copied.ino).not.toBe(original.ino);
   expect(await readFile(join(f.target.purelib, 'numpy.so'), 'utf8')).toBe('native extension');
+  expect(await readFile(join(f.target.purelib, 'pkg', 'sub', 'mod.py'), 'utf8')).toBe(
+    'NESTED = True',
+  );
   await writeFile(targetFile, 'VALUE = "workspace upgrade"');
   expect(await readFile(packageFile, 'utf8')).toBe('VALUE = "bundled"');
   if (process.platform !== 'win32') {
     await writeFile(join(f.target.purelib, 'package-alias.py'), 'changed alias');
     expect(await readFile(packageFile, 'utf8')).toBe('VALUE = "bundled"');
+    expect(await readFile(join(f.target.purelib, 'linked-sub', 'mod.py'), 'utf8')).toBe(
+      'NESTED = True',
+    );
   }
 });
 
@@ -121,7 +139,7 @@ test('rejects incompatible binary layouts and shared target directories', async 
   const signal = new AbortController().signal;
   f.target.abi = 'cpython-313:arm64';
   await expect(seedPythonBaseline({ ...f, signal })).rejects.toThrow('interpreter ABI');
-  expect(cp).not.toHaveBeenCalled();
+  expect(copyFile).not.toHaveBeenCalled();
   f.target.abi = f.source.abi;
   f.target.purelib = f.source.purelib;
   await expect(seedPythonBaseline({ ...f, signal })).rejects.toThrow('must be independent');
@@ -143,7 +161,7 @@ test.skipIf(process.platform === 'win32')(
   },
 );
 
-test('honors cancellation before probing and during recursive package copying', async () => {
+test('copies baseline files with bounded concurrency and honors cancellation', async () => {
   const f = await fixture();
   const cancelled = new AbortController();
   cancelled.abort(new Error('cancelled before probe'));
@@ -152,15 +170,120 @@ test('honors cancellation before probing and during recursive package copying', 
   );
   expect(f.run).not.toHaveBeenCalled();
 
-  const copying = new AbortController();
-  vi.mocked(cp).mockImplementationOnce(async (source, destination, options) => {
-    copying.abort(new Error('cancelled during copy'));
-    await options?.filter?.(source.toString(), destination.toString());
+  for (let i = 0; i < 16; i++) {
+    const dir = join(f.source.purelib, `pkg_${i % 4}`);
+    await mkdir(dir, { recursive: true });
+    await writeFile(join(dir, `file_${i}.py`), `N = ${i}`);
+  }
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const realCopyFile = vi.mocked(copyFile).getMockImplementation()!;
+  vi.mocked(copyFile).mockImplementation(async (...args) => {
+    inFlight++;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    try {
+      return await realCopyFile(...args);
+    } finally {
+      inFlight--;
+    }
   });
-  await expect(seedPythonBaseline({ ...f, signal: copying.signal })).rejects.toThrow(
-    'cancelled during copy',
-  );
+  await seedPythonBaseline({ ...f, signal: new AbortController().signal, concurrency: 4 });
+  expect(maxInFlight).toBeGreaterThan(1);
+  expect(maxInFlight).toBeLessThanOrEqual(4);
+  expect(copyFile).toHaveBeenCalledTimes(process.platform === 'win32' ? 17 : 16);
+
+  vi.mocked(copyFile).mockClear();
+  const copying = new AbortController();
+  vi.mocked(copyFile).mockImplementation(async (...args) => {
+    copying.abort(new Error('cancelled during copy'));
+    return await realCopyFile(...args);
+  });
+  await expect(
+    seedPythonBaseline({ ...f, signal: copying.signal, concurrency: 2 }),
+  ).rejects.toThrow('cancelled during copy');
+  expect(vi.mocked(copyFile).mock.calls.length).toBeLessThan(16);
+  vi.mocked(copyFile).mockImplementation(realCopyFile);
 });
+
+test('waits for all in-flight copy workers to settle before rejecting on failure', async () => {
+  const f = await fixture();
+  for (let i = 0; i < 6; i++) {
+    await writeFile(join(f.source.purelib, `file_${i}.py`), `N = ${i}`);
+  }
+
+  const realCopyFile = vi.mocked(copyFile).getMockImplementation()!;
+  let releaseSlowWorker!: () => void;
+  const slowWorkerStarted = new Promise<void>(resolve => {
+    let callCount = 0;
+    vi.mocked(copyFile).mockImplementation(async (...args) => {
+      const idx = callCount++;
+      if (idx === 0) {
+        resolve();
+        await new Promise<void>(done => {
+          releaseSlowWorker = done;
+        });
+        slowWorkerFinished = true;
+        return await realCopyFile(...args);
+      }
+      if (idx === 1) {
+        await slowWorkerStarted;
+        throw new Error('copy failure on worker 2');
+      }
+      return await realCopyFile(...args);
+    });
+  });
+
+  let slowWorkerFinished = false;
+  let settled = false;
+  try {
+    const promise = seedPythonBaseline({
+      ...f,
+      signal: new AbortController().signal,
+      concurrency: 2,
+    }).then(
+      () => {
+        settled = true;
+      },
+      error => {
+        settled = true;
+        throw error;
+      },
+    );
+
+    await slowWorkerStarted;
+    await new Promise(resolve => setTimeout(resolve, 25));
+    // Worker 2 already threw, but seedPythonBaseline must wait for worker 1 to settle.
+    expect(settled).toBe(false);
+    expect(slowWorkerFinished).toBe(false);
+
+    releaseSlowWorker();
+    await expect(promise).rejects.toThrow('copy failure on worker 2');
+    expect(slowWorkerFinished).toBe(true);
+    // No remaining files were started after worker 2 failed.
+    expect(vi.mocked(copyFile)).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.mocked(copyFile).mockImplementation(realCopyFile);
+  }
+});
+
+test.skipIf(process.platform === 'win32')(
+  'detects symlink loops pointing to non-root ancestor directories on the first hop',
+  async () => {
+    const f = await fixture();
+    const dirA = join(f.source.purelib, 'a');
+    const dirB = join(dirA, 'b');
+    await mkdir(dirB, { recursive: true });
+    await writeFile(join(dirA, 'top.py'), 'TOP = 1');
+    await symlink(dirA, join(dirB, 'loop'));
+
+    await expect(
+      seedPythonBaseline({ ...f, signal: new AbortController().signal }),
+    ).rejects.toThrow(/Symlink cycle detected in Python baseline:.*loop/);
+    expect(copyFile).not.toHaveBeenCalled();
+  },
+);
 
 test('generates safe Windows entry points relative to the workspace Python', async () => {
   const f = await fixture();
@@ -182,6 +305,7 @@ test('generates safe Windows entry points relative to the workspace Python', asy
   await writeFile(join(f.target.scripts, 'python.exe'), 'workspace interpreter');
   await writeFile(join(f.target.scripts, 'installed.exe'), 'existing workspace launcher');
   await seedWindowsConsoleScripts({
+    sourceScripts: f.source.scripts,
     targetPython: join(f.target.scripts, 'python.exe'),
     targetScripts: f.target.scripts,
     run,
@@ -205,6 +329,8 @@ test('generates safe Windows entry points relative to the workspace Python', asy
     '-I',
     '-c',
     expect.stringContaining('console_scripts'),
+    f.source.scripts,
+    f.target.scripts,
   ]);
 });
 
@@ -222,6 +348,7 @@ test('cancels Windows entry point generation without emitting launchers', async 
   });
   await expect(
     seedWindowsConsoleScripts({
+      sourceScripts: f.source.scripts,
       targetPython: join(f.target.scripts, 'python.exe'),
       targetScripts: f.target.scripts,
       run,
@@ -244,6 +371,7 @@ test('Windows python3 aliases the workspace launcher beside its venv configurati
   await writeFile(python, 'workspace venv launcher');
   const run = vi.fn(async () => ({ stdout: '[]', stderr: '', exitCode: 0 }));
   const options = {
+    sourceScripts: f.source.scripts,
     targetPython: python,
     targetScripts,
     run,

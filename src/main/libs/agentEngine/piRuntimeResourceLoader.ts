@@ -6,17 +6,24 @@
  * extensions (authorization, bash guardrails, plan mode, codemode, native MCP).
  */
 
-import type { ToolAnnotations } from '@earendil-works/pi-coding-agent';
+import type { Model, RetryPolicy } from '@earendil-works/pi-ai';
+import type { Skill, ToolAnnotations } from '@earendil-works/pi-coding-agent';
+import { runBoundedCompaction } from './piBoundedCompaction';
 
+import { ScheduledTaskResultGuidance } from '../../../scheduledTask/enginePrompt';
+import { captureMemoryPromptForE2e } from '../../memory/memoryPromptE2eCapture';
 import {
   NATIVE_READ_ONLY_TOOLS,
   NATIVE_REVERSIBLE_TOOLS,
 } from '../../workbenchTask/riskClassifier';
 import { WorkbenchApprovalMode } from '../../../shared/workbenchTask';
 import { buildPiLoadedMcpConfig, buildPiMcpTransportFactory } from './piMcpExtensionBridge';
+import type { McpServerRecord } from '../../mcpStore';
 import { getPiBashPythonEnvViolation } from './piBashToolGuidelines';
 import { PiBuiltinFileToolName } from './piToolConstants';
 import { PiPlanModePrompt } from './piPlanTool';
+import { PiSkillRuntimeCapabilitiesToolName } from './piSkillRuntimeCapabilitiesTool';
+import { PiSkillScriptToolName } from './piSkillScriptTool';
 import {
   PiExtensionEventType,
   type PiBeforeAgentStartSystemPromptOptions,
@@ -36,14 +43,14 @@ import type {
 } from './piRuntimeSessionState';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
 import { filterExpertMcpRecords } from './expertMcpFilter';
-import { createPiEnterpriseProviderExtension } from '../../enterpriseExtension/piEnterpriseProviderExtension';
-import { zhiyuanManagedProviderBridge } from '../../enterpriseExtension/managedProviderBridge';
 
 export interface PiResourceLoaderApprovalContext {
   sessionId: string;
   getRunId: () => string | null;
   settingsManager?: PiSettingsManager | null;
   getApprovalMode: () => WorkbenchApprovalMode;
+  /** True for ephemeral subagent sessions; skips parent turn memory/plan injection. */
+  isSubagent?: boolean;
   /** Register the pi 1.0 codemode + tool_search extensions (work sessions). */
   enableCodemode?: boolean;
   /** Explicit MCP server IDs bound to the active session expert. */
@@ -132,6 +139,33 @@ export async function createPiRuntimeResourceLoader(
   additionalExtensionFactories: PiExtensionFactory[] = [],
 ): Promise<PiResourceLoader> {
   const settingsManager = approvalContext?.settingsManager ?? createPiSettingsManager(pi, cwd);
+  if (resourceState.companionChat) {
+    const resourceLoader = new pi.DefaultResourceLoader({
+      cwd,
+      agentDir: pi.getAgentDir(),
+      ...(settingsManager ? { settingsManager } : {}),
+      noExtensions: true,
+      noSkills: true,
+      noContextFiles: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      systemPrompt: '',
+      systemPromptOverride: () => resourceState.systemPrompt,
+      appendSystemPrompt: [],
+    });
+    await resourceLoader.reload();
+    return resourceLoader;
+  }
+  const mcpSource = host.getMcpServerSource();
+  let mcpRecords: McpServerRecord[] = [];
+  type DiscoveredSkill = Skill & { id?: string };
+  const matchesSkillId = (skill: DiscoveredSkill, ids: readonly string[]): boolean =>
+    ids.includes(skill.id ?? '') || ids.includes(skill.name);
+  let unselectedSkills: DiscoveredSkill[] = [];
+  resourceState.describeQueuedSkills = skillIds =>
+    pi
+      .formatSkillsForPrompt(unselectedSkills.filter(skill => matchesSkillId(skill, skillIds)))
+      .trim();
   const resourceLoader = new pi.DefaultResourceLoader({
     cwd,
     agentDir: pi.getAgentDir(),
@@ -152,20 +186,15 @@ export async function createPiRuntimeResourceLoader(
         : resolveZhiyuanSkillDirs()),
       ...resourceState.expertSkillDirs,
     ],
-    skillsOverride: (base: {
-      skills: Array<{ name?: string; id?: string }>;
-      diagnostics: unknown[];
-    }) =>
-      resourceState.skillIds === undefined
-        ? base
-        : {
-            ...base,
-            skills: base.skills.filter(
-              skill =>
-                resourceState.skillIds?.includes(skill.id || '') ||
-                resourceState.skillIds?.includes(skill.name || ''),
-            ),
-          },
+    skillsOverride: (base: { skills: DiscoveredSkill[]; diagnostics: unknown[] }) => {
+      const selected = resourceState.skillIds;
+      unselectedSkills = selected
+        ? base.skills.filter(skill => !matchesSkillId(skill, selected))
+        : [];
+      return selected
+        ? { ...base, skills: base.skills.filter(skill => matchesSkillId(skill, selected)) }
+        : base;
+    },
     ...createPiPromptOverrides(resourceState, () =>
       collectPiSystemPromptContributions({
         chatMode: resourceState.chatMode,
@@ -246,25 +275,73 @@ export async function createPiRuntimeResourceLoader(
             (extensionApi: PiExtensionApi) => {
               extensionApi.on(PiExtensionEventType.BeforeAgentStart, event => {
                 const active = host.activeSessions.get(approvalContext.sessionId);
-                if (!active) return;
+                if (!active) return undefined;
 
-                if (active.planMode === true) {
-                  event.systemPromptOptions.sections.plan_mode = PiPlanModePrompt;
+                if (active.scheduledTaskRun) {
+                  event.systemPromptOptions.sections.scheduled_task_result =
+                    ScheduledTaskResultGuidance;
                 } else {
-                  delete event.systemPromptOptions.sections.plan_mode;
+                  delete event.systemPromptOptions.sections.scheduled_task_result;
                 }
 
-                const turnMemory = active.pendingTurnMemoryContext?.trim();
-                active.pendingTurnMemoryContext = null;
-                if (turnMemory) {
-                  (active.injectedProjectMemorySections ??= []).push(turnMemory);
+                // Never mutate systemPromptOptions.sections for turn-scoped plan mode
+                // or memory so message 0 stays immutable for upstream KV caching.
+                delete event.systemPromptOptions.sections.plan_mode;
+                delete event.systemPromptOptions.sections.project_memory;
+
+                if (approvalContext.isSubagent) return undefined;
+
+                const hasSelectableSkills =
+                  resourceState.skillIds === undefined || resourceState.skillIds.length > 0;
+                if (
+                  hasSelectableSkills &&
+                  resourceState.fileToolsEnabled &&
+                  !resourceState.chatMode &&
+                  Array.isArray(event.systemPromptOptions.selectedTools)
+                ) {
+                  for (const skillToolName of [
+                    PiSkillScriptToolName,
+                    PiSkillRuntimeCapabilitiesToolName,
+                  ]) {
+                    if (!event.systemPromptOptions.selectedTools.includes(skillToolName)) {
+                      event.systemPromptOptions.selectedTools.push(skillToolName);
+                    }
+                  }
                 }
-                if (active.injectedProjectMemorySections?.length) {
-                  event.systemPromptOptions.sections.project_memory =
-                    active.injectedProjectMemorySections.join('\n\n');
-                } else {
-                  delete event.systemPromptOptions.sections.project_memory;
+
+                // Native preflight compaction may have opened a new context window.
+                const { sessionId } = approvalContext;
+                const pending = active.pendingTurnMemory;
+                active.pendingTurnMemory = undefined;
+                const memoryDelta = resourceState.chatMode
+                  ? null
+                  : host.memoryInjectionDedup.takeDelta(sessionId, pending?.context ?? '');
+                if (pending) {
+                  captureMemoryPromptForE2e({
+                    sessionId,
+                    userPrompt: pending.userPrompt,
+                    memoryContext: memoryDelta,
+                    initialPrompt: pending.userPrompt,
+                  });
                 }
+
+                const turnContextParts: string[] = [];
+                if (active.planMode === true) turnContextParts.push(PiPlanModePrompt);
+                if (memoryDelta) turnContextParts.push(memoryDelta);
+                if (turnContextParts.length === 0) return undefined;
+
+                return {
+                  message: {
+                    customType:
+                      active.planMode === true && memoryDelta
+                        ? 'turn_context'
+                        : active.planMode === true
+                          ? 'plan_mode'
+                          : 'project_memory',
+                    content: turnContextParts.join('\n\n'),
+                    display: false,
+                  },
+                };
               });
 
               extensionApi.on(PiExtensionEventType.ToolCall, async event => {
@@ -294,6 +371,39 @@ export async function createPiRuntimeResourceLoader(
                   reason: authorization.reason || 'The action was not approved.',
                 };
               });
+
+              extensionApi.on(PiExtensionEventType.SessionBeforeCompact, async event => {
+                const active = host.activeSessions.get(approvalContext.sessionId);
+                const streamFn = active?.piSession.agent?.streamFunction;
+                if (!active || typeof streamFn !== 'function') {
+                  return undefined;
+                }
+                const sessionModel =
+                  (active.piSession as { model?: Model<any> }).model ??
+                  (active.model as unknown as Model<any>);
+                if (!sessionModel) return undefined;
+                active.lastCompactionError = undefined;
+                try {
+                  const compaction = await runBoundedCompaction({
+                    preparation: event.preparation,
+                    model: sessionModel,
+                    streamFn: streamFn as unknown as Parameters<
+                      typeof runBoundedCompaction
+                    >[0]['streamFn'],
+                    customInstructions: event.customInstructions,
+                    signal: event.signal,
+                    thinkingLevel: active.piSession.thinkingLevel,
+                    retry: active.settingsManager?.getRetrySettings?.() as RetryPolicy | undefined,
+                  });
+                  return { compaction };
+                } catch (error) {
+                  if (!event.signal?.aborted) {
+                    active.lastCompactionError =
+                      error instanceof Error ? error : new Error(String(error));
+                  }
+                  return { cancel: true };
+                }
+              });
             },
           ]
         : []),
@@ -308,26 +418,23 @@ export async function createPiRuntimeResourceLoader(
       ...(!resourceState.chatMode &&
       resourceState.nativeToolsOnly !== true &&
       pi.createMcpExtension &&
-      host.getMcpServerManager()
+      mcpSource
         ? [
             pi.createMcpExtension({
-              loadConfig: () =>
-                buildPiLoadedMcpConfig(
-                  filterExpertMcpRecords(
-                    host.getMcpServerManager()?.lastEnabledRecords ?? [],
-                    approvalContext?.expertMcpIds,
-                  ),
-                ),
-              createTransport: buildPiMcpTransportFactory(() =>
-                filterExpertMcpRecords(
-                  host.getMcpServerManager()?.lastEnabledRecords ?? [],
+              loadConfig: () => {
+                mcpRecords = filterExpertMcpRecords(
+                  mcpSource.listEnabled(),
                   approvalContext?.expertMcpIds,
-                ),
+                );
+                return buildPiLoadedMcpConfig(mcpRecords);
+              },
+              createTransport: buildPiMcpTransportFactory(
+                () => mcpRecords,
+                mcpSource.refreshOAuthRecord,
               ),
             }),
           ]
         : []),
-      createPiEnterpriseProviderExtension(zhiyuanManagedProviderBridge),
       ...additionalExtensionFactories,
     ],
   });

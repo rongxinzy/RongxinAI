@@ -7,6 +7,7 @@ import {
   expectedDebVersion,
   fingerprintArtifacts,
   installedExecutable,
+  releaseArtifact,
   releaseArtifacts,
   releaseIdentity,
   verifyEvidence,
@@ -36,13 +37,13 @@ test('Linux acceptance requires complete immutable run identity', () => {
   assert.throws(() => installedExecutable(['/opt/one/app', '/opt/two/app'], 'app'));
 });
 
-test('Linux acceptance supports Lite and CUDA while rejecting CPU-only editions', () => {
-  for (const edition of ['lite', 'cuda']) {
-    expect(releaseIdentity({ ...env, ZHIYUAN_UPDATE_VARIANT: edition }).edition).toBe(edition);
+test('Linux acceptance supports CUDA while rejecting dropped lite and CPU-only editions', () => {
+  expect(releaseIdentity({ ...env, ZHIYUAN_UPDATE_VARIANT: 'cuda' }).edition).toBe('cuda');
+  for (const edition of ['lite', 'cpu']) {
+    expect(() => releaseIdentity({ ...env, ZHIYUAN_UPDATE_VARIANT: edition })).toThrow(
+      'requires complete release and run identity',
+    );
   }
-  expect(() => releaseIdentity({ ...env, ZHIYUAN_UPDATE_VARIANT: 'cpu' })).toThrow(
-    'requires complete release and run identity',
-  );
 });
 
 test('Linux acceptance binds final bytes and rejects evidence from another attempt', async () => {
@@ -86,12 +87,16 @@ test('Linux final artifact selection fails closed for missing, duplicate or syml
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'linux-selection-test-'));
   try {
     await assert.rejects(releaseArtifacts(directory));
-    await fs.writeFile(path.join(directory, 'release.deb'), 'deb');
+    const deb = path.join(directory, 'release.deb');
+    await fs.writeFile(deb, 'deb');
+    expect(await releaseArtifact(directory, 'deb')).toBe(deb);
+    await assert.rejects(releaseArtifacts(directory), /exactly one final appimage/);
     await fs.symlink('release.deb', path.join(directory, 'release.AppImage'));
     await assert.rejects(releaseArtifacts(directory));
     await fs.unlink(path.join(directory, 'release.AppImage'));
     await fs.writeFile(path.join(directory, 'release.AppImage'), 'appimage');
     await fs.writeFile(path.join(directory, 'duplicate.deb'), 'deb');
+    await assert.rejects(releaseArtifact(directory, 'deb'), /exactly one final deb/);
     await assert.rejects(releaseArtifacts(directory));
   } finally {
     await fs.rm(directory, { recursive: true, force: true });

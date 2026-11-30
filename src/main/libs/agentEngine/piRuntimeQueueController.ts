@@ -6,77 +6,127 @@
  * settle. Native follow-up and steer queues are delegated directly to Pi.
  */
 
-import { randomUUID } from 'crypto';
-
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   CoworkQueueDelivery,
+  CoworkQueueItemStatus,
   type CoworkPendingMessage,
 } from '../../../shared/cowork/pendingMessageQueue';
-import { CoworkSessionMode } from '../../../shared/cowork/constants';
 import { hasVisiblePromptContent } from '../../../shared/cowork/submissionContent';
-import type { CoworkMessage } from '../../coworkStore';
 import { PiPendingMessageQueue } from './piPendingMessageQueue';
 import {
   haveSameStringList,
+  persistPiUserMessage,
   mergeSkillIds,
   preparePiPrompt,
-  sendPiPrompt,
   type ActivePiSession,
+  type PiEvent,
+  type PiSession,
+  type PreparedPiPrompt,
 } from './piRuntimeSessionState';
 import type { PiContinueOptions } from './piRuntimeTypes';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
-import { collectImagePathReferences } from './piImageInputFallback';
+import { collectImagePathReferences, type ImagePromptPreparation } from './piImageInputFallback';
 import { resolvePiSkillRoots } from './piSkillRoots';
 import { resolveZhiyuanSkillDirs } from './piRuntimeSkillDirs';
+
+const ScheduledInputError =
+  'Interactive messages are unavailable while the scheduled task is running.';
+const FollowUpEndedError = 'The Work turn ended before Pi accepted this follow-up.';
+
+type QueuedInput = { itemId: string; images: ImagePromptPreparation } | { steerText: string };
 
 export class PiRuntimeQueueController {
   private readonly pendingMessageQueue = new PiPendingMessageQueue();
   /** Opaque application actions that run after queued Work prompts settle. */
   private readonly queuedControlActions = new Map<string, Array<() => Promise<void>>>();
-  /** In-flight steer dispatches awaiting their initial native user message_start. */
-  private readonly pendingSteerCounts = new Map<string, number>();
+  private readonly nativeInputs = new Map<string, WeakMap<object, QueuedInput>>();
+  private readonly pendingImageAdmissions = new Map<string, Promise<void>>();
+  private readonly hookedAgents = new WeakSet<NonNullable<PiSession['agent']>>();
+  private readonly activeQueueCallbacks = new AsyncLocalStorage<{
+    kind: 'steer' | 'followUp';
+    onQueued: (message: NonNullable<PiEvent['message']>) => void;
+  }>();
 
   constructor(private readonly host: PiRuntimeAdapterHost) {}
 
-  resetNativeDispatch(sessionId: string): void {
-    this.pendingSteerCounts.delete(sessionId);
+  private ensureAgentQueueHook(piSession: PiSession): void {
+    const agent = piSession.agent;
+    if (!agent || this.hookedAgents.has(agent)) return;
+    this.hookedAgents.add(agent);
+    const originalSteer = agent.steer.bind(agent);
+    const originalFollowUp = agent.followUp.bind(agent);
+    agent.steer = message => {
+      const current = this.activeQueueCallbacks.getStore();
+      if (current?.kind === 'steer') current.onQueued(message);
+      originalSteer(message);
+    };
+    agent.followUp = message => {
+      const current = this.activeQueueCallbacks.getStore();
+      if (current?.kind === 'followUp') current.onQueued(message);
+      originalFollowUp(message);
+    };
   }
 
-  onNativeUserMessageStart(sessionId: string, active: ActivePiSession): void {
-    const steerCount = this.pendingSteerCounts.get(sessionId) ?? 0;
-    if (steerCount > 0) {
-      if (steerCount === 1) {
-        this.pendingSteerCounts.delete(sessionId);
-      } else {
-        this.pendingSteerCounts.set(sessionId, steerCount - 1);
-      }
-      return;
-    }
+  resetNativeDispatch(sessionId: string): void {
+    this.nativeInputs.delete(sessionId);
+    this.pendingImageAdmissions.delete(sessionId);
+  }
 
-    const nextPending = this.pendingMessageQueue.findNextPending(
-      sessionId,
-      CoworkQueueDelivery.FollowUp,
-    );
-    if (!nextPending) {
-      // Direct prompt: already persisted to SQLite before dispatching to Pi.
+  discardRecreatedSessionFollowUps(sessionId: string): void {
+    this.resetNativeDispatch(sessionId);
+    const pending = this.pendingMessageQueue
+      .list(sessionId)
+      .filter(item => item.status === CoworkQueueItemStatus.Pending);
+    for (const item of pending) {
+      this.pendingMessageQueue.restore(sessionId, {
+        ...item,
+        error: 'The session changed before Pi delivered this follow-up.',
+      });
+    }
+    if (pending.length > 0) this.emitQueueUpdated(sessionId);
+  }
+
+  onNativeUserMessageStart(
+    sessionId: string,
+    active: ActivePiSession,
+    message: NonNullable<PiEvent['message']>,
+  ): void {
+    const inputs = this.nativeInputs.get(sessionId);
+    const queued = inputs?.get(message);
+    if (!queued) return;
+    inputs?.delete(message);
+    if ('steerText' in queued) {
+      persistPiUserMessage(this.host, sessionId, queued.steerText, {
+        queueDelivery: CoworkQueueDelivery.Steer,
+      });
+      active.summaryCheckpointGoal = queued.steerText;
       return;
     }
     const item = this.pendingMessageQueue.take(
       sessionId,
-      nextPending.id,
+      queued.itemId,
       CoworkQueueDelivery.FollowUp,
     );
     if (!item) return;
+    this.applyQueuedSkillIds(active, item.skillIds);
+    if (item.skillIds?.length)
+      this.host.getStore(sessionId)?.appendSessionSkills(sessionId, item.skillIds);
     this.emitQueueUpdated(sessionId);
     active.summaryCheckpointGoal = item.text;
-    const payload = this.buildQueuedPromptPayload(active, item);
-    this.host.recovery.reportOmittedImages(sessionId, payload);
-    this.persistQueuedUserMessage(sessionId, item, CoworkQueueDelivery.FollowUp);
+    this.host.recovery.reportOmittedImages(sessionId, queued.images);
+    persistPiUserMessage(this.host, sessionId, item.text, {
+      ...item,
+      queueDelivery: CoworkQueueDelivery.FollowUp,
+    });
     this.pendingMessageQueue.finishDelivery(item.id);
   }
 
   hasPendingFollowUp(sessionId: string): boolean {
-    return this.pendingMessageQueue.hasPendingFollowUp(sessionId);
+    return (
+      this.pendingImageAdmissions.has(sessionId) ||
+      this.pendingMessageQueue.hasPendingFollowUp(sessionId)
+    );
   }
 
   hasQueuedControlActions(sessionId: string): boolean {
@@ -93,7 +143,6 @@ export class PiRuntimeQueueController {
 
   /** Clear a deleted session's queue, emitting queueUpdated when it had items. */
   clear(sessionId: string): boolean {
-    this.pendingSteerCounts.delete(sessionId);
     this.resetNativeDispatch(sessionId);
     const cleared = this.pendingMessageQueue.clear(sessionId);
     if (cleared) this.emitQueueUpdated(sessionId);
@@ -122,13 +171,13 @@ export class PiRuntimeQueueController {
     return { success: true };
   }
 
-  enqueuePendingMessage(
+  async enqueuePendingMessage(
     sessionId: string,
     text: string,
     imageAttachments?: PiContinueOptions['imageAttachments'],
     fileAttachments?: PiContinueOptions['fileAttachments'],
     skillIds?: string[],
-  ): { success: boolean; item?: CoworkPendingMessage; error?: string } {
+  ): Promise<{ success: boolean; item?: CoworkPendingMessage; error?: string }> {
     const active = this.host.activeSessions.get(sessionId);
     if (!this.isWorkSession(sessionId, active)) {
       return { success: false, error: 'Pending message queue is only available in Work sessions.' };
@@ -136,39 +185,160 @@ export class PiRuntimeQueueController {
     if (!active || !this.host.isSessionRunning(sessionId)) {
       return { success: false, error: 'The Work session is not running.' };
     }
+    if (active.unattended && active.onSettled)
+      return { success: false, error: ScheduledInputError };
     const normalizedText = text.trim();
     if (!hasVisiblePromptContent(normalizedText))
       return { success: false, error: 'Message text is required.' };
-    // IPC enqueue already persists; IM/internal callers still pass base64 here.
-    const storedImages = this.host.persistImageAttachments(sessionId, imageAttachments);
-    const item = this.pendingMessageQueue.enqueue(
-      sessionId,
-      normalizedText,
-      CoworkQueueDelivery.FollowUp,
-      storedImages,
-      fileAttachments,
-      skillIds,
+    const submissionToken = active.submissionToken;
+    const signal = active.abortController.signal;
+    const isCurrent = () =>
+      this.host.activeSessions.get(sessionId) === active &&
+      active.submissionToken === submissionToken &&
+      active.isRunning &&
+      !active.aborted &&
+      !signal.aborted;
+    const previous = this.pendingImageAdmissions.get(sessionId);
+    if (!previous && !imageAttachments?.length) {
+      return this.enqueueNativeFollowUp(
+        sessionId,
+        active,
+        isCurrent,
+        normalizedText,
+        undefined,
+        fileAttachments,
+        skillIds,
+      );
+    }
+    const images = imageAttachments?.length
+      ? Promise.allSettled([
+          this.host.persistImageAttachments(sessionId, imageAttachments, signal, isCurrent),
+        ])
+      : undefined;
+    const submission = (async () => {
+      await previous;
+      const ready = (await images)?.[0];
+      if (!isCurrent()) return { success: false, error: FollowUpEndedError };
+      if (ready?.status === 'rejected') throw ready.reason;
+      return this.enqueueNativeFollowUp(
+        sessionId,
+        active,
+        isCurrent,
+        normalizedText,
+        ready?.status === 'fulfilled' ? ready.value : undefined,
+        fileAttachments,
+        skillIds,
+      );
+    })();
+    const barrier = submission.then(
+      (): void => {},
+      (): void => {},
     );
-    this.emitQueueUpdated(sessionId);
-    this.applyQueuedSkillIds(active, item.skillIds);
-
-    const payload = this.buildQueuedPromptPayload(active, item);
-    void sendPiPrompt(active.piSession, payload, 'followUp').catch(error => {
-      if (
-        this.host.activeSessions.get(sessionId) !== active ||
-        active.aborted ||
-        active.abortController.signal.aborted
-      ) {
-        return;
+    this.pendingImageAdmissions.set(sessionId, barrier);
+    try {
+      return await submission;
+    } finally {
+      if (this.pendingImageAdmissions.get(sessionId) === barrier) {
+        this.pendingImageAdmissions.delete(sessionId);
+        if (
+          this.host.activeSessions.get(sessionId) === active &&
+          !active.isRunning &&
+          this.hasQueuedControlActions(sessionId)
+        ) {
+          void this.flushControlActions(sessionId, active);
+        }
       }
-      const message = error instanceof Error ? error.message : String(error);
-      const taken = this.pendingMessageQueue.take(sessionId, item.id, CoworkQueueDelivery.FollowUp);
-      if (!taken) return;
-      this.pendingMessageQueue.restore(sessionId, { ...taken, error: message });
-      this.emitQueueUpdated(sessionId);
-    });
+    }
+  }
 
-    return { success: true, item };
+  private enqueueNativeFollowUp(
+    sessionId: string,
+    active: ActivePiSession,
+    isCurrent: () => boolean,
+    normalizedText: string,
+    storedImages?: PiContinueOptions['imageAttachments'],
+    fileAttachments?: PiContinueOptions['fileAttachments'],
+    skillIds?: string[],
+  ) {
+    const skillContext = skillIds?.length && active.resourceState.describeQueuedSkills?.(skillIds);
+    // Keep the first space after a bare /skill command so Pi can still parse it.
+    const delimiter =
+      normalizedText.startsWith('/skill:') && !normalizedText.includes(' ') ? ' ' : '\n\n';
+    const prepared = preparePiPrompt(
+      skillContext ? `${normalizedText}${delimiter}${skillContext}` : normalizedText,
+      storedImages,
+      this.host.recovery.imageInputVerdictForActive(active),
+      this.host.getOcrCommandFor(),
+      collectImagePathReferences(fileAttachments),
+      active.abortController.signal,
+    );
+    const submit = ({ content, ...imagePreparation }: PreparedPiPrompt) => {
+      if (!isCurrent()) return { success: false, error: FollowUpEndedError };
+      const item = this.pendingMessageQueue.enqueue(
+        sessionId,
+        normalizedText,
+        CoworkQueueDelivery.FollowUp,
+        storedImages,
+        fileAttachments,
+        skillIds,
+      );
+      this.emitQueueUpdated(sessionId);
+      const textParts =
+        typeof content === 'string' ? [] : content.filter(part => part.type === 'text');
+      const promptText =
+        typeof content === 'string' ? content : textParts.map(part => part.text).join('\n');
+      const images =
+        typeof content === 'string' ? undefined : content.filter(part => part.type === 'image');
+      const inputs = this.nativeInputs.get(sessionId) ?? new WeakMap<object, QueuedInput>();
+      this.nativeInputs.set(sessionId, inputs);
+      let settled = false;
+      const onQueued = (message: NonNullable<PiEvent['message']>) => {
+        if (settled) return;
+        settled = true;
+        if (!isCurrent() || this.nativeInputs.get(sessionId) !== inputs) {
+          throw new Error(FollowUpEndedError);
+        }
+        inputs.set(message, { itemId: item.id, images: imagePreparation });
+      };
+      this.ensureAgentQueueHook(active.piSession);
+      // Scope the callback per async execution chain so concurrent handled inputs never steal hooks.
+      // followUp queues even during initial prompt preparation, when Pi is still idle.
+      void this.activeQueueCallbacks
+        .run({ kind: 'followUp', onQueued }, () =>
+          active.piSession.followUp(promptText, images, { onQueued }),
+        )
+        .then(disposition => {
+          if (disposition === 'handled')
+            throw new Error('The agent handled this input without adding a follow-up.');
+        })
+        .catch(error => {
+          if (
+            this.host.activeSessions.get(sessionId) !== active ||
+            active.aborted ||
+            active.abortController.signal.aborted
+          ) {
+            return;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          const taken = this.pendingMessageQueue.take(
+            sessionId,
+            item.id,
+            CoworkQueueDelivery.FollowUp,
+          );
+          if (!taken) return;
+          this.pendingMessageQueue.restore(sessionId, { ...taken, error: message });
+          this.emitQueueUpdated(sessionId);
+          void this.flushControlActions(sessionId, active);
+        });
+
+      return { success: true, item };
+    };
+    return prepared instanceof Promise
+      ? prepared.then(submit, (error: unknown) => {
+          if (!isCurrent()) return { success: false, error: FollowUpEndedError };
+          throw error;
+        })
+      : submit(prepared);
   }
 
   /** A new explicit input goes straight to Pi; accepted inputs are never rebuilt. */
@@ -177,19 +347,29 @@ export class PiRuntimeQueueController {
     if (!active || active.aborted || !this.host.isSessionRunning(sessionId)) {
       return { success: false, error: 'The Work session is not running.' };
     }
+    if (active.unattended && active.onSettled)
+      return { success: false, error: ScheduledInputError };
     if (active.resourceState.chatMode || !hasVisiblePromptContent(text)) {
       return { success: false, error: 'Steering requires a Work session and message text.' };
     }
-    this.persistQueuedUserMessage(sessionId, { text }, CoworkQueueDelivery.Steer);
-    this.pendingSteerCounts.set(sessionId, (this.pendingSteerCounts.get(sessionId) ?? 0) + 1);
     try {
-      await active.piSession.steer(text);
-      active.summaryCheckpointGoal = text;
+      const inputs = this.nativeInputs.get(sessionId) ?? new WeakMap<object, QueuedInput>();
+      this.nativeInputs.set(sessionId, inputs);
+      let settled = false;
+      const onQueued = (message: NonNullable<PiEvent['message']>) => {
+        if (settled) return;
+        settled = true;
+        if (this.nativeInputs.get(sessionId) !== inputs || !active.isRunning) {
+          throw new Error('The Work session ended before Pi accepted the steering input.');
+        }
+        inputs.set(message, { steerText: text });
+      };
+      this.ensureAgentQueueHook(active.piSession);
+      await this.activeQueueCallbacks.run({ kind: 'steer', onQueued }, () =>
+        active.piSession.steer(text, undefined, { onQueued }),
+      );
       return { success: true };
     } catch (error) {
-      const count = this.pendingSteerCounts.get(sessionId) ?? 0;
-      if (count <= 1) this.pendingSteerCounts.delete(sessionId);
-      else this.pendingSteerCounts.set(sessionId, count - 1);
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   }
@@ -207,7 +387,7 @@ export class PiRuntimeQueueController {
     if (active.resourceState.chatMode) return;
     active.controlActionInFlight = true;
     try {
-      if (active.aborted || active.isRunning) return;
+      if (active.aborted || active.isRunning || this.hasPendingFollowUp(sessionId)) return;
       const action = this.queuedControlActions.get(sessionId)?.shift();
       if (!action) return;
       if (this.queuedControlActions.get(sessionId)?.length === 0) {
@@ -224,7 +404,8 @@ export class PiRuntimeQueueController {
         this.hasQueuedControlActions(sessionId) &&
         this.host.activeSessions.get(sessionId) === active &&
         !active.aborted &&
-        !active.isRunning
+        !active.isRunning &&
+        !this.hasPendingFollowUp(sessionId)
       ) {
         void this.flushControlActions(sessionId, active);
       }
@@ -236,51 +417,22 @@ export class PiRuntimeQueueController {
     return this.host.isStoredSessionWorkMode(sessionId);
   }
 
-  private buildQueuedPromptPayload(active: ActivePiSession, item: CoworkPendingMessage) {
-    return preparePiPrompt(
-      item.text,
-      item.imageAttachments,
-      this.host.recovery.imageInputVerdictForActive(active),
-      this.host.getOcrCommandFor(),
-      collectImagePathReferences(item.fileAttachments),
-    );
-  }
-
   private applyQueuedSkillIds(active: ActivePiSession, skillIds?: string[]): void {
     const mergedSkillIds = mergeSkillIds(active.resourceState.skillIds, skillIds);
     if (haveSameStringList(mergedSkillIds, active.resourceState.skillIds)) return;
-    active.resourceState.skillIds = mergedSkillIds;
-    active.resourceState.skillRoots = resolvePiSkillRoots(
+    const skillRoots = resolvePiSkillRoots(
       mergedSkillIds,
       resolveZhiyuanSkillDirs(),
       active.resourceState.expertSkillDirs,
     );
+    if (skillRoots['text-to-cad'] && !active.resourceState.skillRoots['text-to-cad']) {
+      active.pendingCadToolReload = true;
+    }
+    active.resourceState.skillIds = mergedSkillIds;
+    active.resourceState.skillRoots = skillRoots;
     active.requestedSkillIds = mergedSkillIds;
     // Defer `piSession.reload()` until idle; Pi refuses reload() while streaming.
     active.pendingSkillReload = true;
-  }
-
-  private persistQueuedUserMessage(
-    sessionId: string,
-    item: Pick<CoworkPendingMessage, 'text' | 'skillIds' | 'imageAttachments' | 'fileAttachments'>,
-    delivery: CoworkQueueDelivery,
-  ): CoworkMessage {
-    const message: CoworkMessage = {
-      id: randomUUID(),
-      type: 'user',
-      content: item.text,
-      timestamp: Date.now(),
-      metadata: {
-        queueDelivery: delivery,
-        ...(item.skillIds?.length ? { skillIds: item.skillIds } : {}),
-        ...(item.imageAttachments?.length ? { imageAttachments: item.imageAttachments } : {}),
-        ...(item.fileAttachments?.length ? { fileAttachments: item.fileAttachments } : {}),
-      },
-    };
-    const store = this.host.getStore();
-    const persisted = store ? store.addMessage(sessionId, message) : message;
-    this.host.emit('message', sessionId, persisted);
-    return persisted;
   }
 
   private emitQueueUpdated(sessionId: string): void {

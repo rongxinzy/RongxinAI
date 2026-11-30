@@ -13,28 +13,28 @@ export function buildPiScheduledTaskTool(input: {
   workspaceId?: string | null;
   sessionKey?: string | null;
   /** Delivery used when the model omits it (e.g. back to the IM chat). */
-  defaultDelivery?: ScheduledTaskDelivery | null;
+  getDefaultDelivery?: () => ScheduledTaskDelivery | null;
 }): Record<string, unknown> {
   return {
     name: 'scheduled_task',
     label: 'Scheduled Task',
     description:
-      'Create a scheduled task after confirming the task content, schedule, and notification method with the user. Delivery defaults to this conversation when the session has one; pass delivery only to override it.',
+      'Create a scheduled task after confirming content, schedule, and delivery (defaults to active conversation).',
+    promptSnippet: 'Create a one-time, interval, or cron scheduled task.',
     parameters: {
       type: 'object',
       properties: {
-        name: { type: 'string', description: 'Short task name.' },
-        description: { type: 'string', description: 'What the task does.' },
+        name: { type: 'string', description: 'Task name.' },
+        description: { type: 'string', description: 'Task summary.' },
         schedule: {
           type: 'object',
           description:
-            'Schedule: {kind:"at",at} or {kind:"cron",expr,tz} or {kind:"every",everyMs}.',
+            '{kind:"at",at}|{kind:"cron",expr,tz}|{kind:"every",everyMs}. For "at", use a future ISO timestamp with an explicit timezone offset.',
         },
-        message: { type: 'string', description: 'Prompt executed when the task runs.' },
+        message: { type: 'string', description: 'Prompt executed on trigger.' },
         delivery: {
           type: 'object',
-          description:
-            'Optional delivery: {mode:"none"|"announce"|"webhook",channel,to,accountId}.',
+          description: 'Optional {mode:"none"|"announce"|"webhook",channel,to,accountId}.',
         },
       },
       required: ['name', 'schedule', 'message'],
@@ -58,24 +58,22 @@ export function buildPiScheduledTaskTool(input: {
           : undefined;
       const normalizedDelivery = validateDelivery(delivery);
       if (normalizedDelivery.ok === false) return failure(normalizedDelivery.error);
-      const effectiveDelivery =
-        delivery === undefined && input.defaultDelivery
-          ? input.defaultDelivery
-          : normalizedDelivery.value;
-      const taskInput: ScheduledTaskInput = {
-        name,
-        description: typeof params.description === 'string' ? params.description.trim() : message,
-        enabled: true,
-        schedule: normalizedSchedule.value,
-        sessionTarget: SessionTarget.Main,
-        wakeMode: WakeMode.Now,
-        payload: { kind: PayloadKind.AgentTurn, message },
-        delivery: effectiveDelivery,
-        workspaceId: input.workspaceId ?? null,
-        sessionKey: input.sessionKey ?? null,
-      };
       try {
-        const task = await input.service.addJob(taskInput);
+        const task = await input.service.addJob({
+          name,
+          description: typeof params.description === 'string' ? params.description.trim() : message,
+          enabled: true,
+          schedule: normalizedSchedule.value,
+          sessionTarget: SessionTarget.Main,
+          wakeMode: WakeMode.Now,
+          payload: { kind: PayloadKind.AgentTurn, message },
+          delivery:
+            delivery === undefined
+              ? (input.getDefaultDelivery?.() ?? normalizedDelivery.value)
+              : normalizedDelivery.value,
+          workspaceId: input.workspaceId ?? null,
+          sessionKey: input.sessionKey ?? null,
+        });
         return {
           content: [{ type: 'text', text: `Scheduled task created: ${task.name}` }],
           details: { taskId: task.id },

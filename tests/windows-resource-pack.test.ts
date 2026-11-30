@@ -67,19 +67,19 @@ describe('Windows offline component identity', () => {
     );
 
     expect(compressionByKey).toMatchObject({
-      'channel-runtime': 'lzma2-mx5-nonsolid-v1',
-      skills: 'lzma2-mx5-solid-v1',
-      mcps: 'lzma2-mx5-solid-v1',
-      python: 'lzma2-mx5-solid-v1',
-      'skill-python': 'lzma2-mx5-solid-v1',
-      uv: 'lzma2-mx5-nonsolid-v1',
+      'channel-runtime': 'lzma2-mx5-nonsolid-v2',
+      skills: 'lzma2-mx5-solid4m-dict1m-v2',
+      mcps: 'lzma2-mx5-solid4m-dict1m-v2',
+      python: 'lzma2-mx5-solid-v2',
+      'skill-python': 'lzma2-mx5-solid-v2',
+      uv: 'lzma2-mx5-nonsolid-v2',
     });
   });
 
-  test('excludes npm launchers because the connector creates its own launcher', () => {
+  test('excludes the Feishu runtime and secrets while retaining other launchers', () => {
     expect(shouldExclude('feishu/runtime/node_modules/.bin/lark-cli.cmd')).toBe(true);
     expect(shouldExclude('feishu/runtime/win32-x64/lark-cli.exe')).toBe(true);
-    expect(shouldExclude('SKILLs/example/node_modules/.bin/example.cmd')).toBe(true);
+    expect(shouldExclude('SKILLs/example/node_modules/.bin/example.cmd')).toBe(false);
     expect(shouldExclude('feishu/skills/document/SKILL.md')).toBe(false);
     expect(shouldExclude('resources/modelscope.tokens.local.json')).toBe(true);
     expect(shouldExclude('secrets/api.token.json')).toBe(true);
@@ -148,7 +148,7 @@ describe('Windows offline component identity', () => {
     );
     expect(manifest.archive).toBe('runtime.7z');
     expect(manifest.archiveFormat).toBe('7z');
-    expect(manifest.archiveCompression).toBe('lzma2-mx5-nonsolid-v1');
+    expect(manifest.archiveCompression).toBe('lzma2-mx5-nonsolid-v2');
   });
 
   test('does not reuse an archive created with a different compression profile', () => {
