@@ -74,9 +74,11 @@ export function CompanionWelcomeScreen({ exiting, failed = false, onExitComplete
       data-testid="companion-welcome"
     >
       <div className="flex min-h-0 w-full flex-col items-center gap-6 px-6">
-        <h1 className="theme-welcome-title text-center">
-          {i18nService.t('welcomeCompanionsTitle')}
-        </h1>
+        {branding.editionId !== 'lingce' && (
+          <h1 className="theme-welcome-title text-center">
+            {i18nService.t('welcomeCompanionsTitle')}
+          </h1>
+        )}
         <figure
           className="theme-welcome-art m-0 flex shrink-0 items-center justify-center"
           aria-hidden={artFailed ? true : undefined}

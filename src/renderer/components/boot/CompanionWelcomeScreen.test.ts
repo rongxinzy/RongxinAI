@@ -9,9 +9,18 @@ import {
 } from './CompanionWelcomeScreen';
 
 vi.mock('../../services/i18n', () => ({ i18nService: { t: (key: string) => key } }));
+let mockEditionId = 'zhiyuan';
+vi.mock('@shared/branding', () => ({
+  getBranding: () => ({
+    editionId: mockEditionId,
+    appId: 'lingce',
+    productName: '灵策智能体',
+  }),
+}));
 
 let media: MediaQueryList;
 beforeEach(() => {
+  mockEditionId = 'zhiyuan';
   vi.useFakeTimers();
   const target = new EventTarget();
   media = Object.assign(target, { matches: false }) as MediaQueryList;
@@ -42,6 +51,16 @@ test('welcomes with accessible artwork, holds for the minimum display window on 
   expect(complete).not.toHaveBeenCalled();
   act(() => vi.advanceTimersByTime(WELCOME_EXIT_DURATION_MS));
   expect(complete).toHaveBeenCalledOnce();
+});
+
+test('the LingCe edition omits the welcome greeting and keeps its own lockup', () => {
+  mockEditionId = 'lingce';
+  const screen = render(
+    createElement(CompanionWelcomeScreen, { exiting: false, onExitComplete: vi.fn() }),
+  );
+  expect(screen.queryByRole('heading')).toBeNull();
+  expect(screen.getByRole('img').getAttribute('src')).toBe('lingce-logo-light.svg');
+  expect(screen.getByRole('status').textContent).toBe('welcomeCompanionsPreparing');
 });
 
 test('image loading failure cannot hold initialization or repeat the exit callback', () => {
