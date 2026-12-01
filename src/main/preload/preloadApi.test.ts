@@ -190,7 +190,6 @@ describe('preload entry', () => {
       'memory',
       'modelPool',
       'networkStatus',
-      'ollama',
       'permissions',
       'platform',
       'preventSleep',

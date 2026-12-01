@@ -48,20 +48,6 @@ export function parseOpenRouterModelCapabilities(
   return capabilities;
 }
 
-export function parseOllamaModelCapabilities(payload: unknown): Partial<ModelCapabilities> {
-  if (!isRecord(payload)) return {};
-  const declaredCapabilities = stringArray(payload.capabilities);
-  if (!declaredCapabilities) return {};
-
-  return {
-    toolCalling: capabilityStatus(declaredCapabilities.includes('tools')),
-    imageInput: capabilityStatus(declaredCapabilities.includes('vision')),
-    ...(declaredCapabilities.includes('thinking')
-      ? { reasoning: ModelCapabilityStatus.Supported }
-      : {}),
-  };
-}
-
 // llama.cpp capability parsing lives in the shared provider layer so the
 // local-runtime probe and remote model discovery cannot drift apart; this
 // alias keeps the historical import sites stable.

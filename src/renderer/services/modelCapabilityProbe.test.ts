@@ -4,7 +4,6 @@ import { ModelCapabilityStatus } from '../../shared/providers';
 import {
   buildOpenRouterModelsUrl,
   parseLlamaCppModelCapabilities,
-  parseOllamaModelCapabilities,
   parseOpenRouterModelCapabilities,
 } from './modelCapabilityProbe';
 
@@ -47,19 +46,6 @@ describe('model capability metadata parsers', () => {
         'vendor/model',
       ).toolCalling,
     ).toBe(ModelCapabilityStatus.Unsupported);
-  });
-
-  test('reads Ollama tools and vision declarations', () => {
-    expect(
-      parseOllamaModelCapabilities({ capabilities: ['completion', 'tools', 'vision'] }),
-    ).toEqual({
-      toolCalling: ModelCapabilityStatus.Supported,
-      imageInput: ModelCapabilityStatus.Supported,
-    });
-    expect(parseOllamaModelCapabilities({ capabilities: ['completion'] })).toEqual({
-      toolCalling: ModelCapabilityStatus.Unsupported,
-      imageInput: ModelCapabilityStatus.Unsupported,
-    });
   });
 
   test('uses llama.cpp template and modality declarations without guessing from model names', () => {

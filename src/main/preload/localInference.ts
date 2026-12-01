@@ -2,29 +2,14 @@ import { ipcRenderer } from 'electron';
 
 import { HardwareIpc } from '../../shared/ipc/channels';
 import { LlamaCppIpcChannel } from '../../shared/llamacpp/constants';
-import { ollamaContractChannels } from '../../shared/ipc/ollamaContract.channels';
 import { llamacppContractChannels } from '../../shared/ipc/llamacppContract.channels';
 import { strataContractChannels } from '../../shared/ipc/strataContract.channels';
-import { OllamaIpcChannel } from '../../shared/ollama/constants';
 import { StrataIpcChannel } from '../../shared/strata/constants';
 import { createIpcInvokers } from './createIpcInvokers';
 import { onPush, onPushVoid } from './pushChannel';
 
-// Local inference runtimes (Ollama and llama.cpp) plus hardware probes.
+// Local inference runtimes (llama.cpp and Strata) plus hardware probes.
 export const localInferenceApi = {
-  // Ollama invokes come from the zod contract; pushes stay hand-wired.
-  ollama: {
-    ...createIpcInvokers(ollamaContractChannels),
-    onStatusChanged: (callback: (snapshot: unknown) => void) =>
-      onPush(OllamaIpcChannel.StatusChanged, callback),
-    onInstallProgress: (callback: (progress: unknown) => void) =>
-      onPush(OllamaIpcChannel.InstallProgress, callback),
-    onPullProgress: (callback: (payload: unknown) => void) =>
-      onPush(OllamaIpcChannel.PullProgress, callback),
-    onChatStreamChunk: (callback: (payload: unknown) => void) =>
-      onPush(OllamaIpcChannel.ChatStreamChunk, callback),
-  },
-
   llamacpp: {
     ...createIpcInvokers(llamacppContractChannels),
     onStatusChanged: (callback: (snapshot: unknown) => void) =>

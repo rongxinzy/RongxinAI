@@ -2,7 +2,6 @@ import { ProviderName } from './constants';
 
 const LocalProviderName = {
   LlamaCpp: ProviderName.LlamaCpp,
-  Ollama: ProviderName.Ollama,
 } as const;
 
 const LOCAL_PROVIDER_NAMES = new Set<string>(Object.values(LocalProviderName));

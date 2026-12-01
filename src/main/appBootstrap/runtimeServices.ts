@@ -12,11 +12,9 @@ import {
   APP_UPDATE_STARTUP_DELAY_MIN_MS,
 } from '../../shared/appUpdate/constants';
 import { getLlamaCppServiceConfig } from '../ipcHandlers/llamacpp';
-import { getOllamaServiceConfig } from '../ipcHandlers/ollama';
 import { getStrataServiceConfig } from '../ipcHandlers/strata';
 import { AppUpdateCoordinator } from '../libs/appUpdateCoordinator';
 import { LlamaCppManager } from '../libs/llamacppManager';
-import { OllamaManager } from '../libs/ollamaManager';
 import { StrataManager } from '../libs/strata/strataManager';
 import { McpCredentialVault } from '../libs/mcpCredentialVault';
 import { McpStore } from '../mcpStore';
@@ -112,13 +110,6 @@ export const getLlamaCppManager = (): LlamaCppManager => {
     );
   }
   return inferenceRuntime.llamaCppManager;
-};
-
-export const getOllamaManager = (): OllamaManager => {
-  if (!inferenceRuntime.ollamaManager) {
-    inferenceRuntime.ollamaManager = new OllamaManager(() => getOllamaServiceConfig(getStore()));
-  }
-  return inferenceRuntime.ollamaManager;
 };
 
 export const getStrataManager = (): StrataManager => {

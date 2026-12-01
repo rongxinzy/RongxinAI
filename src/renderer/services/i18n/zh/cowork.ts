@@ -147,7 +147,6 @@ export const zhCowork: Record<string, string> = {
   coworkMemoryEmbeddingProviderGemini: 'Gemini',
   coworkMemoryEmbeddingProviderVoyage: 'Voyage',
   coworkMemoryEmbeddingProviderMistral: 'Mistral',
-  coworkMemoryEmbeddingProviderOllama: 'Ollama',
   coworkMemoryEmbeddingRemoteBaseUrl: 'API Base URL',
   coworkMemoryEmbeddingRemoteBaseUrlHint:
     '填写到域名/版本号即可，无需包含 /embeddings 路径。例如 https://api.openai.com/v1',

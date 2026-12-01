@@ -4,7 +4,6 @@ import {
   ApiFormat,
   clampRuntimeContextWindow,
   createLlamaCppRuntimeSnapshot,
-  createOllamaRuntimeSnapshot,
   ModelCapabilityStatus,
   parseLlamaCppRuntimeCapabilities,
   ProviderName,
@@ -355,30 +354,6 @@ test('runtime context never exceeds trained context', () => {
 });
 
 test('local runtime adapters expose loaded state and detected metadata', () => {
-  expect(
-    createOllamaRuntimeSnapshot({
-      serviceStatus: 'running',
-      showModel: { capabilities: ['completion'] },
-    }).detectedCapabilities?.toolCalling,
-  ).not.toBe(ModelCapabilityStatus.Supported);
-
-  expect(
-    createOllamaRuntimeSnapshot({
-      serviceStatus: 'running',
-      modelId: 'qwen3:8b',
-      runningModel: { name: 'qwen3:8b', context_length: 8192 },
-      showModel: { capabilities: ['vision', 'thinking'] },
-    }),
-  ).toMatchObject({
-    kind: 'ollama',
-    status: 'loaded',
-    runtimeContextWindow: 8192,
-    detectedCapabilities: {
-      imageInput: ModelCapabilityStatus.Supported,
-      reasoning: ModelCapabilityStatus.Supported,
-    },
-  });
-
   expect(
     createLlamaCppRuntimeSnapshot({
       serviceStatus: 'running',

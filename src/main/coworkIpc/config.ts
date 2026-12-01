@@ -25,7 +25,6 @@ export const registerCoworkConfigIpc = (deps: CoworkConfigIpcDeps): void => {
     'gemini',
     'voyage',
     'mistral',
-    'ollama',
   ] as const;
 
   function normalizeEmbeddingConfig(config: {

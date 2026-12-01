@@ -623,22 +623,6 @@ export const CHINA_PROVIDER_DEFINITIONS = [
     ],
   },
   {
-    id: ProviderName.Ollama,
-    label: 'Ollama',
-    website: 'https://ollama.com',
-    agentProviderId: AgentProviderId.Ollama,
-    defaultBaseUrl: 'http://localhost:11434/v1',
-    defaultApiFormat: ApiFormat.OpenAI,
-    codingPlanSupported: false,
-    switchableBaseUrls: {
-      anthropic: 'http://localhost:11434',
-      openai: 'http://localhost:11434/v1',
-    },
-    region: 'china',
-    enPriority: 0,
-    defaultModels: [],
-  },
-  {
     id: ProviderName.LlamaCpp,
     label: '本地模型',
     website: 'https://github.com/ggerganov/llama.cpp',

@@ -64,39 +64,3 @@ test('combines both host sources without losing enterprise restrictions when GPU
   expect(bindings.allowedModel('zhiyuan-host-local-gpu/local-model')).toBe(false);
   expect(bindings.allowedModel('zhiyuan-host-enterprise-fixture/ent-model')).toBe(true);
 });
-
-test('keeps Ollama and local GPU in the same source set and removes only the failed runtime', async () => {
-  const sink = { syncHostProviders: vi.fn(async () => {}) };
-  const bindings = new ManagedMagpieProviderBindings(new ZhiyuanManagedProviderBridge(), sink);
-  bindings.setGpuSnapshot('http://127.0.0.1:1234/v1', [model]);
-  bindings.setOllamaSnapshot({
-    baseUrl: 'http://127.0.0.1:11434/v1',
-    models: [{ id: 'ollama-model' }],
-  });
-  await bindings.synchronize();
-  expect(sink.syncHostProviders.mock.lastCall?.[0]).toHaveLength(2);
-  bindings.setOllamaReader(async () => {
-    throw new Error('offline');
-  });
-  await bindings.beforeCatalog();
-  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([
-    expect.objectContaining({ id: LOCAL_GPU_MAGPIE_PROVIDER_ID }),
-  ]);
-});
-
-test('catalog refresh cannot resurrect an Ollama model explicitly stopped during its read', async () => {
-  const sink = { syncHostProviders: vi.fn(async () => {}) };
-  const bindings = new ManagedMagpieProviderBindings(new ZhiyuanManagedProviderBridge(), sink);
-  let finish!: (snapshot: import('./ollamaProviderBinding').OllamaProviderSnapshot) => void;
-  bindings.setOllamaReader(
-    () =>
-      new Promise(resolve => {
-        finish = resolve;
-      }),
-  );
-  const pending = bindings.beforeCatalog();
-  bindings.setOllamaSnapshot({ baseUrl: null, models: [] });
-  finish({ baseUrl: 'http://127.0.0.1:11434/v1', models: [{ id: 'stale' }] });
-  await pending;
-  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([]);
-});

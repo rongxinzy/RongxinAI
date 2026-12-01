@@ -10,7 +10,7 @@ import { resolveCodingPlanBaseUrl } from './codingPlan';
 import { findConfiguredProviderModel } from './configuredModels';
 import { isRecord } from '../lib/isRecord';
 
-type RuntimeModelKind = 'cloud' | 'ollama' | 'llamacpp';
+type RuntimeModelKind = 'cloud' | 'llamacpp';
 type RuntimeModelStatus = 'unknown' | 'stopped' | 'running' | 'loaded';
 
 export interface RuntimeModelSnapshot {
@@ -121,9 +121,7 @@ const normalizeRuntime = (
   providerId: string,
   runtime?: RuntimeModelSnapshot,
 ): RuntimeModelSnapshot => ({
-  kind:
-    runtime?.kind ??
-    (providerId === 'ollama' ? 'ollama' : providerId === 'llamacpp' ? 'llamacpp' : 'cloud'),
+  kind: runtime?.kind ?? (providerId === 'llamacpp' ? 'llamacpp' : 'cloud'),
   status: runtime?.status ?? 'unknown',
   ...(runtime?.runtimeModelId ? { runtimeModelId: runtime.runtimeModelId } : {}),
   ...(positiveNumber(runtime?.runtimeContextWindow)
@@ -252,41 +250,6 @@ export function resolveModelEndpoint(
     ...(contextWindow ? { contextWindow } : {}),
     ...(maxTokens ? { maxTokens } : {}),
     runtime,
-  };
-}
-
-export function createOllamaRuntimeSnapshot(input: {
-  serviceStatus?: string;
-  modelId?: string;
-  runningModel?: { name?: string; model?: string; context_length?: number };
-  showModel?: {
-    capabilities?: string[];
-    details?: { families?: string[] };
-    model_info?: Record<string, unknown>;
-  };
-}): RuntimeModelSnapshot {
-  const runningModelId = input.runningModel?.name || input.runningModel?.model;
-  const capabilities: Record<string, ModelCapabilityStatus> = {};
-  const detected = new Set((input.showModel?.capabilities ?? []).map(value => value.toLowerCase()));
-  if (detected.has('tools')) capabilities.toolCalling = ModelCapabilityStatus.Supported;
-  if (detected.has('vision')) capabilities.imageInput = ModelCapabilityStatus.Supported;
-  if (detected.has('thinking')) capabilities.reasoning = ModelCapabilityStatus.Supported;
-  return {
-    kind: 'ollama',
-    status: runningModelId
-      ? 'loaded'
-      : input.serviceStatus === 'running'
-        ? 'running'
-        : input.serviceStatus === 'stopped'
-          ? 'stopped'
-          : 'unknown',
-    ...(input.modelId ? { runtimeModelId: input.modelId } : {}),
-    ...(positiveNumber(input.runningModel?.context_length)
-      ? { runtimeContextWindow: input.runningModel?.context_length }
-      : {}),
-    ...(Object.keys(capabilities).length
-      ? { detectedCapabilities: capabilities as Partial<ModelCapabilities> }
-      : {}),
   };
 }
 

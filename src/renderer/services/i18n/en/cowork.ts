@@ -155,7 +155,6 @@ export const enCowork: Record<string, string> = {
   coworkMemoryEmbeddingProviderGemini: 'Gemini',
   coworkMemoryEmbeddingProviderVoyage: 'Voyage',
   coworkMemoryEmbeddingProviderMistral: 'Mistral',
-  coworkMemoryEmbeddingProviderOllama: 'Ollama',
   coworkMemoryEmbeddingRemoteBaseUrl: 'API Base URL',
   coworkMemoryEmbeddingRemoteBaseUrlHint:
     'Base URL only — do not include /embeddings path. e.g. https://api.openai.com/v1',

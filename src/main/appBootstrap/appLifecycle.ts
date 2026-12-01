@@ -142,15 +142,6 @@ const runAppCleanup = async (): Promise<void> => {
       },
     },
     {
-      name: 'ollama',
-      run: async () => {
-        if (!inferenceRuntime.ollamaManager) return;
-        await inferenceRuntime.ollamaManager.shutdownForQuit().catch(error => {
-          console.error('[Ollama] Failed to stop service on quit:', error);
-        });
-      },
-    },
-    {
       name: 'strata',
       run: async () => {
         if (!inferenceRuntime.strataManager) return;

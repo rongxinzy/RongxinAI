@@ -14,8 +14,7 @@ export type PresetBrandKey =
   | 'stepfun'
   | 'xiaomi'
   | 'grok'
-  | 'openrouter'
-  | 'ollama';
+  | 'openrouter';
 
 export type ProviderAvatarKind =
   | PresetBrandKey
@@ -56,7 +55,6 @@ const KEY_ALIASES: Record<string, PresetBrandKey> = {
   grok: 'grok',
   xai: 'grok',
   openrouter: 'openrouter',
-  ollama: 'ollama',
 };
 
 const HOST_MATCHERS: ReadonlyArray<{
@@ -115,7 +113,6 @@ const HOST_MATCHERS: ReadonlyArray<{
     kind: 'openrouter',
     match: host => host === 'openrouter.ai' || host.endsWith('.openrouter.ai'),
   },
-  { kind: 'ollama', match: (host, port) => port === '11434' || host.includes('ollama') },
 ];
 
 const LABEL_MATCHERS: ReadonlyArray<{ kind: PresetBrandKey; pattern: RegExp }> = [
@@ -133,7 +130,6 @@ const LABEL_MATCHERS: ReadonlyArray<{ kind: PresetBrandKey; pattern: RegExp }> =
   { kind: 'xiaomi', pattern: /\bxiaomi\b|\bmimo\b|小米/i },
   { kind: 'grok', pattern: /\bgrok\b|\bxai\b/i },
   { kind: 'openrouter', pattern: /openrouter/i },
-  { kind: 'ollama', pattern: /\bollama\b/i },
 ];
 
 function matchHostFromBaseUrl(baseUrl?: string): PresetBrandKey | null {

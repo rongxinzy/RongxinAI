@@ -28,7 +28,6 @@ import type {
   HardwareApi,
   LlamaCppApi,
   MarketplaceApi,
-  OllamaApi,
   StrataApi,
 } from './electron/localInferenceApi';
 import type { AgentsApi, TodoApi, WorkbenchTaskApi } from './electron/agentsApi';
@@ -60,7 +59,6 @@ export interface IElectronAPI {
   companion: import('../../shared/companion/types').CompanionWindowApi;
   skills: SkillsApi;
   mcp: McpApi;
-  ollama: OllamaApi;
   llamacpp: LlamaCppApi;
   marketplace: MarketplaceApi;
   hardware: HardwareApi;

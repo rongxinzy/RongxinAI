@@ -469,11 +469,6 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
           nextOffset: 32,
         }),
     },
-    ollama: {
-      listLocalModels: () => Promise.resolve([]),
-      listRunningModels: () => Promise.resolve([]),
-      modelsDir: () => Promise.resolve('/home/user/.ollama/models'),
-    },
     skills: {
       list: () => Promise.resolve({ success: true, skills }),
       getConfig: (id: string) =>

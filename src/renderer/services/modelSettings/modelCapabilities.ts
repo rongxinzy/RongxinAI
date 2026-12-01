@@ -94,11 +94,7 @@ export function recordRecentModelId(modelId: string): void {
 }
 
 function isLocalModelEntry(model: Pick<Model, 'id' | 'providerKey'>): boolean {
-  return (
-    model.providerKey === 'llamacpp' ||
-    model.providerKey === 'ollama' ||
-    model.id.startsWith('ollama/')
-  );
+  return model.providerKey === 'llamacpp';
 }
 
 function isGroupModelEntry(model: Pick<Model, 'id'>): boolean {

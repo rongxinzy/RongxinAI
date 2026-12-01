@@ -5,15 +5,13 @@ import { app } from 'electron';
 
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { inferenceRuntime } from './inferenceRuntimeState';
-import { getOllamaManager, getStore } from './runtimeServices';
+import { getStore, getStrataManager } from './runtimeServices';
 import { MagpieManager } from '../magpie/manager';
 import { MagpieModelService, installMagpieModelService } from '../magpie/modelService';
 import { isLlamaCppLanAccessEnabled } from '../magpie/lanAccess';
 import { ManagedMagpieProviderBindings } from '../magpie/managedProviderBindings';
 import { LlamaCppGatewayCredentialVault } from '../libs/llamacppGatewayCredentialVault';
-import { readOllamaProviderSnapshot } from '../magpie/ollamaProviderBinding';
 import { readStrataProviderSnapshot } from '../magpie/strataProviderBinding';
-import { getStrataManager } from './runtimeServices';
 import { buildLlamaCppRunningModelBinding } from '../libs/llamacppAgentBinding';
 import { getLlamaCppServiceConfig } from '../ipcHandlers/llamacpp';
 import { registerMagpieIpc } from '../magpie/registerIpc';
@@ -69,9 +67,6 @@ export const setupMagpieRuntime = (): void => {
   inferenceRuntime.managedMagpieBindings = new ManagedMagpieProviderBindings(
     zhiyuanManagedProviderBridge,
     inferenceRuntime.magpieManager,
-  );
-  inferenceRuntime.managedMagpieBindings.setOllamaReader(() =>
-    readOllamaProviderSnapshot(getOllamaManager()),
   );
   inferenceRuntime.managedMagpieBindings.setStrataReader(async () => {
     const manager = getStrataManager();

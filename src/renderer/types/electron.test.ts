@@ -20,7 +20,6 @@ const ELECTRON_MEMBERS = [
   'companion',
   'skills',
   'mcp',
-  'ollama',
   'llamacpp',
   'marketplace',
   'hardware',

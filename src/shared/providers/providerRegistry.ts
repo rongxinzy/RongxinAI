@@ -254,7 +254,7 @@ class ProviderRegistryImpl {
   /**
    * Provider IDs for English locale display:
    * EN_PRIORITY providers first (sorted by enPriority), then CHINA, then remaining GLOBAL.
-   * local providers are always pushed to the end, with Ollama last.
+   * Local providers are always pushed to the end.
    */
   idsForEnLocale(): readonly string[] {
     const priority = this.defs
@@ -268,14 +268,11 @@ class ProviderRegistryImpl {
     const unique = [...new Set(orderedProviders)];
 
     // Move local providers to the end.
-    for (const localProvider of [ProviderName.LlamaCpp, ProviderName.Ollama]) {
-      const idx = unique.indexOf(localProvider);
-      if (idx !== -1) {
-        unique.splice(idx, 1);
-      }
+    const idx = unique.indexOf(ProviderName.LlamaCpp);
+    if (idx !== -1) {
+      unique.splice(idx, 1);
     }
     unique.push(ProviderName.LlamaCpp);
-    unique.push(ProviderName.Ollama);
     return unique;
   }
 }

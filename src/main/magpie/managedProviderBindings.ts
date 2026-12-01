@@ -1,11 +1,9 @@
-import type { OllamaProviderSnapshot } from './ollamaProviderBinding';
 import type { StrataProviderSnapshot } from './strataProviderBinding';
 import type { MagpieHostProvider } from './hostProviders';
 import type { ZhiyuanManagedProviderBridge } from '../enterpriseExtension/managedProviderBridge';
 import type { LlamaCppRunningModelBinding } from '../libs/llamacppAgentBinding';
 import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 import { STRATA_MAGPIE_PROVIDER_ID } from '../../shared/strata/constants';
-const OLLAMA_MAGPIE_PROVIDER_ID = 'zhiyuan-host-ollama';
 export interface LocalGpuSnapshot {
   baseUrl: string | null;
   models: readonly LlamaCppRunningModelBinding[];
@@ -13,12 +11,9 @@ export interface LocalGpuSnapshot {
 /** One full source set prevents one managed backend from disabling another's providers. */
 export class ManagedMagpieProviderBindings {
   private gpu: MagpieHostProvider | null = null;
-  private ollama: MagpieHostProvider | null = null;
   private strata: MagpieHostProvider | null = null;
-  private refreshOllama?: () => Promise<OllamaProviderSnapshot>;
   private refreshStrata?: () => Promise<StrataProviderSnapshot>;
   private gpuRevision = 0;
-  private ollamaRevision = 0;
   private strataRevision = 0;
   private refreshGpu?: () => Promise<LocalGpuSnapshot>;
   private expectedStrataPort: number | null = null;
@@ -58,23 +53,6 @@ export class ManagedMagpieProviderBindings {
         maxTokens: model.maxTokens,
         input: ['text'],
       })),
-    };
-  }
-  setOllamaReader(reader: () => Promise<OllamaProviderSnapshot>): void {
-    this.refreshOllama = reader;
-  }
-  setOllamaSnapshot(snapshot: OllamaProviderSnapshot): void {
-    this.ollamaRevision++;
-    this.ollama = null;
-    if (!snapshot.baseUrl || snapshot.models.length === 0) return;
-    if (snapshot.baseUrl !== 'http://127.0.0.1:11434/v1')
-      throw new Error('Ollama host endpoint must match the owned loopback client');
-    this.ollama = {
-      id: OLLAMA_MAGPIE_PROVIDER_ID,
-      name: 'Ollama',
-      api: 'openai-completions',
-      baseUrl: snapshot.baseUrl,
-      models: snapshot.models,
     };
   }
   setStrataReader(reader: () => Promise<StrataProviderSnapshot>): void {
@@ -120,15 +98,6 @@ export class ManagedMagpieProviderBindings {
         if (revision === this.gpuRevision) this.gpu = null;
       }
     }
-    if (this.refreshOllama) {
-      const revision = this.ollamaRevision;
-      try {
-        const snapshot = await this.refreshOllama();
-        if (revision === this.ollamaRevision) this.setOllamaSnapshot(snapshot);
-      } catch {
-        if (revision === this.ollamaRevision) this.ollama = null;
-      }
-    }
     if (this.refreshStrata) {
       const revision = this.strataRevision;
       try {
@@ -144,7 +113,6 @@ export class ManagedMagpieProviderBindings {
     await this.sink.syncHostProviders([
       ...this.enterprise.hostProviders(),
       ...(this.gpu ? [this.gpu] : []),
-      ...(this.ollama ? [this.ollama] : []),
       ...(this.strata ? [this.strata] : []),
     ]);
   }

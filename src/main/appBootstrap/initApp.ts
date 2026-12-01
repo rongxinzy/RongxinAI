@@ -32,7 +32,6 @@ import {
   getMcpStore,
   initStore,
   getLlamaCppManager,
-  getOllamaManager,
   getStrataManager,
   checkForAppUpdate,
   startAppUpdatePolling,
@@ -70,7 +69,6 @@ import { registerCodingAgentIpcHandlers } from '../ipcHandlers/codingAgent';
 import { registerMemoryIpcHandlers } from '../memory/ipc';
 import { resolveMemorySessionTitles } from '../memory/sessionTitleResolver';
 import { registerLlamaCppIpcHandlers } from '../ipcHandlers/llamacpp';
-import { registerOllamaIpcHandlers } from '../ipcHandlers/ollama';
 import { registerStrataIpcHandlers } from '../ipcHandlers/strata';
 import { registerMarketplaceIpcHandlers } from '../ipcHandlers/marketplace';
 import { cleanupLegacyCopilotStoredToken } from '../legacyCredentialCleanup';
@@ -348,14 +346,6 @@ export const initApp = async (): Promise<void> => {
     );
     // Warm the short-lived backend cache before the runtime settings dialog is opened.
     void localInferenceManager.listBackends();
-    registerOllamaIpcHandlers(getOllamaManager(), {
-      getStore,
-      onModelBindingsChanged: async snapshot => {
-        inferenceRuntime.managedMagpieBindings?.setOllamaSnapshot(snapshot);
-        if (inferenceRuntime.magpieManager?.status().state === 'running')
-          await inferenceRuntime.managedMagpieBindings?.synchronize();
-      },
-    });
     registerStrataIpcHandlers(getStrataManager(), {
       getStore,
       onModelBindingsChanged: async snapshot => {

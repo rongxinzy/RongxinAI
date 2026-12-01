@@ -5,7 +5,6 @@ import { createDesktopPet } from './createDesktopPet';
 import { createCompanion } from './createCompanion';
 import { createSkills } from './createSkills';
 import { createMcp } from './createMcp';
-import { createOllama } from './createOllama';
 import { createLlamacpp } from './createLlamacpp';
 import { createMarketplace } from './createMarketplace';
 import { createHardware } from './createHardware';
@@ -55,7 +54,6 @@ export function createGeneratedSurface(runtime: BrowserMockRuntime): Window['ele
     companion: createCompanion(runtime),
     skills: createSkills(runtime),
     mcp: createMcp(runtime),
-    ollama: createOllama(runtime),
     llamacpp: createLlamacpp(runtime),
     marketplace: createMarketplace(runtime),
     hardware: createHardware(runtime),
