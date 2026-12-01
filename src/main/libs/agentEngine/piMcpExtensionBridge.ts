@@ -74,6 +74,8 @@ export interface PiMcpTransport {
 
 const MCP_BRIDGE_SOURCE = 'zhiyuan-store';
 
+const DEFAULT_MCP_EXPOSURE: PiMcpExposure = 'deferred';
+
 const normalizeExposure = (value: unknown): PiMcpExposure | undefined =>
   value === 'codemode' || value === 'deferred' || value === 'direct' || value === 'hidden'
     ? value
@@ -204,7 +206,8 @@ export function buildPiLoadedMcpConfig(records: readonly McpServerRecord[]): PiL
       errors.push(`MCP server "${record.name}": stored credentials could not be read`);
       continue;
     }
-    const exposure = normalizeExposure((record as { exposure?: unknown }).exposure);
+    const exposure =
+      normalizeExposure((record as { exposure?: unknown }).exposure) ?? DEFAULT_MCP_EXPOSURE;
     const timeout = toPiTimeoutSeconds(record.timeout);
 
     if (record.transportType === 'stdio') {
