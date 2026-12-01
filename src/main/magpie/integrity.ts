@@ -519,61 +519,22 @@ export async function resolveMagpieBinaryForLaunch(
     return { binaryPath, verified: true };
   } catch (error) {
     if (signal.aborted) throw error;
-    if (error instanceof MagpieVerificationError && error.diagnostics.stage === 'platform') {
-      throw error;
-    }
-
-    const { binaryPath, manifestPath } = resolveMagpieBinaryPaths(root);
-    const fileInfo = await inspectRegularFile(binaryPath);
-    if (!isRegularFileFound(fileInfo)) {
-      if (
-        error instanceof MagpieVerificationError &&
-        error.diagnostics.stage === 'binary-missing'
-      ) {
-        throw error;
-      }
-      const base = error instanceof MagpieVerificationError ? error.diagnostics : undefined;
-      const message = base
-        ? `${fileInfo.error} (verification also failed at ${base.stage}: ${base.error})`
-        : fileInfo.error;
-      throw new MagpieVerificationError(
-        message,
-        compactDiagnostics({
-          ...(base ?? {}),
-          stage: 'binary-missing',
-          binaryPath,
-          manifestPath,
-          error: message,
-          degradedLaunch: false,
+    // Only degrade on OS signature verification failures (e.g. cold PowerShell /
+    // Authenticode chain timeout) after manifest, size, sha256, and PE checks passed.
+    if (
+      error instanceof MagpieVerificationError &&
+      error.diagnostics.stage === 'os-signature' &&
+      error.diagnostics.binaryPath
+    ) {
+      return {
+        binaryPath: error.diagnostics.binaryPath,
+        verified: false,
+        diagnostics: compactDiagnostics({
+          ...error.diagnostics,
+          degradedLaunch: true,
         }),
-        { cause: error },
-      );
+      };
     }
-
-    const diagnostics =
-      error instanceof MagpieVerificationError
-        ? compactDiagnostics({
-            ...error.diagnostics,
-            binaryPath,
-            manifestPath,
-            actualSizeBytes: fileInfo.size,
-            mtimeIso: fileInfo.mtimeIso,
-            degradedLaunch: true,
-          })
-        : compactDiagnostics({
-            stage: 'hash-error',
-            binaryPath,
-            manifestPath,
-            actualSizeBytes: fileInfo.size,
-            mtimeIso: fileInfo.mtimeIso,
-            error: errorMessage(error),
-            degradedLaunch: true,
-          });
-
-    return {
-      binaryPath,
-      verified: false,
-      diagnostics,
-    };
+    throw error;
   }
 }

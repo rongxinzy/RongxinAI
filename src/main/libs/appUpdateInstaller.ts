@@ -81,9 +81,9 @@ export async function installWindowsNsis(exePath: string, targetVersion: string)
     '$failure = $null',
     '$appExited = $false',
     'try {',
-    '  [IO.File]::WriteAllText($handoffPath, "started")',
     '  Log "Update script started (appPid=$appPid)"',
     '  try { Write-InstallGuard } catch { Log "Unable to write update install guard: $($_.Exception.Message)" }',
+    '  [IO.File]::WriteAllText($handoffPath, "started")',
     // Wait-Process blocks until the pid is gone (or the timeout expires) instead
     // of polling once per second, so the installer can start immediately after
     // this process exits.

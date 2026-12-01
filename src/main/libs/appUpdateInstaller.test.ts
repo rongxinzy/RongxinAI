@@ -82,6 +82,9 @@ test('confirms the Windows helper started before quitting and records the target
   expect(script).toContain('Remove-InstallGuard');
   expect(script.indexOf('try { Write-InstallGuard }')).toBeGreaterThan(-1);
   expect(script.indexOf('try { Write-InstallGuard }')).toBeLessThan(
+    script.indexOf('[IO.File]::WriteAllText($handoffPath, "started")'),
+  );
+  expect(script.indexOf('try { Write-InstallGuard }')).toBeLessThan(
     script.indexOf('[System.Diagnostics.Process]::Start($installerStart)'),
   );
   expect(script.indexOf('} finally {')).toBeGreaterThan(

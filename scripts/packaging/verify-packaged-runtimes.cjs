@@ -191,7 +191,9 @@ function verifyPackagedMemoryRuntime(context) {
   }
 
   if (!fs.existsSync(buildInfoPath)) {
-    return;
+    throw new Error(
+      `[PackagedRuntimeVerify] Missing memory runtime runtime-build-info.json: ${buildInfoPath}`,
+    );
   }
 
   let buildInfo;

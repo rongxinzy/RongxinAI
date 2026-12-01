@@ -305,7 +305,22 @@ describe('verifyPackagedRuntimes', () => {
     ).not.toThrow();
   });
 
-  test('verifies packaged POSIX memory runtime binary with or without runtime-build-info.json', () => {
+  test('verifies packaged POSIX memory runtime binary and binarySha256', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'linux',
+      includeBuildInfo: true,
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(linuxPackagingContext(projectRoot, appOutDir)),
+    ).not.toThrow();
+  });
+
+  test('rejects packaged memory runtime when runtime-build-info.json is missing', () => {
     const projectRoot = tempRoot();
     const appOutDir = path.join(projectRoot, 'out');
     writeMemoryRuntimeFixture({
@@ -317,7 +332,7 @@ describe('verifyPackagedRuntimes', () => {
 
     expect(() =>
       verifyPackagedMemoryRuntime(linuxPackagingContext(projectRoot, appOutDir)),
-    ).not.toThrow();
+    ).toThrow('runtime-build-info.json');
   });
 
   test('rejects packaged memory runtime when binary is missing', () => {
