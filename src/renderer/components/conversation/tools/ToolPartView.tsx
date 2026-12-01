@@ -47,6 +47,7 @@ import {
   collapseToolText,
   extractFileDiffSpec,
   extractWebSources,
+  formatToolDuration,
   getToolDisplayName,
   getToolInputSummary,
 } from './toolFormatters';
@@ -75,12 +76,13 @@ const PHASE_TO_TOOL_STATE: Record<ToolPhase, ToolPart['state']> = {
 
 export interface ToolPartViewProps {
   part: ToolTurnPart;
+  nested?: boolean;
   forceExpand?: boolean;
   onRespondToPermission?: (result: CoworkPermissionResult) => void | Promise<void>;
 }
 
 export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
-  ({ part, forceExpand = false, onRespondToPermission }) => {
+  ({ part, nested = false, forceExpand = false, onRespondToPermission }) => {
     const [open, setOpen] = usePersistentToggle(`tool-open:${part.toolCallId}`, false);
     const [expandedOutput, setExpandedOutput] = usePersistentToggle(
       `tool-output:${part.toolCallId}`,
@@ -145,6 +147,11 @@ export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
           ? pythonCollapse.preview
           : pythonCode;
 
+    const durationLabel =
+      part.phase === 'output-available' ? formatToolDuration(part.startedAt, part.updatedAt) : null;
+    const hideSettledNestedBadge =
+      nested && part.phase === 'output-available' && durationLabel === null;
+
     return (
       <div
         data-tool-name={part.toolName}
@@ -163,6 +170,8 @@ export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
             state={PHASE_TO_TOOL_STATE[part.phase]}
             title={getToolDisplayName(part.toolName)}
             summary={summary ?? undefined}
+            statusLabel={durationLabel ?? undefined}
+            className={hideSettledNestedBadge ? '[&_.theme-chat-tool-status]:hidden' : undefined}
             icon={CATEGORY_ICONS[part.category]}
             statusAtEnd
           />
@@ -186,7 +195,7 @@ export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
                     </TerminalActions>
                   ) : null}
                 </TerminalHeader>
-                <TerminalContent />
+                {!part.isError && <TerminalContent />}
               </Terminal>
             ) : visiblePythonCode !== null ? (
               <>
@@ -207,7 +216,12 @@ export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
               </>
             ) : (
               <>
-                {part.input != null && <ToolInput input={part.input} displayText={visibleInput} />}
+                {part.input != null && (
+                  <ToolInput
+                    input={part.input}
+                    displayText={inputCollapse.collapsible && !showFull ? visibleInput : undefined}
+                  />
+                )}
                 {webSources.length > 0 && <SourcePills sources={webSources} />}
                 {!part.isError && part.output !== undefined && (
                   <ToolOutput output={visibleOutput || undefined} errorText={undefined} />
