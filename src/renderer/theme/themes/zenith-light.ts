@@ -20,7 +20,7 @@ export const zenithLight: ThemeDefinition = {
   background: {
     ...DEFAULT_BACKGROUND,
     kind: BackgroundKind.Color,
-    color: '#F4F5F7',
+    color: '#F2F2F3',
     opacity: 0,
   },
   tokens: {

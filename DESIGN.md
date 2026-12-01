@@ -19,6 +19,7 @@
 | v4.1.0 | 2026-11-14 | 用户授权全面重构设置页与模型配置：单页零标签模型页、统一 `ModelPicker`、分步添加服务商向导、拆分桌面伙伴/用量/隐私/高级页、AISphere 更名为「组织平台」并并入模型页、下线 Discord/Telegram、全站统一用「您」及人话术语表。 |
 | v4.2.0 | 2026-11-16 | 用户授权彻底重构对话页（一步跨向绿地架构）：单一 `ConversationStage`（首页与会话共享常驻 Composer）、Pi 原生 `Turn / Part[]` 投影（RTK `createSelector` 分层派生）、原生 Streamdown 流式排版 + TanStack Virtual 原生聊天模式（`anchorTo: 'end'` / `followOnAppend: true`）与静态导出全量渲染、`Steps` 只读工具聚合、语义化工具卡片（含 `@pierre/diffs`）、Tiptap 富文本/提及输入核。 |
 | v4.2.1 | 2026-11-17 | 用户授权将 `Steps` 连续聚合扩展为基于 `assistant-ui` `groupPartByType` 的「思考 + 工具联合归并」：单条直接平铺，≥2 条默认折叠且标题优先展示当前/最后一步摘要，组内报错时自动展开（可手动收起）、待审批权限或导出时强制展开；中间正文、提问卡与系统通知保持原序独立呈现。 |
+| v4.3.0 | 2026-12-01 | 用户授权启用「瑞士石墨（Swiss Monochrome）」全局色板：消除蓝灰冷调，改用纯粹中性灰阶与石墨主强调（Light `#111214` / Dark `#F4F4F6`）、中性投影与低饱和状态色，并修正深色模式圆角刻度与浅色对齐（按钮 `8px` / 面板 `12px` / 输入岛 `20px`）。 |
 
 ## 一、诊断：v3 主界面为什么不像大厂作品
 
@@ -73,27 +74,30 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 
 | 角色 | 变量 | Light | Dark | 用途 |
 | --- | --- | --- | --- | --- |
-| 窗口底 | `--zy-surface` / `--sidebar` | `#F4F5F7` | `#121316` | 窗口底色、侧栏 |
-| 内容画布 | `--zy-background` / `--background` | `#FFFFFF` | `#18191D` | 主内容面板 |
-| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#1F2126` | 输入岛、新建按钮、卡片、分段滑块 |
-| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#25272F` | 菜单、Popover、Dialog、Toast，必须带 1px 边框 |
-| hover 填充 | `--accent` | `rgba(16,24,40,.04)` | `rgba(255,255,255,.04)` | 行、芯片、图标按钮的 hover |
-| 选中填充 | `--sidebar-accent` | `rgba(16,24,40,.06)` | `rgba(255,255,255,.06)` | selected、pressed、分段轨道、禁用发送键底 |
-| 主文字 | `--zy-text-primary` / `--foreground` | `#181D27` | `#DFE1E6` | 标题、正文、选中项 |
-| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#535862` | `#969DA8` | 控件文字、导航常态、说明 |
-| 元信息 | `--zy-text-muted` | `#68707A` | `#89919D` | 时间、分组标签、占位符、行内图标 |
-| 边框 | `--zy-border` / `--border` | `rgba(16,24,40,.06)` | `rgba(255,255,255,.05)` | 面板描边、分隔线、胶囊描边 |
-| 强边框 | `--zy-input-border` / `--input` | `rgba(16,24,40,.08)` | `rgba(255,255,255,.08)` | 输入岛、输入框、浮层 |
-| 品牌蓝 | `--zy-primary` / `--primary` | `#3D70E0` | `#3D70E0` | 可执行的主动作、链接、运行点 |
-| 品牌弱底 | `--zy-primary-muted` | `rgba(61,112,224,.10)` | `rgba(61,112,224,.16)` | 已定义强调语义的轻背景，不铺满选中项 |
-| 焦点环 | `--ring` | `rgba(61,112,224,.40)` | `rgba(61,112,224,.50)` | focus-visible |
-| 成功 | `--zy-success` | `#079455` | `#47CD89` | 成功、运行正常 |
-| 警告 | `--zy-warning` | `#DC6803` | `#FDB022` | 需要注意 |
-| 危险 | `--zy-destructive` | `#D92D20` | `#F97066` | 错误、删除、窗口关闭 hover |
+| 窗口底 | `--zy-surface` / `--sidebar` | `#F2F2F3` | `#0B0B0D` | 窗口底色、侧栏 |
+| 内容画布 | `--zy-background` / `--background` | `#FFFFFF` | `#131316` | 主内容面板 |
+| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#1A1A1E` | 输入岛、新建按钮、卡片、分段滑块 |
+| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#222227` | 菜单、Popover、Dialog、Toast，必须带 1px 边框 |
+| hover 填充 | `--accent` | `rgba(14,15,17,.045)` | `rgba(244,244,246,.055)` | 行、芯片、图标按钮的 hover |
+| 选中填充 | `--sidebar-accent` | `rgba(14,15,17,.08)` | `rgba(244,244,246,.095)` | selected、pressed、分段轨道、禁用发送键底 |
+| 主文字 | `--zy-text-primary` / `--foreground` | `#0E0F11` | `#F2F2F5` | 标题、正文、选中项 |
+| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#52545A` | `#9A9CA4` | 控件文字、导航常态、说明 |
+| 元信息 | `--zy-text-muted` | `#767982` | `#72757E` | 时间、分组标签、占位符、行内图标（Light 白底 WCAG AA ≥ 4.5:1） |
+| 边框 | `--zy-border` / `--border` | `rgba(14,15,17,.08)` | `rgba(244,244,246,.09)` | 面板描边、分隔线、胶囊描边 |
+| 强边框 | `--zy-input-border` / `--input` | `rgba(14,15,17,.13)` | `rgba(244,244,246,.15)` | 输入岛、输入框、浮层 |
+| 主强调（石墨） | `--zy-primary` / `--primary` | `#111214`（hover `#26282D`，前景 `#FFFFFF`） | `#F4F4F6`（hover `#E2E2E7`，前景 `#0B0B0D`） | 可执行的主动作、链接、运行点 |
+| 主强调弱底 | `--zy-primary-muted` | `rgba(17,18,20,.08)` | `rgba(244,244,246,.12)` | 已定义强调语义的轻背景，不铺满选中项 |
+| 焦点环 | `--ring` | `rgba(17,18,20,.35)` | `rgba(244,244,246,.40)` | focus-visible |
+| 开关选中 | `--zy-switch-track-checked` | `#111214`（hover `#26282D`，thumb 前景 `#111214`） | `#F4F4F6`（hover `#E2E2E7`，thumb 前景 `#0B0B0D`） | Switch 激活态 |
+| 成功 | `--zy-success` | `#1B7F56` | `#4AC28E` | 成功、运行正常 |
+| 警告 | `--zy-warning` | `#C27412` | `#E8A63E` | 需要注意 |
+| 危险 | `--zy-destructive` | `#C9352B` | `#EB6B62` | 错误、删除、窗口关闭 hover |
 
 > v3 的 `--zy-primary` 蓝紫渐变、`--zy-primary-glow`、`--zy-border-glow` 废止，不得再用。
 >
-> 2026-10-21：品牌蓝由电光蓝 `#0F6BF2` / `#4C8DFF` 调整为 `#3D70E0`（明暗同值）。原因：原值接近系统默认蓝、按钮偏亮；新值白字对比度 4.6:1，且明暗使用同一品牌色，避免深色模式换成另一种蓝。
+> 2026-10-21：品牌蓝曾由电光蓝 `#0F6BF2` / `#4C8DFF` 调整为 `#3D70E0`。
+>
+> 2026-12-01：用户授权升级为「瑞士石墨（Swiss Monochrome）」全局色板，去除冷蓝灰偏色（原 `#F4F5F7` / `#181D27` / `rgba(16,24,40,...)`），主强调色由品牌蓝 `#3D70E0` 转为克制高对比石墨（Light `#111214` / Dark `#F4F4F6`），状态色收紧为低饱和语义色，投影改用纯中性 `rgba(14,15,17,...)`。
 
 ### 2. 使用规则
 
@@ -208,10 +212,10 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 
 | 刻度 | Light | 场景 |
 | --- | --- | --- |
-| `shadow-xs` | `0 1px 2px rgba(16,24,40,.04)` | 内容面板、新建按钮、分段滑块 |
-| `shadow-sm` | `0 1px 3px rgba(16,24,40,.04), 0 6px 16px -4px rgba(16,24,40,.06)` | 输入岛静止 |
-| `shadow-md` | `0 2px 4px rgba(16,24,40,.04), 0 12px 32px -6px rgba(16,24,40,.10)` | 输入岛聚焦 |
-| `shadow-lg` | `0 16px 48px -12px rgba(16,24,40,.16)` | 菜单、Popover、Dialog、Toast |
+| `shadow-xs` | `0 1px 2px rgba(14,15,17,.04)` | 内容面板、新建按钮、分段滑块 |
+| `shadow-sm` | `0 1px 3px rgba(14,15,17,.04), 0 6px 16px -4px rgba(14,15,17,.06)` | 输入岛静止 |
+| `shadow-md` | `0 2px 4px rgba(14,15,17,.04), 0 12px 32px -6px rgba(14,15,17,.10)` | 输入岛聚焦 |
+| `shadow-lg` | `0 16px 48px -12px rgba(14,15,17,.16)` | 菜单、Popover、Dialog、Toast |
 
 - 深色模式下阴影改为纯黑高透明度，`shadow-xs` 为 none，主要靠表面亮度和边框区分层级。
 - 普通按钮、列表、卡片静止和 hover 都无阴影，hover 只换中性表面。
