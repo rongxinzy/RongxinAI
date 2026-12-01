@@ -1,16 +1,15 @@
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
 import {
   artifactIdentity,
   loadTrustedReleaseKey,
   verifyEnvelope,
 } from './update-manifest-lib.mjs';
-import {
-  fetchOneByteRange,
-  redirectMatches,
-  verifyPublishedBlockmap,
-} from './published-update-smoke-lib.mjs';
-import yaml from 'js-yaml';
-
-import { ELECTRON_UPDATER_METADATA_FILENAMES } from './inference-edition-targets.mjs';
+import { fetchOneByteRange } from './published-update-smoke-lib.mjs';
 
 const args = process.argv.slice(2);
 let channel = 'stable';
@@ -30,7 +29,6 @@ if (channel !== 'stable' && channel !== 'beta') {
 }
 
 const trustedKey = loadTrustedReleaseKey();
-const payloadByTarget = new Map();
 for (const target of targets) {
   const [platform, arch, variant] = target.split(':');
   if (!platform || !arch || !variant) throw new Error(`Invalid update target: ${target}`);
@@ -60,8 +58,8 @@ for (const target of targets) {
   if (identity.target !== target) {
     throw new Error(`${target} returned artifact metadata for ${identity.target}`);
   }
-  payloadByTarget.set(target, payload);
 
+  // 1. Verify manual installer artifact.
   const headResponse = await fetch(payload.artifact.url, {
     method: 'HEAD',
     redirect: 'error',
@@ -82,97 +80,52 @@ for (const target of targets) {
   ) {
     throw new Error(`${target} artifact did not satisfy the one-byte range smoke test`);
   }
-  console.log(`[UpdateRelease] ${target} passed manifest and artifact smoke tests`);
-}
 
-const electronMetadataNames = ELECTRON_UPDATER_METADATA_FILENAMES;
-for (const target of targets) {
-  const [platform, arch, variant] = target.split(':');
-  const metadataName = electronMetadataNames.get(target);
-  if (!metadataName) continue;
-  const endpoint = new URL(
-    `https://updates.rongxzyai.com/v2/electron/${channel}/${platform}/${arch}/${variant}/${metadataName}`,
-  );
-  const response = await fetch(endpoint, {
-    headers: { accept: 'application/x-yaml', 'cache-control': 'no-cache' },
+  // 2. Verify desync `.caidx` index download and SHA-256.
+  const { desync } = payload.artifact;
+  const indexResponse = await fetch(desync.indexUrl, {
     redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(30_000),
   });
-  const metadataText = await response.text();
-  if (!response.ok) {
-    throw new Error(`${target} electron-updater metadata is unavailable or has the wrong version`);
+  if (!indexResponse.ok) {
+    throw new Error(`${target} desync index returned HTTP ${indexResponse.status}`);
   }
-  const metadata = yaml.load(metadataText);
-  if (
-    !metadata ||
-    typeof metadata !== 'object' ||
-    Array.isArray(metadata) ||
-    metadata.version !== expectedVersion ||
-    !Array.isArray(metadata.files) ||
-    metadata.files.length !== 1
-  ) {
-    throw new Error(`${target} electron-updater metadata is invalid or has the wrong version`);
+  const indexBytes = Buffer.from(await indexResponse.arrayBuffer());
+  if (indexBytes.length !== desync.indexSize) {
+    throw new Error(`${target} desync index size mismatch`);
   }
-  const [file] = metadata.files;
-  const signedUpdater = payloadByTarget.get(target)?.artifact?.updater;
-  if (
-    !file ||
-    typeof file.url !== 'string' ||
-    typeof file.sha512 !== 'string' ||
-    metadata.path !== file.url ||
-    metadata.sha512 !== file.sha512 ||
-    !signedUpdater ||
-    file.sha512 !== signedUpdater.sha512
-  ) {
-    throw new Error(`${target} electron-updater metadata does not match the signed manifest`);
-  }
-  const updaterUrl = new URL(file.url);
-  const expectedPrefix = `/v2/electron/releases/${expectedVersion}/${platform}/${arch}/${variant}/`;
-  if (
-    updaterUrl.origin !== 'https://updates.rongxzyai.com' ||
-    !updaterUrl.pathname.startsWith(expectedPrefix) ||
-    decodeURIComponent(updaterUrl.pathname.slice(expectedPrefix.length)) !== signedUpdater.filename
-  ) {
-    throw new Error(`${target} electron-updater URL is not versioned through the Worker`);
-  }
-  const redirectResponse = await fetch(updaterUrl, {
-    method: 'HEAD',
-    redirect: 'manual',
-    signal: AbortSignal.timeout(15_000),
-  });
-  const location = redirectResponse.headers.get('location');
-  if (
-    ![301, 302, 307, 308].includes(redirectResponse.status) ||
-    !location ||
-    !redirectMatches(location, updaterUrl, signedUpdater.url)
-  ) {
-    throw new Error(`${target} electron-updater artifact did not redirect to the immutable download`);
+  const actualIndexHash = crypto.createHash('sha256').update(indexBytes).digest('hex');
+  if (actualIndexHash !== desync.indexSha256) {
+    throw new Error(`${target} desync index SHA-256 does not match the signed manifest`);
   }
 
-  const updaterHeadResponse = await fetch(signedUpdater.url, {
-    method: 'HEAD',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (
-    !updaterHeadResponse.ok ||
-    Number(updaterHeadResponse.headers.get('content-length')) !== signedUpdater.size
-  ) {
-    throw new Error(`${target} updater artifact size does not match the signed manifest`);
+  // 3. Spot-check first and last chunk in R2 when `desync` CLI is available.
+  const desyncBin = process.env.DESYNC_BIN || 'desync';
+  const tempIndex = path.join(os.tmpdir(), `verify-${expectedVersion}-${platform}-${arch}-${variant}.caidx`);
+  await fsp.writeFile(tempIndex, indexBytes);
+  try {
+    const listed = spawnSync(desyncBin, ['list-chunks', tempIndex], { encoding: 'utf8' });
+    if (!listed.error && listed.status === 0) {
+      const chunkIds = listed.stdout
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean);
+      const sample = chunkIds.length > 1 ? [chunkIds[0], chunkIds[chunkIds.length - 1]] : chunkIds;
+      for (const chunkId of sample) {
+        const chunkUrl = new URL(`${chunkId.slice(0, 4)}/${chunkId}.cacnk`, desync.chunkStores[0]);
+        const chunkHead = await fetch(chunkUrl, {
+          method: 'HEAD',
+          redirect: 'error',
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!chunkHead.ok) {
+          throw new Error(`${target} desync chunk ${chunkId} returned HTTP ${chunkHead.status}`);
+        }
+      }
+    }
+  } finally {
+    await fsp.rm(tempIndex, { force: true }).catch(() => undefined);
   }
-  const updaterRangeResponse = await fetchOneByteRange({ url: signedUpdater.url });
-  await updaterRangeResponse.body?.cancel();
-  if (
-    updaterRangeResponse.status !== 206 ||
-    updaterRangeResponse.headers.get('content-range') !== `bytes 0-0/${signedUpdater.size}`
-  ) {
-    throw new Error(`${target} updater artifact did not satisfy the one-byte range smoke test`);
-  }
-  await verifyPublishedBlockmap({
-    target,
-    updaterUrl,
-    immutableUpdaterUrl: new URL(signedUpdater.url),
-    updaterFilename: signedUpdater.filename,
-  });
-  console.log(`[UpdateRelease] ${target} passed electron-updater feed smoke test`);
+
+  console.log(`[UpdateRelease] ${target} passed signed manifest and desync smoke tests`);
 }

@@ -1,18 +1,11 @@
-import { app, BrowserWindow, net, shell } from 'electron';
-import {
-  autoUpdater,
-  CancellationToken,
-  type ProgressInfo,
-  type UpdateInfo,
-} from 'electron-updater';
+import { app, BrowserWindow, shell } from 'electron';
 import fs from 'fs';
-import { addAbortListener } from 'node:events';
-import path from 'path';
 import { gt, lt, valid } from 'semver';
 
 import {
   type AppUpdateCheckResult,
   type AppUpdateChannelPreference,
+  type AppUpdateDownloadProgress,
   AppUpdateFailureStage,
   type AppUpdateInfo,
   AppUpdateInstallOutcome,
@@ -21,27 +14,28 @@ import {
   AppUpdateSource,
   AppUpdateStatus,
 } from '../../shared/appUpdate/constants';
-import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import type { SqliteStore } from '../sqliteStore';
-import { isElectronUpdaterEnabled, resolveBuildVariant } from './appUpdateBuildFlavor';
-import { installWindowsNsis } from './appUpdateInstaller';
-import { sha512UpdateFile } from './appUpdateFileHasher';
+import { isDesyncAutoUpdateEnabled, resolveBuildVariant } from './appUpdateBuildFlavor';
 import {
-  DownloadProgressTracker,
-  hideWindowsForInstall,
-  isReadyUpdateStale,
-  restoreHiddenWindows,
-  verifyReadyUpdateFile,
-  type VerifiedUpdateFile,
-} from './appUpdateInstallSupport';
-import { readInstallResult } from './appUpdateInstallReceipt';
-import { AppUpdateReleaseChannel, toUpdateInfo, type UpdateTarget } from './appUpdateManifest';
-import {
-  electronUpdaterFeedOptions,
   manifestCacheKeyForChannel,
   readChannelPreference,
   writeChannelPreference,
 } from './appUpdateChannelPreference';
+import {
+  type AppUpdateDownloader,
+  type DesyncDownloadHandle,
+  DesyncUpdateDownloader,
+  DownloadInterruptedError,
+} from './appUpdateDesyncDownloader';
+import { installStagedDirectory } from './appUpdateInstaller';
+import { readInstallResult } from './appUpdateInstallReceipt';
+import {
+  hideWindowsForInstall,
+  isReadyUpdateStale,
+  restoreHiddenWindows,
+  verifyReadyUpdateDirectory,
+} from './appUpdateInstallSupport';
+import { AppUpdateReleaseChannel, toUpdateInfo, type UpdateTarget } from './appUpdateManifest';
 import {
   readReadyUpdateCache,
   type ReadyUpdateCache,
@@ -50,8 +44,8 @@ import {
 import { verifyAndDecodeUpdateManifest } from './appUpdateSignedManifest';
 
 const UPDATE_ENDPOINT = 'https://updates.rongxzyai.com/v1/updates/latest';
-const READY_UPDATE_CACHE_KEY = 'app_update_ready_v2';
-const SUPPORTED_UPDATE_PLATFORMS = new Set(['win32', 'darwin', 'linux']);
+const READY_UPDATE_CACHE_KEY = 'app_update_ready_v3';
+const SUPPORTED_UPDATE_PLATFORMS = new Set(['win32', 'darwin']);
 const SUPPORTED_UPDATE_ARCHITECTURES = new Set(['x64', 'arm64']);
 
 type CachedSignedManifest = {
@@ -76,25 +70,14 @@ type AppUpdateInstallResult = {
   error?: string;
 };
 
-type ElectronUpdaterAdapter = Pick<
-  typeof autoUpdater,
-  | 'autoDownload'
-  | 'autoInstallOnAppQuit'
-  | 'on'
-  | 'removeListener'
-  | 'setFeedURL'
-  | 'checkForUpdates'
-  | 'downloadUpdate'
-  | 'quitAndInstall'
->;
-
 export interface AppUpdateCoordinatorOptions {
   /**
    * Enterprise builds receive updates through the enterprise distribution
-   * channel, so the client never configures a feed, checks for, downloads, or
-   * installs online updates.
+   * channel, so the client never checks for, downloads, or installs online updates.
    */
   readonly enterpriseBuild?: boolean;
+  /** Injectable installer handoff for deterministic unit testing. */
+  readonly installDirectory?: (stagingDir: string, targetVersion: string) => Promise<void>;
 }
 
 const ENTERPRISE_BUILD_UPDATE_DISABLED_MESSAGE =
@@ -114,54 +97,45 @@ const initialState = (): AppUpdateRuntimeState => ({
 });
 
 /**
- * Authorizes electron-updater with the existing signed v1 manifest before it
- * reads any v2 metadata. The legacy manifest remains the trust root during the
- * protocol migration; electron-updater provides download, cache and install.
+ * Coordinates online application updates using the Ed25519-signed v1 manifest
+ * as the trust root and `desync` (`.caidx`) for directory-level incremental
+ * downloads with chunk-level resumability.
  */
 export class AppUpdateCoordinator {
   private state: AppUpdateRuntimeState = initialState();
   private readonly store: SqliteStore;
-  private readonly updater: ElectronUpdaterAdapter;
+  private readonly downloader: AppUpdateDownloader;
   private readonly openExternal: (url: string) => Promise<unknown>;
+  private readonly installDirectory: (stagingDir: string, targetVersion: string) => Promise<void>;
   private readonly enterpriseBuild: boolean;
-  private readonly closing = new AbortController();
   private checkPromise: Promise<AppUpdateCheckResult> | null = null;
   private downloadPromise: Promise<void> | null = null;
+  private activeDownload: DesyncDownloadHandle | null = null;
   private installPromise: Promise<AppUpdateInstallResult> | null = null;
-  private downloadCancellation: CancellationToken | null = null;
   private currentSignedEnvelope: unknown | null = null;
-  private downloadedFilePath: string | null = null;
+  private readyIndexPath: string | null = null;
   private pendingReadyUpdate: PendingReadyUpdate | null = null;
   private readyFreshnessPromise: Promise<VerifiedUpdate | null> | null = null;
-  private verifiedFile: VerifiedUpdateFile | null = null;
   private hiddenWindowsForInstall: BrowserWindow[] = [];
-  private readonly downloadProgress = new DownloadProgressTracker();
   private pendingInstallResultTimer: NodeJS.Timeout | null = null;
-  private readonly onDownloadProgress = (progress: ProgressInfo): void =>
-    this.handleDownloadProgress(progress);
-  private readonly onUpdateDownloaded = (event: { downloadedFile: string }): void => {
-    this.downloadedFilePath = event.downloadedFile;
-    console.info(`[AppUpdate] update payload cached at: ${event.downloadedFile}`);
-  };
-  private readonly onUpdaterError = (error: Error): void => this.handleUpdaterError(error);
 
   constructor(
     store: SqliteStore,
-    updater: ElectronUpdaterAdapter = autoUpdater,
+    downloader: AppUpdateDownloader = new DesyncUpdateDownloader(),
     openExternal: (url: string) => Promise<unknown> = url => shell.openExternal(url),
     options: AppUpdateCoordinatorOptions = {},
   ) {
     this.store = store;
-    this.updater = updater;
+    this.downloader = downloader;
     this.openExternal = openExternal;
+    this.installDirectory = options.installDirectory ?? installStagedDirectory;
     this.enterpriseBuild = options.enterpriseBuild === true;
-    this.updater.autoDownload = false;
-    this.updater.autoInstallOnAppQuit = false;
-    this.updater.on('download-progress', this.onDownloadProgress);
-    this.updater.on('update-downloaded', this.onUpdateDownloaded);
-    this.updater.on('error', this.onUpdaterError);
+
     this.state.lastInstallResult = readInstallResult(app.getVersion());
-    if (this.state.lastInstallResult?.outcome === AppUpdateInstallOutcome.Pending) {
+    if (this.state.lastInstallResult?.outcome === AppUpdateInstallOutcome.Succeeded) {
+      this.store.delete(READY_UPDATE_CACHE_KEY);
+      void this.downloader.cleanupAfterSuccess();
+    } else if (this.state.lastInstallResult?.outcome === AppUpdateInstallOutcome.Pending) {
       const delay = Math.max(0, this.state.lastInstallResult.recordedAt + 5 * 60_000 - Date.now());
       this.pendingInstallResultTimer = setTimeout(() => {
         this.pendingInstallResultTimer = null;
@@ -172,26 +146,24 @@ export class AppUpdateCoordinator {
       }, delay + 1);
       this.pendingInstallResultTimer.unref();
     }
+
     this.restoreReadyUpdate();
     if (this.pendingReadyUpdate) {
       void this.recheckPendingReadyUpdate().then(update => this.startSupersedingUpdate(update));
     }
   }
 
-  /** Release global autoUpdater listeners when a coordinator is replaced in tests or embedding code. */
   dispose(): void {
     if (this.pendingInstallResultTimer) clearTimeout(this.pendingInstallResultTimer);
-    this.updater.removeListener('download-progress', this.onDownloadProgress);
-    this.updater.removeListener('update-downloaded', this.onUpdateDownloaded);
-    this.updater.removeListener('error', this.onUpdaterError);
+    this.activeDownload?.pause();
+    this.activeDownload = null;
   }
 
   async shutdown(): Promise<void> {
-    this.closing.abort();
-    this.downloadCancellation?.cancel();
-    if (this.pendingInstallResultTimer) clearTimeout(this.pendingInstallResultTimer);
-    // The installer itself requests app quit. Wait only for background operations here.
-    await Promise.allSettled([this.checkPromise, this.downloadPromise, this.readyFreshnessPromise]);
+    this.dispose();
+    if (this.downloadPromise) {
+      await this.downloadPromise.catch((): undefined => undefined);
+    }
   }
 
   getState(): AppUpdateRuntimeState {
@@ -224,9 +196,6 @@ export class AppUpdateCoordinator {
       };
     }
     if (this.checkPromise) return this.checkPromise;
-    // Do not let the periodic checker replace an active download or a running
-    // verification. Apart from hiding About-page progress, changing the state
-    // makes the completion guard discard an otherwise valid download.
     if (
       this.downloadPromise &&
       (this.state.status === AppUpdateStatus.Downloading ||
@@ -262,10 +231,11 @@ export class AppUpdateCoordinator {
     if (
       this.state.failureStage === AppUpdateFailureStage.Install &&
       this.state.readyFilePath &&
-      this.state.readyFileHash
+      this.state.readyFileHash &&
+      this.readyIndexPath
     ) {
-      const existingFile = await fs.promises.stat(this.state.readyFilePath).catch((): null => null);
-      if (existingFile?.isFile() && existingFile.size > 0) {
+      const existingDir = await fs.promises.stat(this.state.readyFilePath).catch((): null => null);
+      if (existingDir?.isDirectory()) {
         return this.setState({
           ...this.state,
           status: AppUpdateStatus.Ready,
@@ -279,9 +249,6 @@ export class AppUpdateCoordinator {
     if (!info || !target || this.state.status === AppUpdateStatus.Installing) {
       return this.getState();
     }
-    // Cancellation is asynchronous in electron-updater. If the user retries
-    // immediately, wait for the cancelled promise to drain instead of making
-    // the first retry click appear to do nothing.
     if (this.downloadPromise) {
       await this.downloadPromise;
       const currentState = this.getState();
@@ -319,13 +286,63 @@ export class AppUpdateCoordinator {
     return this.getState();
   }
 
+  pauseDownload(): AppUpdateRuntimeState {
+    if (this.state.status === AppUpdateStatus.Downloading && this.activeDownload) {
+      this.activeDownload.pause();
+      this.activeDownload = null;
+      this.setState({
+        ...this.state,
+        status: AppUpdateStatus.Paused,
+        progress: this.state.progress ? { ...this.state.progress, speed: undefined } : null,
+        errorMessage: null,
+        failureStage: null,
+      });
+    }
+    return this.getState();
+  }
+
+  resumeDownload(): AppUpdateRuntimeState {
+    if (this.clearStateIfUpdatesDisabled()) return { ...this.state };
+    if (this.state.status !== AppUpdateStatus.Paused) {
+      return this.getState();
+    }
+    const info = this.state.info;
+    const target = this.resolveUpdateTarget();
+    if (!info || !target || info.manualDownloadOnly) {
+      return this.getState();
+    }
+    if (!this.currentSignedEnvelope) {
+      void this.checkNow({ manual: true });
+      return this.getState();
+    }
+    const envelope = this.currentSignedEnvelope;
+    const source = this.state.source ?? AppUpdateSource.Manual;
+    const resume = () => {
+      if (
+        this.state.status !== AppUpdateStatus.Paused ||
+        this.state.info?.latestVersion !== info.latestVersion
+      ) {
+        return;
+      }
+      this.startBackgroundDownload({ info, target, envelope }, source);
+    };
+    if (this.downloadPromise) {
+      void this.downloadPromise.finally(resume);
+    } else {
+      resume();
+    }
+    return this.getState();
+  }
+
   cancelDownload(): AppUpdateRuntimeState {
-    if (this.state.status === AppUpdateStatus.Downloading && this.downloadCancellation) {
-      this.downloadCancellation.cancel();
-      this.downloadCancellation = null;
-      this.downloadedFilePath = null;
-      this.verifiedFile = null;
-      this.downloadProgress.reset();
+    if (
+      (this.state.status === AppUpdateStatus.Downloading ||
+        this.state.status === AppUpdateStatus.Paused) &&
+      this.state.info
+    ) {
+      this.activeDownload?.cancel();
+      this.activeDownload = null;
+      this.readyIndexPath = null;
       this.setState({
         ...initialState(),
         status: AppUpdateStatus.Available,
@@ -337,16 +354,6 @@ export class AppUpdateCoordinator {
     return this.getState();
   }
 
-  // electron-updater has no public pause/resume API. Keep IPC compatibility,
-  // but never claim a paused or resumable transfer to the renderer.
-  pauseDownload(): AppUpdateRuntimeState {
-    return this.getState();
-  }
-
-  resumeDownload(): AppUpdateRuntimeState {
-    return this.getState();
-  }
-
   async installReadyUpdate(): Promise<AppUpdateInstallResult> {
     if (this.clearStateIfUpdatesDisabled()) {
       return {
@@ -355,7 +362,6 @@ export class AppUpdateCoordinator {
         error: this.updateDisabledMessage(),
       };
     }
-    // Coalesce concurrent install clicks into one handoff.
     if (this.installPromise) return this.installPromise;
     const promise = this.performInstallReadyUpdate();
     this.installPromise = promise;
@@ -369,11 +375,17 @@ export class AppUpdateCoordinator {
 
   private async performInstallReadyUpdate(): Promise<AppUpdateInstallResult> {
     const { info, readyFileHash, readyFilePath } = this.state;
-    if (this.state.status !== AppUpdateStatus.Ready || !info || !readyFileHash || !readyFilePath) {
+    const indexPath = this.readyIndexPath;
+    if (
+      this.state.status !== AppUpdateStatus.Ready ||
+      !info ||
+      !readyFileHash ||
+      !readyFilePath ||
+      !indexPath
+    ) {
       return { success: false, state: this.getState(), error: 'No verified update is ready' };
     }
 
-    // Publish installation before verifying the file so the renderer can show progress.
     this.state.lastInstallResult = null;
     this.setState({
       ...this.state,
@@ -383,16 +395,12 @@ export class AppUpdateCoordinator {
     });
 
     try {
-      // A ready state that has aged past the freshness window may have been
-      // superseded. The check is skipped for the common case (click within
-      // minutes of the download) so the click no longer blocks on the network.
       if (isReadyUpdateStale(this.state.lastCheckedAt)) {
         let newer: VerifiedUpdate | null = null;
         try {
           const ready = this.state.info;
           const latest = await this.fetchUpdateInfo(this.resolveCurrentVersion());
           newer = ready && latest && !this.isSameUpdate(ready, latest.info) ? latest : null;
-          if (newer) await this.assertElectronUpdaterFeed(newer);
         } catch (error) {
           throw new Error(
             `Unable to confirm the latest update: ${
@@ -403,6 +411,7 @@ export class AppUpdateCoordinator {
         if (newer) {
           const source = this.state.source ?? AppUpdateSource.Manual;
           this.currentSignedEnvelope = newer.envelope;
+          this.readyIndexPath = null;
           this.setState({
             ...initialState(),
             status: AppUpdateStatus.Available,
@@ -419,24 +428,13 @@ export class AppUpdateCoordinator {
         }
       }
 
-      this.verifiedFile = await verifyReadyUpdateFile(
-        readyFilePath,
-        info,
-        readyFileHash,
-        this.verifiedFile,
-      );
-      this.closing.signal.throwIfAborted();
+      await verifyReadyUpdateDirectory(readyFilePath, indexPath, info, readyFileHash);
       this.hiddenWindowsForInstall = hideWindowsForInstall();
-      if (process.platform === 'win32') {
-        await installWindowsNsis(readyFilePath, info.latestVersion);
-      } else {
-        recordAppQuitOrigin(AppQuitOrigin.UpdateInstall);
-        this.updater.quitAndInstall(false, true);
-      }
+      await this.installDirectory(readyFilePath, info.latestVersion);
       return { success: true, state: this.getState() };
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Update installation failed';
-      if (!this.closing.signal.aborted) restoreHiddenWindows(this.hiddenWindowsForInstall);
+      restoreHiddenWindows(this.hiddenWindowsForInstall);
       this.hiddenWindowsForInstall = [];
       const state = this.setState({
         ...this.state,
@@ -452,6 +450,7 @@ export class AppUpdateCoordinator {
     const previousState = this.getState();
     const previousReady = this.state.status === AppUpdateStatus.Ready ? this.getState() : null;
     const previousEnvelope = this.currentSignedEnvelope;
+    const previousIndexPath = this.readyIndexPath;
     this.setState({
       ...initialState(),
       status: AppUpdateStatus.Checking,
@@ -463,6 +462,7 @@ export class AppUpdateCoordinator {
       const update = await this.fetchUpdateInfo(currentVersion);
       if (!update) {
         this.currentSignedEnvelope = null;
+        this.readyIndexPath = null;
         this.store.delete(READY_UPDATE_CACHE_KEY);
         const state = this.setState({
           ...initialState(),
@@ -483,15 +483,16 @@ export class AppUpdateCoordinator {
         });
         return { success: true, state, updateFound: true };
       }
-      await this.assertElectronUpdaterFeed(update);
 
       if (
         previousReady?.info &&
         this.isSameUpdate(previousReady.info, update.info) &&
-        previousReady.readyFileHash === update.info.expectedUpdaterSha512 &&
-        previousReady.readyFilePath
+        previousReady.readyFileHash === update.info.desync.indexSha256 &&
+        previousReady.readyFilePath &&
+        previousIndexPath
       ) {
         this.currentSignedEnvelope = update.envelope;
+        this.readyIndexPath = previousIndexPath;
         return { success: true, state: this.setState(previousReady), updateFound: true };
       }
 
@@ -509,7 +510,10 @@ export class AppUpdateCoordinator {
         '[AppUpdate] update check failed:',
         error instanceof Error ? error.message : 'unknown',
       );
-      if (previousReady) this.currentSignedEnvelope = previousEnvelope;
+      if (previousReady) {
+        this.currentSignedEnvelope = previousEnvelope;
+        this.readyIndexPath = previousIndexPath;
+      }
       const state = this.setState(
         previousReady ?? {
           ...initialState(),
@@ -530,31 +534,33 @@ export class AppUpdateCoordinator {
   }
 
   private startBackgroundDownload(update: VerifiedUpdate, source: AppUpdateSource): void {
-    if (this.closing.signal.aborted || this.downloadPromise) return;
+    if (this.downloadPromise) return;
     const { envelope, info } = update;
-    const cancellation = new CancellationToken();
-    this.downloadCancellation = cancellation;
-    this.downloadedFilePath = null;
-    this.verifiedFile = null;
-    this.downloadProgress.reset();
+    const previousProgress =
+      this.state.status === AppUpdateStatus.Paused &&
+      this.state.info?.latestVersion === info.latestVersion
+        ? this.state.progress
+        : null;
+
     this.setState({
       ...initialState(),
       status: AppUpdateStatus.Downloading,
       source,
       info,
+      progress: previousProgress,
       lastCheckedAt: this.state.lastCheckedAt,
     });
+
+    const handle = this.downloader.startDownload(info, progress => {
+      this.handleDownloadProgress(progress, info.latestVersion);
+    });
+    this.activeDownload = handle;
+
     let supersedingUpdate: VerifiedUpdate | null = null;
-    this.downloadPromise = this.updater
-      .downloadUpdate(cancellation)
-      .then(async filePaths => {
-        const downloadedFile = this.downloadedFilePath ?? filePaths[0];
-        if (!downloadedFile) throw new Error('electron-updater did not return an update file');
-        // The bytes are on disk now; the checksum and the manifest freshness
-        // check still have to run. Say so instead of leaving the progress bar
-        // frozen at its last transfer percentage.
+    this.downloadPromise = handle.promise
+      .then(async result => {
         if (
-          cancellation.cancelled ||
+          this.activeDownload !== handle ||
           this.state.status !== AppUpdateStatus.Downloading ||
           this.state.info?.latestVersion !== info.latestVersion
         ) {
@@ -567,35 +573,27 @@ export class AppUpdateCoordinator {
           info,
           lastCheckedAt: this.state.lastCheckedAt,
         });
-        const beforeHash = await fs.promises.stat(downloadedFile);
-        const sha512 = await sha512UpdateFile(downloadedFile);
+
+        await verifyReadyUpdateDirectory(
+          result.stagingDir,
+          result.indexPath,
+          info,
+          result.indexSha256,
+        );
         if (
-          cancellation.cancelled ||
           this.currentStatus() !== AppUpdateStatus.Verifying ||
           this.state.info?.latestVersion !== info.latestVersion
         ) {
           return;
         }
-        if (sha512 !== info.expectedUpdaterSha512) {
-          throw new Error('electron-updater file checksum does not match the signed manifest');
-        }
-        // Record the identity of the bytes that were hashed, and only if the
-        // file did not change while it was being read. Installation reuses this
-        // identity to skip a third full read; any mismatch re-hashes instead.
-        const afterHash = await fs.promises.stat(downloadedFile);
-        if (beforeHash.size !== afterHash.size || beforeHash.mtimeMs !== afterHash.mtimeMs) {
-          throw new Error('Update file changed while its checksum was being verified');
-        }
-        this.verifiedFile = {
-          filePath: downloadedFile,
-          size: afterHash.size,
-          mtimeMs: afterHash.mtimeMs,
-        };
+
         const readyUpdate: ReadyUpdateCache = {
           envelope,
-          filePath: downloadedFile,
-          sha512,
+          stagingDir: result.stagingDir,
+          indexPath: result.indexPath,
+          indexSha256: result.indexSha256,
         };
+        this.readyIndexPath = result.indexPath;
         this.pendingReadyUpdate = { ...readyUpdate, info, source };
         this.setState({
           ...initialState(),
@@ -607,7 +605,9 @@ export class AppUpdateCoordinator {
         supersedingUpdate = await this.recheckPendingReadyUpdate();
       })
       .catch(error => {
-        // cancelDownload already restored Available. Cancellation is not an error.
+        if (error instanceof DownloadInterruptedError) {
+          return;
+        }
         if (
           (this.state.status !== AppUpdateStatus.Downloading &&
             this.state.status !== AppUpdateStatus.Verifying) ||
@@ -630,7 +630,7 @@ export class AppUpdateCoordinator {
         });
       })
       .finally(() => {
-        if (this.downloadCancellation === cancellation) this.downloadCancellation = null;
+        if (this.activeDownload === handle) this.activeDownload = null;
         this.downloadPromise = null;
         this.startSupersedingUpdate(supersedingUpdate);
       });
@@ -660,6 +660,7 @@ export class AppUpdateCoordinator {
       if (!latest) {
         this.pendingReadyUpdate = null;
         this.currentSignedEnvelope = null;
+        this.readyIndexPath = null;
         this.store.delete(READY_UPDATE_CACHE_KEY);
         this.setState({
           ...initialState(),
@@ -668,30 +669,32 @@ export class AppUpdateCoordinator {
         });
         return null;
       }
-      await this.assertElectronUpdaterFeed(latest);
       if (this.isSameUpdate(pending.info, latest.info)) {
         const readyUpdate: ReadyUpdateCache = {
           envelope: latest.envelope,
-          filePath: pending.filePath,
-          sha512: pending.sha512,
+          stagingDir: pending.stagingDir,
+          indexPath: pending.indexPath,
+          indexSha256: pending.indexSha256,
         };
         this.store.set<ReadyUpdateCache>(READY_UPDATE_CACHE_KEY, readyUpdate);
         this.pendingReadyUpdate = null;
         this.currentSignedEnvelope = latest.envelope;
+        this.readyIndexPath = pending.indexPath;
         this.setState({
           ...initialState(),
           status: AppUpdateStatus.Ready,
           source: pending.source,
           info: latest.info,
           lastCheckedAt: Date.now(),
-          readyFilePath: pending.filePath,
-          readyFileHash: pending.sha512,
+          readyFilePath: pending.stagingDir,
+          readyFileHash: pending.indexSha256,
         });
         return null;
       }
 
       this.pendingReadyUpdate = null;
       this.currentSignedEnvelope = latest.envelope;
+      this.readyIndexPath = null;
       this.store.delete(READY_UPDATE_CACHE_KEY);
       this.setState({
         ...initialState(),
@@ -733,47 +736,23 @@ export class AppUpdateCoordinator {
   private isSameUpdate(left: AppUpdateInfo, right: AppUpdateInfo): boolean {
     return (
       left.latestVersion === right.latestVersion &&
-      left.expectedUpdaterFileName === right.expectedUpdaterFileName &&
-      left.expectedUpdaterSha512 === right.expectedUpdaterSha512 &&
+      left.desync.indexSha256 === right.desync.indexSha256 &&
       left.manualDownloadOnly === right.manualDownloadOnly
     );
   }
 
-  private async assertElectronUpdaterFeed(update: VerifiedUpdate): Promise<void> {
-    if (update.info.manualDownloadOnly) return;
-    const { signal } = this.closing;
-    signal.throwIfAborted();
-    this.configureUpdater(update.target);
-    // The updater's feed check has no AbortSignal; only its result is needed here.
-    const cancelled = Promise.withResolvers<never>();
-    using listener = addAbortListener(signal, () => cancelled.reject(signal.reason));
-    const result = await Promise.race([this.updater.checkForUpdates(), cancelled.promise]);
-    signal.throwIfAborted();
-    if (!result?.isUpdateAvailable) {
-      throw new Error('The electron updater feed does not contain the signed update');
-    }
-    this.assertUpdaterMatchesSignedManifest(result.updateInfo, update.info);
-  }
-
-  /** Reads the status through a call so TypeScript does not keep a stale narrowing. */
   private currentStatus(): AppUpdateStatus {
     return this.state.status;
   }
 
-  private handleDownloadProgress(progress: ProgressInfo): void {
-    if (this.currentStatus() !== AppUpdateStatus.Downloading) return;
-    this.setState({ ...this.state, progress: this.downloadProgress.observe(progress) });
-  }
-
-  private handleUpdaterError(error: Error): void {
-    if (this.state.status !== AppUpdateStatus.Downloading) return;
-    this.setState({
-      ...this.state,
-      status: AppUpdateStatus.Error,
-      progress: null,
-      errorMessage: error.message || 'electron-updater failed',
-      failureStage: AppUpdateFailureStage.Download,
-    });
+  private handleDownloadProgress(progress: AppUpdateDownloadProgress, version: string): void {
+    if (
+      this.currentStatus() !== AppUpdateStatus.Downloading ||
+      this.state.info?.latestVersion !== version
+    ) {
+      return;
+    }
+    this.setState({ ...this.state, progress });
   }
 
   getChannelPreference(): AppUpdateReleaseChannel {
@@ -781,7 +760,6 @@ export class AppUpdateCoordinator {
   }
 
   setChannelPreference(channel: AppUpdateChannelPreference): void {
-    this.closing.signal.throwIfAborted();
     writeChannelPreference(this.store, channel);
     this.clearTransientUpdateState();
   }
@@ -790,50 +768,21 @@ export class AppUpdateCoordinator {
     return readChannelPreference(this.store);
   }
 
-  private configureUpdater(target: UpdateTarget): void {
-    this.updater.setFeedURL(electronUpdaterFeedOptions(this.resolveReleaseChannel(), target));
+  private manifestCacheKey(target: UpdateTarget): string {
+    return manifestCacheKeyForChannel(this.resolveReleaseChannel(), target);
   }
 
   private clearTransientUpdateState(): void {
-    this.downloadCancellation?.cancel();
-    this.downloadCancellation = null;
+    this.activeDownload?.cancel();
+    this.activeDownload = null;
     this.currentSignedEnvelope = null;
-    this.downloadedFilePath = null;
+    this.readyIndexPath = null;
     this.pendingReadyUpdate = null;
-    this.verifiedFile = null;
     this.setState(initialState());
   }
 
-  private assertUpdaterMatchesSignedManifest(updateInfo: UpdateInfo, info: AppUpdateInfo): void {
-    if (updateInfo.version !== info.latestVersion) {
-      throw new Error('electron-updater version does not match the signed manifest');
-    }
-    const expectedFile = updateInfo.files.find(file => {
-      try {
-        return (
-          decodeURIComponent(
-            path.basename(new URL(file.url, 'https://updates.rongxzyai.com/').pathname),
-          ) === info.expectedUpdaterFileName
-        );
-      } catch {
-        return false;
-      }
-    });
-    if (!expectedFile || expectedFile.sha512 !== info.expectedUpdaterSha512) {
-      throw new Error('electron-updater checksum does not match the signed manifest');
-    }
-  }
-
   private restoreReadyUpdate(): void {
-    this.verifiedFile = null;
     if (this.isUpdateDisabled()) {
-      this.store.delete(READY_UPDATE_CACHE_KEY);
-      return;
-    }
-    // Windows owns the final installer handoff directly. macOS and Linux let
-    // electron-updater manage their internal cache, which is not a stable API
-    // we should reconstruct after restart.
-    if (process.platform !== 'win32') {
       this.store.delete(READY_UPDATE_CACHE_KEY);
       return;
     }
@@ -853,7 +802,7 @@ export class AppUpdateCoordinator {
       return;
     }
     this.currentSignedEnvelope = restored.envelope;
-    this.downloadedFilePath = restored.filePath;
+    this.readyIndexPath = restored.indexPath;
     this.pendingReadyUpdate = { ...restored, source: AppUpdateSource.Auto };
     this.state = {
       ...initialState(),
@@ -864,13 +813,11 @@ export class AppUpdateCoordinator {
   }
 
   private async fetchUpdateInfo(currentVersion: string): Promise<VerifiedUpdate | null> {
-    const { signal } = this.closing;
-    signal.throwIfAborted();
     const target = this.resolveUpdateTarget();
     if (!target) return null;
     const { platform, arch, variant } = target;
     const channel = this.resolveReleaseChannel();
-    const cacheKey = manifestCacheKeyForChannel(channel, target);
+    const cacheKey = this.manifestCacheKey(target);
     const cachedManifest = this.readCachedManifest(cacheKey);
     const url = new URL(UPDATE_ENDPOINT);
     url.searchParams.set('channel', channel);
@@ -878,14 +825,13 @@ export class AppUpdateCoordinator {
     url.searchParams.set('arch', arch);
     url.searchParams.set('variant', variant);
 
-    const response = await net.fetch(url.toString(), {
+    const response = await fetch(url, {
       headers: cachedManifest
         ? { 'if-none-match': cachedManifest.etag, accept: 'application/json' }
         : { accept: 'application/json' },
       redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      signal: AbortSignal.timeout(10_000),
     });
-    signal.throwIfAborted();
     if (response.status === 404) {
       this.store.delete(cacheKey);
       return null;
@@ -898,9 +844,8 @@ export class AppUpdateCoordinator {
     }
     const envelope: unknown =
       response.status === 304 ? cachedManifest?.envelope : await response.json();
-    signal.throwIfAborted();
     const payload = verifyAndDecodeUpdateManifest(envelope);
-    const info = toUpdateInfo(payload, target, isElectronUpdaterEnabled(target.platform), channel);
+    const info = toUpdateInfo(payload, target, isDesyncAutoUpdateEnabled(target.platform), channel);
     if (response.status !== 304) {
       const receivedEtag = response.headers.get('etag');
       if (receivedEtag)
@@ -948,14 +893,12 @@ export class AppUpdateCoordinator {
   }
 
   private clearStateIfUpdatesDisabled(): boolean {
-    if (this.closing.signal.aborted) return true;
     if (!this.isUpdateDisabled()) return false;
-    this.downloadCancellation?.cancel();
-    this.downloadCancellation = null;
+    this.activeDownload?.cancel();
+    this.activeDownload = null;
     this.currentSignedEnvelope = null;
-    this.downloadedFilePath = null;
+    this.readyIndexPath = null;
     this.pendingReadyUpdate = null;
-    this.verifiedFile = null;
     this.store.delete(READY_UPDATE_CACHE_KEY);
     if (this.state.status !== AppUpdateStatus.Idle || this.state.info !== null) {
       this.setState(initialState());
@@ -983,7 +926,6 @@ export class AppUpdateCoordinator {
   }
 
   private setState(nextState: AppUpdateRuntimeState): AppUpdateRuntimeState {
-    if (this.closing.signal.aborted) return { ...this.state };
     this.state = {
       ...nextState,
       lastInstallResult: nextState.lastInstallResult ?? this.state.lastInstallResult,

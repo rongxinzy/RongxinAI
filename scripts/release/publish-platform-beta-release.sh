@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Publish one platform stage (win32 | darwin | linux) to the beta update channel.
+# Publish one platform stage (win32 | darwin) to the beta update channel.
 set -euo pipefail
 
-platform="${1:?platform required (win32|darwin|linux)}"
+platform="${1:?platform required (win32|darwin)}"
 version="${2:?version required}"
 commit="${3:?commit sha required}"
 pipeline_id="${4:?pipeline run id required}"
@@ -125,19 +125,6 @@ fi
 current_path='-'
 [[ -f manifest/current.json ]] && current_path='manifest/current.json'
 node scripts/release/verify-update-transition.mjs "$current_path" manifest/beta.json "$version"
-
-mkdir -p manifest/electron
-while IFS=$'\t' read -r key target filename; do
-  target_file="${target//:/-}"
-  mkdir -p "manifest/electron/${target_file}"
-  aws s3api get-object --bucket "$R2_BUCKET" --key "$key" "manifest/electron/${target_file}/${filename}" > /dev/null
-done < <(jq -s -r '[.[].artifacts[] | select(.kind == "metadata")] | sort_by(.platform,.arch,.variant) | .[] | [.key,(.platform+":"+.arch+":"+.variant),.filename] | @tsv' "${metadata[@]}")
-
-mapfile -t electron_specs < <(node scripts/release/print-electron-updater-verify-specs.mjs)
-node scripts/release/verify-electron-updater-generation.mjs \
-  "$version" \
-  "${electron_specs[@]}" \
-  --artifact-metadata "${metadata[@]}"
 
 if [[ -f manifest/current.json ]]; then
   aws s3api put-object --bucket "$R2_BUCKET" --key channels/beta.previous.json --body manifest/current.json --content-type application/json --cache-control no-store

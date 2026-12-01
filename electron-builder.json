@@ -133,13 +133,7 @@
     }
   ],
   "mac": {
-    "target": ["dmg", "zip"],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/darwin/arm64/default"
-      }
-    ],
+    "target": ["dmg"],
     "icon": "build/icons/mac/icon.icns",
     "category": "public.app-category.productivity",
     "hardenedRuntime": true,
@@ -208,6 +202,11 @@
         "filter": ["**/*"]
       },
       {
+        "from": "resources/updater/darwin-${arch}",
+        "to": "updater",
+        "filter": ["desync", "zhiyuan-update-helper"]
+      },
+      {
         "from": "vendor/engram-runtime/current",
         "to": "memory",
         "filter": ["engram", "runtime-build-info.json", "LICENSE"]
@@ -249,12 +248,6 @@
   "win": {
     "signExts": ["!engram.exe", "!magpie.exe"],
     "target": ["nsis"],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/win32/x64/lite"
-      }
-    ],
     "icon": "build/icons/win/icon.ico",
     "requestedExecutionLevel": "asInvoker",
     "extraResources": [
@@ -267,118 +260,14 @@
         "to": "python-runtime/job-runner.exe"
       },
       {
+        "from": "resources/updater/win32-x64",
+        "to": "updater",
+        "filter": ["desync.exe", "zhiyuan-update-helper.exe"]
+      },
+      {
         "from": "vendor/engram-runtime/current",
         "to": "memory",
         "filter": ["engram.exe", "runtime-build-info.json", "LICENSE"]
-      }
-    ]
-  },
-  "deb": {
-    "compression": "gz",
-    "fpm": [
-      "--before-install=scripts/linux-before-install.sh",
-      "--depends=libasound2t64 | libasound2"
-    ]
-  },
-  "linux": {
-    "target": ["AppImage", "deb"],
-    "syncDesktopName": true,
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/linux/x64/appimage"
-      }
-    ],
-    "icon": "build/icons/png",
-    "category": "Utility",
-    "artifactName": "${productName}-${version}-${arch}.${ext}",
-    "extraResources": [
-      {
-        "from": "MCPs",
-        "to": "MCPs",
-        "filter": ["**/*", "!feishu/runtime/**"]
-      },
-      {
-        "from": "resources/uv-linux",
-        "to": "uv-linux",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "resources/python-linux",
-        "to": "python-linux",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "resources/skill-python",
-        "to": "skill-python",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "vendor/engram-runtime/current",
-        "to": "memory",
-        "filter": ["engram", "runtime-build-info.json", "LICENSE"]
-      },
-      {
-        "from": "SKILLs",
-        "to": "SKILLs",
-        "filter": [
-          "**/*",
-          "!**/.env",
-          "!**/.env.*",
-          "!**/.venv",
-          "!**/.venv/**",
-          "!**/*.map",
-          "!**/*.d.ts",
-          "!**/*.d.cts",
-          "!**/*.d.mts",
-          "!**/README.md",
-          "!**/README",
-          "!**/readme.md",
-          "!**/CHANGELOG.md",
-          "!**/CHANGELOG",
-          "!**/HISTORY.md",
-          "!**/LICENSE",
-          "!**/LICENSE.md",
-          "!**/LICENSE.txt",
-          "!**/.eslintrc*",
-          "!**/.prettierrc*",
-          "!**/tsconfig.json",
-          "!**/tsconfig.*.json",
-          "!**/*.test.*",
-          "!**/*.spec.*",
-          "!**/tests/**",
-          "!**/test/**",
-          "!**/__tests__/**"
-        ]
-      },
-      {
-        "from": "vendor/channel-runtime/current",
-        "to": "channel-runtime",
-        "filter": [
-          "**/*",
-          "!**/*.map",
-          "!**/*.d.ts",
-          "!**/*.d.cts",
-          "!**/*.d.mts",
-          "!**/README.md",
-          "!**/README",
-          "!**/readme.md",
-          "!**/CHANGELOG.md",
-          "!**/CHANGELOG",
-          "!**/HISTORY.md",
-          "!**/LICENSE",
-          "!**/LICENSE.md",
-          "!**/LICENSE.txt",
-          "!**/.eslintrc*",
-          "!**/.prettierrc*",
-          "!**/tsconfig.json",
-          "!**/tsconfig.*.json",
-          "!**/*.test.*",
-          "!**/*.spec.*",
-          "!**/tests/**",
-          "!**/test/**",
-          "!**/__tests__/**"
-        ]
       }
     ]
   },
@@ -392,9 +281,6 @@
   },
   "electronVersion": "44.9.3",
   "electronLanguages": ["en-US", "zh-CN", "zh-TW", "ja", "ko", "fr", "es", "es-419"],
-  "electronUpdaterCompatibility": ">=6.0.0",
-  "detectUpdateChannel": false,
-  "generateUpdatesFilesForAllChannels": false,
   "asarUnpack": [
     "node_modules/@agentclientprotocol/codex-acp/**",
     "node_modules/@agentclientprotocol/claude-agent-acp/**",

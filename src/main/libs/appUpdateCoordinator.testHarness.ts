@@ -1,9 +1,5 @@
 /**
  * Shared fixtures for the app update coordinator tests.
- *
- * The signed-manifest builders and the in-memory store are plain helpers, so
- * both the coordinator suite and the install suite can build the same signed
- * release without duplicating the envelope layout.
  */
 import crypto from 'node:crypto';
 import { vi } from 'vitest';
@@ -24,32 +20,30 @@ export class MemoryStore {
   }
 }
 
-export const updaterInfo = (version: string, sha512: string, filename = 'ZhiYuan.zip') => ({
-  version,
-  files: [{ url: filename, sha512 }],
-  path: filename,
-  sha512,
-  releaseDate: '2026-08-06T00:00:00.000Z',
-});
-
 export function signedManifest(
   privateKey: crypto.KeyObject,
   options: {
     version?: string;
-    updaterSha512?: string;
+    indexSha256?: string;
+    indexSize?: number;
+    unpackedSize?: number;
     platform?: string;
     arch?: string;
     variant?: string;
-    updaterFilename?: string;
+    channel?: 'stable' | 'beta';
+    includeDesync?: boolean;
   } = {},
 ) {
   const version = options.version ?? '2026.7.2';
   const platform = options.platform ?? 'darwin';
   const arch = options.arch ?? 'arm64';
-  const variant = options.variant ?? 'cpu';
-  const updaterFilename = options.updaterFilename ?? 'ZhiYuan.zip';
+  const variant = options.variant ?? (platform === 'darwin' ? 'cpu' : 'lite');
+  const channel = options.channel ?? 'stable';
+  const indexSha256 = options.indexSha256 ?? 'b'.repeat(64);
+  const indexSize = options.indexSize ?? 32;
+  const unpackedSize = options.unpackedSize ?? 4096;
   const payload = {
-    channel: 'stable',
+    channel,
     version,
     publishedAt: '2026-08-06T00:00:00.000Z',
     minimumSupportedVersion: '2026.7.1',
@@ -58,18 +52,20 @@ export function signedManifest(
       platform,
       arch,
       variant,
-      // The old interface remains a DMG so pre-migration clients still work.
-      url: `https://downloads.rongxzyai.com/releases/${version}/${platform}-${arch}-${variant}/ZhiYuan.dmg`,
+      url: `https://downloads.rongxzyai.com/releases/${version}/${platform}-${arch}-${variant}/${platform === 'win32' ? 'ZhiYuan-Setup.exe' : 'ZhiYuan.dmg'}`,
       size: 1024,
       sha256: 'a'.repeat(64),
-      updater: options.updaterSha512
-        ? {
-            sha512: options.updaterSha512,
-            size: 27,
-            filename: updaterFilename,
-            url: `https://downloads.rongxzyai.com/releases/${version}/${platform}-${arch}-${variant}/${updaterFilename}`,
-          }
-        : undefined,
+      desync:
+        options.includeDesync === false
+          ? undefined
+          : {
+              format: 'caidx',
+              indexUrl: `https://downloads.rongxzyai.com/releases/${version}/${platform}-${arch}-${variant}/app.caidx`,
+              indexSize,
+              indexSha256,
+              chunkStores: ['https://downloads.rongxzyai.com/chunks/'],
+              unpackedSize,
+            },
     },
   };
   const payloadBytes = Buffer.from(JSON.stringify(payload));
@@ -91,10 +87,6 @@ export function manifestFetch(...envelopes: unknown[]) {
   });
 }
 
-/**
- * Moves the clock past the install-time freshness window: only then does a
- * click re-check the manifest instead of installing the ready file directly.
- */
 export function ageReadyStatePastFreshnessWindow(): void {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.now() + 11 * 60 * 1000);

@@ -13,7 +13,7 @@ import {
 const temporaryDirectories: string[] = [];
 
 function createFixture(
-  mainSource = "require('electron-updater'); require('node:fs'); require('electron');",
+  mainSource = "require('better-sqlite3'); require('node:fs'); require('electron');",
   daemonSource = '',
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zhiyuan-electron-runtime-test-'));
@@ -55,7 +55,7 @@ describe('Electron runtime dependency check', () => {
 
   test('accepts a complete runtime dependency closure without source maps', () => {
     expect(checkElectronRuntimeDependencies(createFixture()).externalRoots).toEqual([
-      'electron-updater',
+      'better-sqlite3',
     ]);
   });
 
@@ -90,7 +90,7 @@ describe('Electron runtime dependency check', () => {
     expect(() =>
       checkElectronRuntimeDependencies(
         createFixture(
-          "require('electron-updater')",
+          "require('better-sqlite3')",
           "require('electron'); require('extract-zip'); require('tar');",
         ),
       ),

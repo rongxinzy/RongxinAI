@@ -7,7 +7,6 @@
 import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
-import { InferenceEdition, normalizeInferenceEdition } from '../../shared/inferenceEdition';
 
 type AppPackageJson = {
   zhiyuanUpdateVariant?: unknown;
@@ -24,25 +23,30 @@ function readAppPackageJson(): AppPackageJson | null {
   }
 }
 
-/** Match the edition and package format registered by the release feed. */
+/**
+ * Windows: `lite`, `cpu`, `cuda` or `full` (unknown builds fall back to `lite`).
+ * macOS: `cpu` (matches `MACOS_INFERENCE_VARIANTS` in release scripts).
+ */
 export function resolveBuildVariant(): string {
-  if (process.platform === 'darwin') return InferenceEdition.Cpu;
+  if (process.platform === 'darwin') return 'cpu';
+  if (process.platform !== 'win32') return 'lite';
   const variant = readAppPackageJson()?.zhiyuanUpdateVariant;
-  const edition = normalizeInferenceEdition(typeof variant === 'string' ? variant : undefined);
-  if (process.platform === 'linux') {
-    if (edition !== InferenceEdition.Cuda) {
-      throw new Error('Linux online updates require a packaged CUDA edition');
-    }
-    return `${process.env.APPIMAGE ? 'appimage' : 'deb'}-${edition}`;
-  }
-  return edition;
+  if (typeof variant !== 'string') return 'lite';
+  const normalized = variant.trim().toLowerCase();
+  if (normalized === 'full' || normalized === 'cpu' || normalized === 'cuda') return normalized;
+  return 'lite';
 }
 
 /**
- * A packaged macOS build must opt in only after CI has signed and notarized it.
- * Missing metadata therefore falls back to the manual DMG.
+ * A packaged macOS build opts in to in-place updates only after CI has signed
+ * and notarized it and when it is not running from a read-only AppTranslocation
+ * mount. Missing metadata falls back to the manual DMG download.
  */
-export function isElectronUpdaterEnabled(platform: string): boolean {
-  if (platform !== 'darwin' || !app.isPackaged) return true;
-  return readAppPackageJson()?.zhiyuanMacAutoUpdateEnabled === true;
+export function isDesyncAutoUpdateEnabled(platform: string): boolean {
+  if (platform === 'darwin') {
+    if (!app.isPackaged) return true;
+    if (process.execPath.includes('/AppTranslocation/')) return false;
+    return readAppPackageJson()?.zhiyuanMacAutoUpdateEnabled === true;
+  }
+  return platform === 'win32';
 }
