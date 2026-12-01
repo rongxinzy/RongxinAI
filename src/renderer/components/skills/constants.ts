@@ -108,11 +108,3 @@ export function getSkillCategory(skillId: string): SkillCategory {
   }
   return SkillCategory.All;
 }
-
-export const SkillToolbarPlacement = {
-  Inline: 'inline',
-  ExpertHeader: 'expert-header',
-} as const;
-
-export type SkillToolbarPlacement =
-  (typeof SkillToolbarPlacement)[keyof typeof SkillToolbarPlacement];

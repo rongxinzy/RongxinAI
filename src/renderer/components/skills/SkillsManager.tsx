@@ -1,7 +1,5 @@
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
-import { cn } from '@shared/lib/utils';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useDispatch } from 'react-redux';
 
 import { i18nService } from '../../services/i18n';
@@ -12,19 +10,16 @@ import {
   showAppToast,
 } from '../../services/toastNotification';
 import { setSkills } from '../../store/slices/skillSlice';
-import { MarketplaceSkill, Skill } from '../../types/skill';
+import { Skill } from '../../types/skill';
 import ErrorMessage from '../ErrorMessage';
-import { ListPagination } from '../common/ListPagination';
-import { SkillCategory, SkillTab, SkillToolbarPlacement } from './constants';
-import type { SkillToolbarPlacement as SkillToolbarPlacementType } from './constants';
-import { MarketplaceSkillGrid } from './MarketplaceSkillGrid';
-import { SkillDocumentDialog } from './SkillDocumentDialog';
-import { MarketplaceSkillDocumentDialog } from './MarketplaceSkillDocumentDialog';
+import { SkillCategory, SkillTab } from './constants';
+import CreateSkillDialog from './CreateSkillDialog';
+import { InstalledSkillDossier } from './InstalledSkillDossier';
+import { MarketplaceSkillDossier } from './MarketplaceSkillDossier';
+import { SkillIndexPane } from './SkillIndexPane';
 import SkillSecurityReport from './SkillSecurityReport';
 import { SkillsPageToolbar } from './SkillsPageToolbar';
-import CreateSkillDialog from './CreateSkillDialog';
 import { useMarketplaceSearchPool } from './useMarketplaceSearchPool';
-import { InstalledSkillsPanel } from './manager/InstalledSkillsPanel';
 import { RemoteImportModal } from './manager/RemoteImportModal';
 import {
   buildInstalledSkillNames,
@@ -41,23 +36,16 @@ interface SkillsManagerProps {
   readOnly?: boolean;
   onCreateByChat?: () => void;
   onTrySkill?: (skillId: string) => void;
-  toolbarPlacement?: SkillToolbarPlacementType;
   detailContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 /**
- * Skills page orchestrator. Owns the shared page state (active tab, search,
- * dialogs, direct imports, deletes) and wires the installed-tab list state
- * (useInstalledSkillList), the marketplace catalog (useMarketplaceCatalog)
- * and the install/security flow (useSkillInstallFlow) into the tab views.
+ * Skills Master-Detail Dossier orchestrator.
+ * Renders a 36% left compact index pane (44px rows, search, category pills,
+ * keyboard navigation, inline switches) paired with a 64% right persistent
+ * editorial dossier showing full SKILL.md documentation and primary actions.
  */
-const SkillsManager: React.FC<SkillsManagerProps> = ({
-  readOnly,
-  onCreateByChat,
-  onTrySkill,
-  toolbarPlacement = SkillToolbarPlacement.Inline,
-  detailContainerRef,
-}) => {
+const SkillsManager: React.FC<SkillsManagerProps> = ({ readOnly, onCreateByChat, onTrySkill }) => {
   const dispatch = useDispatch();
 
   const [skillSearchQuery, setSkillSearchQuery] = useState('');
@@ -69,25 +57,16 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
   const [isCreateCustomSkillOpen, setIsCreateCustomSkillOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<SkillTab>(SkillTab.Installed);
   const [skillCategory, setSkillCategory] = useState<SkillCategory>(SkillCategory.All);
-  const [selectedMarketplaceSkill, setSelectedMarketplaceSkill] = useState<MarketplaceSkill | null>(
-    null,
-  );
-  const [selectedSkill, setSelectedSkill] = useState<Skill | null>(null);
+  const [selectedInstalledId, setSelectedInstalledId] = useState<string | null>(null);
+  const [selectedMarketplaceId, setSelectedMarketplaceId] = useState<string | null>(null);
   const [skillsPendingDelete, setSkillsPendingDelete] = useState<Skill[]>([]);
   const [isDeletingSkill, setIsDeletingSkill] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement>(null);
 
-  const showToast = showAppToast;
-
   const {
     installedSkills,
     filteredInstalledSkills,
-    paginatedInstalledSkills,
-    installedPageNumber,
-    setInstalledPageNumber,
-    installedPageCount,
-    installedGridScrollRef,
     selectedVisibleIds,
     selectedUninstallableIds,
     setSelectedInstalledIds,
@@ -101,7 +80,7 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     skillCategory,
     searchQuery: skillSearchQuery,
     setSkillActionError,
-    showToast,
+    showToast: showAppToast,
   });
 
   const {
@@ -126,20 +105,16 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
   } = useSkillInstallFlow({
     installedSkills,
     setSkillActionError,
-    showToast,
-    setSelectedSkill,
-    setSelectedMarketplaceSkill,
+    showToast: showAppToast,
+    onSkillInstalled: skill => {
+      setSelectedInstalledId(skill.id);
+    },
     onInstallConfirmed: () => {
       setSkillDownloadSource('');
       setIsAddSkillMenuOpen(false);
       setIsRemoteImportOpen(false);
     },
   });
-
-  useEffect(() => {
-    setSelectedSkill(null);
-    setSelectedMarketplaceSkill(null);
-  }, [activeTab]);
 
   useEffect(() => {
     if (!isRemoteImportOpen) return;
@@ -151,31 +126,12 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     };
 
     document.addEventListener('keydown', handleEscape);
-    setTimeout(() => importInputRef.current?.focus(), 0);
+    window.setTimeout(() => importInputRef.current?.focus(), 0);
     return () => {
       document.removeEventListener('keydown', handleEscape);
     };
   }, [isRemoteImportOpen]);
 
-  useEffect(() => {
-    const hasOpenDialog = selectedSkill || selectedMarketplaceSkill;
-    if (!hasOpenDialog) return;
-
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        if (selectedSkill) setSelectedSkill(null);
-        if (selectedMarketplaceSkill) setSelectedMarketplaceSkill(null);
-      }
-    };
-
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [selectedSkill, selectedMarketplaceSkill]);
-
-  // Map marketplace skill ID → name so installed skills use the same
-  // display name as the marketplace listing.
   const marketplaceNameMap = useMemo(
     () => buildMarketplaceNameMap(marketplaceSkills),
     [marketplaceSkills],
@@ -197,21 +153,36 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
 
   const filteredMarketplaceSkills = useMemo(() => {
     const query = skillSearchQuery.trim().replace(/\s+/g, ' ').toLowerCase();
-    // A query loads a bounded window of pages (see useMarketplaceSearchPool),
-    // because the listing is paged server side.
     const sourceSkills =
       query && searchPool && searchPool.length > 0 ? searchPool : marketplaceSkills;
-    let results = sourceSkills;
-    if (query) {
-      results = results.filter(skill => {
-        return (
-          skill.name.toLowerCase().includes(query) ||
-          resolveLocalizedText(skill.description).toLowerCase().includes(query)
-        );
-      });
-    }
-    return results;
+    if (!query) return sourceSkills;
+    return sourceSkills.filter(
+      skill =>
+        skill.name.toLowerCase().includes(query) ||
+        resolveLocalizedText(skill.description).toLowerCase().includes(query),
+    );
   }, [marketplaceSkills, searchPool, skillSearchQuery]);
+
+  const activeInstalledSkill = useMemo(() => {
+    if (filteredInstalledSkills.length === 0) return null;
+    return (
+      filteredInstalledSkills.find(skill => skill.id === selectedInstalledId) ??
+      filteredInstalledSkills[0]
+    );
+  }, [filteredInstalledSkills, selectedInstalledId]);
+
+  const activeMarketplaceSkill = useMemo(() => {
+    if (filteredMarketplaceSkills.length === 0) return null;
+    return (
+      filteredMarketplaceSkills.find(skill => skill.id === selectedMarketplaceId) ??
+      filteredMarketplaceSkills[0]
+    );
+  }, [filteredMarketplaceSkills, selectedMarketplaceId]);
+
+  const matchedInstalledForMarketplace = useMemo(() => {
+    if (!activeMarketplaceSkill) return undefined;
+    return findInstalledSkillForMarketplace(installedSkills, activeMarketplaceSkill);
+  }, [activeMarketplaceSkill, installedSkills]);
 
   const handleToggleSkill = async (skillId: string) => {
     const targetSkill = installedSkills.find(skill => skill.id === skillId);
@@ -219,11 +190,6 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     try {
       const updatedSkills = await skillService.setSkillEnabled(skillId, !targetSkill.enabled);
       dispatch(setSkills(updatedSkills));
-      setSelectedSkill(current =>
-        current?.id === skillId
-          ? updatedSkills.find(skill => skill.id === skillId) || current
-          : current,
-      );
       setSkillActionError('');
     } catch (error) {
       setSkillActionError(
@@ -258,18 +224,15 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
           throw new Error(result.error || i18nService.t('skillDeleteFailed'));
         }
         deletedSkillIds.add(skill.id);
-        // Publish every successful deletion right away: a later failure must
-        // never leave an already-removed skill listed as installed.
         if (result.skills) {
           dispatch(setSkills(result.skills));
         }
       }
-      if (selectedSkill && skillsPendingDelete.some(skill => skill.id === selectedSkill.id)) {
-        setSelectedSkill(null);
+      if (selectedInstalledId && deletedSkillIds.has(selectedInstalledId)) {
+        setSelectedInstalledId(null);
       }
       setSelectedInstalledIds(current => {
-        const deletedIds = new Set(skillsPendingDelete.map(skill => skill.id));
-        return new Set([...current].filter(id => !deletedIds.has(id)));
+        return new Set([...current].filter(id => !deletedSkillIds.has(id)));
       });
       showAppSuccessToast(i18nService.t('skillDeleted'));
       setSkillsPendingDelete([]);
@@ -277,8 +240,6 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
       setSkillActionError(
         error instanceof Error ? error.message : i18nService.t('skillDeleteFailed'),
       );
-      // Keep the pending list actionable, otherwise retrying would try to
-      // delete skills that are already gone and fail on the first one.
       if (deletedSkillIds.size > 0) {
         setSkillsPendingDelete(current => current.filter(skill => !deletedSkillIds.has(skill.id)));
         setSelectedInstalledIds(
@@ -311,7 +272,6 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
       setSkillActionError(result.error || i18nService.t('skillDownloadFailed'));
       return;
     }
-    // Security audit returned — show report modal
     if (result.auditReport && result.pendingInstallId) {
       setIsRemoteImportOpen(false);
       openDirectImportSecurityReview(result.auditReport, result.pendingInstallId, sourceType);
@@ -320,7 +280,7 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     if (result.skills) {
       dispatch(setSkills(result.skills));
     }
-    showToast(i18nService.t('skillImportSuccess'));
+    showAppToast(i18nService.t('skillImportSuccess'));
     setSkillDownloadSource('');
     setIsAddSkillMenuOpen(false);
     setIsRemoteImportOpen(false);
@@ -357,7 +317,6 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     const skillCreator = installedSkills.find(s => s.id === 'skill-creator');
 
     if (!skillCreator) {
-      // Not installed → switch to marketplace tab and search
       setActiveTab(SkillTab.Marketplace);
       setSkillSearchQuery('skill-creator');
       showAppToast(i18nService.t('skillCreatorNotInstalled'));
@@ -365,8 +324,8 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     }
 
     if (!skillCreator.enabled) {
-      // Installed but disabled → switch to the local installed view.
       setActiveTab(SkillTab.Installed);
+      setSelectedInstalledId(skillCreator.id);
       showAppToast(i18nService.t('skillCreatorNotEnabled'));
       return;
     }
@@ -381,180 +340,156 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({
     await handleAddSkillFromSource(trimmed, 'remote');
   };
 
-  const handleSelectMarketplaceSkill = (marketplaceSkill: MarketplaceSkill) => {
-    const installedSkill = findInstalledSkillForMarketplace(installedSkills, marketplaceSkill);
-    if (installedSkill) {
-      setSelectedMarketplaceSkill(null);
-      setSelectedSkill(installedSkill);
-      return;
+  const handleToggleBatchMode = () => {
+    setIsBatchMode(current => {
+      if (current) {
+        setSelectedInstalledIds(new Set());
+      }
+      return !current;
+    });
+  };
+
+  const handleTabChange = (tab: SkillTab) => {
+    setActiveTab(tab);
+    if (tab !== SkillTab.Installed && isBatchMode) {
+      setIsBatchMode(false);
+      setSelectedInstalledIds(new Set());
     }
-    setSelectedSkill(null);
-    setSelectedMarketplaceSkill(marketplaceSkill);
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
       {skillActionError && !isRemoteImportOpen && (
-        <ErrorMessage message={skillActionError} onClose={() => setSkillActionError('')} />
+        <div className="shrink-0 px-4 pt-3">
+          <ErrorMessage message={skillActionError} onClose={() => setSkillActionError('')} />
+        </div>
       )}
 
-      <div className="relative flex min-h-0 flex-1 flex-col gap-4">
-        <div
-          className={cn(
-            'shrink-0',
-            toolbarPlacement === SkillToolbarPlacement.ExpertHeader &&
-              'absolute -top-10 right-0 z-10',
-          )}
+      <SkillsPageToolbar
+        activeTab={activeTab}
+        installedCount={installedSkills.length}
+        readOnly={readOnly}
+        isBatchMode={isBatchMode}
+        isAddMenuOpen={isAddSkillMenuOpen}
+        isDownloading={isDownloadingSkill}
+        onTabChange={handleTabChange}
+        onToggleBatchMode={handleToggleBatchMode}
+        onAddMenuOpenChange={setIsAddSkillMenuOpen}
+        onUploadZip={handleUploadSkillZip}
+        onUploadFolder={handleUploadSkillFolder}
+        onOpenRemoteImport={handleOpenRemoteImport}
+        onCreateByChat={handleCreateByChat}
+        onCreateCustomSkill={() => setIsCreateCustomSkillOpen(true)}
+        onOpenMarketplace={() =>
+          void window.electron.shell.openExternal('https://modelscope.cn/skills')
+        }
+      />
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[36%_minmax(0,1fr)]">
+        <SkillIndexPane
+          activeTab={activeTab}
+          readOnly={readOnly}
+          searchQuery={skillSearchQuery}
+          onSearchQueryChange={setSkillSearchQuery}
+          onClearSearch={() => setSkillSearchQuery('')}
+          category={skillCategory}
+          onCategoryChange={setSkillCategory}
+          onClearInstalledFilters={handleClearInstalledFilters}
+          installedSkills={installedSkills}
+          filteredInstalledSkills={filteredInstalledSkills}
+          selectedInstalledId={activeInstalledSkill?.id ?? null}
+          onSelectInstalledSkill={skill => setSelectedInstalledId(skill.id)}
+          onToggleSkill={handleToggleSkill}
+          resolveName={resolveSkillName}
+          isBatchMode={isBatchMode}
+          isBatchUpdating={isBatchUpdating}
+          selectedVisibleIds={selectedVisibleIds}
+          selectedUninstallableIds={selectedUninstallableIds}
+          onExitBatchMode={() => {
+            setIsBatchMode(false);
+            setSelectedInstalledIds(new Set());
+          }}
+          onSelectAll={() =>
+            setSelectedInstalledIds(new Set(filteredInstalledSkills.map(skill => skill.id)))
+          }
+          onClearSelection={() => setSelectedInstalledIds(new Set())}
+          onToggleSelection={toggleInstalledSelection}
+          onBatchToggle={batchToggleInstalled}
+          onBatchUninstall={handleBatchUninstall}
+          marketplaceSkills={filteredMarketplaceSkills}
+          selectedMarketplaceId={activeMarketplaceSkill?.id ?? null}
+          onSelectMarketplaceSkill={skill => setSelectedMarketplaceId(skill.id)}
+          installedSkillIds={installedSkillIds}
+          installedSkillNames={installedSkillNames}
+          installingSkillId={installingSkillId}
+          installProgress={installProgress}
+          isLoadingMarketplace={isLoadingMarketplace}
+          isLoadingMoreMarketplace={isLoadingMoreMarketplace}
+          isSearchingMarketplace={isLoadingSearchPool}
+          marketplacePageNumber={marketplacePageNumber}
+          marketplaceHasMore={marketplaceHasMore}
+          onMarketplacePageChange={page => void loadMarketplacePage(page)}
+        />
+
+        <section
+          aria-label={i18nService.t('skillViewSkillMd')}
+          className="flex min-h-0 flex-col overflow-hidden bg-background"
         >
-          <SkillsPageToolbar
-            activeTab={activeTab}
-            installedCount={installedSkills.length}
-            searchQuery={skillSearchQuery}
-            isAddMenuOpen={isAddSkillMenuOpen}
-            isDownloading={isDownloadingSkill}
-            onTabChange={setActiveTab}
-            onSearchQueryChange={setSkillSearchQuery}
-            onClearSearch={() => setSkillSearchQuery('')}
-            onAddMenuOpenChange={setIsAddSkillMenuOpen}
-            onUploadZip={handleUploadSkillZip}
-            onUploadFolder={handleUploadSkillFolder}
-            onOpenRemoteImport={handleOpenRemoteImport}
-            onCreateByChat={handleCreateByChat}
-            onCreateCustomSkill={() => setIsCreateCustomSkillOpen(true)}
-            onOpenMarketplace={() =>
-              void window.electron.shell.openExternal('https://modelscope.cn/skills')
-            }
-          />
-        </div>
-        <div className="min-h-0 flex-1 overflow-hidden">
-          {activeTab === SkillTab.Installed && (
-            <InstalledSkillsPanel
-              readOnly={readOnly}
-              installedSkills={installedSkills}
-              filteredSkills={filteredInstalledSkills}
-              paginatedSkills={paginatedInstalledSkills}
-              pageNumber={installedPageNumber}
-              pageCount={installedPageCount}
-              onPageChange={setInstalledPageNumber}
-              gridScrollRef={installedGridScrollRef}
-              category={skillCategory}
-              onCategoryChange={setSkillCategory}
-              isBatchMode={isBatchMode}
-              isBatchUpdating={isBatchUpdating}
-              selectedVisibleIds={selectedVisibleIds}
-              selectedUninstallableIds={selectedUninstallableIds}
-              onEnterBatchMode={() => setIsBatchMode(true)}
-              onExitBatchMode={() => {
-                setIsBatchMode(false);
-                setSelectedInstalledIds(new Set());
-              }}
-              onSelectAll={() =>
-                setSelectedInstalledIds(new Set(filteredInstalledSkills.map(skill => skill.id)))
-              }
-              onClearSelection={() => setSelectedInstalledIds(new Set())}
-              onToggleSelection={toggleInstalledSelection}
-              onBatchToggle={batchToggleInstalled}
-              onBatchUninstall={handleBatchUninstall}
-              onClearFilters={handleClearInstalledFilters}
-              onSelectSkill={setSelectedSkill}
-              onToggleSkill={handleToggleSkill}
-              onTrySkill={onTrySkill}
-              resolveName={resolveSkillName}
-            />
-          )}
-
-          {activeTab === SkillTab.Marketplace &&
-            (isLoadingMarketplace ? (
-              <div className="text-center py-12 text-sm text-muted-foreground">
-                {i18nService.t('loading')}
-              </div>
+          {activeTab === SkillTab.Installed ? (
+            activeInstalledSkill ? (
+              <InstalledSkillDossier
+                skill={activeInstalledSkill}
+                displayName={
+                  activeInstalledSkill.displayName ||
+                  resolveSkillName(activeInstalledSkill.id, activeInstalledSkill.name)
+                }
+                readOnly={readOnly}
+                onToggle={handleToggleSkill}
+                onTrySkill={onTrySkill}
+                onRequestDelete={handleRequestDeleteSkill}
+              />
             ) : (
-              <div className="flex h-full min-h-0 flex-col overflow-hidden">
-                <div className="min-h-0 flex-1 overflow-y-auto pr-2 scrollbar-gutter-stable">
-                  <MarketplaceSkillGrid
-                    skills={filteredMarketplaceSkills}
-                    installedSkillIds={installedSkillIds}
-                    installedSkillNames={installedSkillNames}
-                    isInstallingSkillId={installingSkillId}
-                    readOnly={readOnly}
-                    onSelect={handleSelectMarketplaceSkill}
-                    onInstall={handleInstallMarketplaceSkill}
-                    installProgress={installProgress}
-                    isDetailOpen={Boolean(selectedMarketplaceSkill)}
-                    searchQuery={skillSearchQuery}
-                    isSearching={isLoadingSearchPool}
-                    onClearSearch={() => setSkillSearchQuery('')}
-                  />
-                  {isLoadingMoreMarketplace && (
-                    <div className="py-4 text-center text-sm text-muted-foreground">
-                      {i18nService.t('loading')}
-                    </div>
-                  )}
-                </div>
-                {!skillSearchQuery.trim() && (
-                  <ListPagination
-                    page={marketplacePageNumber}
-                    hasNext={marketplaceHasMore}
-                    disabled={isLoadingMoreMarketplace}
-                    className="shrink-0 py-4"
-                    onPageChange={page => void loadMarketplacePage(page)}
-                  />
-                )}
+              <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+                {installedSkills.length === 0
+                  ? i18nService.t('skillInstalledEmptyDescription')
+                  : i18nService.t('skillInstalledNoMatchDescription')}
               </div>
-            ))}
-        </div>
+            )
+          ) : activeMarketplaceSkill ? (
+            matchedInstalledForMarketplace ? (
+              <InstalledSkillDossier
+                skill={matchedInstalledForMarketplace}
+                displayName={
+                  matchedInstalledForMarketplace.displayName ||
+                  resolveSkillName(
+                    matchedInstalledForMarketplace.id,
+                    matchedInstalledForMarketplace.name,
+                  )
+                }
+                readOnly={readOnly}
+                onToggle={handleToggleSkill}
+                onTrySkill={onTrySkill}
+                onRequestDelete={handleRequestDeleteSkill}
+              />
+            ) : (
+              <MarketplaceSkillDossier
+                skill={activeMarketplaceSkill}
+                readOnly={readOnly}
+                isInstalling={installingSkillId === activeMarketplaceSkill.id}
+                installProgress={installProgress}
+                isInstalled={isMarketplaceSkillInstalled(installedSkills, activeMarketplaceSkill)}
+                onInstall={handleInstallMarketplaceSkill}
+              />
+            )
+          ) : (
+            <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+              {isLoadingMarketplace
+                ? i18nService.t('loading')
+                : i18nService.t('skillMarketplaceEmptyDescription')}
+            </div>
+          )}
+        </section>
       </div>
-
-      {selectedMarketplaceSkill &&
-        (detailContainerRef?.current ? (
-          createPortal(
-            <MarketplaceSkillDocumentDialog
-              skill={selectedMarketplaceSkill}
-              readOnly={readOnly}
-              isInstalling={installingSkillId === selectedMarketplaceSkill.id}
-              isInstalled={isMarketplaceSkillInstalled(installedSkills, selectedMarketplaceSkill)}
-              onClose={() => setSelectedMarketplaceSkill(null)}
-              onInstall={handleInstallMarketplaceSkill}
-            />,
-            detailContainerRef.current,
-          )
-        ) : (
-          <div className="absolute inset-0 z-10">
-            <MarketplaceSkillDocumentDialog
-              skill={selectedMarketplaceSkill}
-              readOnly={readOnly}
-              isInstalling={installingSkillId === selectedMarketplaceSkill.id}
-              isInstalled={isMarketplaceSkillInstalled(installedSkills, selectedMarketplaceSkill)}
-              onClose={() => setSelectedMarketplaceSkill(null)}
-              onInstall={handleInstallMarketplaceSkill}
-            />
-          </div>
-        ))}
-      {selectedSkill &&
-        (detailContainerRef?.current ? (
-          createPortal(
-            <SkillDocumentDialog
-              skill={selectedSkill}
-              readOnly={readOnly}
-              onClose={() => setSelectedSkill(null)}
-              onToggle={handleToggleSkill}
-              onTrySkill={onTrySkill}
-              onRequestDelete={handleRequestDeleteSkill}
-            />,
-            detailContainerRef.current,
-          )
-        ) : (
-          <div className="absolute inset-0 z-10">
-            <SkillDocumentDialog
-              skill={selectedSkill}
-              readOnly={readOnly}
-              onClose={() => setSelectedSkill(null)}
-              onToggle={handleToggleSkill}
-              onTrySkill={onTrySkill}
-              onRequestDelete={handleRequestDeleteSkill}
-            />
-          </div>
-        ))}
 
       {skillsPendingDelete.length > 0 && (
         <DestructiveConfirmDialog

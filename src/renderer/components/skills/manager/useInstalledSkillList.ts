@@ -1,12 +1,12 @@
 import { isCoreSkill } from '@shared/skills/constants';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { i18nService } from '../../../services/i18n';
 import { skillService } from '../../../services/skill';
 import { RootState } from '../../../store';
 import { setSkills } from '../../../store/slices/skillSlice';
-import { SKILL_PAGE_SIZE, SkillCategory, SkillTab } from '../constants';
+import { SkillCategory, SkillTab } from '../constants';
 import { filterInstalledSkills } from './skillMatching';
 
 interface UseInstalledSkillListOptions {
@@ -19,8 +19,8 @@ interface UseInstalledSkillListOptions {
 
 /**
  * Installed-tab list state: loads installed skills from the service and
- * keeps them in the store, then owns filtering, pagination and batch
- * selection/actions over that list.
+ * keeps them in the store, then owns filtering and batch selection/actions
+ * over that list.
  */
 export function useInstalledSkillList({
   activeTab,
@@ -33,10 +33,8 @@ export function useInstalledSkillList({
   const skills = useSelector((state: RootState) => state.skill.skills);
 
   const [selectedInstalledIds, setSelectedInstalledIds] = useState<Set<string>>(new Set());
-  const [installedPageNumber, setInstalledPageNumber] = useState(1);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [isBatchUpdating, setIsBatchUpdating] = useState(false);
-  const installedGridScrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let isActive = true;
@@ -45,7 +43,7 @@ export function useInstalledSkillList({
       if (!isActive) return;
       dispatch(setSkills(loadedSkills));
     };
-    loadSkills();
+    void loadSkills();
 
     const unsubscribe = skillService.onSkillsChanged(async () => {
       const loadedSkills = await skillService.loadSkills();
@@ -59,38 +57,17 @@ export function useInstalledSkillList({
     };
   }, [dispatch]);
 
-  // The installed tab contains every locally installed skill. Enabled state
-  // controls runtime availability, not whether the card is listed.
   const installedSkills = skills;
   const filteredInstalledSkills = useMemo(
     () => filterInstalledSkills(installedSkills, skillCategory, searchQuery),
     [installedSkills, skillCategory, searchQuery],
   );
-  const installedPageCount = Math.max(
-    1,
-    Math.ceil(filteredInstalledSkills.length / SKILL_PAGE_SIZE),
-  );
-  const paginatedInstalledSkills = useMemo(() => {
-    const start = (installedPageNumber - 1) * SKILL_PAGE_SIZE;
-    return filteredInstalledSkills.slice(start, start + SKILL_PAGE_SIZE);
-  }, [filteredInstalledSkills, installedPageNumber]);
-
-  useEffect(() => {
-    setInstalledPageNumber(1);
-  }, [activeTab, skillCategory, searchQuery]);
-
-  useEffect(() => {
-    setInstalledPageNumber(current => Math.min(current, installedPageCount));
-  }, [installedPageCount]);
-
-  useEffect(() => {
-    installedGridScrollRef.current?.scrollTo({ top: 0 });
-  }, [installedPageNumber]);
 
   const selectedVisibleIds = useMemo(() => {
     const visibleIds = new Set(filteredInstalledSkills.map(skill => skill.id));
     return new Set([...selectedInstalledIds].filter(id => visibleIds.has(id)));
   }, [filteredInstalledSkills, selectedInstalledIds]);
+
   const selectedUninstallableIds = useMemo(
     () =>
       new Set(
@@ -118,7 +95,6 @@ export function useInstalledSkillList({
   const batchToggleInstalled = async (enabled: boolean) => {
     const ids = [...selectedVisibleIds].filter(id => {
       const skill = skills.find(item => item.id === id);
-      // Core skills cannot be disabled; exclude them from disable batches.
       if (!enabled && isCoreSkill(id)) return false;
       return skill?.enabled !== enabled;
     });
@@ -144,14 +120,8 @@ export function useInstalledSkillList({
   return {
     installedSkills,
     filteredInstalledSkills,
-    paginatedInstalledSkills,
-    installedPageNumber,
-    setInstalledPageNumber,
-    installedPageCount,
-    installedGridScrollRef,
     selectedVisibleIds,
     selectedUninstallableIds,
-    selectedInstalledIds,
     setSelectedInstalledIds,
     toggleInstalledSelection,
     isBatchMode,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useDispatch } from 'react-redux';
 
 import type { SkillSecurityReport as SkillSecurityReportData } from '../../../../main/libs/skillSecurity/skillSecurityTypes';
@@ -18,23 +18,21 @@ interface UseSkillInstallFlowOptions {
   installedSkills: Skill[];
   setSkillActionError: (message: string) => void;
   showToast: (message: string) => void;
-  setSelectedSkill: React.Dispatch<React.SetStateAction<Skill | null>>;
-  setSelectedMarketplaceSkill: React.Dispatch<React.SetStateAction<MarketplaceSkill | null>>;
+  onSkillInstalled: (skill: Skill) => void;
   /** Called after a confirmed install clears the security review. */
   onInstallConfirmed: () => void;
 }
 
 /**
  * Skill install flow state: the marketplace install button (in-flight id,
- * fake progress, security review gate) and the security-report confirmation
+ * progress, security review gate) and the security-report confirmation
  * shared by marketplace installs and direct zip/folder/remote imports.
  */
 export function useSkillInstallFlow({
   installedSkills,
   setSkillActionError,
   showToast,
-  setSelectedSkill,
-  setSelectedMarketplaceSkill,
+  onSkillInstalled,
   onInstallConfirmed,
 }: UseSkillInstallFlowOptions) {
   const dispatch = useDispatch();
@@ -46,7 +44,6 @@ export function useSkillInstallFlow({
   const [pendingImportSource, setPendingImportSource] = useState<DirectImportSource | null>(null);
   const [isConfirmingInstall, setIsConfirmingInstall] = useState(false);
 
-  /** A direct import (zip/folder/remote) returned a security report. */
   const openDirectImportSecurityReview = (
     report: SkillSecurityReportData,
     reviewPendingInstallId: string,
@@ -57,7 +54,6 @@ export function useSkillInstallFlow({
     setPendingImportSource(importSource);
   };
 
-  /** A marketplace install returned a security report. */
   const openMarketplaceSecurityReview = (
     report: SkillSecurityReportData,
     reviewPendingInstallId: string,
@@ -92,7 +88,6 @@ export function useSkillInstallFlow({
         setSkillActionError(result.error || i18nService.t('skillInstallFailed'));
         return;
       }
-      // Security audit returned — show report modal
       if (result.auditReport && result.pendingInstallId) {
         awaitingSecurityConfirmation = true;
         openMarketplaceSecurityReview(result.auditReport, result.pendingInstallId, skill.id);
@@ -102,8 +97,7 @@ export function useSkillInstallFlow({
         dispatch(setSkills(result.skills));
         const installedSkill = findInstalledSkillForMarketplace(result.skills, skill);
         if (installedSkill) {
-          setSelectedMarketplaceSkill(null);
-          setSelectedSkill(installedSkill);
+          onSkillInstalled(installedSkill);
         }
       }
     } catch {
@@ -140,8 +134,7 @@ export function useSkillInstallFlow({
           ? result.skills.find(skill => skill.id === pendingMarketplaceSkillId)
           : undefined;
         if (installedSkill) {
-          setSelectedMarketplaceSkill(null);
-          setSelectedSkill(installedSkill);
+          onSkillInstalled(installedSkill);
         }
         if (pendingImportSource) {
           showToast(i18nService.t('skillImportSuccess'));
