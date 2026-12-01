@@ -26,12 +26,10 @@ import {
 } from '../../store/slices/artifactSlice';
 import { clearSelection, selectAction, setActions } from '../../store/slices/quickActionSlice';
 import { clearActiveSkills, setActiveSkillIds } from '../../store/slices/skillSlice';
-import { WorkMode } from '../../store/workMode/constants';
 import type { CoworkPermissionRequest, CoworkPermissionResult } from '../../types/cowork';
 import { homeGreetingKey } from '../../utils/homeGreeting';
 import { isScratchWorkspacePath } from '../../utils/path';
 import { resolveSessionDisplayTitle } from '../../utils/sessionTitle';
-import { resolveSkillPlaceholderKey } from '../chat/constants';
 import { CoworkSessionLayout } from '../cowork/CoworkSessionLayout';
 import { CoworkConversationLoadingSkeleton } from '../cowork/CoworkSessionLoadingState';
 import SecurityStatusIndicator from '../cowork/SecurityStatusIndicator';
@@ -47,6 +45,7 @@ import {
 } from '../quick-actions/quickActionSelection';
 import type { SettingsOpenOptions } from '../settings/types';
 import { StageComposer } from './composer/StageComposer';
+import { runStageViewTransition } from './stageViewTransition';
 
 // Keep Streamdown, Shiki, KaTeX, Mermaid and @pierre/diffs out of the cold Home startup bundle.
 let sessionStagePromise: Promise<typeof import('./SessionStage')> | null = null;
@@ -121,17 +120,6 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     workspace => !workspace.isHidden && isScratchWorkspacePath(workspace.path),
   );
 
-  const prevWorkModeRef = useRef(workMode);
-  useEffect(() => {
-    if (prevWorkModeRef.current !== workMode) {
-      prevWorkModeRef.current = workMode;
-      const sessionMode = currentSession?.mode || WorkMode.Work;
-      if (sessionMode !== workMode) {
-        dispatch(clearCurrentSession());
-      }
-    }
-  }, [workMode, currentSession?.mode, dispatch]);
-
   const sessionPermissionMode = currentSession
     ? (config.permissionModeBySession?.[currentSession.id] ?? config.permissionMode)
     : config.permissionMode;
@@ -147,9 +135,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
   const activeWorkspacePath =
     currentSessionWorkingDirectory || unmanagedWorkingDirectory || currentWorkspace?.path || '';
   const currentWorkspacePath =
-    activeWorkspacePath ||
-    (workMode === WorkMode.Work ? defaultConversationWorkspace?.path : config.workingDirectory) ||
-    '';
+    activeWorkspacePath || defaultConversationWorkspace?.path || config.workingDirectory || '';
   const currentWorkspaceDisplayName =
     currentWorkspace && !currentWorkspace.isHidden && isScratchWorkspacePath(currentWorkspace.path)
       ? i18nService.t('defaultConversation')
@@ -276,8 +262,17 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
   useEffect(() => {
     const handleNewSession = () => {
       const shouldClear = !currentSession;
-      dispatch(clearCurrentSession());
-      dispatch(clearSelection());
+      const resetToHome = () => {
+        dispatch(clearCurrentSession());
+        dispatch(clearSelection());
+      };
+      if (currentSession) {
+        runStageViewTransition(resetToHome, {
+          focusTarget: () => detailRootRef.current,
+        });
+      } else {
+        resetToHome();
+      }
       window.dispatchEvent(
         new CustomEvent('cowork:focus-input', {
           detail: { clear: shouldClear },
@@ -314,11 +309,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     onStop: handleStopSession,
     isStreaming,
     disabled: false,
-    placeholder: i18nService.t(
-      workMode === WorkMode.Chat
-        ? (resolveSkillPlaceholderKey(activeSkillIds) ?? 'chatPlaceholder')
-        : 'coworkPlaceholder',
-    ),
+    placeholder: i18nService.t('coworkPlaceholder'),
     size: 'large',
     workingDirectory: currentWorkspacePath,
     workingDirectoryName: currentWorkspaceDisplayName,
@@ -338,7 +329,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
       if (!(await selectUnmanagedWorkingDirectory(dir)))
         showAppErrorToast(i18nService.t('projectCreateFailed'));
     },
-    showFolderSelector: workMode !== WorkMode.Chat && !currentWorkspace?.isHidden,
+    showFolderSelector: !currentWorkspace?.isHidden,
     showNoFolderAction: !currentWorkspaceId,
     showModelSelector: true,
     onManageModels: onRequestAppSettings
@@ -346,7 +337,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
       : undefined,
     onManageSkills: () => onShowSkills?.(),
     onManageConnectors: () => onShowConnectors?.(),
-    showPermissionModeSelector: workMode !== WorkMode.Chat,
+    showPermissionModeSelector: true,
     permissionMode: config.permissionMode,
     onPermissionModeChange: mode => {
       void coworkService.updateConfig({ permissionMode: mode });
@@ -375,16 +366,8 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     <CoworkSessionLayout
       mode={isHome ? 'home' : 'session'}
       divider={!isHome}
-      homeActions={
-        workMode === WorkMode.Chat ? undefined : (
-          <SecurityStatusIndicator permissionMode={config.permissionMode} />
-        )
-      }
-      title={
-        isHome
-          ? i18nService.t(workMode === WorkMode.Chat ? 'newChat' : 'newTaskTitle')
-          : sessionTitle
-      }
+      homeActions={<SecurityStatusIndicator permissionMode={config.permissionMode} />}
+      title={isHome ? i18nService.t('newTaskTitle') : sessionTitle}
       sessionId={currentSession?.id}
       isSessionSwitching={isWaitingSession}
       isSidebarCollapsed={isSidebarCollapsed}
@@ -406,9 +389,10 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
       <div ref={contentRowRef} className="flex flex-1 overflow-hidden">
         <div
           ref={detailRootRef}
+          tabIndex={-1}
           data-page-canvas
           className={cn(
-            'relative flex h-full min-w-0 flex-1 flex-col bg-background',
+            'relative flex h-full min-w-0 flex-1 flex-col bg-background focus:outline-none',
             isHome ? 'overflow-y-auto pb-12' : 'overflow-hidden',
             isTranscriptHidden && 'hidden',
           )}
@@ -422,12 +406,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
                   <h1 className="theme-home-greeting max-w-2xl text-balance">
                     {i18nService.t(homeGreetingKey())}
                   </h1>
-                  <p
-                    className={cn(
-                      'theme-home-caption max-w-md px-2 text-pretty',
-                      workMode === WorkMode.Chat && 'invisible',
-                    )}
-                  >
+                  <p className="theme-home-caption max-w-md px-2 text-pretty">
                     {i18nService.t('coworkHomeSubtitle')}
                   </p>
                 </div>
@@ -455,10 +434,10 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           {/* Single persistent StageComposer anchored at a stable React child index */}
           <div
             className={cn(
-              'shrink-0',
+              'stage-composer-shell shrink-0',
               isHome
-                ? 'mx-auto w-full max-w-[calc(48rem+3rem)] px-6'
-                : 'mx-auto w-full max-w-[calc(56rem+2rem)] min-w-[320px] px-4',
+                ? 'mx-auto w-full max-w-[calc(44rem+3rem)] px-6'
+                : 'mx-auto w-full max-w-[calc(46rem+2rem)] min-w-[320px] px-4',
             )}
           >
             <div className={isHome ? 'min-w-0' : 'theme-composer-backdrop relative min-w-0'}>

@@ -123,7 +123,7 @@ export const UserPromptBubble: React.FC<UserPromptBubbleProps> = React.memo(
         data-conversation-anchor={`message:${message.id}`}
         className="group/turn w-full pt-3 pb-1 focus:outline-none"
       >
-        <div className="mx-auto flex w-full max-w-4xl min-w-[320px] flex-col items-end">
+        <div className="mx-auto flex w-full max-w-[46rem] min-w-[320px] flex-col items-end">
           {hasTextOrSkill && (
             <Message from="user" className="ml-auto items-end">
               <MessageContent className="theme-message-cowork-user">

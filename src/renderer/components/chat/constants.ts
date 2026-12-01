@@ -89,7 +89,7 @@ export const isChatSkillShortcutActive = (
   );
 };
 
-export const isChatSkillShortcutSelection = (skillIds: readonly string[]): boolean =>
+const isChatSkillShortcutSelection = (skillIds: readonly string[]): boolean =>
   CHAT_SKILL_SHORTCUTS.some(entry => isChatSkillShortcutActive(entry, skillIds));
 
 export const resolveChatSkillShortcutPermissionMode = (
@@ -97,15 +97,3 @@ export const resolveChatSkillShortcutPermissionMode = (
   fallback: CoworkPermissionModeType,
 ): CoworkPermissionModeType =>
   isChatSkillShortcutSelection(skillIds) ? CoworkPermissionMode.AllowAll : fallback;
-
-/**
- * Returns the placeholder i18n key of the first active shortcut skill, so
- * the chat input can hint at the task the attached skill performs.
- */
-export const resolveSkillPlaceholderKey = (activeSkillIds: string[]): string | undefined => {
-  for (const skillId of activeSkillIds) {
-    const shortcut = findChatSkillShortcut(skillId);
-    if (shortcut) return shortcut.placeholderKey;
-  }
-  return undefined;
-};

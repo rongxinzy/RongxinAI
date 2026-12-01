@@ -159,7 +159,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
         style={{ overflowAnchor: 'none' }}
       >
         {isExporting ? (
-          <div className="mx-auto w-full max-w-[calc(56rem+2rem)] px-4">
+          <div className="mx-auto w-full max-w-[calc(46rem+2rem)] px-4">
             {turns.map(turn => (
               <TurnView
                 key={turn.id}
@@ -174,11 +174,12 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
             ))}
           </div>
         ) : (
-          <div className="mx-auto w-full max-w-[calc(56rem+2rem)] px-4">
+          <div className="mx-auto w-full max-w-[calc(46rem+2rem)] px-4">
             <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
               {virtualItems.map(virtualRow => {
                 const turn = turns[virtualRow.index];
                 if (!turn) return null;
+                const deferOffscreen = !turn.isStreaming && virtualRow.index < turns.length - 2;
                 return (
                   <div
                     key={virtualRow.key}
@@ -191,6 +192,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
                       turn={turn}
                       skills={skills}
                       cwd={cwd}
+                      deferOffscreen={deferOffscreen}
                       onReEdit={onReEdit}
                       onRespondToPermission={onRespondToPermission}
                       onRespondToQuestion={onRespondToQuestion}
@@ -205,7 +207,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
 
       {unmatchedPermission && onRespondToPermission ? (
         <div className="shrink-0 px-3 pt-3">
-          <div className="mx-auto w-full max-w-4xl min-w-[320px]">
+          <div className="mx-auto w-full max-w-[46rem] min-w-[320px]">
             <CoworkPermissionModal
               permission={unmatchedPermission}
               onRespond={onRespondToPermission}

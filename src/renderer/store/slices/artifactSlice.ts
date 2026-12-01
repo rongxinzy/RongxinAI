@@ -4,7 +4,7 @@ import { normalizeFilePathForDedup } from '../../services/artifactPaths';
 import { ArtifactRole, type Artifact } from '../../types/artifact';
 import type { RootState } from '../index';
 
-const DEFAULT_PANEL_WIDTH = 560;
+const DEFAULT_PANEL_WIDTH = 580;
 const MIN_PANEL_WIDTH = 180;
 
 export const ArtifactPanelView = {

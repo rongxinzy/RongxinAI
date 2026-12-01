@@ -7,7 +7,6 @@ function loads(probe) {
 const probes = {
   'better-sqlite3':
     "const DB=require('better-sqlite3');const db=new DB(':memory:');db.prepare('select 1').get();db.close()",
-  'node-pty': "if(typeof require('node-pty').spawn!=='function')throw new Error('Missing PTY API')",
 };
 for (const [name, probe] of Object.entries(probes)) {
   if (!loads(probe)) {

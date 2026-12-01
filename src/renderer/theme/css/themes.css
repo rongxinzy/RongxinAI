@@ -4436,7 +4436,7 @@
 }
 :where(:root, [data-theme]) :where(.theme-message-body) {
   font-size: var(--zy-component-text-sm);
-  line-height: var(--zy-component-text-sm--line-height);
+  line-height: 1.65;
 }
 :where(:root, [data-theme]) :where(.theme-queue-body) {
   color: var(--muted-foreground);

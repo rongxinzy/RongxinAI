@@ -8,7 +8,7 @@ import {
 } from '../../../store/slices/artifactSlice';
 import { resolveArtifactPanelMaxWidth } from '../../artifacts/artifactPanelResize';
 
-const ARTIFACT_PANEL_TRANSITION_MS = 200;
+const ARTIFACT_PANEL_TRANSITION_MS = 280;
 
 interface UseArtifactPanelPresentationOptions {
   isPanelOpen: boolean;

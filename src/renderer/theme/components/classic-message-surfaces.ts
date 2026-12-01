@@ -38,7 +38,12 @@ export function classicMessageSurfaces() {
       motionStart: { opacity: '1' },
       motionEnd: { opacity: '0' },
     }),
-    'message-body': recipe({ base: { 'font-size': 'var(--zy-component-text-sm)' } }),
+    'message-body': recipe({
+      base: {
+        'font-size': 'var(--zy-component-text-sm)',
+        'line-height': '1.65',
+      },
+    }),
     'message-role-user': recipe({
       base: {
         'border-radius': 'var(--zy-style-radius-lg)',
