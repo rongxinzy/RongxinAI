@@ -75,6 +75,27 @@ test('confirms the Windows helper started before quitting and records the target
   // cannot rely on --force-run to start the application.
   expect(script).not.toContain('--force-run');
   expect(script).toContain('Start-Process -FilePath $appPath');
+  expect(script).toContain('update-install-in-progress.json');
+  expect(script).toContain('helperPid = $PID');
+  expect(script).toContain('Write-InstallGuard');
+  expect(script).toContain('} finally {');
+  expect(script).toContain('Remove-InstallGuard');
+  expect(script.indexOf('try { Write-InstallGuard }')).toBeGreaterThan(-1);
+  expect(script.indexOf('try { Write-InstallGuard }')).toBeLessThan(
+    script.indexOf('[IO.File]::WriteAllText($handoffPath, "started")'),
+  );
+  expect(script.indexOf('try { Write-InstallGuard }')).toBeLessThan(
+    script.indexOf('[System.Diagnostics.Process]::Start($installerStart)'),
+  );
+  expect(script.indexOf('} finally {')).toBeGreaterThan(
+    script.indexOf('[System.Diagnostics.Process]::Start($installerStart)'),
+  );
+  expect(script.indexOf('try { Remove-InstallGuard }')).toBeGreaterThan(
+    script.indexOf('} finally {'),
+  );
+  expect(script.indexOf('try { Remove-InstallGuard }')).toBeLessThan(
+    script.indexOf('Start-Process -FilePath $appPath'),
+  );
   expect(script.indexOf('Write-Receipt "succeeded" $null')).toBeLessThan(
     script.indexOf('Start-Process -FilePath $appPath'),
   );
