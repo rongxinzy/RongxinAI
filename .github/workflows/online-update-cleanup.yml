@@ -35,6 +35,11 @@ jobs:
         run: |
           pipx install 'awscli>=1.45.10,<2'
           npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
+          add-to-path: 'true'
       - name: Read manifests and release inventory
         id: inventory
         run: |

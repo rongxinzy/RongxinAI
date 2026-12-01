@@ -122,6 +122,11 @@ runs:
     - uses: ./.github/actions/prepare-magpie-runtime
       with:
         target: ${{ inputs.platform == 'linux' && 'linux-x64' || inputs.platform == 'windows' && 'win32-x64' || (inputs.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}
+    - if: ${{ inputs.platform != 'linux' }}
+      uses: ./.github/actions/prepare-updater-runtime
+      with:
+        target: ${{ inputs.platform == 'windows' && 'win32-x64' || (inputs.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}
+        add-to-path: 'true'
     - name: Set up installer shell SDK
       if: ${{ inputs.platform == 'windows' }}
       uses: actions/setup-dotnet@v5
