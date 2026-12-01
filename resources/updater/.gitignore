@@ -1,0 +1,4 @@
+# Built/fetched updater binaries (desync, zhiyuan-update-helper) are staged at build time.
+win32-x64/
+darwin-arm64/
+darwin-x64/

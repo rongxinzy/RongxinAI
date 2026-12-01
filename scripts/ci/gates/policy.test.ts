@@ -172,7 +172,7 @@ test('release builds platforms in parallel and publication waits for all platfor
   const candidateVerify =
     release.jobs['verify-release-candidate'].steps?.map(step => step.run ?? '').join('\n') ?? '';
   expect(candidateVerify).toContain('verify-release-candidate-readiness.mjs');
-  for (const platform of ['windows', 'macos', 'linux']) {
+  for (const platform of ['windows', 'macos']) {
     expect(release.jobs[`build-${platform}`].needs).toEqual(
       expect.arrayContaining(['prepare-release', ...releaseJobs]),
     );

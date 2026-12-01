@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import { compare, valid } from 'semver';
 
 const BASE64URL_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/;
 
 function base64UrlToBuffer(value) {
   if (typeof value !== 'string' || !BASE64URL_PATTERN.test(value)) {
@@ -94,7 +95,7 @@ export function compareVersions(left, right) {
 
 export function artifactIdentity(payload) {
   const artifact = payload.artifact;
-  const updater = artifact.updater;
+  const desync = artifact.desync;
   const target = `${artifact.platform}:${artifact.arch}:${artifact.variant}`;
   if (
     !artifact.platform ||
@@ -104,21 +105,24 @@ export function artifactIdentity(payload) {
     !Number.isSafeInteger(artifact.size) ||
     artifact.size <= 0 ||
     typeof artifact.sha256 !== 'string' ||
-    !/^[a-f0-9]{64}$/.test(artifact.sha256)
+    !SHA256_HEX_PATTERN.test(artifact.sha256)
   ) {
     throw new Error(`Invalid artifact metadata for ${target}`);
   }
   if (
-    updater &&
-    (typeof updater.filename !== 'string' ||
-      !updater.filename ||
-      typeof updater.url !== 'string' ||
-      !Number.isSafeInteger(updater.size) ||
-      updater.size <= 0 ||
-      typeof updater.sha512 !== 'string' ||
-      !/^[A-Za-z0-9+/]{86}(?:==)?$/.test(updater.sha512))
+    !desync ||
+    desync.format !== 'caidx' ||
+    typeof desync.indexUrl !== 'string' ||
+    !Number.isSafeInteger(desync.indexSize) ||
+    desync.indexSize <= 0 ||
+    typeof desync.indexSha256 !== 'string' ||
+    !SHA256_HEX_PATTERN.test(desync.indexSha256) ||
+    !Array.isArray(desync.chunkStores) ||
+    desync.chunkStores.length === 0 ||
+    !Number.isSafeInteger(desync.unpackedSize) ||
+    desync.unpackedSize <= 0
   ) {
-    throw new Error(`Invalid updater artifact metadata for ${target}`);
+    throw new Error(`Invalid desync artifact metadata for ${target}`);
   }
   return {
     target,
@@ -126,14 +130,14 @@ export function artifactIdentity(payload) {
       url: artifact.url,
       size: artifact.size,
       sha256: artifact.sha256,
-      updater: updater
-        ? {
-            filename: updater.filename,
-            url: updater.url,
-            size: updater.size,
-            sha512: updater.sha512,
-          }
-        : null,
+      desync: {
+        format: desync.format,
+        indexUrl: desync.indexUrl,
+        indexSize: desync.indexSize,
+        indexSha256: desync.indexSha256,
+        chunkStores: desync.chunkStores,
+        unpackedSize: desync.unpackedSize,
+      },
     }),
   };
 }
@@ -141,7 +145,9 @@ export function artifactIdentity(payload) {
 export function referencedObjectKeys(entries) {
   const referenced = new Set();
   for (const entry of entries) {
-    const artifactUrls = [entry.payload.artifact.url, entry.payload.artifact.updater?.url].filter(Boolean);
+    const artifactUrls = [entry.payload.artifact.url, entry.payload.artifact.desync?.indexUrl].filter(
+      Boolean,
+    );
     for (const value of artifactUrls) {
       const artifactUrl = new URL(value);
       if (
@@ -153,9 +159,6 @@ export function referencedObjectKeys(entries) {
       }
       const key = decodeURIComponent(artifactUrl.pathname.slice(1));
       referenced.add(key);
-      if (value === entry.payload.artifact.updater?.url && /\.(?:exe|zip)$/i.test(key)) {
-        referenced.add(`${key}.blockmap`);
-      }
     }
   }
   return referenced;

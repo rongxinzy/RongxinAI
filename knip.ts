@@ -55,7 +55,9 @@ const config: KnipConfig = {
         'scripts/ci/verify-packaged-app-version.mjs',
         'scripts/ci/measure-llamacpp-bundled.cjs',
         // Invoked from release.yml and publish workflows, not static imports.
-        'scripts/release/print-electron-updater-verify-specs.mjs',
+        'scripts/build-update-helper.mjs',
+        'scripts/release/build-desync-bundle.mjs',
+        'scripts/release/upload-desync-chunks.mjs',
         'scripts/release/print-release-candidate-layout.mjs',
         'scripts/release/print-required-release-targets.mjs',
         'scripts/release/stage-downloaded-release-candidates.sh',
@@ -120,7 +122,8 @@ const config: KnipConfig = {
     // Packaged Linux e2e seeds and reads SQLite through the sqlite3 CLI.
     'sqlite3',
     'taskkill.exe',
-    'wscript.exe',
+    // Go toolchain used to cross-compile scripts/update-helper.
+    'go',
     // Binary shipped by electron-builder's @electron/rebuild.
     'electron-rebuild',
   ],

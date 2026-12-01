@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { LINUX_INFERENCE_VARIANTS } from '../release/inference-edition-targets.mjs';
+const LINUX_INFERENCE_VARIANTS = ['cuda'];
 
 export function releaseIdentity(env) {
   const identity = {

@@ -18,13 +18,12 @@ const manifests = await Promise.all(bundles.map(async ({ manifestName }, index) 
 ));
 await verifyCandidateManifests({ releaseVersion, sourceCommit, candidateRunId, manifests, payloadRoots });
 
-// Windows manual downloads use the WebView2 installer. Its NSIS updater is
-// delivered through the signed update feed and must stay off the download page.
+// GitHub Releases publishes manual first-install packages only (Windows WebView2
+// installer and macOS DMG). Online updates use desync `.caidx` indices on R2.
 const assets = new Map();
 for (const [index, manifest] of manifests.entries()) {
   for (const artifact of manifest.artifacts) {
-    if (!['installer', 'updater'].includes(artifact.kind)) continue;
-    if (artifact.platform === 'win32' && artifact.kind !== 'installer') continue;
+    if (artifact.kind !== 'installer') continue;
     const name = `${artifact.platform}-${artifact.arch}-${artifact.variant}-${artifact.filename}`;
     const source = path.join(payloadRoots[index], artifact.relativePath);
     if (artifact.platform === 'win32') sfx.inspectSetup(source);

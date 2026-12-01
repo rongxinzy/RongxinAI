@@ -9,8 +9,7 @@ import {
 } from './inference-edition-targets.mjs';
 
 function toCandidateEnumName(platform, arch, variant) {
-  const platformPart =
-    platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'Mac' : 'Linux';
+  const platformPart = platform === 'win32' ? 'Windows' : 'Mac';
   const archPart = arch === 'arm64' ? 'Arm64' : 'X64';
   const variantPart = variant
     .split('-')
@@ -29,12 +28,7 @@ for (const releaseTarget of listRequiredReleaseTargets()) {
   const [platform, arch, variant] = releaseTarget.split(':');
   const candidateTarget = candidateTargetFromReleaseTarget(releaseTarget);
   CandidateTarget[toCandidateEnumName(platform, arch, variant)] = candidateTarget;
-  REQUIRED_KINDS.set(
-    candidateTarget,
-    platform === 'linux'
-      ? ['installer', 'updater', 'metadata']
-      : ['installer', 'updater', 'blockmap', 'metadata'],
-  );
+  REQUIRED_KINDS.set(candidateTarget, ['installer', 'desync-index']);
 }
 
 function validateReleaseVersion(value) {

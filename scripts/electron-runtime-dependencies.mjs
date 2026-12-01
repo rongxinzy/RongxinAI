@@ -15,7 +15,6 @@ export const ELECTRON_RUNTIME_DEPENDENCIES = [
   'ajv-formats',
   'better-sqlite3',
   'bufferutil',
-  'electron-updater',
   'koffi',
   'node-pty',
   'npm',
