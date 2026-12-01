@@ -124,11 +124,6 @@
     {
       "from": "resources/magpie/upstream.json",
       "to": "magpie/upstream.json"
-    },
-    {
-      "from": "vendor/engram-runtime/current",
-      "to": "memory",
-      "filter": ["engram", "engram.exe", "runtime-build-info.json", "LICENSE"]
     }
   ],
   "protocols": [
@@ -213,6 +208,11 @@
         "filter": ["**/*"]
       },
       {
+        "from": "vendor/engram-runtime/current",
+        "to": "memory",
+        "filter": ["engram", "runtime-build-info.json", "LICENSE"]
+      },
+      {
         "from": "vendor/channel-runtime/current",
         "to": "channel-runtime",
         "filter": [
@@ -265,6 +265,11 @@
       {
         "from": "resources/python-runtime/job-runner.exe",
         "to": "python-runtime/job-runner.exe"
+      },
+      {
+        "from": "vendor/engram-runtime/current",
+        "to": "memory",
+        "filter": ["engram.exe", "runtime-build-info.json", "LICENSE"]
       }
     ]
   },
@@ -307,6 +312,11 @@
         "from": "resources/skill-python",
         "to": "skill-python",
         "filter": ["**/*"]
+      },
+      {
+        "from": "vendor/engram-runtime/current",
+        "to": "memory",
+        "filter": ["engram", "runtime-build-info.json", "LICENSE"]
       },
       {
         "from": "SKILLs",

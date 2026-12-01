@@ -8,6 +8,8 @@ import { isolatedMagpieEnvironment, prepareMagpieHome } from './environment';
 
 import {
   verifyMagpieBinary,
+  resolveMagpieBinaryForLaunch,
+  MagpieVerificationError,
   assertPeHasAuthenticodeSignature,
   MAGPIE_COMMIT,
   MAGPIE_PATCH_SHA256,
@@ -243,6 +245,196 @@ describe('Magpie isolation and integrity', () => {
       await expect(assertPeHasAuthenticodeSignature(pePath)).rejects.toThrow(
         'Authenticode certificate table',
       );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('degrades with structured diagnostics when binary exists despite sha256, size, signature, or manifest failure', async () => {
+    const root = await temporary();
+    const dir = path.join(root, `${process.platform}-${process.arch}`);
+    await fs.mkdir(dir);
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(dir, binaryName);
+    const manifestPath = path.join(dir, 'manifest.json');
+    const binaryContents = Buffer.from('fake-magpie-binary-bytes');
+    await fs.writeFile(binaryPath, binaryContents);
+
+    const expectedFormat =
+      process.platform === 'win32'
+        ? 'authenticode'
+        : process.platform === 'darwin'
+          ? 'codesign'
+          : undefined;
+    const baseManifest = {
+      schemaVersion: 1,
+      platform: process.platform,
+      arch: process.arch,
+      binary: binaryName,
+      source: {
+        commit: MAGPIE_COMMIT,
+        patchSha256: MAGPIE_PATCH_SHA256,
+        treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+      },
+      version: MAGPIE_VERSION,
+      sha256: 'a'.repeat(64),
+      sizeBytes: binaryContents.length,
+    };
+
+    try {
+      // 1. SHA-256 mismatch -> degraded launch with rich diagnostics
+      await fs.writeFile(manifestPath, JSON.stringify(baseManifest));
+      const shaResult = await resolveMagpieBinaryForLaunch(
+        root,
+        new AbortController().signal,
+        async () => 'b'.repeat(64),
+      );
+      expect(shaResult).toMatchObject({
+        binaryPath,
+        verified: false,
+        diagnostics: {
+          stage: 'sha256',
+          binaryPath,
+          manifestPath,
+          expectedSha256: 'a'.repeat(64),
+          actualSha256: 'b'.repeat(64),
+          expectedSizeBytes: binaryContents.length,
+          actualSizeBytes: binaryContents.length,
+          manifestVersion: MAGPIE_VERSION,
+          manifestCommit: MAGPIE_COMMIT,
+          degradedLaunch: true,
+        },
+      });
+      expect(shaResult.diagnostics?.mtimeIso).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+
+      // 2. Size mismatch (checked before hashing with default hasher) -> degraded launch
+      await fs.writeFile(
+        manifestPath,
+        JSON.stringify({ ...baseManifest, sizeBytes: binaryContents.length + 100 }),
+      );
+      const sizeResult = await resolveMagpieBinaryForLaunch(root, new AbortController().signal);
+      expect(sizeResult).toMatchObject({
+        binaryPath,
+        verified: false,
+        diagnostics: {
+          stage: 'size',
+          binaryPath,
+          manifestPath,
+          expectedSizeBytes: binaryContents.length + 100,
+          actualSizeBytes: binaryContents.length,
+          degradedLaunch: true,
+        },
+      });
+
+      // 3. OS signature failure -> degraded launch
+      if (expectedFormat) {
+        await fs.writeFile(
+          manifestPath,
+          JSON.stringify({
+            ...baseManifest,
+            buildSha256: 'c'.repeat(64),
+            signing: { platform: process.platform, format: expectedFormat },
+          }),
+        );
+        const sigResult = await resolveMagpieBinaryForLaunch(
+          root,
+          new AbortController().signal,
+          async () => 'a'.repeat(64),
+          {
+            verifySignature: async () => {
+              throw new Error('Authenticode timestamp check failed');
+            },
+          },
+        );
+        expect(sigResult).toMatchObject({
+          binaryPath,
+          verified: false,
+          diagnostics: {
+            stage: 'os-signature',
+            binaryPath,
+            manifestPath,
+            error: 'Authenticode timestamp check failed',
+            degradedLaunch: true,
+          },
+        });
+      }
+
+      // 4. Unreadable/invalid manifest when binary exists -> degraded launch
+      await fs.writeFile(manifestPath, '{invalid-json');
+      const manifestResult = await resolveMagpieBinaryForLaunch(root, new AbortController().signal);
+      expect(manifestResult).toMatchObject({
+        binaryPath,
+        verified: false,
+        diagnostics: {
+          stage: 'manifest',
+          binaryPath,
+          manifestPath,
+          actualSizeBytes: binaryContents.length,
+          degradedLaunch: true,
+        },
+      });
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('still fails verification with structured diagnostics when the binary is missing or not a regular file', async () => {
+    const root = await temporary();
+    const dir = path.join(root, `${process.platform}-${process.arch}`);
+    await fs.mkdir(dir);
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(dir, binaryName);
+    const manifestPath = path.join(dir, 'manifest.json');
+    await fs.writeFile(
+      manifestPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+      }),
+    );
+
+    try {
+      // Missing binary (ENOENT)
+      let missingErr: unknown;
+      try {
+        await resolveMagpieBinaryForLaunch(root, new AbortController().signal);
+      } catch (error) {
+        missingErr = error;
+      }
+      expect(missingErr).toBeInstanceOf(MagpieVerificationError);
+      expect((missingErr as MagpieVerificationError).diagnostics).toMatchObject({
+        stage: 'binary-missing',
+        binaryPath,
+        manifestPath,
+        manifestVersion: MAGPIE_VERSION,
+        manifestCommit: MAGPIE_COMMIT,
+        degradedLaunch: false,
+      });
+
+      // Directory instead of regular file
+      await fs.mkdir(binaryPath);
+      let dirErr: unknown;
+      try {
+        await resolveMagpieBinaryForLaunch(root, new AbortController().signal);
+      } catch (error) {
+        dirErr = error;
+      }
+      expect(dirErr).toBeInstanceOf(MagpieVerificationError);
+      expect((dirErr as MagpieVerificationError).diagnostics).toMatchObject({
+        stage: 'binary-missing',
+        binaryPath,
+        manifestPath,
+        degradedLaunch: false,
+      });
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

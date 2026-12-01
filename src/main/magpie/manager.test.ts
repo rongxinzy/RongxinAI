@@ -7,6 +7,13 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { projectMagpieCatalog } from './catalog';
+import {
+  MAGPIE_COMMIT,
+  MAGPIE_PATCH_SHA256,
+  MAGPIE_PATCHED_SOURCE_SHA256,
+  MAGPIE_VERSION,
+  resolveMagpieBinaryForLaunch,
+} from './integrity';
 import { MagpieManager } from './manager';
 
 import { MAGPIE_LAN_KEY_NAME } from './lanAccess';
@@ -629,6 +636,210 @@ describe('Magpie owned lifecycle', () => {
       child.kill.mockImplementation(originalKill);
       await manager.shutdown();
       await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('logs structured diagnostics and still launches Magpie when integrity check fails on an existing binary', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resourcesRoot = await temporary();
+    const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(platformDir, binaryName);
+    await fs.writeFile(binaryPath, 'fake-magpie-binary');
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+        sizeBytes: Buffer.byteLength('fake-magpie-binary'),
+      }),
+    );
+
+    const { manager, root, spawn } = await setup(
+      { read: () => true, write: () => {} },
+      undefined,
+      undefined,
+      {
+        managerOptions: {
+          resourcesRoot,
+          verify: undefined,
+          resolveBinary: (dir, signal) =>
+            resolveMagpieBinaryForLaunch(dir, signal, async () => 'b'.repeat(64)),
+        },
+      },
+    );
+
+    try {
+      const started = await manager.start();
+      expect(started.state).toBe('running');
+      expect(spawn).toHaveBeenCalledWith(
+        binaryPath,
+        expect.arrayContaining(['web', '--no-open']),
+        expect.any(Object),
+      );
+      const degradedWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes(
+          '[Magpie] Binary integrity verification failed; proceeding with degraded launch:',
+        ),
+      );
+      expect(degradedWarn?.[1]).toMatchObject({
+        stage: 'sha256',
+        binaryPath,
+        expectedSha256: 'a'.repeat(64),
+        actualSha256: 'b'.repeat(64),
+        degradedLaunch: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('fails in phase verify with structured diagnostics when binary is missing on disk', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resourcesRoot = await temporary();
+    const privateHome = await temporary();
+    const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+      }),
+    );
+
+    const spawn = vi.fn();
+    const manager = new MagpieManager({
+      resourcesRoot,
+      privateHome,
+      serviceEnabled: { read: () => true, write: () => {} },
+      spawn: spawn as never,
+    });
+
+    try {
+      await expect(manager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      expect(spawn).not.toHaveBeenCalled();
+      expect(manager.status()).toMatchObject({ state: 'failed', enabled: true });
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'verify',
+        verifyDiagnostics: {
+          stage: 'binary-missing',
+          binaryPath: path.join(platformDir, binaryName),
+          manifestPath: path.join(platformDir, 'manifest.json'),
+          degradedLaunch: false,
+        },
+      });
+    } finally {
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+      await fs.rm(privateHome, { recursive: true, force: true });
+    }
+  });
+
+  it('surfaces degradedVerify diagnostics when spawn or probe fails after degraded verification', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resourcesRoot = await temporary();
+    const privateHome = await temporary();
+    const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(platformDir, binaryName);
+    await fs.writeFile(binaryPath, 'corrupted-binary');
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+      }),
+    );
+
+    const manager = new MagpieManager({
+      resourcesRoot,
+      privateHome,
+      serviceEnabled: { read: () => true, write: () => {} },
+      resolveBinary: (dir, signal) =>
+        resolveMagpieBinaryForLaunch(dir, signal, async () => 'f'.repeat(64)),
+      spawn: (() => {
+        const stderr = new PassThrough();
+        const child = Object.assign(new EventEmitter(), {
+          exitCode: null as number | null,
+          signalCode: null as string | null,
+          stderr,
+          kill: vi.fn(() => true),
+        });
+        queueMicrotask(() => {
+          stderr.write('corrupt executable image');
+          stderr.end();
+          child.exitCode = 126;
+          child.emit('exit', 126, null);
+        });
+        return child;
+      }) as never,
+    });
+
+    try {
+      await expect(manager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      expect(manager.status()).toMatchObject({ state: 'failed' });
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'probe',
+        exitCode: 126,
+        stderr: 'corrupt executable image',
+        degradedVerify: {
+          stage: 'sha256',
+          binaryPath,
+          expectedSha256: 'a'.repeat(64),
+          actualSha256: 'f'.repeat(64),
+          degradedLaunch: true,
+        },
+      });
+    } finally {
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+      await fs.rm(privateHome, { recursive: true, force: true });
     }
   });
 });

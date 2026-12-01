@@ -23,7 +23,13 @@ import type {
 import { isolatedMagpieEnvironment, prepareMagpieHome } from './environment';
 
 import { resolveMagpieGatewayPort } from './gatewayPort';
-import { MAGPIE_VERSION, verifyMagpieBinary } from './integrity';
+import {
+  MAGPIE_VERSION,
+  MagpieVerificationError,
+  resolveMagpieBinaryForLaunch,
+  type MagpieBinaryResolution,
+  type MagpieVerifyDiagnostics,
+} from './integrity';
 import type { MagpieAgentConnectPreview } from '../../shared/magpie/types';
 
 import type { MagpiePreferences, MagpiePreferencesPatch } from '../../shared/magpie/preferences';
@@ -55,6 +61,7 @@ export class MagpieManager implements MagpieRoutingGateway {
   private lanAccessChange?: Promise<MagpieStatus>;
   private recovering?: Promise<MagpieStatus>;
   private lastSuspendAt?: number;
+  private lastDegradedVerifyDiagnostics?: MagpieVerifyDiagnostics;
   private readonly failedGatewayPorts = new Set<number>();
   private readonly providerOperations: MagpieManagerProviders;
   private readonly agentOperations: MagpieManagerAgents;
@@ -177,12 +184,27 @@ export class MagpieManager implements MagpieRoutingGateway {
     let exitCode: number | null = null;
     let exitSignal: NodeJS.Signals | null = null;
     let chosenGatewayPort: number | undefined;
+    let degradedVerifyDiagnostics: MagpieVerifyDiagnostics | undefined;
+    this.lastDegradedVerifyDiagnostics = undefined;
     try {
       signal.throwIfAborted();
-      const binary = await (this.options.verify ?? verifyMagpieBinary)(
-        this.options.resourcesRoot,
-        signal,
-      );
+      const resolution: MagpieBinaryResolution = this.options.resolveBinary
+        ? await this.options.resolveBinary(this.options.resourcesRoot, signal)
+        : this.options.verify
+          ? {
+              binaryPath: await this.options.verify(this.options.resourcesRoot, signal),
+              verified: true,
+            }
+          : await resolveMagpieBinaryForLaunch(this.options.resourcesRoot, signal);
+      const binary = resolution.binaryPath;
+      if (!resolution.verified && resolution.diagnostics) {
+        degradedVerifyDiagnostics = resolution.diagnostics;
+        this.lastDegradedVerifyDiagnostics = resolution.diagnostics;
+        console.warn(
+          '[Magpie] Binary integrity verification failed; proceeding with degraded launch:',
+          resolution.diagnostics,
+        );
+      }
       phase = 'prepare-home';
       await prepareMagpieHome(
         this.options.privateHome,
@@ -262,6 +284,9 @@ export class MagpieManager implements MagpieRoutingGateway {
               code,
               signal: sig,
               ...(stderr ? { stderr } : {}),
+              ...(this.lastDegradedVerifyDiagnostics
+                ? { degradedVerify: this.lastDegradedVerifyDiagnostics }
+                : {}),
             });
             this.state = {
               state: 'failed',
@@ -307,9 +332,13 @@ export class MagpieManager implements MagpieRoutingGateway {
       }
       if (!signal.aborted) {
         const stderr = this.sanitizeDiagnosticText(stderrTail);
+        const verifyDiagnostics =
+          error instanceof MagpieVerificationError ? error.diagnostics : undefined;
         console.warn('[Magpie] Launch failed:', {
           phase,
           error: error instanceof Error ? error.message : String(error),
+          ...(verifyDiagnostics ? { verifyDiagnostics } : {}),
+          ...(degradedVerifyDiagnostics ? { degradedVerify: degradedVerifyDiagnostics } : {}),
           ...(exitCode !== null ? { exitCode } : {}),
           ...(exitSignal ? { exitSignal } : {}),
           ...(spawnError
@@ -638,6 +667,7 @@ export class MagpieManager implements MagpieRoutingGateway {
       }
       await reapply;
       this.state = { state: 'stopped', version: MAGPIE_VERSION };
+      this.lastDegradedVerifyDiagnostics = undefined;
       this.providerOperations.resetHydration();
       return this.status();
     })()

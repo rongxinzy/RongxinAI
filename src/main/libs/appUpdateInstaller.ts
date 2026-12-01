@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 
 import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
+import { appUpdateInstallInProgressPath } from './appUpdateInstallGuard';
 import {
   appUpdateInstallReceiptPath,
   type AppUpdateInstallReceipt,
@@ -38,6 +39,7 @@ export async function installWindowsNsis(exePath: string, targetVersion: string)
   const vbsPath = path.join(tempDir, `zhiyuan-update-${timestamp}.vbs`);
   const handoffPath = path.join(tempDir, `zhiyuan-update-${timestamp}.started`);
   const receiptPath = appUpdateInstallReceiptPath();
+  const installGuardPath = appUpdateInstallInProgressPath();
   const attemptId = crypto.randomUUID();
   const psEscape = (value: string) => value.replace(/'/g, "''");
 
@@ -47,9 +49,21 @@ export async function installWindowsNsis(exePath: string, targetVersion: string)
     `$installerPath = '${psEscape(exePath)}'`,
     `$appPath = '${psEscape(process.execPath)}'`,
     `$receiptPath = '${psEscape(receiptPath)}'`,
+    `$installGuardPath = '${psEscape(installGuardPath)}'`,
     `$handoffPath = '${psEscape(handoffPath)}'`,
     `$attemptId = '${attemptId}'`,
     `$targetVersion = '${psEscape(targetVersion)}'`,
+    'function Write-InstallGuard {',
+    '  $guard = @{ helperPid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); targetVersion = $targetVersion }',
+    '  $tmp = "$installGuardPath.tmp"',
+    '  [IO.File]::WriteAllText($tmp, ($guard | ConvertTo-Json -Compress), [Text.Encoding]::UTF8)',
+    '  Move-Item -LiteralPath $tmp -Destination $installGuardPath -Force',
+    '}',
+    'function Remove-InstallGuard {',
+    '  if (Test-Path -LiteralPath $installGuardPath) {',
+    '    Remove-Item -LiteralPath $installGuardPath -Force -ErrorAction SilentlyContinue',
+    '  }',
+    '}',
     'function Write-Receipt($status, $detail) {',
     '  $record = @{ schemaVersion = 1; attemptId = $attemptId; targetVersion = $targetVersion; status = $status; detail = $detail; recordedAt = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }',
     '  $tmp = "$receiptPath.tmp"',
@@ -69,6 +83,10 @@ export async function installWindowsNsis(exePath: string, targetVersion: string)
     'try {',
     '  [IO.File]::WriteAllText($handoffPath, "started")',
     '  Log "Update script started (appPid=$appPid)"',
+    '  try { Write-InstallGuard } catch { Log "Unable to write update install guard: $($_.Exception.Message)" }',
+    // Wait-Process blocks until the pid is gone (or the timeout expires) instead
+    // of polling once per second, so the installer can start immediately after
+    // this process exits.
     '  Wait-Process -Id $appPid -Timeout 120 -ErrorAction SilentlyContinue',
     '  if (Get-Process -Id $appPid -ErrorAction SilentlyContinue) { throw "Application did not exit before update install" }',
     '  $appExited = $true',
@@ -93,6 +111,8 @@ export async function installWindowsNsis(exePath: string, targetVersion: string)
     '} catch {',
     '  $failure = $_.Exception.Message',
     '  Log "ERROR: $failure"',
+    '} finally {',
+    '  try { Remove-InstallGuard } catch { Log "Unable to remove update install guard: $($_.Exception.Message)" }',
     '}',
     'if ($installerExitCode -eq 0) {',
     '  try { Write-Receipt "succeeded" $null } catch { Log "Unable to save update result: $($_.Exception.Message)" }',

@@ -205,13 +205,20 @@ function readBuildInfo(buildInfoPath) {
   }
 }
 
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
+
+function isSha256Hex(value) {
+  return typeof value === 'string' && SHA256_HEX_PATTERN.test(value);
+}
+
 function runtimeMatchesConfig(buildInfo, config, targetId, assetName, checksum) {
   return (
     buildInfo?.target === targetId &&
     buildInfo?.version === config.version &&
     buildInfo?.repo === config.repo &&
     buildInfo?.assetName === assetName &&
-    buildInfo?.checksum === checksum
+    buildInfo?.checksum === checksum &&
+    isSha256Hex(buildInfo?.binarySha256)
   );
 }
 
@@ -306,17 +313,33 @@ async function prepareRuntimeDirectory(options) {
     const sourceExecutable = findExecutable(extractDirectory, executableName);
     if (!sourceExecutable) throw new Error(`Archive does not contain ${executableName}.`);
 
-    fs.copyFileSync(sourceExecutable, path.join(stagedDirectory, executableName));
+    const stagedExecutable = path.join(stagedDirectory, executableName);
+    fs.copyFileSync(sourceExecutable, stagedExecutable);
     if (process.platform !== 'win32') {
-      fs.chmodSync(path.join(stagedDirectory, executableName), 0o755);
+      fs.chmodSync(stagedExecutable, 0o755);
     }
+    if (fs.statSync(stagedExecutable).size === 0) {
+      throw new Error(`Extracted ${executableName} is empty.`);
+    }
+    const binarySha256 = sha256(stagedExecutable);
     fs.copyFileSync(
       path.join(rootDir, 'third_party', 'engram.LICENSE'),
       path.join(stagedDirectory, 'LICENSE'),
     );
     fs.writeFileSync(
       path.join(stagedDirectory, 'runtime-build-info.json'),
-      `${JSON.stringify({ target: targetId, version: config.version, repo: config.repo, assetName, checksum }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          target: targetId,
+          version: config.version,
+          repo: config.repo,
+          assetName,
+          checksum,
+          binarySha256,
+        },
+        null,
+        2,
+      )}\n`,
     );
     return stagedDirectory;
   } catch (error) {
@@ -343,7 +366,9 @@ async function ensureMemoryRuntime(rootDir, targetId, options = {}) {
   const buildInfo = readBuildInfo(path.join(targetDirectory, 'runtime-build-info.json'));
   const cacheIsValid =
     fs.existsSync(targetExecutable) &&
-    runtimeMatchesConfig(buildInfo, config, targetId, assetName, checksum);
+    fs.statSync(targetExecutable).size > 0 &&
+    runtimeMatchesConfig(buildInfo, config, targetId, assetName, checksum) &&
+    sha256(targetExecutable).toLowerCase() === buildInfo.binarySha256.toLowerCase();
 
   fs.mkdirSync(runtimeRoot, { recursive: true });
   if (!cacheIsValid) {
@@ -416,7 +441,10 @@ function currentMatchesTarget(
   const buildInfo = readBuildInfo(path.join(currentDirectory, 'runtime-build-info.json'));
   if (!runtimeMatchesConfig(buildInfo, config, targetId, assetName, checksum)) return false;
 
-  return fs.statSync(currentExecutable).size === fs.statSync(targetExecutable).size;
+  const targetSha256 = sha256(targetExecutable);
+  if (buildInfo.binarySha256.toLowerCase() !== targetSha256.toLowerCase()) return false;
+
+  return sha256(currentExecutable).toLowerCase() === targetSha256.toLowerCase();
 }
 
 async function main() {

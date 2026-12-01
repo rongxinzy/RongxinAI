@@ -166,9 +166,93 @@ function verifyNoRetiredRuntimeArtifacts(context) {
   });
 }
 
+const SHA256_HEX_PATTERN = /^[a-f0-9]{64}$/i;
+
+function verifyPackagedMemoryRuntime(context) {
+  const platform = context.electronPlatformName;
+  const isWin = platform === 'win32';
+  const binaryName = isWin ? 'engram.exe' : 'engram';
+  const wrongPlatformBinaryName = isWin ? 'engram' : 'engram.exe';
+  const memoryDir = path.join(packagedResourcesRoot(context), 'memory');
+  const binaryPath = path.join(memoryDir, binaryName);
+  const wrongPlatformBinaryPath = path.join(memoryDir, wrongPlatformBinaryName);
+  const buildInfoPath = path.join(memoryDir, 'runtime-build-info.json');
+
+  if (fs.existsSync(wrongPlatformBinaryPath)) {
+    throw new Error(
+      `[PackagedRuntimeVerify] Packaged memory runtime contains wrong-platform binary: ${wrongPlatformBinaryPath}`,
+    );
+  }
+  if (!fs.existsSync(binaryPath) || !fs.statSync(binaryPath).isFile()) {
+    throw new Error(`[PackagedRuntimeVerify] Missing memory runtime binary: ${binaryPath}`);
+  }
+  if (fs.statSync(binaryPath).size === 0) {
+    throw new Error(`[PackagedRuntimeVerify] Memory runtime binary is empty: ${binaryPath}`);
+  }
+
+  if (!fs.existsSync(buildInfoPath)) {
+    return;
+  }
+
+  let buildInfo;
+  try {
+    buildInfo = JSON.parse(fs.readFileSync(buildInfoPath, 'utf8'));
+  } catch (error) {
+    throw new Error(
+      `[PackagedRuntimeVerify] Invalid memory runtime runtime-build-info.json: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { cause: error },
+    );
+  }
+
+  if (
+    typeof buildInfo?.binarySha256 !== 'string' ||
+    !SHA256_HEX_PATTERN.test(buildInfo.binarySha256)
+  ) {
+    throw new Error(
+      '[PackagedRuntimeVerify] Memory runtime runtime-build-info.json is missing a valid binarySha256.',
+    );
+  }
+  verifySha256(`memory runtime ${binaryName}`, binaryPath, buildInfo.binarySha256);
+
+  if (context?.arch !== undefined) {
+    const arch = resolveTargetArch(context);
+    const expectedTargetId = `${platform === 'win32' ? 'win' : platform === 'darwin' ? 'mac' : 'linux'}-${arch}`;
+    if (buildInfo.target && buildInfo.target !== expectedTargetId) {
+      throw new Error(
+        `[PackagedRuntimeVerify] Memory runtime target mismatch (expected ${expectedTargetId}, got ${buildInfo.target}).`,
+      );
+    }
+
+    const projectRoot = context?.packager?.projectDir;
+    const packageJsonPath = projectRoot ? path.join(projectRoot, 'package.json') : null;
+    if (packageJsonPath && fs.existsSync(packageJsonPath)) {
+      const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+      const config = packageJson?.engram;
+      if (config) {
+        const expectedAssetName = config.runtimeAssets?.[expectedTargetId];
+        const expectedChecksum = config.runtimeChecksums?.[expectedTargetId];
+        if (
+          buildInfo.repo !== config.repo ||
+          buildInfo.version !== config.version ||
+          buildInfo.target !== expectedTargetId ||
+          buildInfo.assetName !== expectedAssetName ||
+          buildInfo.checksum !== expectedChecksum
+        ) {
+          throw new Error(
+            '[PackagedRuntimeVerify] Packaged memory runtime metadata does not match package.json engram pin.',
+          );
+        }
+      }
+    }
+  }
+}
+
 function verifyPackagedDeliverables(context) {
   verifyNoRetiredRuntimeArtifacts(context);
   verifyPackagedChannelRuntime(context);
+  verifyPackagedMemoryRuntime(context);
   verifyPackagedMagpie(context);
   verifyPackagedLlamaCppBundled(context);
   verifyPackagedNodePty(context);
@@ -177,6 +261,7 @@ function verifyPackagedDeliverables(context) {
 module.exports = {
   verifyPackagedDeliverables,
   verifyPackagedChannelRuntime,
+  verifyPackagedMemoryRuntime,
   verifyPackagedLlamaCppBundled,
   verifyNoRetiredRuntimeArtifacts,
   packagedResourcesRoot,

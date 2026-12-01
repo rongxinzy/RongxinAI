@@ -251,6 +251,29 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(failureBlock).toContain('SetErrorLevel 1');
   });
 
+  test('restores a detached previous installation when offline component install fails', () => {
+    const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
+    const failureBlock = installerScript.slice(
+      installerScript.indexOf('OfflineComponentInstallFailed:'),
+      installerScript.indexOf('OfflineComponentsReady:'),
+    );
+
+    expect(installerScript).toContain('Var /GLOBAL detachedOldInstallDir');
+    expect(failureBlock).toContain('${If} $detachedOldInstallDir != ""');
+    // Must leave $INSTDIR as CWD before removing/restoring it, and never follow
+    // runtime directory junctions while deleting the half-installed tree.
+    expect(failureBlock).toContain('SetOutPath "$APPDATA\\ZhiYuanAgent\\installer-tmp"');
+    expect(failureBlock).toContain('[IO.FileAttributes]::ReparsePoint');
+    expect(failureBlock).toContain(
+      'System::Call \'kernel32::MoveFileExW(w "$detachedOldInstallDir", w "$INSTDIR", i 0) i .r0 ?e\'',
+    );
+    expect(failureBlock).toContain('Pop $R8\n        ${If} $0 == 0');
+    expect(failureBlock).toContain('Delete "$APPDATA\\ZhiYuanAgent\\old-install-path.txt"');
+    expect(failureBlock.indexOf('RestoreDetachedInstallRetry:')).toBeLessThan(
+      failureBlock.indexOf('Abort'),
+    );
+  });
+
   test('does not stop a silent install on the VC runtime notice', () => {
     const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
     const noticeIndex = installerScript.indexOf(
@@ -506,6 +529,19 @@ describe('NSIS offline resource and local inference flow', () => {
 
     expect(installerScript).not.toContain('Stop-Process -Name 知远');
     expect(installerScript).not.toContain('Get-Process node');
+
+    // Null-ExecutablePath fallback (elevated/protected processes) must include
+    // app-specific nested sidecars without blindly matching generic tools.
+    for (const sidecar of [
+      'magpie.exe',
+      'engram.exe',
+      'job-runner.exe',
+      'cc-connect-sidecar.exe',
+    ]) {
+      expect(processScript).toContain(`'${sidecar}'`);
+    }
+    expect(processScript).not.toContain("'python.exe'");
+    expect(processScript).not.toContain("'node.exe'");
   });
 
   test('keeps every destructive pre-flight step out of the interactive init path', () => {
@@ -557,14 +593,22 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(installerScript).toContain(
       'MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(ZY_DIR_OCCUPIED)"',
     );
-    // Cancelling must leave the installer outright; Abort inside a page-leave
-    // callback would only cancel the page change.
+    // Cancelling must leave the installer outright with a non-zero exit code;
+    // Abort inside a page-leave callback would only cancel the page change.
     const detachStart = installerScript.indexOf('Detaching previous application version');
     const detachBlock = installerScript.slice(
       detachStart,
       installerScript.indexOf('!insertmacro ForgetOldInstallRegistry', detachStart),
     );
-    expect(detachBlock).toContain('Quit');
+    expect(detachBlock).toContain(
+      'System::Call \'kernel32::MoveFileExW(w "$INSTDIR", w "$3", i 0) i .r0 ?e\'',
+    );
+    // MoveFileExW writes its BOOL result into $0 (.r0), never $R0. Checking $R0
+    // made the entire retry & abort path dead code and caused in-place overwrites.
+    expect(detachBlock).toContain('Pop $R8\n      ${If} $0 == 0');
+    expect(detachBlock).not.toContain('${If} $R0 == 0');
+    expect(detachBlock).toContain('SetErrorLevel 1\n        Quit');
+    expect(detachBlock).toContain('StrCpy $detachedOldInstallDir "$3"');
 
     // Messages ship an entry for every bundled NSIS language: zh-CN and
     // zh-TW translated, the rest on English fallback (makensis promotes an
