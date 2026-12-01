@@ -143,11 +143,12 @@ export async function createPiRuntimeResourceLoader(
     noSkills: true,
     noPromptTemplates: true,
     noThemes: true,
-    // Work discovers the app-managed skill roots. Chat and isolated subagents
-    // (`nativeToolsOnly`) only load explicitly selected skills and expert preset
-    // roots, avoiding full bundled Skill enumeration and `<available_skills>` bloat.
+    // Only scan explicitly selected skills and expert preset roots when a
+    // bounded skill list is provided, avoiding full bundled Skill enumeration
+    // and `<available_skills>` bloat. Unloaded skills remain discoverable on
+    // demand via `skill_discover` / `skill_load`.
     additionalSkillPaths: [
-      ...(resourceState.chatMode || resourceState.nativeToolsOnly
+      ...(resourceState.skillIds !== undefined
         ? resolveSelectedSkillDirs(resourceState.skillIds)
         : resolveZhiyuanSkillDirs()),
       ...resourceState.expertSkillDirs,
