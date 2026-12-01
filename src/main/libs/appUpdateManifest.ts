@@ -2,7 +2,7 @@ import { valid } from 'semver';
 
 import type { AppUpdateDesyncInfo, AppUpdateInfo } from '../../shared/appUpdate/constants';
 
-export const DOWNLOAD_HOST = 'downloads.rongxzyai.com';
+const DOWNLOAD_HOST = 'downloads.rongxzyai.com';
 const SHA256_HEX_RE = /^[a-f0-9]{64}$/;
 
 export type UpdateTarget = { platform: string; arch: string; variant: string };

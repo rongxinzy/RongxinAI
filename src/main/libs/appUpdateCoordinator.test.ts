@@ -33,6 +33,9 @@ vi.mock('electron', () => ({
   BrowserWindow: {
     getAllWindows: () => state.windows,
   },
+  net: {
+    fetch: (...args: Parameters<typeof fetch>) => fetch(...args),
+  },
   shell: {
     openExternal: vi.fn(),
   },

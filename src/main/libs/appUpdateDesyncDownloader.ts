@@ -47,7 +47,7 @@ export class DownloadInterruptedError extends Error {
   }
 }
 
-export function resolveDesyncBinaryPath(): string {
+function resolveDesyncBinaryPath(): string {
   const override = process.env.ZHIYUAN_DESYNC_BIN?.trim();
   if (override) return override;
   const binaryName = process.platform === 'win32' ? 'desync.exe' : 'desync';
@@ -102,7 +102,7 @@ function sanitizeVersionDirName(version: string): string {
 }
 
 /** Parses percentage tokens such as `42.5%` or `42%` emitted by desync progress output. */
-export function parseDesyncProgressPercent(text: string): number | null {
+function parseDesyncProgressPercent(text: string): number | null {
   const matches = text.match(/(\d+(?:\.\d+)?)%/g);
   if (!matches || matches.length === 0) return null;
   const last = matches[matches.length - 1];

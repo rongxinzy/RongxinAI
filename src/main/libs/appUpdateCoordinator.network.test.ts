@@ -8,12 +8,9 @@ import { AppUpdateCoordinator } from './appUpdateCoordinator';
 import { manifestFetch, MemoryStore, signedManifest } from './appUpdateCoordinator.testHarness';
 
 vi.mock('electron', () => ({
-  app: { getVersion: () => '2026.7.1', getAppPath: () => process.cwd() },
+  app: { getVersion: () => '2026.7.1', getAppPath: () => process.cwd(), isPackaged: false },
   BrowserWindow: { getAllWindows: () => [] },
   net: { fetch: vi.fn() },
-}));
-vi.mock('electron-updater', () => ({
-  autoUpdater: { on: vi.fn(), removeListener: vi.fn() },
 }));
 vi.mock('./appUpdateInstallReceipt', () => ({ readInstallResult: () => null }));
 
@@ -33,7 +30,9 @@ test('checks the signed manifest through Electron when direct Node networking fa
     manifestFetch(
       signedManifest(privateKey, {
         version: '2026.7.1',
-        updaterSha512: Buffer.alloc(64, 1).toString('base64'),
+        platform: 'darwin',
+        arch: 'arm64',
+        variant: 'cpu',
       }),
     ),
   );

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, net, shell } from 'electron';
 import fs from 'fs';
 import { gt, lt, valid } from 'semver';
 
@@ -825,7 +825,8 @@ export class AppUpdateCoordinator {
     url.searchParams.set('arch', arch);
     url.searchParams.set('variant', variant);
 
-    const response = await fetch(url, {
+    const fetchImpl = typeof net?.fetch === 'function' ? net.fetch.bind(net) : fetch;
+    const response = await fetchImpl(url.toString(), {
       headers: cachedManifest
         ? { 'if-none-match': cachedManifest.etag, accept: 'application/json' }
         : { accept: 'application/json' },

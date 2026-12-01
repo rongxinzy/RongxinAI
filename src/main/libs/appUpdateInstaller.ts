@@ -23,7 +23,7 @@ import {
 const HELPER_HANDOFF_TIMEOUT_MS = 5_000;
 const HELPER_HANDOFF_POLL_MS = 50;
 
-export function resolveUpdateHelperBinaryPath(): string {
+function resolveUpdateHelperBinaryPath(): string {
   const override = process.env.ZHIYUAN_UPDATE_HELPER_BIN?.trim();
   if (override) return override;
   const binaryName =

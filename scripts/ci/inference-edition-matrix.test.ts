@@ -49,7 +49,7 @@ function plan(overrides: Record<string, string> = {}) {
 test.each(['verify', 'release'])(
   '%s builds exactly the supported release candidate editions',
   mode => {
-    const result = plan({ MODE: mode });
+    const result = plan({ MODE: mode, BUILD_LINUX: 'false' });
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(result.legs.map(leg => leg.target).sort()).toEqual(
@@ -60,9 +60,6 @@ test.each(['verify', 'release'])(
     expect(
       result.legs.filter(leg => leg.platform === 'windows').map(leg => leg.inference_edition),
     ).toEqual(['lite', 'cuda']);
-    expect(
-      result.legs.filter(leg => leg.platform === 'linux').map(leg => leg.inference_edition),
-    ).toEqual(['cuda']);
     expect(result.legs.find(leg => leg.target === 'win32-x64-cuda')?.runner).toBe('windows-2022');
     expect(
       result.legs

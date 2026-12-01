@@ -3,19 +3,14 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { APP_UPDATE_TRUSTED_KEYS } from '../../shared/appUpdate/trustedKeys';
 import type { SqliteStore } from '../sqliteStore';
 import { AppUpdateCoordinator } from './appUpdateCoordinator';
-import {
-  manifestFetch,
-  MemoryStore,
-  signedManifest,
-  updaterInfo,
-} from './appUpdateCoordinator.testHarness';
+import { type AppUpdateDownloader, DownloadInterruptedError } from './appUpdateDesyncDownloader';
+import { manifestFetch, MemoryStore, signedManifest } from './appUpdateCoordinator.testHarness';
 
 vi.mock('electron', () => ({
-  app: { getVersion: () => '2026.7.1', getAppPath: () => process.cwd() },
+  app: { getVersion: () => '2026.7.1', getAppPath: () => process.cwd(), isPackaged: false },
   BrowserWindow: { getAllWindows: () => [] },
   net: { fetch: (...args: Parameters<typeof fetch>) => fetch(...args) },
 }));
-vi.mock('electron-updater', () => ({}));
 vi.mock('./appUpdateInstallReceipt', () => ({ readInstallResult: () => null }));
 
 const platform = process.platform;
@@ -29,47 +24,51 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('shutdown releases a stuck update feed check and ignores its late result', async () => {
+test('shutdown pauses an active desync download and resolves promptly', async () => {
   Object.defineProperty(process, 'platform', { value: 'darwin' });
   Object.defineProperty(process, 'arch', { value: 'arm64' });
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   trustedKeys['test-release-key'] = publicKey
     .export({ format: 'der', type: 'spki' })
     .toString('base64');
-  const updaterSha512 = Buffer.alloc(64, 1).toString('base64');
-  vi.stubGlobal('fetch', manifestFetch(signedManifest(privateKey, { updaterSha512 })));
+  vi.stubGlobal(
+    'fetch',
+    manifestFetch(
+      signedManifest(privateKey, {
+        version: '2026.7.2',
+        platform: 'darwin',
+        arch: 'arm64',
+        variant: 'cpu',
+      }),
+    ),
+  );
 
-  const entered = Promise.withResolvers<void>();
-  type Updater = NonNullable<ConstructorParameters<typeof AppUpdateCoordinator>[1]>;
-  const feed = Promise.withResolvers<Awaited<ReturnType<Updater['checkForUpdates']>>>();
-  const updater: Updater = {
-    autoDownload: true,
-    autoInstallOnAppQuit: true,
-    on: vi.fn(),
-    removeListener: vi.fn(),
-    setFeedURL: vi.fn(),
-    checkForUpdates: () => {
-      entered.resolve();
-      return feed.promise;
+  const pauseSpy = vi.fn();
+  const downloader: AppUpdateDownloader = {
+    startDownload: () => {
+      let rejectDownload!: (err: Error) => void;
+      const promise = new Promise<never>((_res, rej) => {
+        rejectDownload = rej;
+      });
+      return {
+        promise,
+        pause: () => {
+          pauseSpy();
+          rejectDownload(new DownloadInterruptedError('paused'));
+        },
+        cancel: () => {
+          rejectDownload(new DownloadInterruptedError('cancelled'));
+        },
+      };
     },
-    downloadUpdate: vi.fn(),
-    quitAndInstall: vi.fn(),
+    cleanupAfterSuccess: vi.fn(async () => undefined),
   };
+
   const coordinator = new AppUpdateCoordinator(
     new MemoryStore() as unknown as SqliteStore,
-    updater,
+    downloader,
   );
-  const checking = coordinator.checkNow();
-  await entered.promise;
-  const stopped = vi.fn();
-  const stopping = coordinator.shutdown().then(stopped);
-  try {
-    await new Promise<void>(resolve => setImmediate(resolve));
-    expect(stopped).toHaveBeenCalledOnce();
-  } finally {
-    const updateInfo = updaterInfo('2026.7.2', updaterSha512);
-    feed.resolve({ isUpdateAvailable: true, updateInfo, versionInfo: updateInfo });
-    await Promise.all([checking, stopping]);
-  }
-  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+  await coordinator.checkNow();
+  await coordinator.shutdown();
+  expect(pauseSpy).toHaveBeenCalledOnce();
 });
