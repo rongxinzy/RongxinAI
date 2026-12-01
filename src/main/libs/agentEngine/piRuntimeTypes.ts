@@ -80,7 +80,7 @@ export interface PiRuntimeEvents {
 }
 
 /** Thinking levels supported by the Pi runtime (pi-agent-core ThinkingLevel). */
-export const PiThinkingLevel = {
+const PiThinkingLevel = {
   Off: 'off',
   Minimal: 'minimal',
   Low: 'low',
@@ -89,7 +89,7 @@ export const PiThinkingLevel = {
   XHigh: 'xhigh',
   Max: 'max',
 } as const;
-export type PiThinkingLevel = (typeof PiThinkingLevel)[keyof typeof PiThinkingLevel];
+type PiThinkingLevel = (typeof PiThinkingLevel)[keyof typeof PiThinkingLevel];
 
 type PiImageAttachment = {
   name: string;

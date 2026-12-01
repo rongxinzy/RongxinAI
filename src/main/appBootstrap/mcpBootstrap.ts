@@ -7,7 +7,6 @@ import { BrowserWindow } from 'electron';
 import { agentRuntime } from './agentRuntimeState';
 import { mcpRuntime } from './mcpRuntimeState';
 import { getMcpStore, getStore } from './runtimeServices';
-import { bumpCodingCommandCatalog } from './codingRoomRuntime';
 import { FEISHU_MCP_REGISTRY_ID } from './feishuConnector';
 import { McpOAuthManager } from '../libs/mcpOAuthManager';
 import { McpServerManager, type McpToolManifestEntry } from '../libs/mcpServerManager';
@@ -106,7 +105,6 @@ export const initMcpServers = async (): Promise<McpToolManifestEntry[]> => {
       }
       console.log(`[McpInit] MCP servers started: ${tools.length} tools discovered`);
       syncPiMcpToolManifest();
-      bumpCodingCommandCatalog();
       return tools;
     } catch (err) {
       console.error('[McpInit] Failed to start MCP servers:', err);
@@ -176,7 +174,6 @@ export const refreshMcpBridge = (): Promise<{ tools: number; error?: string }> =
       }
       const toolCount = tools.length;
       console.log(`[McpBridge] refresh: ${toolCount} tools discovered`);
-      bumpCodingCommandCatalog();
 
       // Pi's custom tool topology is captured when a session is created.
       // Mark live sessions stale after discovery so their next user turn is

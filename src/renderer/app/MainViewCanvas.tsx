@@ -1,6 +1,5 @@
-import React, { type Dispatch, type SetStateAction } from 'react';
+import React from 'react';
 
-import type { CodingSidebarSelection } from '../components/coding/CodingWorkspaceSidebar';
 import type { ExpertTab } from '../components/expert/ExpertView';
 import { LazyChunkErrorBoundary } from '../components/LazyChunkErrorBoundary';
 import type { McpRegistryId } from '../components/mcp/constants';
@@ -10,7 +9,6 @@ import type { CoworkPermissionRequest, CoworkPermissionResult } from '../types/c
 import { MainView } from './constants';
 import {
   ActivityView,
-  CodingWorkbenchView,
   CoworkView,
   ExpertView,
   LocalInferenceView,
@@ -47,9 +45,6 @@ export interface MainViewCanvasProps {
   mcpOpenMarketplace: boolean;
   /** Activity */
   onShowScheduledTasks: () => void;
-  /** Coding workbench */
-  codingSelection: CodingSidebarSelection;
-  onCodingSelectionChange: Dispatch<SetStateAction<CodingSidebarSelection>>;
   /** Local inference keep-alive view */
   hasMountedLocalInference: boolean;
   isLocalInferenceDormant: boolean;
@@ -89,8 +84,6 @@ export function MainViewCanvas({
   mcpOpenRegistryId,
   mcpOpenMarketplace,
   onShowScheduledTasks,
-  codingSelection,
-  onCodingSelectionChange,
   hasMountedLocalInference,
   isLocalInferenceDormant,
   localInferenceRefreshRequestId,
@@ -195,21 +188,6 @@ export function MainViewCanvas({
                 onChatWithExpert={onChatWithExpert}
                 onUseMcp={onUseMcp}
                 initialTab={expertInitialTab}
-              />
-            ) : mainView === MainView.Coding ? (
-              <CodingWorkbenchView
-                workspaceRoot={codingSelection.workspaceRoot}
-                selectedLaneId={codingSelection.laneId}
-                draftSession={codingSelection.draft}
-                onSessionDraftCreated={onCodingSelectionChange}
-                onSessionCreated={laneId =>
-                  onCodingSelectionChange(current => ({ ...current, laneId, draft: null }))
-                }
-                onLaneSelected={laneId =>
-                  onCodingSelectionChange(current => ({ ...current, laneId, draft: null }))
-                }
-                isSidebarCollapsed={isSidebarCollapsed}
-                onToggleSidebar={onToggleSidebar}
               />
             ) : mainView === MainView.LocalInference ? null : (
               <CoworkView

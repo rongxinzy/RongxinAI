@@ -29,7 +29,6 @@ import { registerCoreIpc } from './appSystemIpc/core';
 import { registerManagedProvidersIpc } from './appSystemIpc/managedProviders';
 import { registerAppUpdateIpc } from './appUpdateIpc';
 import { registerShellIpc } from './shellIpc';
-import { getCodingRoomService } from './appBootstrap/codingRoomRuntime';
 import { registerIntegrationsIpc } from './integrationsIpc';
 import { registerMcpIpc } from './mcpIpc';
 import { registerProjectIpc } from './projectIpc';
@@ -83,7 +82,6 @@ import {
 } from './appBootstrap/ccConnectRuntime';
 import { resolveCcConnectAccountRuntimeStatus } from './libs/ccConnectAccountRuntimeStatus';
 import { showSystemMenu } from './appBootstrap/windowManagement';
-import { bumpCodingCommandCatalog } from './appBootstrap/codingRoomRuntime';
 import { resolveDefaultAgentModelRef } from './appBootstrap/defaultAgentModel';
 import { registerImGatewayIpc } from './imIpc/gateway';
 import { registerImInstanceIpc } from './imIpc/instance';
@@ -168,7 +166,6 @@ if (!gotTheLock) {
     getSkillManager,
     getStore,
     getIMGatewayManager,
-    bumpCodingCommandCatalog,
     resolveDefaultAgentModelRef,
   });
   registerScheduledTaskIpc({
@@ -202,13 +199,6 @@ if (!gotTheLock) {
   registerDialogIpc({ getCoworkStore });
   registerShellIpc({
     getCoworkStore,
-    getCodingWorkspaceRoots: () =>
-      getCodingRoomService()
-        .listWorkspaces()
-        .flatMap(workspace => [
-          workspace.primaryRoot,
-          ...workspace.sources.map(source => source.path),
-        ]),
   });
   registerAppUpdateIpc({
     getAppUpdateCoordinator,

@@ -77,7 +77,6 @@ test('preserves new-task workspace cleanup and view navigation callbacks', async
   );
   const views = [
     ['localInferenceTitle', handlers.onShowLocalInference, 'localInference'],
-    ['codingAgent', handlers.onShowCoding, undefined],
     ['scheduledTasks', handlers.onShowScheduledTasks, 'scheduledTasks'],
     ['activityTitle', handlers.onShowActivity, 'activity'],
     ['expert', handlers.onShowExpert, 'expert'],

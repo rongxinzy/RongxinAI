@@ -156,11 +156,8 @@ const props = (): ComponentProps<typeof Sidebar> => ({
   onShowMcp: vi.fn(),
   onShowLocalInference: vi.fn(),
   onShowExpert: vi.fn(),
-  onShowCoding: vi.fn(),
   onNewChat: vi.fn(),
   onToggleCollapse: vi.fn(),
-  codingSelection: { workspaceId: null, workspaceRoot: '', laneId: null, draft: null },
-  onCodingSelectionChange: vi.fn(),
 });
 
 async function mountSidebar() {
@@ -219,7 +216,6 @@ test('navigation skips history renders and preserves expanded state and cached p
     'scheduledTasks',
     'activity',
     'expert',
-    'coding',
     'settings',
     'cowork',
   ];
@@ -243,7 +239,6 @@ test('navigation skips unchanged chat task row renders', async () => {
     'scheduledTasks',
     'activity',
     'expert',
-    'coding',
     'settings',
     'cowork',
   ];

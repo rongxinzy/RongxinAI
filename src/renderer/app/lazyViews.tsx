@@ -24,9 +24,6 @@ export const LocalInferenceView = React.lazy(() =>
   import('../components/localInference').then(module => ({ default: module.LocalInferenceView })),
 );
 export const ExpertView = React.lazy(() => import('../components/expert/ExpertView'));
-export const CodingWorkbenchView = React.lazy(() =>
-  import('../components/coding').then(module => ({ default: module.CodingWorkbenchView })),
-);
 
 /**
  * Full-area fallback shown while a lazily loaded feature chunk downloads.

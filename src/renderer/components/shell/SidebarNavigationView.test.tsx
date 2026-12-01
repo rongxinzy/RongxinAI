@@ -74,7 +74,7 @@ test('keeps the running indicator static', () => {
       entries: [
         {
           id: 'coding',
-          icon: 'coding',
+          icon: 'scheduledTasks',
           label: 'Coding',
           active: true,
           running: true,

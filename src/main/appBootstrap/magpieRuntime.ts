@@ -15,7 +15,6 @@ import { readStrataProviderSnapshot } from '../magpie/strataProviderBinding';
 import { buildLlamaCppRunningModelBinding } from '../libs/llamacppAgentBinding';
 import { getLlamaCppServiceConfig } from '../ipcHandlers/llamacpp';
 import { registerMagpieIpc } from '../magpie/registerIpc';
-import { registerAcpMagpieModelApply } from '../codingAgent/acpMagpieModel';
 import { zhiyuanManagedProviderBridge } from '../enterpriseExtension/managedProviderBridge';
 
 let magpieModelService: MagpieModelService | undefined;
@@ -99,25 +98,6 @@ export const setupMagpieRuntime = (): void => {
   );
   inferenceRuntime.disposeMagpieModels = installMagpieModelService(modelService);
   magpieModelService = modelService;
-  registerAcpMagpieModelApply(async modelId => {
-    const snapshot = await inferenceRuntime.magpieManager?.agents();
-    for (const agent of snapshot?.agents ?? []) {
-      if (agent.cliMissing) continue;
-      for (const field of agent.models) {
-        if (field.value === modelId) continue;
-        if (!field.options.some(option => option.value === modelId)) continue;
-        try {
-          await inferenceRuntime.magpieManager?.setModel({
-            agentId: agent.id,
-            field: field.key,
-            value: modelId,
-          });
-        } catch (error) {
-          console.warn(`[CodingAgent] could not apply gateway model to ${agent.id}:`, error);
-        }
-      }
-    }
-  });
   inferenceRuntime.disposeMagpie = registerMagpieIpc(
     inferenceRuntime.magpieManager,
     event =>

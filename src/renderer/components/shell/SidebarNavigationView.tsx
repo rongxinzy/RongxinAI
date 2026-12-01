@@ -8,7 +8,6 @@ import {
   MessageCirclePlus,
   Search,
   SquarePen,
-  Terminal,
   Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +18,6 @@ import { formatShortcutLabel } from '../../services/shortcutLabel';
 const icons = {
   conversation: MessageCirclePlus,
   localInference: Bot,
-  coding: Terminal,
   scheduledTasks: AlarmClock,
   activity: Activity,
   expert: Users,

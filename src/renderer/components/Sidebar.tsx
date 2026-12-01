@@ -43,10 +43,6 @@ import { setWorkMode } from '../store/workMode/workModeSlice';
 import type { CoworkSessionSummary } from '../types/cowork';
 import ChatSessionList from './ChatSessionList';
 import ChatSkillShortcuts from './chat/ChatSkillShortcuts';
-import {
-  CodingWorkspaceSidebar,
-  type CodingSidebarSelection,
-} from './coding/CodingWorkspaceSidebar';
 import { SidebarSearchTrigger } from './shell/SidebarSearchTrigger';
 import CoworkSearchModal from './cowork/CoworkSearchModal';
 import { workspaceService } from '../services/workspace';
@@ -69,9 +65,6 @@ interface SidebarProps {
   onShowMcp: () => void;
   onShowLocalInference: () => void;
   onShowExpert: () => void;
-  onShowCoding: () => void;
-  codingSelection: CodingSidebarSelection;
-  onCodingSelectionChange: (selection: CodingSidebarSelection) => void;
   onNewChat: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -95,9 +88,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   onShowActivity,
   onShowLocalInference,
   onShowExpert,
-  onShowCoding,
-  codingSelection,
-  onCodingSelectionChange,
   onNewChat,
   isCollapsed,
   onToggleCollapse,
@@ -447,7 +437,6 @@ const Sidebar: React.FC<SidebarProps> = ({
               activeView={activeView}
               onNewChat={onNewChat}
               onShowExpert={onShowExpert}
-              onShowCoding={onShowCoding}
               onShowLocalInference={onShowLocalInference}
               onShowScheduledTasks={onShowScheduledTasks}
               onShowActivity={onShowActivity}
@@ -461,21 +450,9 @@ const Sidebar: React.FC<SidebarProps> = ({
             />
           </div>
           <div className="relative flex min-h-0 flex-1 flex-col">
-            {activeView === 'coding' ? (
-              <div className="flex min-h-0 flex-1 px-2">
-                <CodingWorkspaceSidebar
-                  selection={codingSelection}
-                  onSelectionChange={onCodingSelectionChange}
-                />
-              </div>
-            ) : null}
-
             <div
               ref={agentScrollContainerRef}
-              className={cn(
-                'theme-sidebar-scroll scrollbar-hidden min-h-0 flex-1 overflow-y-auto',
-                activeView === 'coding' && 'hidden',
-              )}
+              className="theme-sidebar-scroll scrollbar-hidden min-h-0 flex-1 overflow-y-auto"
               onScroll={handleAgentScroll}
             >
               <div className={cn(workMode === WorkMode.Chat && 'hidden')}>
@@ -540,22 +517,18 @@ const Sidebar: React.FC<SidebarProps> = ({
                 </>
               )}
             </div>
-            {activeView !== 'coding' ? (
-              <>
-                <div
-                  className={cn(
-                    'theme-sidebar-fade theme-sidebar-fade-top pointer-events-none absolute inset-x-0 z-10',
-                    workMode === WorkMode.Chat ? 'top-0' : 'top-8',
-                    agentScrollEdges.top ? 'opacity-100' : 'opacity-0',
-                  )}
-                />
-                <div
-                  className={`theme-sidebar-fade theme-sidebar-fade-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 ${
-                    agentScrollEdges.bottom ? 'opacity-100' : 'opacity-0'
-                  }`}
-                />
-              </>
-            ) : null}
+            <div
+              className={cn(
+                'theme-sidebar-fade theme-sidebar-fade-top pointer-events-none absolute inset-x-0 z-10',
+                workMode === WorkMode.Chat ? 'top-0' : 'top-8',
+                agentScrollEdges.top ? 'opacity-100' : 'opacity-0',
+              )}
+            />
+            <div
+              className={`theme-sidebar-fade theme-sidebar-fade-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 ${
+                agentScrollEdges.bottom ? 'opacity-100' : 'opacity-0'
+              }`}
+            />
           </div>
           {!isCollapsed && (
             <div
@@ -564,7 +537,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               onMouseDown={handleResizeStart}
             />
           )}
-          {isBatchMode && activeView !== 'coding' ? (
+          {isBatchMode ? (
             <div className="theme-sidebar-footer flex items-center justify-between">
               <label className="flex items-center justify-start gap-2 cursor-pointer text-sm text-muted-foreground">
                 <Checkbox

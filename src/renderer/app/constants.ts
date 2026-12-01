@@ -11,6 +11,5 @@ export const MainView = {
   Mcp: 'mcp',
   LocalInference: 'localInference',
   Expert: 'expert',
-  Coding: 'coding',
 } as const;
 export type MainView = (typeof MainView)[keyof typeof MainView];

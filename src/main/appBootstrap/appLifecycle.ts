@@ -178,15 +178,6 @@ const runAppCleanup = async (): Promise<void> => {
         });
       },
     },
-    {
-      name: 'codingRoom',
-      run: async () => {
-        if (!agentRuntime.codingRoomService) return;
-        await agentRuntime.codingRoomService.dispose().catch(error => {
-          console.error('[CodingRoom] Failed to dispose coding agent connections on quit:', error);
-        });
-      },
-    },
   ];
 
   const results = await Promise.allSettled(

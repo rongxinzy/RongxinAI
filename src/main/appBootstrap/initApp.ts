@@ -46,7 +46,6 @@ import {
   getPiRuntimeAdapter,
   getWorkbenchTaskService,
 } from './sessionServices';
-import { getCodingRoomService } from './codingRoomRuntime';
 import { getCoworkImageRoot } from './coworkSessionImages';
 import { bindPiWorkbenchRuntimeForwarder } from './piUiForwarder';
 import { initMcpServers } from './mcpBootstrap';
@@ -63,7 +62,6 @@ import { isAllowedLocalfilePath, resolveLocalfileRequestPath } from '../localfil
 import { ActivityService } from '../activity/activityService';
 import { ActivitySource, ActivityStatus } from '../../shared/activity/constants';
 import { registerWorkbenchTaskIpcHandlers } from '../workbenchTask/ipc';
-import { registerCodingAgentIpcHandlers } from '../ipcHandlers/codingAgent';
 import { registerMemoryIpcHandlers } from '../memory/ipc';
 import { resolveMemorySessionTitles } from '../memory/sessionTitleResolver';
 import { registerLlamaCppIpcHandlers } from '../ipcHandlers/llamacpp';
@@ -285,18 +283,6 @@ export const initApp = async (): Promise<void> => {
     registerWorkbenchTaskIpcHandlers({
       getService: getWorkbenchTaskService,
     });
-    registerCodingAgentIpcHandlers(getCodingRoomService);
-    const recoveredCodingLanes = getCodingRoomService().recoverInterruptedState();
-    if (recoveredCodingLanes > 0) {
-      console.warn(
-        `[CodingAgent] recovered ${recoveredCodingLanes} interrupted lane(s) after restart`,
-      );
-    }
-    void getCodingRoomService()
-      .registry.discoverExternalAgents()
-      .catch(error => {
-        console.warn('[CodingAgent] External ACP discovery failed:', error);
-      });
     registerMemoryIpcHandlers({
       getService: getProjectMemoryService,
       resolveSessionTitles: sessionIds =>

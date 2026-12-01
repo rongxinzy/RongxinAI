@@ -26,7 +26,6 @@ export interface AgentIpcDeps {
   getSkillManager: () => SkillManager;
   getStore: () => SqliteStore;
   getIMGatewayManager: () => ChannelAccountManager;
-  bumpCodingCommandCatalog: () => void;
   resolveDefaultAgentModelRef: () => string;
 }
 
@@ -63,7 +62,6 @@ export const registerAgentIpc = (deps: AgentIpcDeps): void => {
         const agent = deps
           .getAgentManager()
           .createAgent(request, deps.resolveDefaultAgentModelRef());
-        deps.bumpCodingCommandCatalog();
         return { success: true, agent };
       } catch (error) {
         return {
@@ -76,7 +74,6 @@ export const registerAgentIpc = (deps: AgentIpcDeps): void => {
     agentsUpdate: async (_event, id, updates) => {
       try {
         const agent = deps.getAgentManager().updateAgent(id, updates);
-        deps.bumpCodingCommandCatalog();
         return { success: true, agent };
       } catch (error) {
         return {
@@ -89,7 +86,6 @@ export const registerAgentIpc = (deps: AgentIpcDeps): void => {
     agentsDelete: async (_event, id) => {
       try {
         const result = deps.getAgentManager().deleteAgent(id);
-        if (result) deps.bumpCodingCommandCatalog();
 
         // Cascade delete all Cowork sessions belonging to the deleted agent
         const agentIpcCoworkStore = deps.getCoworkStore();
@@ -203,7 +199,6 @@ export const registerAgentIpc = (deps: AgentIpcDeps): void => {
             agentIds.push(agent.id);
           }
         }
-        deps.bumpCodingCommandCatalog();
 
         // Bundled presets are file-sourced (方案A): they never enter the
         // registry. The single registry service (register_expert.js) enforces

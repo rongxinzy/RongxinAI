@@ -23,7 +23,6 @@ import {
   isAskUserQuestionPermission,
 } from './components/cowork/askUserQuestion';
 import type { ExpertTab } from './components/expert/ExpertView';
-import type { CodingSidebarSelection } from './components/coding/CodingWorkspaceSidebar';
 import type { McpRegistryId } from './components/mcp/constants';
 import type { SettingsOpenOptions } from './components/settings/types';
 import { prefetchFeatureView } from './components/featureViewPrefetch';
@@ -74,12 +73,6 @@ const App: React.FC = () => {
   const toast = useAppToastDisplay();
   const [, forceLanguageRefresh] = useState(0);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [codingSelection, setCodingSelection] = useState<CodingSidebarSelection>({
-    workspaceId: null,
-    workspaceRoot: '',
-    laneId: null,
-    draft: null,
-  });
   const {
     isInitialized,
     initError,
@@ -276,9 +269,6 @@ const App: React.FC = () => {
     setMainView(MainView.Expert);
   }, []);
 
-  const handleShowCoding = useCallback(() => {
-    setMainView(MainView.Coding);
-  }, []);
 
 
   const handleToggleSidebar = useCallback(() => {
@@ -494,9 +484,6 @@ const App: React.FC = () => {
             onShowMcp={handleShowMcp}
             onShowLocalInference={handleShowLocalInference}
             onShowExpert={handleShowExpert}
-            onShowCoding={handleShowCoding}
-            codingSelection={codingSelection}
-            onCodingSelectionChange={setCodingSelection}
             onNewChat={handleNewChat}
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
@@ -528,8 +515,6 @@ const App: React.FC = () => {
             mcpOpenRegistryId={mcpOpenRegistryId}
             mcpOpenMarketplace={mcpOpenMarketplace}
             onShowScheduledTasks={handleShowScheduledTasks}
-            codingSelection={codingSelection}
-            onCodingSelectionChange={setCodingSelection}
             hasMountedLocalInference={hasMountedLocalInference}
             isLocalInferenceDormant={isLocalInferenceDormant}
             localInferenceRefreshRequestId={localInferenceRefreshRequestId}

@@ -10,7 +10,6 @@ import {
 } from './libs/sqliteBackup/sqliteBackupManager';
 import { applyCoreSchema } from './coreSchema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
-import { initializeCodingAgentSchema } from './codingAgent/schema';
 
 type ChangePayload<T = unknown> = {
   key: string;
@@ -64,7 +63,6 @@ export class SqliteStore {
   private initializeTables(basePath: string) {
     applyCoreSchema(this.db, basePath);
     initializeWorkbenchTaskSchema(this.db);
-    initializeCodingAgentSchema(this.db);
   }
 
   onDidChange<T = unknown>(

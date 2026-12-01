@@ -32,7 +32,6 @@ import type {
 } from './electron/localInferenceApi';
 import type { AgentsApi, WorkbenchTaskApi } from './electron/agentsApi';
 import type { CoworkApi } from './electron/coworkApi';
-import type { CodingAgentApi } from './electron/codingAgentApi';
 import type { ImApi } from './electron/imApi';
 import type { ScheduledTasksApi } from './electron/scheduledTaskApi';
 import type {
@@ -75,7 +74,6 @@ export interface IElectronAPI {
   artifacts: ArtifactsApi;
   cowork: CoworkApi;
   workbenchTask: WorkbenchTaskApi;
-  codingAgent: CodingAgentApi;
   dialog: DialogApi;
   project: ProjectApi;
   shell: ShellApi;

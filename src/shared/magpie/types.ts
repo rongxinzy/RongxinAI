@@ -170,7 +170,7 @@ export interface MagpieApi {
   usageBudget(): Promise<MagpieUsageBudget>;
 }
 
-export interface MagpieAgent {
+interface MagpieAgent {
   id: string;
   name: string;
   cliMissing: boolean;
