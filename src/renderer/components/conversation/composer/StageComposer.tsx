@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { useSelector } from 'react-redux';
 
-import { CoworkSessionMode, type CoworkPermissionMode } from '../../../../shared/cowork/constants';
+import type { CoworkPermissionMode } from '../../../../shared/cowork/constants';
 import { i18nService } from '../../../services/i18n';
 import {
   selectCurrentSession,
@@ -9,7 +9,6 @@ import {
   selectLoadingSessionId,
   selectRemoteManaged,
 } from '../../../store/selectors/coworkSelectors';
-import { selectWorkMode } from '../../../store/selectors/workModeSelectors';
 import PendingMessageQueue from '../../cowork/PendingMessageQueue';
 import type { CoworkPromptInputProps, CoworkPromptInputRef } from '../../cowork/promptInput/types';
 import { ConversationComposer } from './ConversationComposer';
@@ -40,7 +39,6 @@ export function StageComposer({
   const loadingSessionId = useSelector(selectLoadingSessionId);
   const isStreaming = useSelector(selectIsStreaming);
   const remoteManaged = useSelector(selectRemoteManaged);
-  const workMode = useSelector(selectWorkMode);
   const switching = Boolean(
     displayedSessionId &&
     loadingSessionId === displayedSessionId &&
@@ -53,18 +51,14 @@ export function StageComposer({
         onSubmit: onContinue,
         sessionId: displayedSessionId,
         topAccessory:
-          !switching && workMode === CoworkSessionMode.Work && currentSession ? (
+          !switching && currentSession ? (
             <PendingMessageQueue sessionId={currentSession.id} isStreaming={isStreaming} />
           ) : null,
         isStreaming: !switching && isStreaming,
         sessionContextPending: switching,
         disabled: !switching && (managed || awaitingQuestion || awaitingPermission),
         placeholder: i18nService.t(
-          managed
-            ? 'coworkRemoteManagedPlaceholder'
-            : workMode === CoworkSessionMode.Chat
-              ? 'chatPlaceholder'
-              : 'coworkContinuePlaceholder',
+          managed ? 'coworkRemoteManagedPlaceholder' : 'coworkContinuePlaceholder',
         ),
         remoteManaged: managed,
         showFolderSelector: false,

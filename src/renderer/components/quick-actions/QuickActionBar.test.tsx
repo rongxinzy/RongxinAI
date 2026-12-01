@@ -54,8 +54,9 @@ test('returns null when actions is empty', () => {
   expect(container.firstChild).toBeNull();
 });
 
-test('applies single-line desktop centering flex layout classes', () => {
+test('applies single-line desktop centering flex layout classes and composer-aligned width', () => {
   const { container } = render(<QuickActionBar actions={mockActions} onActionSelect={vi.fn()} />);
+  expect(container.firstElementChild?.className).toContain('max-w-[44rem]');
   const gridContainer = container.querySelector('.grid');
   expect(gridContainer).not.toBeNull();
   expect(gridContainer?.className).toContain('xl:flex');
