@@ -18,6 +18,7 @@ import type {
 } from '../../shared/cowork/sessionExperts';
 import {
   ensureDefaultConversationWorkspacePath,
+  getDefaultConversationWorkspacePath,
   isDefaultConversationWorkspacePath,
 } from '../defaultConversationWorkspace';
 import { normalizeWorkspacePath } from '../workspaceUtils';
@@ -30,6 +31,26 @@ import { CoworkMessageStore } from './messageStore';
 import type { CoworkSession, CoworkSessionStatus, CoworkSessionSummary } from './types';
 
 export class CoworkSessionStore extends CoworkMessageStore {
+  private isDefaultConversationWorkspaceId(workspaceId: string): boolean {
+    const workspace = this.getWorkspace(workspaceId);
+    return workspace ? isDefaultConversationWorkspacePath(workspace.path) : false;
+  }
+
+  private resolveSessionWorkspaceId(
+    rowWorkspaceId: string | null | undefined,
+    rowCwd: string,
+    defaultWorkspaceFallbackId?: string,
+  ): string {
+    const trimmedWorkspaceId = rowWorkspaceId?.trim();
+    if (trimmedWorkspaceId) {
+      return trimmedWorkspaceId;
+    }
+    if (defaultWorkspaceFallbackId) {
+      return defaultWorkspaceFallbackId;
+    }
+    return this.ensureWorkspace(rowCwd?.trim() || getDefaultConversationWorkspacePath()).id;
+  }
+
   createSession(
     title: string,
     cwd: string,
@@ -248,7 +269,7 @@ export class CoworkSessionStore extends CoworkMessageStore {
           ? CoworkExecutionMode.Auto
           : CoworkExecutionMode.Local,
       activeSkillIds,
-      workspaceId: row.workspace_id || this.ensureWorkspace(row.cwd).id,
+      workspaceId: this.resolveSessionWorkspaceId(row.workspace_id, row.cwd),
       agentId: row.agent_id || 'main',
       source: (row.source as CoworkSessionSource) || CoworkSessionSource.Manual,
       experts,
@@ -457,7 +478,11 @@ export class CoworkSessionStore extends CoworkMessageStore {
     const filters: string[] = [];
     const params: string[] = [];
     if (workspaceId) {
-      filters.push('workspace_id = ?');
+      if (this.isDefaultConversationWorkspaceId(workspaceId)) {
+        filters.push("(workspace_id = ? OR workspace_id IS NULL OR TRIM(workspace_id) = '')");
+      } else {
+        filters.push('workspace_id = ?');
+      }
       params.push(workspaceId);
     } else if (agentId) {
       filters.push('agent_id = ?');
@@ -504,8 +529,15 @@ export class CoworkSessionStore extends CoworkMessageStore {
 
     const filters: string[] = [];
     const params: Array<string | number> = [];
+    const isDefaultWorkspace = workspaceId
+      ? this.isDefaultConversationWorkspaceId(workspaceId)
+      : false;
     if (workspaceId) {
-      filters.push('workspace_id = ?');
+      if (isDefaultWorkspace) {
+        filters.push("(workspace_id = ? OR workspace_id IS NULL OR TRIM(workspace_id) = '')");
+      } else {
+        filters.push('workspace_id = ?');
+      }
       params.push(workspaceId);
     } else if (agentId) {
       filters.push('agent_id = ?');
@@ -542,7 +574,11 @@ export class CoworkSessionStore extends CoworkMessageStore {
       mode: (row.mode as CoworkSessionModeType) || CoworkSessionMode.Work,
       pinned: Boolean(row.pinned),
       pinOrder: row.pin_order ?? null,
-      workspaceId: row.workspace_id || this.ensureWorkspace(row.cwd).id,
+      workspaceId: this.resolveSessionWorkspaceId(
+        row.workspace_id,
+        row.cwd,
+        isDefaultWorkspace ? workspaceId : undefined,
+      ),
       agentId: row.agent_id || 'main',
       source: (row.source as CoworkSessionSource) || CoworkSessionSource.Manual,
       createdAt: row.created_at,
