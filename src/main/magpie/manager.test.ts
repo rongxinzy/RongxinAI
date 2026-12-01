@@ -932,4 +932,69 @@ describe('Magpie owned lifecycle', () => {
       await fs.rm(privateHome, { recursive: true, force: true });
     }
   });
+
+  it('logs startup timing on success and sanitized lastProbeDetail with elapsedMs on probe timeout', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manager, root } = await setup({ read: () => true, write: () => {} });
+    const timeoutManager = new MagpieManager({
+      resourcesRoot: root,
+      privateHome: root,
+      platform: 'darwin',
+      startupTimeoutMs: 50,
+      serviceEnabled: { read: () => true, write: () => {} },
+      verify: async () => '/fake/magpie',
+      spawn: (() => {
+        const child = Object.assign(new EventEmitter(), {
+          pid: 54321,
+          exitCode: null as number | null,
+          signalCode: null as string | null,
+          kill: vi.fn(() => {
+            child.exitCode = 0;
+            child.emit('exit', 0, null);
+            return true;
+          }),
+        });
+        return child;
+      }) as never,
+      fetch: vi.fn(async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:18425 bearer secret-token');
+      }) as never,
+    });
+    try {
+      expect((await manager.start()).state).toBe('running');
+      expect(
+        logSpy.mock.calls.find(([msg]) =>
+          String(msg).includes('[Magpie] Model service started:'),
+        )?.[1],
+      ).toMatchObject({
+        version: MAGPIE_VERSION,
+        gatewayPort: expect.any(Number),
+        elapsedMs: expect.any(Number),
+        usedJobRunner: false,
+      });
+      await expect(timeoutManager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'probe',
+        error: 'Model service startup timed out',
+        elapsedMs: expect.any(Number),
+        gatewayPort: expect.any(Number),
+        pid: 54321,
+        usedJobRunner: false,
+        lastProbeDetail: expect.stringContaining('ECONNREFUSED'),
+      });
+      expect(JSON.stringify(launchWarn?.[1])).not.toContain('secret-token');
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await timeoutManager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
 });

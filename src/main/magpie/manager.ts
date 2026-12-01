@@ -177,6 +177,7 @@ export class MagpieManager implements MagpieRoutingGateway {
   }
 
   private async launch(signal: AbortSignal): Promise<MagpieStatus> {
+    const launchStartedAt = Date.now();
     let phase: 'verify' | 'prepare-home' | 'resolve-port' | 'spawn' | 'probe' | 'retire-providers' =
       'verify';
     let stderrTail = '';
@@ -184,6 +185,9 @@ export class MagpieManager implements MagpieRoutingGateway {
     let exitCode: number | null = null;
     let exitSignal: NodeJS.Signals | null = null;
     let chosenGatewayPort: number | undefined;
+    let usedJobRunner: boolean | undefined;
+    let childPid: number | undefined;
+    let lastProbeDetail: string | undefined;
     let degradedVerifyDiagnostics: MagpieVerifyDiagnostics | undefined;
     this.lastDegradedVerifyDiagnostics = undefined;
     try {
@@ -233,6 +237,7 @@ export class MagpieManager implements MagpieRoutingGateway {
         `127.0.0.1:${this.webPort}`,
         '--no-open',
       ]);
+      usedJobRunner = spawnTarget.executable !== binary;
       const enterpriseForward = this.options.enterpriseForward?.();
       const child = (this.options.spawn ?? spawn)(spawnTarget.executable, spawnTarget.args, {
         cwd: this.options.privateHome,
@@ -254,6 +259,7 @@ export class MagpieManager implements MagpieRoutingGateway {
         },
       });
       this.child = child;
+      childPid = child.pid;
       let exited = false;
       const appendStderr = (chunk: Buffer | string): void => {
         const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8');
@@ -305,11 +311,27 @@ export class MagpieManager implements MagpieRoutingGateway {
         let ready = false;
         try {
           const hello = await this.request(`${gatewayUrl}/api/hello`, { signal });
-          const data = (await hello.json()) as { name?: string; version?: string };
-          const web = await this.webRequest('/', { signal });
-          ready = data.name === 'magpie' && data.version === MAGPIE_VERSION && web.ok;
-        } catch {
+          if (!hello.ok) {
+            lastProbeDetail = `hello status=${hello.status}`;
+          } else {
+            const data = (await hello.json()) as { name?: string; version?: string };
+            if (data.name !== 'magpie' || data.version !== MAGPIE_VERSION) {
+              lastProbeDetail = `hello name=${String(data.name)} version=${String(data.version)}`;
+            } else {
+              const web = await this.webRequest('/', { signal });
+              if (web.ok) {
+                ready = true;
+              } else {
+                lastProbeDetail = `web status=${web.status}`;
+              }
+            }
+          }
+        } catch (probeError) {
           signal.throwIfAborted();
+          const detail = this.sanitizeDiagnosticText(
+            probeError instanceof Error ? probeError.message : String(probeError),
+          );
+          if (detail) lastProbeDetail = detail;
         }
         if (ready && !exited) {
           phase = 'retire-providers';
@@ -318,6 +340,13 @@ export class MagpieManager implements MagpieRoutingGateway {
           if (exited) throw new Error('Model service process exited during startup');
           this.failedGatewayPorts.clear();
           this.state = { state: 'running', version: MAGPIE_VERSION, gatewayUrl };
+          console.log('[Magpie] Model service started:', {
+            version: MAGPIE_VERSION,
+            gatewayPort,
+            elapsedMs: Date.now() - launchStartedAt,
+            usedJobRunner,
+            ...(degradedVerifyDiagnostics ? { degradedVerify: true } : {}),
+          });
           this.agentOperations.reapplyAfterStart(gatewayUrl, signal);
           if (lanAccessEnabled) void this.managementOperations.syncLanAccessKeyAfterStart(signal);
           return this.status();
@@ -332,11 +361,21 @@ export class MagpieManager implements MagpieRoutingGateway {
       }
       if (!signal.aborted) {
         const stderr = this.sanitizeDiagnosticText(stderrTail);
+        const sanitizedProbeDetail = lastProbeDetail
+          ? this.sanitizeDiagnosticText(lastProbeDetail)
+          : '';
         const verifyDiagnostics =
           error instanceof MagpieVerificationError ? error.diagnostics : undefined;
         console.warn('[Magpie] Launch failed:', {
           phase,
           error: error instanceof Error ? error.message : String(error),
+          elapsedMs: Date.now() - launchStartedAt,
+          ...(chosenGatewayPort !== undefined ? { gatewayPort: chosenGatewayPort } : {}),
+          ...(childPid !== undefined ? { pid: childPid } : {}),
+          ...(usedJobRunner !== undefined ? { usedJobRunner } : {}),
+          ...(phase === 'probe' && sanitizedProbeDetail
+            ? { lastProbeDetail: sanitizedProbeDetail }
+            : {}),
           ...(verifyDiagnostics ? { verifyDiagnostics } : {}),
           ...(degradedVerifyDiagnostics ? { degradedVerify: degradedVerifyDiagnostics } : {}),
           ...(exitCode !== null ? { exitCode } : {}),
