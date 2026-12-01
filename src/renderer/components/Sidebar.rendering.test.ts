@@ -146,7 +146,6 @@ const props = (): ComponentProps<typeof Sidebar> => ({
   onShowSkills: vi.fn(),
   onShowCowork: vi.fn(),
   onShowScheduledTasks: vi.fn(),
-  onShowActivity: vi.fn(),
   onShowMcp: vi.fn(),
   onShowLocalInference: vi.fn(),
   onShowExpert: vi.fn(),

@@ -33,7 +33,6 @@ const props = () => ({
   onShowExpert: vi.fn(),
   onShowLocalInference: vi.fn(),
   onShowScheduledTasks: vi.fn(),
-  onShowActivity: vi.fn(),
   onPrefetchView: vi.fn(),
 });
 
@@ -50,7 +49,6 @@ test('preserves new-task workspace cleanup and view navigation callbacks', async
   const views = [
     ['localInferenceTitle', handlers.onShowLocalInference, 'localInference'],
     ['scheduledTasks', handlers.onShowScheduledTasks, 'scheduledTasks'],
-    ['activityTitle', handlers.onShowActivity, 'activity'],
     ['expert', handlers.onShowExpert, 'expert'],
   ] as const;
   for (const [label, callback, prefetch] of views) {
@@ -78,14 +76,8 @@ test('keeps managed-only navigation policy', () => {
   expect(screen.getByRole('button', { name: 'scheduledTasks' })).toBeTruthy();
 });
 
-test('preserves activity running indicator and active highlighting', () => {
-  mocks.state = {
-    activity: { runs: [{ status: 'running' }] },
-  };
+test('preserves active highlighting on new conversation', () => {
   const handlers = props();
   render(createElement(SidebarNavigationControls, handlers));
-  expect(
-    screen.getByTestId('sidebar-view-activity').querySelector('span[aria-hidden="true"]'),
-  ).toBeTruthy();
   expect(screen.getByTestId('sidebar-new-conversation')).toHaveAttribute('data-active', 'true');
 });

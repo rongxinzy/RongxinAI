@@ -1,10 +1,6 @@
-import { useSelector } from 'react-redux';
-
 import { i18nService } from '../services/i18n';
 import { workspaceService } from '../services/workspace';
 import { shouldShowLocalInferenceNavigation } from '../services/managedModelUiPolicy';
-import type { RootState } from '../store';
-import { selectHasActiveActivityRun } from '../store/selectors/activitySelectors';
 import type { PrefetchableFeatureView } from './featureViewPrefetch';
 import { SidebarNavigationView, type SidebarNavigationEntry } from './shell/SidebarNavigationView';
 
@@ -24,7 +20,6 @@ interface SidebarNavigationControlsProps {
   onShowExpert: () => void;
   onShowLocalInference: () => void;
   onShowScheduledTasks: () => void;
-  onShowActivity: () => void;
   onSearch?: () => void;
   searchLabel?: string;
   managedModelsOnly?: boolean;
@@ -39,14 +34,12 @@ export const SidebarNavigationControls = ({
   onShowExpert,
   onShowLocalInference,
   onShowScheduledTasks,
-  onShowActivity,
   onSearch,
   searchLabel,
   managedModelsOnly = false,
   inferenceEdition,
   onPrefetchView,
 }: SidebarNavigationControlsProps) => {
-  const hasActiveActivityRun = useSelector((state: RootState) => selectHasActiveActivityRun(state));
   const handleNewConversation = () => {
     void workspaceService.clearWorkspaceSelection();
     onNewChat();
@@ -66,9 +59,6 @@ export const SidebarNavigationControls = ({
       active: activeView === id,
       currentPage: activeView === id,
       onIntent: prefetch ? () => onPrefetchView?.(prefetch) : undefined,
-      ...(id === 'activity'
-        ? { running: hasActiveActivityRun, testId: 'sidebar-view-activity' }
-        : {}),
     });
   };
   if (shouldShowLocalInferenceNavigation(false, managedModelsOnly, inferenceEdition)) {
@@ -85,7 +75,6 @@ export const SidebarNavigationControls = ({
     onShowScheduledTasks,
     'scheduledTasks',
   );
-  addView('activity', i18nService.t('activityTitle'), onShowActivity, 'activity');
   addView('expert', i18nService.t('expert'), onShowExpert, 'expert');
   return (
     <SidebarNavigationView

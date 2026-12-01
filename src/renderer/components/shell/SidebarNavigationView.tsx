@@ -1,6 +1,5 @@
 import { Button } from '@shared/components/ui/button';
 import {
-  Activity,
   AlarmClock,
   Bot,
   MessageCirclePlus,
@@ -16,7 +15,6 @@ const icons = {
   conversation: MessageCirclePlus,
   localInference: Bot,
   scheduledTasks: AlarmClock,
-  activity: Activity,
   expert: Users,
 };
 

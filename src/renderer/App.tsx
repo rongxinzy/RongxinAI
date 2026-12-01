@@ -242,9 +242,6 @@ const App: React.FC = () => {
     setMainView(MainView.ScheduledTasks);
   }, []);
 
-  const handleShowActivity = useCallback(() => {
-    setMainView(MainView.Activity);
-  }, []);
 
   const handleShowMcp = useCallback((registryId?: McpRegistryId) => {
     setMcpOpenRegistryId(registryId);
@@ -480,7 +477,6 @@ const App: React.FC = () => {
             onShowSkills={handleShowSkills}
             onShowCowork={handleShowCowork}
             onShowScheduledTasks={handleShowScheduledTasks}
-            onShowActivity={handleShowActivity}
             onShowMcp={handleShowMcp}
             onShowLocalInference={handleShowLocalInference}
             onShowExpert={handleShowExpert}

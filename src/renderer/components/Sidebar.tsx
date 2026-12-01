@@ -42,7 +42,6 @@ interface SidebarProps {
   onShowSkills: () => void;
   onShowCowork: () => void;
   onShowScheduledTasks: () => void;
-  onShowActivity: () => void;
   onShowMcp: () => void;
   onShowLocalInference: () => void;
   onShowExpert: () => void;
@@ -66,7 +65,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onShowCowork,
   onShowScheduledTasks,
-  onShowActivity,
   onShowLocalInference,
   onShowExpert,
   onNewChat,
@@ -355,7 +353,6 @@ const Sidebar: React.FC<SidebarProps> = ({
               onShowExpert={onShowExpert}
               onShowLocalInference={onShowLocalInference}
               onShowScheduledTasks={onShowScheduledTasks}
-              onShowActivity={onShowActivity}
               onSearch={() => setSearchActive(true)}
               searchLabel={i18nService.t('search')}
               managedModelsOnly={managedModelsOnly}
