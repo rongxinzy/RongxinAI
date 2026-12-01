@@ -8,7 +8,7 @@ export const UPDATE_INSTALL_GUARD_MAX_AGE_MS = 15 * 60 * 1000;
 const MARKER_MAX_BYTES = 4096;
 const MAX_FUTURE_SKEW_MS = 60_000;
 
-export type UpdateInstallInProgressMarker = {
+type UpdateInstallInProgressMarker = {
   helperPid: number;
   startedAt: number;
   targetVersion: string;

@@ -15,7 +15,7 @@ export interface VerifyMagpieBinaryOptions {
   verifySignature?: (file: string, platform: NodeJS.Platform, signal: AbortSignal) => Promise<void>;
 }
 
-export type MagpieVerifyFailureStage =
+type MagpieVerifyFailureStage =
   | 'platform'
   | 'manifest'
   | 'binary-missing'
@@ -121,7 +121,7 @@ async function statRegularFile(file: string): Promise<{ size: number; mtimeIso: 
   return info.ok ? { size: info.size, mtimeIso: info.mtimeIso } : null;
 }
 
-export function resolveMagpieBinaryPaths(root: string): {
+function resolveMagpieBinaryPaths(root: string): {
   dir: string;
   manifestPath: string;
   binaryPath: string;
