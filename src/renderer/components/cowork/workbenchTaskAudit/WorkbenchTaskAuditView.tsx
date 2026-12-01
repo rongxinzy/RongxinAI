@@ -1,30 +1,13 @@
-import { Badge } from '@shared/components/ui/badge';
-import { Button } from '@shared/components/ui/button';
-import { ScrollArea } from '@shared/components/ui/scroll-area';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@shared/components/ui/select';
-import { cn } from '@shared/lib/utils';
-import { ChevronRight, Download } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
-import { useState } from 'react';
-import { normalizeError } from '../../../services/errorNormalization';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import {
-  WorkbenchExecutionStatus,
-  type WorkbenchTask,
-  type WorkbenchTaskDetail,
-} from '../../../../shared/workbenchTask';
+import type { WorkbenchTask, WorkbenchTaskDetail } from '../../../../shared/workbenchTask';
+import { normalizeError } from '../../../services/errorNormalization';
 import { i18nService } from '../../../services/i18n';
 import { showAppErrorToast, showAppSuccessToast } from '../../../services/toastNotification';
-import { AuditJsonDisclosure } from './AuditJsonDisclosure';
+import { REPLAY_STEP_INTERVAL_MS } from './constants';
+import { buildTrajectoryStageModel } from './timeline/stageModel';
 import { WorkbenchTimeline } from './timeline/WorkbenchTimeline';
-import { contractLabel, formatTimestamp, statusBadgeVariant, statusLabel } from './utils';
+import { TrajectoryStageHeader } from './TrajectoryStageHeader';
 
 interface WorkbenchTaskAuditViewProps {
   detail: WorkbenchTaskDetail;
@@ -40,7 +23,54 @@ export function WorkbenchTaskAuditView({
   onSelectTask,
 }: WorkbenchTaskAuditViewProps) {
   const task = detail.task;
+  const stageModel = useMemo(() => buildTrajectoryStageModel(detail), [detail]);
   const [exporting, setExporting] = useState(false);
+  const [selectedIndex, setSelectedIndex] = useState(stageModel.defaultCueIndex);
+  const [replaying, setReplaying] = useState(false);
+
+  useEffect(() => {
+    setSelectedIndex(stageModel.defaultCueIndex);
+    setReplaying(false);
+  }, [task.id, stageModel.defaultCueIndex]);
+
+  const maxIndex = Math.max(0, stageModel.cues.length - 1);
+  const activeCueIndex = Math.min(selectedIndex, maxIndex);
+
+  useEffect(() => {
+    if (!replaying) return;
+    if (stageModel.cues.length <= 1) {
+      setReplaying(false);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSelectedIndex(current => {
+        if (current >= maxIndex) {
+          setReplaying(false);
+          return maxIndex;
+        }
+        return current + 1;
+      });
+    }, REPLAY_STEP_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [maxIndex, replaying, stageModel.cues.length]);
+
+  const handleSelectCue = useCallback(
+    (index: number) => {
+      setReplaying(false);
+      setSelectedIndex(Math.max(0, Math.min(maxIndex, index)));
+    },
+    [maxIndex],
+  );
+
+  const handleToggleReplay = useCallback(() => {
+    if (stageModel.cues.length <= 1) return;
+    setReplaying(current => {
+      if (!current && activeCueIndex >= maxIndex) {
+        setSelectedIndex(0);
+      }
+      return !current;
+    });
+  }, [activeCueIndex, maxIndex, stageModel.cues.length]);
 
   const exportAudit = async () => {
     setExporting(true);
@@ -65,152 +95,28 @@ export function WorkbenchTaskAuditView({
   };
 
   return (
-    <ScrollArea className="h-full">
-      <div className="mx-auto w-full max-w-4xl px-6">
-        <header className="flex flex-col gap-3 pt-8 pb-6">
-          <div className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 items-center gap-2">
-              {task.status === WorkbenchExecutionStatus.Running && <RunningDot />}
-              <Badge variant={statusBadgeVariant(task.status)}>{statusLabel(task.status)}</Badge>
-            </span>
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={exporting}
-                onClick={() => void exportAudit()}
-              >
-                <Download data-icon="inline-start" />
-                {i18nService.t('workbenchTaskExport')}
-              </Button>
-            </div>
-          </div>
-          <h2 className="line-clamp-2 text-xl font-semibold tracking-tight text-foreground">
-            {task.goal}
-          </h2>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-            <span>{contractLabel(task.contract.kind)}</span>
-            <span>{formatTimestamp(task.createdAt)}</span>
-            <span>
-              {i18nService
-                .t('workbenchTimelineAttempts')
-                .replace('{count}', String(detail.runs.length))}
-            </span>
-          </div>
-          {tasks.length > 1 && (
-            <Select value={task.id} onValueChange={value => value && onSelectTask(value)}>
-              <SelectTrigger size="sm" className="w-full max-w-sm" disabled={loading}>
-                <SelectValue>
-                  <TaskHistorySummary task={task} />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent align="start">
-                <SelectGroup>
-                  {tasks.map(historyTask => (
-                    <SelectItem key={historyTask.id} value={historyTask.id}>
-                      <TaskHistorySummary task={historyTask} />
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          )}
-          <TaskDetailsDisclosure task={task} />
-        </header>
+    <div className="flex h-full min-h-0 w-full flex-col bg-background">
+      <TrajectoryStageHeader
+        task={task}
+        tasks={tasks}
+        loading={loading}
+        exporting={exporting}
+        telemetry={stageModel.telemetry}
+        activeCueIndex={activeCueIndex}
+        replaying={replaying}
+        goalClassName="max-w-4xl"
+        onSelectTask={onSelectTask}
+        onExportAudit={() => void exportAudit()}
+        onToggleReplay={handleToggleReplay}
+      />
 
-        <WorkbenchTimeline detail={detail} />
-      </div>
-    </ScrollArea>
-  );
-}
-
-function RunningDot() {
-  const reducedMotion = useReducedMotion();
-  return (
-    <span className="relative flex size-1.5">
-      {!reducedMotion && (
-        <motion.span
-          aria-hidden="true"
-          className="absolute inline-flex size-full rounded-full bg-primary"
-          animate={{ scale: [1, 2.2], opacity: [0.7, 0] }}
-          transition={{ duration: 1.5, repeat: Number.POSITIVE_INFINITY, ease: 'easeOut' }}
-        />
-      )}
-      <span className="relative inline-flex size-1.5 rounded-full bg-primary" />
-    </span>
-  );
-}
-
-function TaskDetailsDisclosure({ task }: { task: WorkbenchTask }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(current => !current)}
-        className="theme-native-audit-link flex w-fit items-center gap-1"
-      >
-        <ChevronRight
-          className={cn(
-            'size-3 transition-transform motion-reduce:transition-none',
-            open && 'rotate-90',
-          )}
-        />
-        {i18nService.t('workbenchTimelineTaskDetails')}
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 rounded-lg border border-border bg-muted p-4">
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4">
-            <TaskMetadata
-              label={i18nService.t('workbenchTaskContract')}
-              value={contractLabel(task.contract.kind)}
-            />
-            <TaskMetadata
-              label={i18nService.t('workbenchTaskCreatedAt')}
-              value={formatTimestamp(task.createdAt)}
-            />
-            <TaskMetadata
-              label={i18nService.t('workbenchTaskEndedAt')}
-              value={formatTimestamp(task.endedAt)}
-            />
-          </dl>
-          <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">
-              {i18nService.t('workbenchTaskId')}
-            </span>
-            <code className="break-all font-mono text-xs text-foreground">{task.id}</code>
-          </div>
-          {task.contract.metadata && Object.keys(task.contract.metadata).length > 0 && (
-            <AuditJsonDisclosure
-              label={i18nService.t('workbenchTaskContractMetadata')}
-              value={task.contract.metadata}
-            />
-          )}
-        </div>
-      )}
+      <WorkbenchTimeline
+        detail={detail}
+        stageModel={stageModel}
+        activeCueIndex={activeCueIndex}
+        onSelectCue={handleSelectCue}
+        onToggleReplay={handleToggleReplay}
+      />
     </div>
-  );
-}
-
-function TaskMetadata({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="break-words text-foreground">{value}</dd>
-    </div>
-  );
-}
-
-function TaskHistorySummary({ task }: { task: WorkbenchTask }) {
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-2">
-      <Badge variant={statusBadgeVariant(task.status)}>{statusLabel(task.status)}</Badge>
-      <span className="min-w-0 flex-1 truncate">{task.goal}</span>
-      <span className="shrink-0 text-xs text-muted-foreground">
-        {formatTimestamp(task.createdAt)}
-      </span>
-    </span>
   );
 }
