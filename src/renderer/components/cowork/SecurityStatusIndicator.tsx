@@ -19,14 +19,19 @@ const SecurityStatusIndicator: React.FC<SecurityStatusIndicatorProps> = ({ permi
   );
 
   return (
-    <div className="flex items-center gap-1.5 px-2" title={description}>
+    <div
+      className="group/status flex h-7 items-center gap-1.5 rounded-lg px-2 transition-colors duration-120 hover:bg-accent"
+      title={description}
+    >
       <span
         className={
           allowAll ? 'theme-shell-status-dot-warning shrink-0' : 'theme-shell-status-dot shrink-0'
         }
         aria-hidden="true"
       />
-      <span className="theme-home-status whitespace-nowrap">{label}</span>
+      <span className="theme-home-status whitespace-nowrap transition-colors duration-120 group-hover/status:text-muted-foreground">
+        {label}
+      </span>
     </div>
   );
 };

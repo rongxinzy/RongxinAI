@@ -26,13 +26,21 @@ export function PromptSelectorButton({
       variant="prompt-selector"
       size="sm"
       aria-label={label}
-      className={cn('min-w-0 max-w-48 gap-1.5', className)}
+      className={cn('group/selector min-w-0 max-w-64 gap-1.5', className)}
     >
       {icon ? (
-        <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span>
+        <span
+          aria-hidden="true"
+          className="flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-colors duration-120 group-hover/selector:text-foreground"
+        >
+          {icon}
+        </span>
       ) : null}
       {(!compact || !icon) && <span className="min-w-0 truncate">{label}</span>}
-      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+      <ChevronDown
+        className="size-3.5 shrink-0 text-muted-foreground transition-colors duration-120 group-hover/selector:text-foreground"
+        strokeWidth={1.75}
+      />
     </PromptInputButton>
   );
 }
