@@ -18,7 +18,6 @@ import {
   ScheduledTasksView,
   SettingsPage,
   SkillsView,
-  TodoView,
   lazyViewFallback,
 } from './lazyViews';
 
@@ -211,13 +210,6 @@ export function MainViewCanvas({
                 }
                 isSidebarCollapsed={isSidebarCollapsed}
                 onToggleSidebar={onToggleSidebar}
-              />
-            ) : mainView === MainView.Todo ? (
-              <TodoView
-                isSidebarCollapsed={isSidebarCollapsed}
-                onToggleSidebar={onToggleSidebar}
-                onNewChat={onNewChat}
-                updateBadge={null}
               />
             ) : mainView === MainView.LocalInference ? null : (
               <CoworkView

@@ -27,7 +27,6 @@ export const ExpertView = React.lazy(() => import('../components/expert/ExpertVi
 export const CodingWorkbenchView = React.lazy(() =>
   import('../components/coding').then(module => ({ default: module.CodingWorkbenchView })),
 );
-export const TodoView = React.lazy(() => import('../components/todo/TodoView'));
 
 /**
  * Full-area fallback shown while a lazily loaded feature chunk downloads.

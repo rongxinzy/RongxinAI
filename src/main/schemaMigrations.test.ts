@@ -10,7 +10,6 @@ import { SqliteStore } from './sqliteStore';
 import { SCHEMA_MIGRATIONS_TABLE } from './sqliteMigrations';
 import { initializeCodingAgentSchema } from './codingAgent/schema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
-import { initializeTodoSchema } from './todo/schema';
 import { MemoryRepository } from './memory/repository';
 
 vi.mock('electron', () => ({
@@ -418,19 +417,6 @@ test('memory repository records its scope version and does not re-run reconcile'
 
     new MemoryRepository(db);
     expect(scopeRow(db, 'memory')).toEqual(versionRow);
-  } finally {
-    db.close();
-  }
-});
-
-test('todo scope records its version on fresh databases', () => {
-  const db = new Database(':memory:');
-  try {
-    initializeTodoSchema(db);
-    expect(scopeRow(db, 'todo')?.version).toBe(1);
-    const versionRow = scopeRow(db, 'todo');
-    initializeTodoSchema(db);
-    expect(scopeRow(db, 'todo')).toEqual(versionRow);
   } finally {
     db.close();
   }

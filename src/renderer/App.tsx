@@ -280,9 +280,6 @@ const App: React.FC = () => {
     setMainView(MainView.Coding);
   }, []);
 
-  const handleShowTodo = useCallback(() => {
-    setMainView(MainView.Todo);
-  }, []);
 
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarCollapsed(prev => !prev);
@@ -498,7 +495,6 @@ const App: React.FC = () => {
             onShowLocalInference={handleShowLocalInference}
             onShowExpert={handleShowExpert}
             onShowCoding={handleShowCoding}
-            onShowTodo={handleShowTodo}
             codingSelection={codingSelection}
             onCodingSelectionChange={setCodingSelection}
             onNewChat={handleNewChat}

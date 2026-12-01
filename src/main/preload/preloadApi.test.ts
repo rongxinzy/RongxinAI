@@ -200,7 +200,6 @@ describe('preload entry', () => {
       'skills',
       'store',
       'strata',
-      'todo',
       'window',
       'workbenchTask',
     ]);

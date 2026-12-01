@@ -30,7 +30,7 @@ import type {
   MarketplaceApi,
   StrataApi,
 } from './electron/localInferenceApi';
-import type { AgentsApi, TodoApi, WorkbenchTaskApi } from './electron/agentsApi';
+import type { AgentsApi, WorkbenchTaskApi } from './electron/agentsApi';
 import type { CoworkApi } from './electron/coworkApi';
 import type { CodingAgentApi } from './electron/codingAgentApi';
 import type { ImApi } from './electron/imApi';
@@ -75,7 +75,6 @@ export interface IElectronAPI {
   artifacts: ArtifactsApi;
   cowork: CoworkApi;
   workbenchTask: WorkbenchTaskApi;
-  todo: TodoApi;
   codingAgent: CodingAgentApi;
   dialog: DialogApi;
   project: ProjectApi;

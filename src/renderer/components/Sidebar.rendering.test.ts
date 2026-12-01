@@ -157,7 +157,6 @@ const props = (): ComponentProps<typeof Sidebar> => ({
   onShowLocalInference: vi.fn(),
   onShowExpert: vi.fn(),
   onShowCoding: vi.fn(),
-  onShowTodo: vi.fn(),
   onNewChat: vi.fn(),
   onToggleCollapse: vi.fn(),
   codingSelection: { workspaceId: null, workspaceRoot: '', laneId: null, draft: null },
@@ -217,7 +216,6 @@ test('navigation skips history renders and preserves expanded state and cached p
   const initialRow = screen.getByTestId(session.id);
   const expanded = initialRow.textContent;
   const routes: ComponentProps<typeof Sidebar>['activeView'][] = [
-    'todo',
     'scheduledTasks',
     'activity',
     'expert',
@@ -242,7 +240,6 @@ test('navigation skips unchanged chat task row renders', async () => {
   await waitFor(() => expect(mocks.renderTask).toHaveBeenCalledTimes(2));
   const initialRow = screen.getByTestId('chat-one');
   const routes: ComponentProps<typeof Sidebar>['activeView'][] = [
-    'todo',
     'scheduledTasks',
     'activity',
     'expert',

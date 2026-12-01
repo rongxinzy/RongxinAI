@@ -74,8 +74,6 @@ const runAppCleanup = async (): Promise<void> => {
   clearActiveRunSleepBlockers();
 
   storageRuntime.sqliteBackupManager?.stopPeriodicBackupLoop();
-  memoryRuntime.todoReminderScheduler?.stop();
-  memoryRuntime.todoReminderScheduler = null;
 
   channelRuntime.stopping = true;
   if (channelRuntime.restartTimer) clearTimeout(channelRuntime.restartTimer);

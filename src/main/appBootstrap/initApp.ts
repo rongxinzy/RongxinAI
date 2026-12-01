@@ -63,8 +63,6 @@ import { isAllowedLocalfilePath, resolveLocalfileRequestPath } from '../localfil
 import { ActivityService } from '../activity/activityService';
 import { ActivitySource, ActivityStatus } from '../../shared/activity/constants';
 import { registerWorkbenchTaskIpcHandlers } from '../workbenchTask/ipc';
-import { registerTodoIpcHandlers } from '../todo/ipc';
-import { TodoReminderScheduler } from '../todo/reminderScheduler';
 import { registerCodingAgentIpcHandlers } from '../ipcHandlers/codingAgent';
 import { registerMemoryIpcHandlers } from '../memory/ipc';
 import { resolveMemorySessionTitles } from '../memory/sessionTitleResolver';
@@ -286,11 +284,6 @@ export const initApp = async (): Promise<void> => {
     }
     registerWorkbenchTaskIpcHandlers({
       getService: getWorkbenchTaskService,
-    });
-    memoryRuntime.todoReminderScheduler = new TodoReminderScheduler(getStore().getDatabase());
-    memoryRuntime.todoReminderScheduler.start();
-    registerTodoIpcHandlers(() => getStore().getDatabase(), {
-      onMutation: () => memoryRuntime.todoReminderScheduler?.refresh(),
     });
     registerCodingAgentIpcHandlers(getCodingRoomService);
     const recoveredCodingLanes = getCodingRoomService().recoverInterruptedState();

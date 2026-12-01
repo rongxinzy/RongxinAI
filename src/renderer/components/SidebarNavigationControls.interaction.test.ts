@@ -42,7 +42,6 @@ const props = () => ({
   onNewChat: vi.fn(),
   onShowExpert: vi.fn(),
   onShowCoding: vi.fn(),
-  onShowTodo: vi.fn(),
   onShowLocalInference: vi.fn(),
   onShowScheduledTasks: vi.fn(),
   onShowActivity: vi.fn(),
@@ -69,7 +68,7 @@ test('changes work mode exactly once per click or keyboard activation', async ()
 test('preserves new-task workspace cleanup and view navigation callbacks', async () => {
   const user = userEvent.setup();
   const handlers = props();
-  render(createElement(SidebarNavigationControls, { ...handlers, activeView: 'todo' }));
+  render(createElement(SidebarNavigationControls, { ...handlers, activeView: 'scheduledTasks' }));
   await user.click(screen.getByTestId('sidebar-new-conversation'));
   expect(mocks.clearWorkspaceSelection).toHaveBeenCalledTimes(1);
   expect(handlers.onNewChat).toHaveBeenCalledTimes(1);
@@ -79,7 +78,6 @@ test('preserves new-task workspace cleanup and view navigation callbacks', async
   const views = [
     ['localInferenceTitle', handlers.onShowLocalInference, 'localInference'],
     ['codingAgent', handlers.onShowCoding, undefined],
-    ['todoTitle', handlers.onShowTodo, 'todo'],
     ['scheduledTasks', handlers.onShowScheduledTasks, 'scheduledTasks'],
     ['activityTitle', handlers.onShowActivity, 'activity'],
     ['expert', handlers.onShowExpert, 'expert'],
@@ -95,7 +93,10 @@ test('preserves new-task workspace cleanup and view navigation callbacks', async
     await user.keyboard('{Enter}');
     expect(callback).toHaveBeenCalledTimes(1);
   }
-  expect(screen.getByRole('button', { name: 'todoTitle' })).toHaveAttribute('aria-current', 'page');
+  expect(screen.getByRole('button', { name: 'scheduledTasks' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
   expect(screen.getByTestId('sidebar-new-conversation')).not.toHaveAttribute('aria-current');
 });
 
@@ -106,7 +107,7 @@ test('keeps managed-only and chat navigation policies and chat workspace selecti
     createElement(SidebarNavigationControls, { ...handlers, managedModelsOnly: true }),
   );
   expect(screen.queryByRole('button', { name: 'localInferenceTitle' })).toBeNull();
-  expect(screen.getByRole('button', { name: 'todoTitle' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'scheduledTasks' })).toBeTruthy();
   view.rerender(createElement(SidebarNavigationControls, { ...handlers, workMode: WorkMode.Chat }));
   expect(screen.getAllByRole('button')).toHaveLength(1);
   await user.click(screen.getByRole('button', { name: 'newChat' }));

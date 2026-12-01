@@ -18,15 +18,13 @@ export type SidebarActiveView =
   | 'mcp'
   | 'localInference'
   | 'expert'
-  | 'coding'
-  | 'todo';
+  | 'coding';
 
 interface SidebarNavigationControlsProps {
   activeView: SidebarActiveView;
   onNewChat: () => void;
   onShowExpert: () => void;
   onShowCoding: () => void;
-  onShowTodo: () => void;
   onShowLocalInference: () => void;
   onShowScheduledTasks: () => void;
   onShowActivity: () => void;
@@ -45,7 +43,6 @@ export const SidebarNavigationControls = ({
   onNewChat,
   onShowExpert,
   onShowCoding,
-  onShowTodo,
   onShowLocalInference,
   onShowScheduledTasks,
   onShowActivity,
@@ -94,7 +91,6 @@ export const SidebarNavigationControls = ({
   }
   if (!isChat) {
     addView('coding', i18nService.t('codingAgent'), onShowCoding);
-    addView('todo', i18nService.t('todoTitle'), onShowTodo, 'todo');
     addView(
       'scheduledTasks',
       i18nService.t('scheduledTasks'),

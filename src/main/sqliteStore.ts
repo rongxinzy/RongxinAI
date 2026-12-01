@@ -11,7 +11,6 @@ import {
 import { applyCoreSchema } from './coreSchema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
 import { initializeCodingAgentSchema } from './codingAgent/schema';
-import { initializeTodoSchema } from './todo/schema';
 
 type ChangePayload<T = unknown> = {
   key: string;
@@ -66,7 +65,6 @@ export class SqliteStore {
     applyCoreSchema(this.db, basePath);
     initializeWorkbenchTaskSchema(this.db);
     initializeCodingAgentSchema(this.db);
-    initializeTodoSchema(this.db);
   }
 
   onDidChange<T = unknown>(
