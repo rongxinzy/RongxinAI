@@ -69,7 +69,7 @@ test('a parked sidebar request opens the real form with the requested folder', a
 test('an already mounted view consumes new requests and does not leak the folder into custom creation', async () => {
   const user = userEvent.setup();
   render(createElement(ScheduledTasksView));
-  await screen.findByRole('tab', { name: 'scheduledTasksNewTab' });
+  const templateToggle = await screen.findByRole('button', { name: 'taskTemplateSectionTitle' });
   act(() => requestScheduledTaskCreate({ workspaceId: 'requested' }));
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: /scheduledTasksFormWorkspace/ })).toHaveTextContent(
@@ -86,7 +86,7 @@ test('an already mounted view consumes new requests and does not leak the folder
   );
   await user.click(screen.getByRole('button', { name: 'cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  await user.click(screen.getByRole('tab', { name: 'scheduledTasksNewTab' }));
+  await user.click(templateToggle);
   await user.click(screen.getByRole('button', { name: 'custom' }));
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: /scheduledTasksFormWorkspace/ })).toHaveTextContent(

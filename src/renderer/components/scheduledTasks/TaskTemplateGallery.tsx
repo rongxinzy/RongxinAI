@@ -1,17 +1,13 @@
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@shared/components/ui/card';
+import { Button } from '@shared/components/ui/button';
 import {
   CalendarClock,
   CloudSun,
   Lightbulb,
   Newspaper,
+  Plus,
   SlidersHorizontal,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import React from 'react';
 
@@ -28,7 +24,7 @@ export interface TaskTemplateValues {
 
 export interface TaskTemplate {
   id: string;
-  icon: React.ComponentType<{ className?: string }>;
+  icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   nameKey: string;
   descKey: string;
   scheduleLabelKey: string;
@@ -80,27 +76,53 @@ export const TASK_TEMPLATES: TaskTemplate[] = [
 interface TaskTemplateGalleryProps {
   onSelectTemplate: (values: TaskTemplateValues) => void;
   onCustom: () => void;
+  onClose?: () => void;
 }
 
 const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
   onSelectTemplate,
   onCustom,
+  onClose,
 }) => {
   return (
-    <div className="flex w-full flex-col gap-6 py-6">
-      <div>
-        <h2 className="text-base font-semibold text-foreground mb-1">
-          {i18nService.t('taskTemplateSectionTitle')}
-        </h2>
-        <p className="text-sm text-muted-foreground">{i18nService.t('taskTemplateSectionDesc')}</p>
+    <section
+      aria-label={i18nService.t('taskTemplateSectionTitle')}
+      className="shrink-0 border-b border-border bg-surface px-4 py-3"
+    >
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs font-semibold text-foreground">
+            {i18nService.t('taskTemplateSectionTitle')}
+          </span>
+          <span className="hidden truncate text-xs text-muted-foreground sm:inline">
+            {i18nService.t('taskTemplateSectionDesc')}
+          </span>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button type="button" variant="outline" size="xs" onClick={onCustom} className="gap-1.5">
+            <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
+            <span>{i18nService.t('taskTemplateCustomName')}</span>
+          </Button>
+          {onClose && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={onClose}
+              aria-label={i18nService.t('close')}
+            >
+              <X className="size-4" strokeWidth={1.75} />
+            </Button>
+          )}
+        </div>
       </div>
 
-      {/* Template Cards Grid */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
         {TASK_TEMPLATES.map(tpl => (
-          <Card
+          <button
             key={tpl.id}
-            className="theme-page-task-template-gallery-card-1 cursor-pointer h-full"
+            type="button"
             onClick={() =>
               onSelectTemplate({
                 name: i18nService.t(tpl.nameKey as Parameters<typeof i18nService.t>[0]),
@@ -109,45 +131,38 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
                 promptText: i18nService.t(tpl.promptTextKey as Parameters<typeof i18nService.t>[0]),
               })
             }
+            className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-border-input hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <CardHeader>
-              <div className="size-9 rounded-lg flex items-center justify-center mb-1 bg-surface-raised text-muted-foreground">
-                <tpl.icon className="size-4.5" />
-              </div>
-              <CardTitle>
-                {i18nService.t(tpl.nameKey as Parameters<typeof i18nService.t>[0])}
-              </CardTitle>
-              <CardDescription>
-                {i18nService.t(tpl.descKey as Parameters<typeof i18nService.t>[0])}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="mt-auto">
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground bg-muted rounded-md px-2 py-1">
-                <CalendarClock className="size-3" />
-                {i18nService.t(tpl.scheduleLabelKey as Parameters<typeof i18nService.t>[0])}
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface text-muted-foreground group-hover:text-foreground">
+                <tpl.icon className="size-4" strokeWidth={1.75} />
               </span>
-            </CardContent>
-          </Card>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+                {i18nService.t(tpl.nameKey as Parameters<typeof i18nService.t>[0])}
+              </span>
+              <Plus
+                className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground"
+                strokeWidth={1.75}
+              />
+            </div>
+
+            <p className="line-clamp-2 text-xs text-muted-foreground">
+              {i18nService.t(tpl.descKey as Parameters<typeof i18nService.t>[0])}
+            </p>
+
+            <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                <CalendarClock className="size-3.5 shrink-0" strokeWidth={1.75} />
+                <span className="truncate">
+                  {i18nService.t(tpl.scheduleLabelKey as Parameters<typeof i18nService.t>[0])}
+                </span>
+              </span>
+              <span className="shrink-0 font-mono tabular-nums">{tpl.schedule.expr}</span>
+            </div>
+          </button>
         ))}
       </div>
-
-      {/* Custom Task */}
-      <Card className="theme-page-task-template-gallery-card-2 cursor-pointer" onClick={onCustom}>
-        <CardHeader>
-          <div className="flex items-start gap-2">
-            <div className="size-9 shrink-0 rounded-lg flex items-center justify-center text-muted-foreground bg-muted">
-              <SlidersHorizontal className="size-4.5" />
-            </div>
-            <div className="flex min-w-0 flex-col gap-1">
-              <CardTitle className="theme-control-muted">
-                {i18nService.t('taskTemplateCustomName')}
-              </CardTitle>
-              <CardDescription>{i18nService.t('taskTemplateCustomDesc')}</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-      </Card>
-    </div>
+    </section>
   );
 };
 

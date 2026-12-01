@@ -1,4 +1,4 @@
-import { Badge } from '@shared/components/ui/badge';
+import { Button } from '@shared/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -6,25 +6,29 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@shared/components/ui/dialog';
-import { PageTabs } from '@shared/components/ui/page-tabs';
 import { Spinner } from '@shared/components/ui/spinner';
-import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
-import { MessageCirclePlus, Plus } from 'lucide-react';
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Layers, MessageCirclePlus, Plus } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
+import type { ScheduledTaskRunWithName } from '../../../scheduledTask/types';
 import { i18nService } from '../../services/i18n';
 import { scheduledTaskService } from '../../services/scheduledTask';
 import { RootState } from '../../store';
 import { setDraftPrompt } from '../../store/slices/coworkSlice';
 import PageHeader from '../PageHeader';
 import AllRunsHistory from './AllRunsHistory';
-import DeleteConfirmModal from './DeleteConfirmModal';
 import { subscribeScheduledTaskCreateRequest } from './createRequest';
+import DeleteConfirmModal from './DeleteConfirmModal';
+import { computeNextRunAtMs } from './nextRun';
 import TaskForm from './TaskForm';
 import TaskList from './TaskList';
 import TaskTemplateGallery, { type TaskTemplateValues } from './TaskTemplateGallery';
+import { formatNextRunRelative } from './utils';
+
+const EMPTY_ALL_RUNS: ScheduledTaskRunWithName[] = [];
+const CLOCK_TICK_MS = 30_000;
 
 interface ScheduledTasksViewProps {
   isSidebarCollapsed?: boolean;
@@ -32,14 +36,6 @@ interface ScheduledTasksViewProps {
   onNewChat?: () => void;
   updateBadge?: React.ReactNode;
 }
-
-const AUTO_TAB = {
-  Create: 'create',
-  Tasks: 'tasks',
-  History: 'history',
-} as const;
-
-type AutoTab = (typeof AUTO_TAB)[keyof typeof AUTO_TAB];
 
 const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
   isSidebarCollapsed,
@@ -49,16 +45,12 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
 }) => {
   const dispatch = useDispatch();
   const tasks = useSelector((state: RootState) => state.scheduledTask.tasks);
+  const allRuns = useSelector((state: RootState) => state.scheduledTask.allRuns ?? EMPTY_ALL_RUNS);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
-
-  const [activeTab, setActiveTab] = useState<AutoTab>(AUTO_TAB.Tasks);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [templateShelfOpen, setTemplateShelfOpen] = useState(false);
   const [deleteTaskInfo, setDeleteTaskInfo] = useState<{ id: string; name: string } | null>(null);
-
-  const activePaneScrollRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    activePaneScrollRef.current?.scrollTo({ top: 0 });
-  }, [activeTab, initialDataLoaded]);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // Create-task modal (template-prefilled or blank custom)
   const [createOpen, setCreateOpen] = useState(false);
@@ -69,6 +61,14 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
   // The list's edit action owns the only per-task modal. Detail views are intentionally omitted.
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const editingTask = editingTaskId ? (tasks.find(t => t.id === editingTaskId) ?? null) : null;
+  const selectedTask = selectedTaskId ? (tasks.find(t => t.id === selectedTaskId) ?? null) : null;
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNowMs(Date.now());
+    }, CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
 
   const handleRequestDelete = useCallback((taskId: string, taskName: string) => {
     setDeleteTaskInfo({ id: taskId, name: taskName });
@@ -86,7 +86,10 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
     if (editingTaskId === taskId) {
       setEditingTaskId(null);
     }
-  }, [deleteTaskInfo, editingTaskId]);
+    if (selectedTaskId === taskId) {
+      setSelectedTaskId(null);
+    }
+  }, [deleteTaskInfo, editingTaskId, selectedTaskId]);
 
   const handleCancelDelete = useCallback(() => {
     setDeleteTaskInfo(null);
@@ -127,12 +130,10 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
     [openCreateModal],
   );
 
-  // base-ui Tabs handles arrow-key/Home/End tablist navigation natively.
-
   const handleCreateSaved = useCallback(() => {
     setCreateOpen(false);
     setCreatePrefill(undefined);
-    setActiveTab(AUTO_TAB.Tasks);
+    setTemplateShelfOpen(false);
   }, []);
 
   const handleCreateByChat = useCallback(() => {
@@ -144,6 +145,33 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
     );
     onNewChat?.();
   }, [dispatch, onNewChat]);
+
+  const pulseMetrics = useMemo(() => {
+    const activeTasks = tasks.filter(t => t.enabled);
+    let earliest: { taskName: string; nextRunAtMs: number; label: string } | null = null;
+
+    for (const task of activeTasks) {
+      const nextAt = computeNextRunAtMs(task.schedule, nowMs);
+      if (nextAt === null) continue;
+      if (earliest === null || nextAt < earliest.nextRunAtMs) {
+        const label = formatNextRunRelative(nextAt);
+        if (label) {
+          earliest = { taskName: task.name, nextRunAtMs: nextAt, label };
+        }
+      }
+    }
+
+    const completedRuns = allRuns.filter(r => r.status === 'success' || r.status === 'error');
+    const okRuns = completedRuns.filter(r => r.status === 'success').length;
+
+    return {
+      activeCount: activeTasks.length,
+      totalCount: tasks.length,
+      earliest,
+      okRuns,
+      completedCount: completedRuns.length,
+    };
+  }, [allRuns, nowMs, tasks]);
 
   if (!initialDataLoaded) {
     return (
@@ -157,7 +185,7 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
   }
 
   return (
-    <div className="flex flex-col h-full bg-background">
+    <div className="flex h-full flex-col bg-background">
       <PageHeader
         title={i18nService.t('scheduledTasksTitle')}
         isSidebarCollapsed={isSidebarCollapsed}
@@ -165,92 +193,117 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
         onNewChat={onNewChat}
         updateBadge={updateBadge}
         actions={
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleCreateByChat}
-              className="gap-1.5"
-              aria-label={i18nService.t('scheduledTasksCreateByChat')}
-            >
-              <MessageCirclePlus className="size-4" />
-              <span className="hidden xl:inline">
-                {i18nService.t('scheduledTasksCreateByChat')}
-              </span>
-            </Button>
-            {activeTab !== AUTO_TAB.Create ? (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => openCreateModal()}
-                className="gap-1.5"
-                aria-label={i18nService.t('scheduledTasksNewTask')}
-              >
-                <Plus className="size-4" />
-                <span className="hidden xl:inline">{i18nService.t('scheduledTasksNewTask')}</span>
-              </Button>
-            ) : null}
-          </div>
-        }
-        tabs={
-          <PageTabs
-            value={activeTab}
-            onValueChange={setActiveTab}
-            items={[
-              {
-                value: AUTO_TAB.Tasks,
-                label: i18nService.t('scheduledTasksTabTasks'),
-                badge:
-                  tasks.length > 0 ? <Badge variant="secondary">{tasks.length}</Badge> : undefined,
-              },
-              { value: AUTO_TAB.Create, label: i18nService.t('scheduledTasksNewTab') },
-              { value: AUTO_TAB.History, label: i18nService.t('scheduledTasksTabHistory') },
-            ]}
-          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleCreateByChat}
+            className="gap-1.5"
+            aria-label={i18nService.t('scheduledTasksCreateByChat')}
+          >
+            <MessageCirclePlus className="size-4" strokeWidth={1.75} />
+            <span className="hidden xl:inline">{i18nService.t('scheduledTasksCreateByChat')}</span>
+          </Button>
         }
       />
 
+      {/* Top single-row Dispatch Pulse Strip */}
       <div
-        ref={activePaneScrollRef}
-        className={cn(
-          'min-h-0 flex-1 overflow-x-hidden',
-          activeTab === AUTO_TAB.History ? 'flex flex-col overflow-y-hidden' : 'overflow-y-auto',
-        )}
+        role="status"
+        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted-foreground"
       >
-        <div
+        <span
+          aria-hidden="true"
           className={cn(
-            'mx-auto w-full max-w-4xl px-4 sm:px-6',
-            activeTab === AUTO_TAB.History && 'flex min-h-0 flex-1 flex-col',
+            'size-1.5 shrink-0 rounded-full',
+            pulseMetrics.activeCount > 0 ? 'bg-primary' : 'bg-input',
           )}
-        >
-          <div
-            key={activeTab}
-            className={cn(
-              'animate-fade-in pt-4 pb-10',
-              activeTab === AUTO_TAB.History ? 'flex min-h-0 flex-1 flex-col' : 'min-h-full',
-            )}
+        />
+        <span className="tabular-nums">
+          <strong className="font-semibold text-foreground">{pulseMetrics.activeCount}</strong>
+          <span>/{pulseMetrics.totalCount} </span>
+          <span>{i18nService.t('scheduledTasksEnabled')}</span>
+        </span>
+
+        <span aria-hidden="true">·</span>
+
+        <span className="flex min-w-0 items-center gap-1">
+          <span>{i18nService.t('scheduledTasksNextRun')}:</span>
+          {pulseMetrics.earliest ? (
+            <>
+              <strong className="font-mono font-semibold text-foreground tabular-nums">
+                {pulseMetrics.earliest.label}
+              </strong>
+              <span className="max-w-44 truncate">({pulseMetrics.earliest.taskName})</span>
+            </>
+          ) : (
+            <span>{i18nService.t('scheduledTasksNone')}</span>
+          )}
+        </span>
+
+        {pulseMetrics.completedCount > 0 && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">
+              <strong className="font-mono font-semibold text-foreground">
+                {pulseMetrics.okRuns}/{pulseMetrics.completedCount}
+              </strong>{' '}
+              <span>{i18nService.t('scheduledTasksStatusSuccess')}</span>
+            </span>
+          </>
+        )}
+
+        <div className="ml-auto flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            aria-pressed={templateShelfOpen}
+            onClick={() => setTemplateShelfOpen(open => !open)}
+            className="gap-1.5"
           >
-            {activeTab === AUTO_TAB.Create && (
-              <TaskTemplateGallery
-                onSelectTemplate={values => openCreateModal(values)}
-                onCustom={() => openCreateModal(undefined)}
-              />
-            )}
-
-            {activeTab === AUTO_TAB.Tasks && (
-              <TaskList
-                onRequestDelete={handleRequestDelete}
-                onRequestEdit={handleRequestEdit}
-                onCreateTask={() => openCreateModal(undefined)}
-                onCreateByChat={handleCreateByChat}
-                onSelectTemplate={values => openCreateModal(values)}
-              />
-            )}
-
-            {activeTab === AUTO_TAB.History && <AllRunsHistory />}
-          </div>
+            <Layers className="size-3.5" strokeWidth={1.75} />
+            <span>{i18nService.t('taskTemplateSectionTitle')}</span>
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            onClick={() => openCreateModal()}
+            className="gap-1.5"
+            aria-label={i18nService.t('scheduledTasksNewTask')}
+          >
+            <Plus className="size-3.5" strokeWidth={1.75} />
+            <span>{i18nService.t('scheduledTasksNewTask')}</span>
+          </Button>
         </div>
+      </div>
+
+      {/* Collapsible inline Template Gallery shelf */}
+      {templateShelfOpen && (
+        <TaskTemplateGallery
+          onSelectTemplate={values => openCreateModal(values)}
+          onCustom={() => openCreateModal(undefined)}
+          onClose={() => setTemplateShelfOpen(false)}
+        />
+      )}
+
+      {/* Main split workspace: Left 56% Schedule Dispatch List + Right 44% Live Run Timeline */}
+      <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden lg:grid-cols-[56%_minmax(0,1fr)]">
+        <TaskList
+          selectedTaskId={selectedTaskId}
+          onSelectTask={setSelectedTaskId}
+          onRequestDelete={handleRequestDelete}
+          onRequestEdit={handleRequestEdit}
+          onCreateTask={() => openCreateModal(undefined)}
+          onCreateByChat={handleCreateByChat}
+          onSelectTemplate={values => openCreateModal(values)}
+          nowMs={nowMs}
+        />
+
+        <AllRunsHistory
+          task={selectedTask ?? undefined}
+          onClearTask={selectedTask ? () => setSelectedTaskId(null) : undefined}
+        />
       </div>
 
       {/* Create-task modal */}
@@ -266,7 +319,7 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
         }}
       >
         <DialogContent className="theme-control-sizing-4 flex max-h-[85vh] flex-col gap-0 overflow-hidden sm:max-w-2xl">
-          <DialogHeader className="shrink-0 px-6 pt-6 pb-2 pr-12">
+          <DialogHeader className="shrink-0 px-6 pt-6 pr-12 pb-2">
             <DialogTitle>{i18nService.t('scheduledTasksNewTask')}</DialogTitle>
             <DialogDescription className="sr-only">
               {i18nService.t('scheduledTasksNewTask')}
@@ -296,7 +349,7 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
         }}
       >
         <DialogContent className="theme-control-sizing-4 flex max-h-[85vh] flex-col gap-0 overflow-hidden sm:max-w-2xl">
-          <DialogHeader className="shrink-0 px-6 pt-6 pb-2 pr-12">
+          <DialogHeader className="shrink-0 px-6 pt-6 pr-12 pb-2">
             <DialogTitle>{editingTask?.name ?? i18nService.t('scheduledTasksTitle')}</DialogTitle>
             <DialogDescription className="sr-only">{editingTask?.name ?? ''}</DialogDescription>
           </DialogHeader>
