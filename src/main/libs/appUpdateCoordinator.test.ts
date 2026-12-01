@@ -133,8 +133,12 @@ describe('AppUpdateCoordinator (desync)', () => {
   let tempRoot = '';
   let privateKey: crypto.KeyObject;
   const originalFetch = globalThis.fetch;
+  const originalPlatform = process.platform;
+  const originalArch = process.arch;
 
   beforeEach(async () => {
+    Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
+    Object.defineProperty(process, 'arch', { configurable: true, value: 'arm64' });
     tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'zhiyuan-desync-coord-'));
     state.appVersion = '2026.7.1';
     state.isPackaged = true;
@@ -159,6 +163,8 @@ describe('AppUpdateCoordinator (desync)', () => {
   afterEach(async () => {
     vi.useRealTimers();
     globalThis.fetch = originalFetch;
+    Object.defineProperty(process, 'platform', { configurable: true, value: originalPlatform });
+    Object.defineProperty(process, 'arch', { configurable: true, value: originalArch });
     await fs.promises.rm(tempRoot, { recursive: true, force: true });
   });
 
