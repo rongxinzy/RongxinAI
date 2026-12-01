@@ -84,6 +84,10 @@ test('signed releases check the packaged Magpie helper signature and sealed dige
   const authenticode = read('scripts/ci/verify-windows-authenticode.ps1');
   expect(authenticode).toContain('release\\win-unpacked\\resources\\magpie\\win32-x64');
   expect(authenticode).toContain("Join-Path $magpieDirectory 'magpie.exe'");
+  expect(authenticode).toContain('release\\win-unpacked\\resources\\updater\\desync.exe');
+  expect(authenticode).toContain(
+    'release\\win-unpacked\\resources\\updater\\zhiyuan-update-helper.exe',
+  );
   expect(authenticode).toContain('Magpie SHA-256 does not match the sealed manifest');
   expect(authenticode).toContain("signing.format -ne 'authenticode'");
   for (const filename of ['build-inference-editions.yml']) {
