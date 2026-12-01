@@ -123,3 +123,21 @@ test('ignores a probe that answers after the card switched artifact', async () =
   await act(async () => finishCheck({ success: true }));
   expect(mocks.dispatch).not.toHaveBeenCalled();
 });
+
+test('shows artifact type label and active viewing state when open in side pane', () => {
+  mocks.state.current = {
+    artifact: {
+      isPanelOpen: true,
+      selectedArtifactId: artifact.id,
+      activeSessionId: 'session',
+      artifactsBySession: { session: [artifact] },
+    },
+    cowork: { currentSession: { id: 'session', cwd: 'C:/workspace' } },
+  } as unknown as RootState;
+
+  render(createElement(ArtifactPreviewCard, { artifact }));
+  const trigger = screen.getByRole('button', { name: /report.pptx/ });
+  expect(trigger.getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('artifactTypeDocument')).toBeTruthy();
+  expect(screen.getByText('artifactViewing')).toBeTruthy();
+});

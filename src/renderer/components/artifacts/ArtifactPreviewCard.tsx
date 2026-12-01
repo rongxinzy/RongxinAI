@@ -1,21 +1,18 @@
+import { Attachment, Attachments } from '@shared/components/ai-elements/attachments';
 import { Button } from '@shared/components/ui/button';
-import { resolveArtifactPath } from '@shared/cowork/artifactPath';
-import { FileText, FolderOpen } from 'lucide-react';
-import {
-  Attachment,
-  AttachmentInfo,
-  Attachments,
-} from '@shared/components/ai-elements/attachments';
 import { Spinner } from '@shared/components/ui/spinner';
+import { resolveArtifactPath } from '@shared/cowork/artifactPath';
+import { cn } from '@shared/lib/utils';
+import { FolderOpen } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { showAppErrorToast } from '@/services/toastNotification';
 
 import {
   ArtifactFileAvailability,
   probeArtifactFileAvailability,
 } from '@/services/artifactAvailability';
 import { i18nService } from '@/services/i18n';
+import { showAppErrorToast } from '@/services/toastNotification';
 import { selectCurrentSession } from '@/store/selectors/coworkSelectors';
 import {
   closePanel,
@@ -24,6 +21,8 @@ import {
   selectSelectedArtifact,
 } from '@/store/slices/artifactSlice';
 import type { Artifact } from '@/types/artifact';
+
+import { getArtifactTypeMeta } from './artifactTypeMeta';
 
 const t = (key: string) => i18nService.t(key);
 
@@ -108,11 +107,19 @@ const ArtifactPreviewCard: React.FC<ArtifactPreviewCardProps> = ({
   const title = artifact.fileName || artifact.title;
   const localPath = artifact.filePath?.trim() || '';
   const isSelected = isPanelOpen && selectedArtifact?.id === artifact.id;
+  const { icon: TypeIcon, labelKey } = getArtifactTypeMeta(artifact.type);
+  const typeLabel = t(labelKey);
 
   return (
     <Attachments variant="inline" className="max-w-full">
       <Attachment
-        className={isSelected ? 'bg-sidebar-accent border-input' : undefined}
+        data-active={isSelected ? 'true' : undefined}
+        className={cn(
+          'h-auto min-h-12 max-w-full gap-2 rounded-xl border px-2.5 py-2 transition-colors duration-120',
+          isSelected
+            ? 'bg-sidebar-accent border-input text-foreground'
+            : 'bg-card border-border hover:bg-accent hover:border-input',
+        )}
         data={{
           type: 'source-document',
           id: artifact.id,
@@ -122,32 +129,51 @@ const ArtifactPreviewCard: React.FC<ArtifactPreviewCardProps> = ({
           mediaType: 'application/octet-stream',
         }}
       >
-        <Button
+        <button
           type="button"
-          variant="ghost"
-          size="sm"
           disabled={disabled || busy}
           onClick={handleOpenPreview}
           aria-busy={busy}
           aria-pressed={isSelected}
-          aria-label={title + ' ' + t('artifactOpen')}
-          className="min-w-0 flex-1 justify-start gap-2"
+          aria-label={`${title} ${t(isSelected ? 'artifactViewing' : 'artifactOpen')}`}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         >
-          <FileText data-icon="inline-start" />
-          <AttachmentInfo />
-          {busy && <Spinner aria-label={t('artifactOpen')} />}
-        </Button>
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex size-8 shrink-0 items-center justify-center rounded-lg border border-border transition-colors duration-120',
+              isSelected ? 'bg-background text-foreground' : 'bg-muted text-muted-foreground',
+            )}
+          >
+            {busy ? <Spinner aria-label={t('artifactOpen')} /> : <TypeIcon className="size-4" />}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium text-foreground">{title}</span>
+            <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="truncate">{typeLabel}</span>
+              {isSelected ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="shrink-0 font-medium text-foreground">
+                    {t('artifactViewing')}
+                  </span>
+                </>
+              ) : null}
+            </span>
+          </span>
+        </button>
         {localPath && (
           <Button
             type="button"
             variant="ghost"
-            size="icon-xs"
+            size="icon"
             disabled={disabled || busy}
             onClick={handleOpenLocalFolder}
+            className="theme-action-icon-muted shrink-0"
             title={t('artifactOpenFolder')}
             aria-label={t('artifactOpenFolder')}
           >
-            <FolderOpen />
+            <FolderOpen className="size-4" />
           </Button>
         )}
       </Attachment>
