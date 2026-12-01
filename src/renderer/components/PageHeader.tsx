@@ -20,7 +20,7 @@ import { ShellIconButton } from './shell/ShellIconButton';
  *   PageTabs element for feature-page tabs.
  */
 interface PageHeaderProps {
-  /** Page title rendered as the standard h1 (text-lg font-semibold). */
+  /** Page title rendered as the standard h1 (text-sm font-medium). */
   title?: string;
   /** Fully custom left cluster; replaces the title (e.g. Coding workspace). */
   leftContent?: React.ReactNode;

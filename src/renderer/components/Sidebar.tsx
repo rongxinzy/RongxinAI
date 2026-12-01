@@ -16,10 +16,7 @@ import { requestScheduledTaskCreate } from './scheduledTasks/createRequest';
 import type { WorkspaceSidebarNode } from './agentSidebar/types';
 import { i18nService } from '../services/i18n';
 import { RootState, store } from '../store';
-import {
-  selectCoworkSessions,
-  selectCurrentSessionId,
-} from '../store/selectors/coworkSelectors';
+import { selectCoworkSessions, selectCurrentSessionId } from '../store/selectors/coworkSelectors';
 import {
   clearLoadingSessionId,
   setCurrentSession,
@@ -325,7 +322,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           }}
         >
           <div className="shrink-0">
-            <div className="theme-sidebar-header draggable sidebar-header-drag flex items-center justify-between">
+            <div className="theme-sidebar-header draggable sidebar-header-drag mx-2 mt-2 flex items-center justify-between">
               <div
                 className={cn('theme-shell-brand flex items-center gap-2', isMac && 'pl-[68px]')}
               >
@@ -344,7 +341,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                 onClick={onToggleCollapse}
                 label={i18nService.t(isCollapsed ? 'expand' : 'collapse')}
               >
-                <PanelLeftClose />
+                <PanelLeftClose className="size-4" strokeWidth={1.75} aria-hidden="true" />
               </ShellIconButton>
             </div>
             <SidebarNavigationControls
@@ -419,7 +416,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   disabled={selectedIds.size === 0}
                   className="theme-page-sidebar-button-1 inline-flex items-center"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   {selectedIds.size > 0 ? `${selectedIds.size}` : ''}
                 </Button>
                 <Button
@@ -454,9 +451,14 @@ const Sidebar: React.FC<SidebarProps> = ({
                   }}
                   data-active={activeView === 'settings' || undefined}
                   aria-current={activeView === 'settings' ? 'page' : undefined}
-                  className="theme-action-row w-full justify-start gap-2"
+                  className="theme-action-row w-full justify-start gap-2.5"
                 >
-                  <Settings data-icon="inline-start" />
+                  <Settings
+                    data-icon="inline-start"
+                    className="size-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
                   <span>{i18nService.t('settings')}</span>
                 </Button>
               )}

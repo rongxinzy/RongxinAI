@@ -1,12 +1,5 @@
 import { Button } from '@shared/components/ui/button';
-import {
-  AlarmClock,
-  Bot,
-  MessageCirclePlus,
-  Search,
-  SquarePen,
-  Users,
-} from 'lucide-react';
+import { AlarmClock, Bot, MessageCirclePlus, Search, SquarePen, Users } from 'lucide-react';
 
 import { configService } from '../../services/config';
 import { formatShortcutLabel } from '../../services/shortcutLabel';
@@ -45,9 +38,9 @@ function SidebarNavigationItem({ entry }: { entry: SidebarNavigationEntry }) {
       onFocus={entry.onIntent}
     >
       <div className="flex size-4 shrink-0 items-center justify-center">
-        <Icon aria-hidden="true" className="size-4" strokeWidth={1.5} />
+        <Icon aria-hidden="true" className="size-4" strokeWidth={1.75} />
       </div>
-      <span className="min-w-0 truncate">{entry.label}</span>
+      <span className="min-w-0 flex-1 truncate text-left">{entry.label}</span>
       {entry.running && (
         <span className="ml-auto size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
       )}
@@ -76,8 +69,8 @@ export function SidebarNavigationView({
         <Button
           type="button"
           variant="secondary"
-          size="navigation"
-          className="w-full justify-start"
+          size="lg"
+          className="mb-1 w-full justify-start gap-2.5"
           aria-label={newConversation.label}
           data-testid={newConversation.testId}
           data-active={newConversation.active || undefined}
@@ -86,7 +79,12 @@ export function SidebarNavigationView({
           onMouseEnter={newConversation.onIntent}
           onFocus={newConversation.onIntent}
         >
-          <SquarePen className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <SquarePen
+            data-icon="inline-start"
+            className="size-4 shrink-0"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
           <span className="min-w-0 flex-1 truncate text-left">{newConversation.label}</span>
           <span className="theme-shell-kbd shrink-0">{newTaskShortcutLabel}</span>
         </Button>

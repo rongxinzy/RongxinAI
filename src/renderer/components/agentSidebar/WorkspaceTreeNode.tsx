@@ -120,7 +120,7 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
         <Button
           variant="ghost"
           size="navigation"
-          className="theme-sidebar-workspace-main min-w-0 flex-1 justify-start"
+          className="theme-sidebar-workspace-main min-w-0 flex-1 justify-start gap-2.5"
           onClick={() => {
             // 2026/09/21 lixiang  有定位回调时切换右侧项目；当前项目再点则折叠/展开
             if (onSelectWorkspace) {
@@ -170,20 +170,20 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
                     )}
                     aria-label={i18nService.t('workspaceActions')}
                   >
-                    <Ellipsis />
+                    <Ellipsis className="size-4" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                 }
               />
               <DropdownMenuContent align="end" className="min-w-[180px]">
                 {canEdit && (
                   <DropdownMenuItem onClick={() => onEditWorkspace?.(workspace)}>
-                    <Settings2 className="size-4" />
+                    <Settings2 className="size-4" strokeWidth={1.75} />
                     {i18nService.t('editProject')}
                   </DropdownMenuItem>
                 )}
                 {canOpenInExplorer && (
                   <DropdownMenuItem onClick={() => onOpenInExplorer?.(workspace)}>
-                    <FolderOpen className="size-4" />
+                    <FolderOpen className="size-4" strokeWidth={1.75} />
                     {i18nService.t('openInFileExplorer')}
                   </DropdownMenuItem>
                 )}
@@ -191,7 +191,11 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
                   <DropdownMenuItem
                     onClick={() => void onToggleWorkspacePin(workspace, !workspace.pinned)}
                   >
-                    {workspace.pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
+                    {workspace.pinned ? (
+                      <PinOff className="size-4" strokeWidth={1.75} />
+                    ) : (
+                      <Pin className="size-4" strokeWidth={1.75} />
+                    )}
                     {i18nService.t(workspace.pinned ? 'unpinProject' : 'pinProject')}
                   </DropdownMenuItem>
                 )}
@@ -200,7 +204,7 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
                     variant="destructive"
                     onClick={() => onRemoveWorkspace?.(workspace)}
                   >
-                    <Trash2 className="size-4" />
+                    <Trash2 className="size-4" strokeWidth={1.75} />
                     {i18nService.t('removeProject')}
                   </DropdownMenuItem>
                 )}
@@ -224,20 +228,20 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
                 <Button
                   variant="ghost"
                   onClick={() => onRetryLoadTasks(workspace.id)}
-                  className="theme-page-workspace-tree-node-button-2 flex w-full justify-start pl-[36px]"
+                  className="theme-page-workspace-tree-node-button-2 flex w-full justify-start pl-9"
                 >
                   {i18nService.t('myAgentSidebarLoadFailed')}
                 </Button>
               )}
               {workspace.isLoadingTasks && workspace.tasks.length === 0 && (
-                <div className="flex h-7 w-full items-center pl-[36px] pr-2.5 text-sm text-muted-foreground">
+                <div className="flex h-8 w-full items-center pl-9 pr-2.5 text-sm text-muted-foreground">
                   {i18nService.t('loading')}
                 </div>
               )}
               {!workspace.isLoadingTasks &&
                 !workspace.hasLoadError &&
                 workspace.tasks.length === 0 && (
-                  <div className="flex h-7 w-full items-center pl-[36px] pr-2.5 text-sm text-muted-foreground">
+                  <div className="flex h-8 w-full items-center pl-9 pr-2.5 text-sm text-muted-foreground">
                     {i18nService.t('myAgentSidebarNoTasks')}
                   </div>
                 )}

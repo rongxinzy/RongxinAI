@@ -68,8 +68,13 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
     });
   }, [isRenaming]);
 
-  const handleRowClick = () => {
+  const handleRowClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (isRenaming) return;
+    if (event.detail > 0) {
+      // Release pointer-triggered focus so :focus-within does not keep hover actions
+      // and timestamps permanently visible over the selected row's title.
+      event.currentTarget.blur();
+    }
     if (isBatchMode) {
       onToggleSelection();
       return;
@@ -105,7 +110,7 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
   return (
     <div
       className={`theme-surface-agent-row sidebar-session-row group relative ${
-        isNested ? 'pl-[36px] w-full' : 'pl-[10px] w-full'
+        isNested ? 'pl-6.5 w-full' : 'pl-0 w-full'
       } flex items-center ${
         isSelected ? 'theme-surface-agent-selected' : 'theme-surface-agent-idle'
       }`}
@@ -167,13 +172,13 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
           )}
           title={indicatorLabel}
         >
-          <Loader className="size-3 animate-spin text-muted-foreground" />
+          <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
         </span>
       )}
       {!isBatchMode && !isRenaming && showRelativeTime && (
         <span
           className={cn(
-            'theme-sidebar-caption theme-sidebar-time pointer-events-none shrink-0 items-center whitespace-nowrap',
+            'theme-sidebar-caption theme-sidebar-time pointer-events-none shrink-0 items-center pr-1 whitespace-nowrap tabular-nums',
             menuOpen ? 'flex opacity-100' : 'hidden group-hover:flex group-focus-within:flex',
           )}
           title={relativeTime.full}
@@ -208,7 +213,11 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
               aria-label={pinLabel}
               title={pinLabel}
             >
-              <Pin className={task.pinned ? 'fill-current' : undefined} />
+              <Pin
+                className={cn('size-3.5', task.pinned && 'fill-current')}
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
             </Button>
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger
@@ -222,27 +231,30 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
                     )}
                     aria-label={i18nService.t('coworkSessionActions')}
                   >
-                    <Ellipsis />
+                    <Ellipsis className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
                   </Button>
                 }
               ></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-[124px]">
                 {showBatchOption && (
                   <DropdownMenuItem onClick={() => onEnterBatchMode()}>
-                    <ListChecks className="h-3.5 w-3.5" /> {i18nService.t('batchOperations')}
+                    <ListChecks className="size-4" strokeWidth={1.75} />{' '}
+                    {i18nService.t('batchOperations')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={() => setIsRenaming(true)}>
-                  <Pencil className="h-3.5 w-3.5" /> {i18nService.t('renameConversation')}
+                  <Pencil className="size-4" strokeWidth={1.75} />{' '}
+                  {i18nService.t('renameConversation')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void onTogglePin(!task.pinned)}>
-                  <Pin className="h-3.5 w-3.5" /> {pinLabel}
+                  <Pin className="size-4" strokeWidth={1.75} /> {pinLabel}
                 </DropdownMenuItem>
                 <DropdownMenuItem className="hidden" onClick={() => void onShare()}>
-                  <Share className="h-3.5 w-3.5" /> {i18nService.t('coworkShareSession')}
+                  <Share className="size-4" strokeWidth={1.75} />{' '}
+                  {i18nService.t('coworkShareSession')}
                 </DropdownMenuItem>
                 <DropdownMenuItem variant="destructive" onClick={() => setShowConfirmDelete(true)}>
-                  <Trash2 className="h-3.5 w-3.5" /> {i18nService.t('deleteSession')}
+                  <Trash2 className="size-4" strokeWidth={1.75} /> {i18nService.t('deleteSession')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
