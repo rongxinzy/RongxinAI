@@ -5,7 +5,6 @@ import { workspaceService } from '../services/workspace';
 import { shouldShowLocalInferenceNavigation } from '../services/managedModelUiPolicy';
 import type { RootState } from '../store';
 import { selectHasActiveActivityRun } from '../store/selectors/activitySelectors';
-import { WorkMode } from '../store/workMode/constants';
 import type { PrefetchableFeatureView } from './featureViewPrefetch';
 import { SidebarNavigationView, type SidebarNavigationEntry } from './shell/SidebarNavigationView';
 
@@ -26,8 +25,6 @@ interface SidebarNavigationControlsProps {
   onShowLocalInference: () => void;
   onShowScheduledTasks: () => void;
   onShowActivity: () => void;
-  onWorkModeChange: (checked: boolean) => void;
-  workMode: WorkMode;
   onSearch?: () => void;
   searchLabel?: string;
   managedModelsOnly?: boolean;
@@ -43,8 +40,6 @@ export const SidebarNavigationControls = ({
   onShowLocalInference,
   onShowScheduledTasks,
   onShowActivity,
-  onWorkModeChange,
-  workMode,
   onSearch,
   searchLabel,
   managedModelsOnly = false,
@@ -52,10 +47,8 @@ export const SidebarNavigationControls = ({
   onPrefetchView,
 }: SidebarNavigationControlsProps) => {
   const hasActiveActivityRun = useSelector((state: RootState) => selectHasActiveActivityRun(state));
-  const activeSkillIds = useSelector((state: RootState) => state.skill.activeSkillIds);
-  const isChat = workMode === WorkMode.Chat;
   const handleNewConversation = () => {
-    if (workMode === WorkMode.Work) void workspaceService.clearWorkspaceSelection();
+    void workspaceService.clearWorkspaceSelection();
     onNewChat();
   };
   const entries: SidebarNavigationEntry[] = [];
@@ -78,7 +71,7 @@ export const SidebarNavigationControls = ({
         : {}),
     });
   };
-  if (shouldShowLocalInferenceNavigation(isChat, managedModelsOnly, inferenceEdition)) {
+  if (shouldShowLocalInferenceNavigation(false, managedModelsOnly, inferenceEdition)) {
     addView(
       'localInference',
       i18nService.t('localInferenceTitle'),
@@ -86,27 +79,21 @@ export const SidebarNavigationControls = ({
       'localInference',
     );
   }
-  if (!isChat) {
-    addView(
-      'scheduledTasks',
-      i18nService.t('scheduledTasks'),
-      onShowScheduledTasks,
-      'scheduledTasks',
-    );
-    addView('activity', i18nService.t('activityTitle'), onShowActivity, 'activity');
-    addView('expert', i18nService.t('expert'), onShowExpert, 'expert');
-  }
+  addView(
+    'scheduledTasks',
+    i18nService.t('scheduledTasks'),
+    onShowScheduledTasks,
+    'scheduledTasks',
+  );
+  addView('activity', i18nService.t('activityTitle'), onShowActivity, 'activity');
+  addView('expert', i18nService.t('expert'), onShowExpert, 'expert');
   return (
     <SidebarNavigationView
-      isChat={isChat}
-      workLabel={i18nService.t('workMode')}
-      chatLabel={i18nService.t('chatMode')}
-      onModeChange={onWorkModeChange}
       newConversation={{
         id: 'conversation',
         icon: 'conversation',
-        label: i18nService.t(isChat ? 'newChat' : 'newTask'),
-        active: activeView === 'cowork' && (!isChat || activeSkillIds.length === 0),
+        label: i18nService.t('newTask'),
+        active: activeView === 'cowork',
         onClick: handleNewConversation,
         testId: 'sidebar-new-conversation',
       }}

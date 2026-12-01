@@ -157,9 +157,9 @@ export function useCoworkSessionActions({
       // Capture active skill IDs before clearing them
       const sessionSkillIds = [...activeSkillIds];
 
-      // Chat sessions stay tagged as chat sessions while every turn executes
-      // through the Pi agent runtime.
-      const isChatAgentExecution = workMode === WorkMode.Chat;
+      // Unified session execution: Pi natively decides per turn whether to
+      // answer directly or invoke tools, with no upfront Work/Chat split.
+      const isChatAgentExecution = false;
 
       const tempSession: CoworkSession = {
         id: tempSessionId,

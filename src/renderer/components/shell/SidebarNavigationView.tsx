@@ -1,6 +1,4 @@
 import { Button } from '@shared/components/ui/button';
-import { Switch } from '@shared/components/ui/switch';
-import { cn } from '@shared/lib/utils';
 import {
   Activity,
   AlarmClock,
@@ -10,7 +8,6 @@ import {
   SquarePen,
   Users,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
 
 import { configService } from '../../services/config';
 import { formatShortcutLabel } from '../../services/shortcutLabel';
@@ -61,75 +58,22 @@ function SidebarNavigationItem({ entry }: { entry: SidebarNavigationEntry }) {
 }
 
 interface SidebarNavigationViewProps {
-  isChat: boolean;
-  workLabel: string;
-  chatLabel: string;
-  onModeChange: (checked: boolean) => void;
   newConversation: SidebarNavigationEntry;
   entries: SidebarNavigationEntry[];
   search?: { label: string; onClick: () => void };
 }
 
 export function SidebarNavigationView({
-  isChat,
-  workLabel,
-  chatLabel,
-  onModeChange,
   newConversation,
   entries,
   search,
 }: SidebarNavigationViewProps) {
-  // The mode flip re-renders the whole app (sidebar tree + main view) in one
-  // blocking commit. Reflect the toggle optimistically in this tiny tree and
-  // defer the heavy dispatch one frame, so the thumb's CSS transition starts
-  // immediately and keeps running on the compositor during the view swap.
-  const [optimisticIsChat, setOptimisticIsChat] = useState<boolean | null>(null);
-  const pendingModeChange = useRef<number | null>(null);
-  useEffect(() => {
-    setOptimisticIsChat(null);
-  }, [isChat]);
-  useEffect(
-    () => () => {
-      if (pendingModeChange.current !== null) cancelAnimationFrame(pendingModeChange.current);
-    },
-    [],
-  );
-  const shownIsChat = optimisticIsChat ?? isChat;
-  const handleModeChange = (checked: boolean) => {
-    setOptimisticIsChat(checked);
-    if (pendingModeChange.current !== null) cancelAnimationFrame(pendingModeChange.current);
-    pendingModeChange.current = requestAnimationFrame(() => {
-      pendingModeChange.current = null;
-      onModeChange(checked);
-    });
-  };
   const shortcutConfig = configService.getConfig().shortcuts;
   const isMac = window.electron?.platform === 'darwin';
   const newTaskShortcutLabel = formatShortcutLabel(shortcutConfig?.newChat ?? 'CmdOrCtrl+N', isMac);
   const searchShortcutLabel = formatShortcutLabel(shortcutConfig?.search ?? 'CmdOrCtrl+K', isMac);
   return (
     <div className="flex flex-col gap-4 px-2 pt-3 pb-4">
-      <div className="relative h-8 w-full">
-        <Switch
-          checked={shownIsChat}
-          onCheckedChange={handleModeChange}
-          data-mode="work-chat"
-          aria-label={`${workLabel} / ${chatLabel}`}
-        />
-        {[workLabel, chatLabel].map((label, index) => (
-          <span
-            key={index}
-            data-mode-selected={shownIsChat === (index === 1)}
-            aria-hidden="true"
-            className={cn(
-              'theme-sidebar-mode-label pointer-events-none absolute inset-y-0 flex w-1/2 items-center justify-center',
-              index === 0 ? 'left-0' : 'left-1/2',
-            )}
-          >
-            {label}
-          </span>
-        ))}
-      </div>
       <div className="flex flex-col gap-0.5">
         <Button
           type="button"

@@ -3,22 +3,14 @@ import { Button } from '@shared/components/ui/button';
 import { Checkbox } from '@shared/components/ui/checkbox';
 import { cn } from '@shared/lib/utils';
 import { MotionConfig } from 'motion/react';
-import { MessageCircle, PanelLeftClose, Settings, Trash2 } from 'lucide-react';
+import { PanelLeftClose, Settings, Trash2 } from 'lucide-react';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@shared/components/ui/empty';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { getBranding } from '../../shared/branding';
 import { agentService } from '../services/agent';
-import { configService } from '../services/config';
 import { coworkService } from '../services/cowork';
 import { requestScheduledTaskCreate } from './scheduledTasks/createRequest';
 import type { WorkspaceSidebarNode } from './agentSidebar/types';
@@ -26,31 +18,20 @@ import { i18nService } from '../services/i18n';
 import { RootState, store } from '../store';
 import {
   selectCoworkSessions,
-  selectChatSessions,
-  selectChatSessionsLoaded,
   selectCurrentSessionId,
-  selectStreamingSessionIds,
-  selectUnreadSessionIds,
 } from '../store/selectors/coworkSelectors';
-import { selectWorkMode } from '../store/selectors/workModeSelectors';
 import {
   clearLoadingSessionId,
   setCurrentSession,
   setLoadingSessionId,
 } from '../store/slices/coworkSlice';
 import { WorkMode } from '../store/workMode/constants';
-import { setWorkMode } from '../store/workMode/workModeSlice';
 import type { CoworkSessionSummary } from '../types/cowork';
-import ChatSessionList from './ChatSessionList';
-import ChatSkillShortcuts from './chat/ChatSkillShortcuts';
-import { SidebarSearchTrigger } from './shell/SidebarSearchTrigger';
 import CoworkSearchModal from './cowork/CoworkSearchModal';
 import { workspaceService } from '../services/workspace';
 import { ShellIconButton } from './shell/ShellIconButton';
 import { toggleBatchSelection, toggleVisibleBatchSelection } from './agentSidebar/batchSelection';
 import MyAgentSidebarTree from './agentSidebar/MyAgentSidebarTree';
-import { sortAgentSidebarTasks } from './agentSidebar/sessionSort';
-import { toAgentSidebarTaskNode } from './agentSidebar/useAgentSidebarState';
 import LoginButton from './LoginButton';
 import type { PrefetchableFeatureView } from './featureViewPrefetch';
 import { SidebarNavigationControls, type SidebarActiveView } from './SidebarNavigationControls';
@@ -99,13 +80,8 @@ const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const dispatch = useDispatch();
   const currentAgentId = useSelector((state: RootState) => state.agent.currentAgentId);
-  const allSessions = useSelector(selectCoworkSessions);
-  const chatSessions = useSelector(selectChatSessions);
-  const chatSessionsLoaded = useSelector(selectChatSessionsLoaded);
-  const streamingSessionIds = useSelector(selectStreamingSessionIds);
+  const sessions = useSelector(selectCoworkSessions);
   const currentSessionId = useSelector(selectCurrentSessionId);
-  const unreadSessionIds = useSelector(selectUnreadSessionIds);
-  const workMode = useSelector(selectWorkMode);
   const [searchActive, setSearchActive] = useState(false);
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -114,38 +90,6 @@ const Sidebar: React.FC<SidebarProps> = ({
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const [isResizing, setIsResizing] = useState(false);
   const [agentScrollEdges, setAgentScrollEdges] = useState({ top: false, bottom: false });
-  const handleWorkModeChange = useCallback(
-    (checked: boolean) => {
-      const mode = checked ? WorkMode.Chat : WorkMode.Work;
-      dispatch(setWorkMode(mode));
-      if (mode === WorkMode.Chat) {
-        onShowCowork();
-      }
-      setIsBatchMode(false);
-      setSelectedIds(previous => (previous.size === 0 ? previous : new Set()));
-      setShowBatchDeleteConfirm(false);
-      void configService.updateConfig({ workMode: mode });
-    },
-    [dispatch, onShowCowork],
-  );
-
-  // Filter sessions by workMode — chat sessions only visible in chat mode
-  const sessions = React.useMemo(
-    () =>
-      workMode === WorkMode.Chat ? chatSessions : allSessions.filter(s => s.mode !== WorkMode.Chat),
-    [allSessions, chatSessions, workMode],
-  );
-
-  // Chat mode: map sessions to AgentSidebarTaskNode for AgentTaskRow rendering
-  const unreadSessionIdSet = React.useMemo(() => new Set(unreadSessionIds), [unreadSessionIds]);
-  const chatTaskNodes = React.useMemo(() => {
-    if (workMode !== WorkMode.Chat) return [];
-    const streamingSessionIdSet = new Set(streamingSessionIds);
-    const sorted = sortAgentSidebarTasks(sessions);
-    return sorted.map(s =>
-      toAgentSidebarTaskNode(s, currentSessionId, unreadSessionIdSet, streamingSessionIdSet),
-    );
-  }, [workMode, sessions, currentSessionId, unreadSessionIdSet, streamingSessionIds]);
 
   const isResizingRef = useRef(false);
   const resizeStartXRef = useRef(0);
@@ -156,12 +100,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   // 保存侧边栏树中所有可见 session ID（跨所有 Agent 聚合），
   // 供批量模式"全选"使用，避免因 Redux sessions 被限定到单个 Agent 而导致全选范围错误
   const workVisibleSessionIdsRef = useRef<string[]>([]);
-  const chatVisibleSessionIds = React.useMemo(
-    () => chatTaskNodes.map(task => task.id),
-    [chatTaskNodes],
-  );
-  const visibleSessionIds =
-    workMode === WorkMode.Chat ? chatVisibleSessionIds : workVisibleSessionIdsRef.current;
+  const visibleSessionIds = workVisibleSessionIdsRef.current;
   const isMac = window.electron.platform === 'darwin';
 
   useEffect(() => {
@@ -215,18 +154,6 @@ const Sidebar: React.FC<SidebarProps> = ({
     },
     [currentAgentId, dispatch, onShowCowork],
   );
-
-  const handleDeleteSession = useCallback(async (sessionId: string) => {
-    await coworkService.deleteSession(sessionId);
-  }, []);
-
-  const handleToggleSessionPin = useCallback(async (sessionId: string, pinned: boolean) => {
-    await coworkService.setSessionPinned(sessionId, pinned);
-  }, []);
-
-  const handleRenameSession = useCallback(async (sessionId: string, title: string) => {
-    await coworkService.renameSession(sessionId, title);
-  }, []);
 
   const handleEnterBatchMode = useCallback((sessionId: string) => {
     setIsBatchMode(true);
@@ -291,10 +218,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   );
 
   const handleSelectAll = useCallback(() => {
-    const allIds =
-      workMode === WorkMode.Chat ? chatVisibleSessionIds : workVisibleSessionIdsRef.current;
-    setSelectedIds(prev => toggleVisibleBatchSelection(prev, allIds));
-  }, [chatVisibleSessionIds, workMode]);
+    setSelectedIds(prev => toggleVisibleBatchSelection(prev, workVisibleSessionIdsRef.current));
+  }, []);
 
   const handleBatchDeleteClick = useCallback(() => {
     if (selectedIds.size === 0) return;
@@ -384,15 +309,6 @@ const Sidebar: React.FC<SidebarProps> = ({
     };
   }, [updateAgentScrollEdges]);
 
-  const renderSearchControl = (isChatMode = false) => (
-    <div className={cn('shrink-0', !isChatMode && 'px-2')}>
-      <SidebarSearchTrigger
-        label={i18nService.t(workMode === WorkMode.Chat ? 'searchChats' : 'search')}
-        onClick={() => setSearchActive(true)}
-      />
-    </div>
-  );
-
   return (
     <MotionConfig reducedMotion="user">
       <aside
@@ -440,10 +356,8 @@ const Sidebar: React.FC<SidebarProps> = ({
               onShowLocalInference={onShowLocalInference}
               onShowScheduledTasks={onShowScheduledTasks}
               onShowActivity={onShowActivity}
-              onWorkModeChange={handleWorkModeChange}
-              workMode={workMode}
-              onSearch={workMode === WorkMode.Work ? () => setSearchActive(true) : undefined}
-              searchLabel={i18nService.t(workMode === WorkMode.Chat ? 'searchChats' : 'search')}
+              onSearch={() => setSearchActive(true)}
+              searchLabel={i18nService.t('search')}
               managedModelsOnly={managedModelsOnly}
               inferenceEdition={inferenceEdition}
               onPrefetchView={onPrefetchView}
@@ -455,72 +369,22 @@ const Sidebar: React.FC<SidebarProps> = ({
               className="theme-sidebar-scroll scrollbar-hidden min-h-0 flex-1 overflow-y-auto"
               onScroll={handleAgentScroll}
             >
-              <div className={cn(workMode === WorkMode.Chat && 'hidden')}>
-                <MyAgentSidebarTree
-                  isBatchMode={isBatchMode}
-                  selectedIds={selectedIds}
-                  recentlyDeletedSessionIds={recentlyDeletedSessionIds}
-                  onShowCowork={onShowCowork}
-                  onToggleSelection={handleToggleSelection}
-                  onEnterBatchMode={handleEnterBatchMode}
-                  onVisibleSessionsChange={handleVisibleSessionsChange}
-                  onDismissSearch={handleDismissSearch}
-                  onCreateScheduledTask={handleCreateScheduledTask}
-                  workMode={WorkMode.Work}
-                />
-              </div>
-              {workMode === WorkMode.Chat && (
-                <>
-                  <div>
-                    <ChatSkillShortcuts />
-                  </div>
-                  {renderSearchControl(true)}
-                  <div className="theme-sidebar-section sticky top-0 z-30 flex items-center min-w-0">
-                    <h2 className="min-w-0 truncate">{i18nService.t('chatRecentTitle')}</h2>
-                  </div>
-                  {!chatSessionsLoaded ? (
-                    <div className="flex items-center justify-center py-10 px-4 text-sm text-muted-foreground">
-                      {i18nService.t('loading')}
-                    </div>
-                  ) : chatTaskNodes.length === 0 ? (
-                    <Empty className="gap-2 py-8 px-4">
-                      <EmptyHeader className="gap-1">
-                        <EmptyMedia variant="icon" className="mb-1">
-                          <MessageCircle
-                            className="size-8 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        </EmptyMedia>
-                        <EmptyTitle className="text-sm font-medium">
-                          {i18nService.t('chatNoSessions')}
-                        </EmptyTitle>
-                        <EmptyDescription className="text-xs">
-                          {i18nService.t('chatNoSessionsHint')}
-                        </EmptyDescription>
-                      </EmptyHeader>
-                    </Empty>
-                  ) : (
-                    <ChatSessionList
-                      tasks={chatTaskNodes}
-                      sessions={sessions}
-                      isBatchMode={isBatchMode}
-                      selectedIds={selectedIds}
-                      onSelectSession={handleSelectSession}
-                      onDeleteSession={handleDeleteSession}
-                      onToggleSessionPin={handleToggleSessionPin}
-                      onRenameSession={handleRenameSession}
-                      onToggleSelection={handleToggleSelection}
-                      onEnterBatchMode={handleEnterBatchMode}
-                      onDismissSearch={handleDismissSearch}
-                    />
-                  )}
-                </>
-              )}
+              <MyAgentSidebarTree
+                isBatchMode={isBatchMode}
+                selectedIds={selectedIds}
+                recentlyDeletedSessionIds={recentlyDeletedSessionIds}
+                onShowCowork={onShowCowork}
+                onToggleSelection={handleToggleSelection}
+                onEnterBatchMode={handleEnterBatchMode}
+                onVisibleSessionsChange={handleVisibleSessionsChange}
+                onDismissSearch={handleDismissSearch}
+                onCreateScheduledTask={handleCreateScheduledTask}
+                workMode={WorkMode.Work}
+              />
             </div>
             <div
               className={cn(
-                'theme-sidebar-fade theme-sidebar-fade-top pointer-events-none absolute inset-x-0 z-10',
-                workMode === WorkMode.Chat ? 'top-0' : 'top-8',
+                'theme-sidebar-fade theme-sidebar-fade-top pointer-events-none absolute inset-x-0 top-8 z-10',
                 agentScrollEdges.top ? 'opacity-100' : 'opacity-0',
               )}
             />
@@ -620,9 +484,9 @@ const Sidebar: React.FC<SidebarProps> = ({
         sessions={sessions}
         currentSessionId={currentSessionId}
         onSelectSession={handleSelectSession}
-        workMode={workMode}
+        workMode={WorkMode.Work}
         onNewChat={() => {
-          if (workMode === WorkMode.Work) void workspaceService.clearWorkspaceSelection();
+          void workspaceService.clearWorkspaceSelection();
           onNewChat();
         }}
       />

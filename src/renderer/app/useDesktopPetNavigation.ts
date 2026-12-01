@@ -51,7 +51,7 @@ export function useDesktopPetNavigation(
           await api.resolveTask(request.requestId, DesktopPetTaskResult.Failed);
           return;
         }
-        store.dispatch(setWorkMode(session.mode === WorkMode.Chat ? WorkMode.Chat : WorkMode.Work));
+        store.dispatch(setWorkMode(WorkMode.Work));
         setOpened(request);
         showCowork();
       } catch {

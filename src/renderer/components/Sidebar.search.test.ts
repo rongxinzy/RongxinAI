@@ -218,14 +218,13 @@ test('keeps global shortcut usable while collapsed and restores the task draft',
   view.unmount();
 });
 
-test('filters chat mode and supports number shortcuts without agent switching', async () => {
-  mocks.mode = WorkMode.Chat;
+test('searches unified sessions including legacy chat sessions and supports number shortcuts', async () => {
   const user = userEvent.setup();
   render(createElement(Sidebar, props()));
-  await user.click(screen.getByRole('button', { name: 'searchChats' }));
+  await user.click(screen.getByRole('button', { name: 'search' }));
   await screen.findByRole('option', { name: /Chat result/ });
   await waitFor(() => expect(screen.getByRole('combobox')).toHaveFocus());
-  expect(screen.queryByText('Same title')).toBeNull();
+  await user.type(screen.getByRole('combobox'), 'Chat result');
   await user.keyboard('{Meta>}1{/Meta}');
   await waitFor(() => expect(mocks.loadSession).toHaveBeenCalledWith('chat'));
   expect(mocks.switchAgent).not.toHaveBeenCalled();

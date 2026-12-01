@@ -75,7 +75,7 @@ export const CHAT_SKILL_SHORTCUTS: readonly ChatSkillShortcut[] = [
 export const findChatSkillShortcut = (skillId: string): ChatSkillShortcut | undefined =>
   CHAT_SKILL_SHORTCUTS.find(entry => entry.skillId === skillId);
 
-export const getChatSkillShortcutIds = (entry: ChatSkillShortcut): readonly string[] =>
+const getChatSkillShortcutIds = (entry: ChatSkillShortcut): readonly string[] =>
   entry.skillIds ?? [entry.skillId];
 
 export const isChatSkillShortcutActive = (
