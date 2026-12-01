@@ -79,4 +79,33 @@ describe('runStageViewTransition', () => {
 
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
+
+  test('resolves returned promise only after an async startViewTransition update callback runs', async () => {
+    let runCallback!: () => void;
+    const startViewTransition = vi.fn((callback: () => void) => {
+      runCallback = callback;
+      return {
+        ready: Promise.resolve(),
+        finished: new Promise<void>(() => {}),
+      };
+    });
+    doc.startViewTransition = startViewTransition;
+    window.matchMedia = vi
+      .fn()
+      .mockReturnValue({ matches: false }) as unknown as typeof window.matchMedia;
+
+    const events: string[] = [];
+    const done = runStageViewTransition(() => {
+      events.push('dom-updated');
+    }).then(() => {
+      events.push('resolved');
+    });
+
+    await Promise.resolve();
+    expect(events).toEqual([]);
+
+    runCallback();
+    await done;
+    expect(events).toEqual(['dom-updated', 'resolved']);
+  });
 });

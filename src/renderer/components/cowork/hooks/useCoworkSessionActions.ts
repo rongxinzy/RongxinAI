@@ -206,7 +206,7 @@ export function useCoworkSessionActions({
         dispatch(clearSelection());
       };
       if (!currentSession) {
-        runStageViewTransition(commitTempSession);
+        await runStageViewTransition(commitTempSession);
       } else {
         commitTempSession();
       }
