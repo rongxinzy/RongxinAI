@@ -176,14 +176,16 @@ describe('MarketplacePanel result grid', () => {
     expect(screen.queryByText(/503/)).not.toBeInTheDocument();
   });
 
-  test('fit=all keeps installed models in the grid', () => {
+  test('fit=all keeps installed models in the index with an installed badge', () => {
     const models = [
       makeModel('alpha'),
       makeModel('beta', { installed: true, installedPath: '/models/beta.gguf' }),
     ];
-    renderPanel({ hasSearched: true, models });
+    const { container } = renderPanel({ hasSearched: true, models });
 
-    expect(screen.getAllByText('安装')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-marketplace-model-card="true"]')).toHaveLength(2);
+    expect(screen.getAllByText('安装')).toHaveLength(1);
+    expect(screen.getAllByText('已安装')).toHaveLength(1);
   });
 
   test('does not render persistent next-step actions for installed models', () => {

@@ -1,13 +1,6 @@
 import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@shared/components/ui/card';
+import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,15 +9,13 @@ import {
 } from '@shared/components/ui/dropdown-menu';
 import {
   Empty,
-  EmptyDescription,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from '@shared/components/ui/empty';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@shared/components/ui/hover-card';
 import { Spinner } from '@shared/components/ui/spinner';
-import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import { cn } from '@shared/lib/utils';
 import {
   ArrowRight,
@@ -42,7 +33,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 
@@ -51,10 +41,12 @@ import type {
   LlamaCppModelPreference,
   LlamaCppModelPreferences,
   LlamaCppRunningModel,
+  LlamaCppStatusSnapshot,
 } from '../../../../shared/llamacpp';
+import type { MarketplaceHardwareProfile } from '../../../../shared/marketplace/scoring';
 import { ProviderName } from '../../../../shared/providers';
 import { i18nService } from '../../../services/i18n';
-import { BreathingDot } from '../components/BreathingDot';
+import { ListPagination } from '../../common/ListPagination';
 import {
   AnthropicIcon,
   DeepSeekIcon,
@@ -69,14 +61,13 @@ import {
   XiaomiIcon,
   ZhipuIcon,
 } from '../../icons/providers';
-import { localInferenceMutedTextClass } from '../constants';
+import { HardwareTelemetryStrip } from '../components/HardwareTelemetryStrip';
 import {
   readLocalModelOrder,
   reconcileLocalModelOrder,
   reorderLocalModelOrder,
   writeLocalModelOrder,
 } from '../utils/modelOrder';
-import { ListPagination } from '../../common/ListPagination';
 import { type LocalModelProvider, resolveLocalModelProvider } from '../utils/modelProvider';
 import { formatBytes, formatDate } from '../utils/progress';
 
@@ -95,22 +86,13 @@ const modelProviderIconMap = {
   [ProviderName.Zhipu]: ZhipuIcon,
 } satisfies Record<LocalModelProvider, ComponentType<{ className?: string }>>;
 
-const MODEL_CARD_MAX_VISIBLE_TAGS = 6;
-const MODEL_PAGE_SIZE_WITHOUT_LOG = 16;
+const MODEL_PAGE_SIZE = 16;
 const MODEL_PAGE_SIZE_WITH_LOG = 8;
-const MODEL_PAGE_SIZE_WITH_SINGLE_COLUMN_LOG = 4;
-const MODEL_PAGE_GRID_COLUMNS_WITH_LOG = 2;
-const MODEL_PAGE_GRID_COLUMNS_WITH_SINGLE_COLUMN_LOG = 1;
-const MODEL_CARD_MIN_WIDTH = 280;
-const MODEL_GRID_COLUMN_GAP = 12;
-const MODEL_GRID_TWO_COLUMN_MIN_WIDTH = MODEL_CARD_MIN_WIDTH * 2 + MODEL_GRID_COLUMN_GAP;
-type ModelCardTag = {
-  label: string;
-};
 
-const modelCardTagBaseClassName = 'h-6 rounded-md px-2 py-0 text-xs font-normal shadow-none';
+const rackGridColumnsClass =
+  'grid grid-cols-[minmax(180px,2fr)_88px_84px_minmax(128px,auto)] md:grid-cols-[minmax(200px,2fr)_72px_92px_84px_72px_minmax(136px,auto)] items-center gap-3 px-3';
 
-function preventModelCardDragOver(event: DragEvent<HTMLDivElement>) {
+function preventRowDragOver(event: DragEvent<HTMLDivElement>) {
   event.preventDefault();
 }
 
@@ -130,6 +112,9 @@ type ModelsPanelProps = {
   localModels: LlamaCppModel[];
   runningModels: LlamaCppRunningModel[];
   modelPreferences: LlamaCppModelPreferences;
+  status?: LlamaCppStatusSnapshot | null;
+  hardwareSummary?: MarketplaceHardwareProfile;
+  hardwareSummaryReady?: boolean;
   onLoadModel: (model: LlamaCppModel) => void;
   onCancelModelLoad: (modelName: string) => void;
   onUnload: (modelName: string) => void;
@@ -137,6 +122,9 @@ type ModelsPanelProps = {
   onOpenInspector?: (model: LlamaCppModel) => void;
   onOpenMarketplace?: () => void;
   onOpenLaunchLog?: (model: LlamaCppModel) => void;
+  onOpenLibrarySettings?: () => void;
+  onOpenMemorySettings?: () => void;
+  onOpenRuntimeSettings?: () => void;
   renderLoadButton?: (
     model: LlamaCppModel,
     props: { disabled: boolean; onClick: () => void },
@@ -146,7 +134,12 @@ type ModelsPanelProps = {
   logPanelModelName?: string | null;
 };
 
-type ModelCardProps = {
+type ModelRackEntry = {
+  model: LlamaCppModel;
+  runningModel?: LlamaCppRunningModel;
+};
+
+type ModelRackRowProps = {
   model: LlamaCppModel;
   runningModel?: LlamaCppRunningModel;
   preference?: LlamaCppModelPreference;
@@ -154,12 +147,12 @@ type ModelCardProps = {
   loadingModel: boolean;
   cancellingModelLoad: boolean;
   unloading: boolean;
+  dragging: boolean;
   onLoadModel: (model: LlamaCppModel) => void;
   onCancelModelLoad: (modelName: string) => void;
   onOpenInspector: (model: LlamaCppModel) => void;
   onUnload: (modelName: string) => void;
   onDelete: (model: LlamaCppModel) => void;
-  dragging: boolean;
   onDragStart: (event: DragEvent<HTMLDivElement>, modelName: string) => void;
   onDragOver: (event: DragEvent<HTMLDivElement>) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, modelName: string) => void;
@@ -171,11 +164,6 @@ type ModelCardProps = {
   onOpenLaunchLog: (model: LlamaCppModel) => void;
 };
 
-type ModelCardEntry = {
-  model: LlamaCppModel;
-  runningModel?: LlamaCppRunningModel;
-};
-
 export function ModelsPanel({
   loading,
   loadingModelName,
@@ -184,6 +172,9 @@ export function ModelsPanel({
   localModels,
   runningModels,
   modelPreferences,
+  status,
+  hardwareSummary,
+  hardwareSummaryReady,
   onLoadModel,
   onCancelModelLoad,
   onUnload,
@@ -191,6 +182,9 @@ export function ModelsPanel({
   onOpenInspector,
   onOpenMarketplace,
   onOpenLaunchLog,
+  onOpenLibrarySettings,
+  onOpenMemorySettings,
+  onOpenRuntimeSettings,
   renderLoadButton,
   showRegisteredModelsTitle = true,
   logPanelVisible = false,
@@ -200,11 +194,7 @@ export function ModelsPanel({
   const [modelOrder, setModelOrder] = useState<string[]>(readLocalModelOrder);
   const [draggedModelName, setDraggedModelName] = useState<string | null>(null);
   const [modelPage, setModelPage] = useState(1);
-  const logPanelLayoutVisible = logPanelVisible;
-  const [logPanelGridColumns, setLogPanelGridColumns] = useState(MODEL_PAGE_GRID_COLUMNS_WITH_LOG);
-  const [modelGridWidth, setModelGridWidth] = useState(0);
-  const gridRef = useRef<HTMLDivElement | null>(null);
-  const previousModelsPerPageRef = useRef<number | null>(null);
+
   const availableModels = useMemo(
     () => mergeVisibleModels(localModels, runningModels),
     [localModels, runningModels],
@@ -217,65 +207,35 @@ export function ModelsPanel({
     () => reconcileLocalModelOrder(availableModelNames, modelOrder),
     [availableModelNames, modelOrder],
   );
-  const modelCards = useMemo<ModelCardEntry[]>(() => {
+  const rackEntries = useMemo<ModelRackEntry[]>(() => {
     const modelsByName = new Map(availableModels.map(model => [model.name, model]));
     return orderedModelNames.flatMap(name => {
       const model = modelsByName.get(name);
       return model ? [{ model, runningModel: findRunningModel(runningModels, model.name) }] : [];
     });
   }, [availableModels, orderedModelNames, runningModels]);
-  const modelsPerPage = logPanelLayoutVisible
-    ? logPanelGridColumns === MODEL_PAGE_GRID_COLUMNS_WITH_SINGLE_COLUMN_LOG
-      ? MODEL_PAGE_SIZE_WITH_SINGLE_COLUMN_LOG
-      : MODEL_PAGE_SIZE_WITH_LOG
-    : MODEL_PAGE_SIZE_WITHOUT_LOG;
-  const totalModelPages = Math.max(1, Math.ceil(modelCards.length / modelsPerPage));
+
+  const activeEntries = useMemo(
+    () =>
+      rackEntries.filter((entry): entry is Required<ModelRackEntry> => Boolean(entry.runningModel)),
+    [rackEntries],
+  );
+
+  const modelsPerPage = logPanelVisible ? MODEL_PAGE_SIZE_WITH_LOG : MODEL_PAGE_SIZE;
+  const totalModelPages = Math.max(1, Math.ceil(rackEntries.length / modelsPerPage));
   const currentModelPage = Math.min(modelPage, totalModelPages);
-  const modelGridClassName =
-    logPanelLayoutVisible && logPanelGridColumns === MODEL_PAGE_GRID_COLUMNS_WITH_SINGLE_COLUMN_LOG
-      ? 'grid-cols-1 mx-auto w-full max-w-5xl'
-      : 'grid-cols-1 md:grid-cols-2 mx-auto w-full max-w-5xl';
-  const visibleModelCards = modelCards.slice(
+  const visibleRackEntries = rackEntries.slice(
     (currentModelPage - 1) * modelsPerPage,
     currentModelPage * modelsPerPage,
   );
 
   useEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-
-    const updateGridWidth = () => {
-      const width = Math.round(grid.getBoundingClientRect().width);
-      setModelGridWidth(currentWidth => (currentWidth === width ? currentWidth : width));
-    };
-    updateGridWidth();
-
-    if (typeof ResizeObserver === 'undefined') return;
-    const resizeObserver = new ResizeObserver(updateGridWidth);
-    resizeObserver.observe(grid);
-    return () => resizeObserver.disconnect();
-  }, [modelCards.length]);
-
-  useEffect(() => {
-    if (!logPanelLayoutVisible || modelGridWidth <= 0) return;
-
-    const targetColumns = getResponsiveLogPanelGridColumns(modelGridWidth);
-    if (targetColumns !== logPanelGridColumns) setLogPanelGridColumns(targetColumns);
-  }, [logPanelGridColumns, logPanelLayoutVisible, modelGridWidth]);
-
-  useEffect(() => {
-    const previousModelsPerPage = previousModelsPerPageRef.current;
-    if (previousModelsPerPage === modelsPerPage) return;
-    previousModelsPerPageRef.current = modelsPerPage;
-    const anchorIndex = logPanelModelName
-      ? modelCards.findIndex(({ model }) => model.name === logPanelModelName)
-      : -1;
+    if (!logPanelModelName) return;
+    const anchorIndex = rackEntries.findIndex(({ model }) => model.name === logPanelModelName);
     if (anchorIndex >= 0) {
       setModelPage(Math.floor(anchorIndex / modelsPerPage) + 1);
-      return;
     }
-    setModelPage(currentPage => Math.min(currentPage, totalModelPages));
-  }, [logPanelModelName, modelCards, modelsPerPage, totalModelPages]);
+  }, [logPanelModelName, modelsPerPage, rackEntries]);
 
   useEffect(() => {
     if (modelPage > totalModelPages) setModelPage(totalModelPages);
@@ -304,25 +264,20 @@ export function ModelsPanel({
   const pendingDeleteBusy =
     loading || (!!pendingDeleteModel && unloadingModelName === pendingDeleteModel.name);
 
-  const handleCancelDelete = () => {
-    setPendingDeleteModel(null);
-  };
-
   const handleConfirmDelete = () => {
     if (!pendingDeleteModel || pendingDeleteRunningModel) return;
-
     const modelName = pendingDeleteModel.name;
     setPendingDeleteModel(null);
     onDelete(modelName);
   };
 
-  const handleCardDragStart = useCallback((event: DragEvent<HTMLDivElement>, modelName: string) => {
+  const handleRowDragStart = useCallback((event: DragEvent<HTMLDivElement>, modelName: string) => {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', modelName);
     setDraggedModelName(modelName);
   }, []);
 
-  const handleCardDrop = useCallback(
+  const handleRowDrop = useCallback(
     (event: DragEvent<HTMLDivElement>, targetModelName: string) => {
       event.preventDefault();
       const sourceModelName = event.dataTransfer.getData('text/plain') || draggedModelName;
@@ -343,85 +298,253 @@ export function ModelsPanel({
     [availableModelNames, draggedModelName],
   );
 
-  const handleCardDragEnd = useCallback(() => {
+  const handleRowDragEnd = useCallback(() => {
     setDraggedModelName(null);
   }, []);
 
+  const openInspector = onOpenInspector ?? noopOpenInspector;
+  const openLaunchLog = onOpenLaunchLog ?? noopOpenLaunchLog;
+
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        {showRegisteredModelsTitle ? (
-          <h2 className="text-sm font-semibold text-foreground">
-            {i18nService.t('localInferenceRegisteredModels')}
-          </h2>
-        ) : null}
-        {modelCards.length > 0 ? (
-          <>
-            <div
-              ref={gridRef}
-              className={cn('grid w-full auto-rows-min content-start gap-4', modelGridClassName)}
-            >
-              {visibleModelCards.map(({ model, runningModel }) => (
-                <ModelCard
-                  key={model.name}
-                  model={model}
-                  runningModel={runningModel}
-                  preference={modelPreferences[model.name]}
-                  loading={loading}
-                  loadingModel={loadingModelName === model.name}
-                  cancellingModelLoad={cancellingModelLoad}
-                  unloading={unloadingModelName === model.name}
-                  onLoadModel={onLoadModel}
-                  onCancelModelLoad={onCancelModelLoad}
-                  onOpenInspector={onOpenInspector ?? noopOpenInspector}
-                  onUnload={onUnload}
-                  onDelete={setPendingDeleteModel}
-                  dragging={draggedModelName === model.name}
-                  onDragStart={handleCardDragStart}
-                  onDragOver={preventModelCardDragOver}
-                  onDrop={handleCardDrop}
-                  onDragEnd={handleCardDragEnd}
-                  renderLoadButton={renderLoadButton}
-                  onOpenLaunchLog={onOpenLaunchLog ?? noopOpenLaunchLog}
-                />
-              ))}
+    <div className="flex flex-col gap-5">
+      <HardwareTelemetryStrip
+        status={status}
+        hardwareSummary={hardwareSummary}
+        hardwareSummaryReady={hardwareSummaryReady}
+        runningModels={runningModels}
+        onOpenLibrarySettings={onOpenLibrarySettings}
+        onOpenMemorySettings={onOpenMemorySettings}
+        onOpenRuntimeSettings={onOpenRuntimeSettings}
+      />
+
+      {rackEntries.length > 0 ? (
+        <>
+          <section
+            aria-label={i18nService.t('localInferenceStatus_running')}
+            className="flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span>{i18nService.t('localInferenceStatus_running')}</span>
+                <span className="font-mono tabular-nums">({activeEntries.length})</span>
+              </span>
             </div>
+            <div
+              data-local-inference-active-slots="true"
+              className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+            >
+              {activeEntries.length > 0 ? (
+                activeEntries.map(({ model, runningModel }) => {
+                  const displayName = getModelDisplayName(model.name);
+                  const quantization = model.details?.quantization_level?.trim();
+                  const contextValue = getPreferredContext(
+                    model,
+                    runningModel,
+                    modelPreferences[model.name],
+                  );
+                  const footprintBytes =
+                    runningModel.size_vram && runningModel.size_vram > 0
+                      ? runningModel.size_vram
+                      : model.size;
+                  const unloading = unloadingModelName === model.name;
+                  const buttonsDisabled = loading || unloading;
+
+                  return (
+                    <div
+                      key={model.name}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full bg-primary"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {displayName}
+                            </span>
+                            {quantization ? (
+                              <Badge variant="outline" className="font-mono text-xs font-normal">
+                                {quantization}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-mono tabular-nums text-muted-foreground">
+                            {footprintBytes ? <span>{formatBytes(footprintBytes)}</span> : null}
+                            {footprintBytes && contextValue ? (
+                              <span aria-hidden="true">·</span>
+                            ) : null}
+                            {contextValue ? (
+                              <span>
+                                {formatContextValue(contextValue)}{' '}
+                                {i18nService.t('localInferenceContextShort')}
+                              </span>
+                            ) : null}
+                            {model.details?.parameter_size ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{model.details.parameter_size}</span>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={buttonsDisabled}
+                          onClick={() => openInspector(model)}
+                        >
+                          <PanelRightOpen
+                            className="size-4"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span>{i18nService.t('localInferenceOpenInspector')}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={buttonsDisabled}
+                          data-local-inference-unload-button="true"
+                          onClick={() => onUnload(model.name)}
+                        >
+                          {unloading ? (
+                            <Spinner
+                              className="size-3.5"
+                              aria-label={i18nService.t('localInferenceModelClosing')}
+                            />
+                          ) : null}
+                          <span>
+                            {i18nService.t(unloading ? 'localInferenceModelClosing' : 'close')}
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="px-4 py-3 text-xs text-muted-foreground">
+                  {i18nService.t('localInferenceEmptyChat')}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              {showRegisteredModelsTitle ? (
+                <h2 className="text-xs font-semibold text-muted-foreground">
+                  {i18nService.t('localInferenceRegisteredModels')}{' '}
+                  <span className="font-mono tabular-nums">({rackEntries.length})</span>
+                </h2>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{i18nService.t('localInferenceRegisteredModels')}</span>
+                  <span className="font-mono tabular-nums">({rackEntries.length})</span>
+                </span>
+              )}
+            </div>
+
+            <div
+              role="table"
+              aria-label={i18nService.t('localInferenceRegisteredModels')}
+              data-local-inference-model-rack="true"
+              className="overflow-hidden rounded-xl border border-border bg-background"
+            >
+              <div
+                role="row"
+                className={cn(
+                  rackGridColumnsClass,
+                  'border-b border-border bg-surface py-2 text-xs font-medium text-muted-foreground',
+                )}
+              >
+                <div role="columnheader">{i18nService.t('localInferenceModel')}</div>
+                <div role="columnheader" className="hidden text-right md:block">
+                  {i18nService.t('localInferenceInspectorOverview')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('localInferenceQuantization')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('localInferenceSize')}
+                </div>
+                <div role="columnheader" className="hidden text-right md:block">
+                  {i18nService.t('localInferenceContextShort')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('managedMemoryColumnActions')}
+                </div>
+              </div>
+
+              <div role="rowgroup" className="divide-y divide-border">
+                {visibleRackEntries.map(({ model, runningModel }) => (
+                  <ModelRackRow
+                    key={model.name}
+                    model={model}
+                    runningModel={runningModel}
+                    preference={modelPreferences[model.name]}
+                    loading={loading}
+                    loadingModel={loadingModelName === model.name}
+                    cancellingModelLoad={cancellingModelLoad}
+                    unloading={unloadingModelName === model.name}
+                    dragging={draggedModelName === model.name}
+                    onLoadModel={onLoadModel}
+                    onCancelModelLoad={onCancelModelLoad}
+                    onOpenInspector={openInspector}
+                    onUnload={onUnload}
+                    onDelete={setPendingDeleteModel}
+                    onDragStart={handleRowDragStart}
+                    onDragOver={preventRowDragOver}
+                    onDrop={handleRowDrop}
+                    onDragEnd={handleRowDragEnd}
+                    renderLoadButton={renderLoadButton}
+                    onOpenLaunchLog={openLaunchLog}
+                  />
+                ))}
+              </div>
+            </div>
+
             <ListPagination
               page={currentModelPage}
               totalPages={totalModelPages}
               onPageChange={setModelPage}
               className="pt-1"
             />
-          </>
-        ) : (
-          <Empty className="theme-scene-model-empty mx-auto min-h-80 w-full max-w-[800px]">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Box className="size-5" />
-              </EmptyMedia>
-              <EmptyTitle className="theme-scene-model-empty-title">
-                {i18nService.t('localInferenceLocalModelsEmptyTitle')}
-              </EmptyTitle>
-              <EmptyDescription>
-                {i18nService.t('localInferenceLocalModelsEmptyDescription')}
-              </EmptyDescription>
-            </EmptyHeader>
-            {onOpenMarketplace ? (
-              <EmptyContent>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-w-28"
-                  onClick={onOpenMarketplace}
-                >
-                  {i18nService.t('localInferenceLocalModelsEmptyAction')}
-                  <ArrowRight data-icon="inline-end" />
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        )}
-      </section>
+          </section>
+        </>
+      ) : (
+        <Empty className="theme-scene-model-empty mx-auto min-h-80 w-full max-w-[800px]">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Box className="size-5" strokeWidth={1.75} />
+            </EmptyMedia>
+            <EmptyTitle className="theme-scene-model-empty-title">
+              {i18nService.t('localInferenceLocalModelsEmptyTitle')}
+            </EmptyTitle>
+            <EmptyDescription>
+              {i18nService.t('localInferenceLocalModelsEmptyDescription')}
+            </EmptyDescription>
+          </EmptyHeader>
+          {onOpenMarketplace ? (
+            <EmptyContent>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-w-28"
+                onClick={onOpenMarketplace}
+              >
+                {i18nService.t('localInferenceLocalModelsEmptyAction')}
+                <ArrowRight data-icon="inline-end" className="size-4" strokeWidth={1.75} />
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      )}
 
       {pendingDeleteModel ? (
         <DestructiveConfirmDialog
@@ -431,7 +554,7 @@ export function ModelsPanel({
           cancelLabel={i18nService.t('cancel')}
           confirmLabel={i18nService.t('delete')}
           confirmDisabled={pendingDeleteBusy || Boolean(pendingDeleteRunningModel)}
-          onCancel={handleCancelDelete}
+          onCancel={() => setPendingDeleteModel(null)}
           onConfirm={handleConfirmDelete}
         />
       ) : null}
@@ -439,13 +562,7 @@ export function ModelsPanel({
   );
 }
 
-function getResponsiveLogPanelGridColumns(width: number): number {
-  return width >= MODEL_GRID_TWO_COLUMN_MIN_WIDTH
-    ? MODEL_PAGE_GRID_COLUMNS_WITH_LOG
-    : MODEL_PAGE_GRID_COLUMNS_WITH_SINGLE_COLUMN_LOG;
-}
-
-const ModelCard = memo(function ModelCard({
+const ModelRackRow = memo(function ModelRackRow({
   model,
   runningModel,
   preference,
@@ -453,331 +570,231 @@ const ModelCard = memo(function ModelCard({
   loadingModel,
   cancellingModelLoad,
   unloading,
+  dragging,
   onLoadModel,
   onCancelModelLoad,
   onOpenInspector,
   onUnload,
   onDelete,
-  dragging,
   onDragStart,
   onDragOver,
   onDrop,
   onDragEnd,
   renderLoadButton,
   onOpenLaunchLog,
-}: ModelCardProps) {
+}: ModelRackRowProps) {
   const isRunning = Boolean(runningModel);
   const buttonsDisabled = loading || unloading;
   const displayName = getModelDisplayName(model.name);
   const provider = resolveLocalModelProvider(model);
   const ProviderIcon = provider ? modelProviderIconMap[provider] : Box;
   const quantization = model.details?.quantization_level?.trim();
+  const parameterSize = model.details?.parameter_size?.trim();
   const contextValue = getPreferredContext(model, runningModel, preference);
-  const details = getModelDetails(model, quantization);
-  const hasDetailsTag = details.length > 0;
-  const visibleTags = getModelCardTags(contextValue).slice(
-    0,
-    hasDetailsTag ? MODEL_CARD_MAX_VISIBLE_TAGS - 1 : MODEL_CARD_MAX_VISIBLE_TAGS,
-  );
-  const modifiedDate = model.modified_at ? formatModelCardDate(model.modified_at) : null;
+  const modifiedDate = model.modified_at ? formatModelDate(model.modified_at) : null;
   const handleLoadModel = () => onLoadModel(model);
-  const handleOpenLaunchLog = () => {
-    onOpenLaunchLog(model);
-  };
 
   return (
     <div
+      role="row"
       data-local-inference-model-card-frame="true"
-      className="relative z-0 h-full w-full rounded-xl transition-[z-index] duration-200 hover:z-20 focus-within:z-20"
+      draggable={!loadingModel && !unloading}
+      onDragStart={event => onDragStart(event, model.name)}
+      onDragOver={onDragOver}
+      onDrop={event => onDrop(event, model.name)}
+      onDragEnd={onDragEnd}
+      className={cn(
+        rackGridColumnsClass,
+        'relative min-h-14 py-2.5 transition-colors duration-150 hover:bg-accent',
+        dragging && 'opacity-50',
+      )}
     >
-      <Card
-        size="sm"
-        draggable={!loadingModel && !unloading}
-        onDragStart={event => onDragStart(event, model.name)}
-        onDragOver={onDragOver}
-        onDrop={event => onDrop(event, model.name)}
-        onDragEnd={onDragEnd}
-        className={cn(
-          'theme-page-models-panel-card-variant-1 relative flex h-full w-full flex-col cursor-grab select-none active:cursor-grabbing',
-          'theme-page-models-panel-card-variant-2',
-          (loadingModel || unloading) && 'theme-page-models-panel-card-variant-3',
-          dragging && 'theme-page-models-panel-card-variant-4',
-        )}
-      >
-        {loadingModel || unloading ? (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col sm:flex-row items-center justify-center gap-2 rounded-xl bg-background/80 backdrop-blur-[1px]">
+      {loadingModel || unloading ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-end gap-2 bg-background/95 px-3">
+          <Button
+            type="button"
+            disabled
+            size="sm"
+            variant={unloading ? 'destructive' : 'secondary'}
+            data-local-inference-unload-button={unloading ? 'true' : undefined}
+          >
+            <Spinner
+              aria-label={i18nService.t(
+                unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
+              )}
+              data-icon="inline-start"
+              className="[animation-duration:2s]"
+            />
+            <span>
+              {i18nService.t(
+                unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
+              )}
+            </span>
+          </Button>
+          {loadingModel ? (
             <Button
               type="button"
-              disabled
-              size="default"
-              variant={unloading ? 'destructive' : 'secondary'}
-              data-local-inference-unload-button={unloading ? 'true' : undefined}
+              size="sm"
+              variant="outline"
+              className="pointer-events-auto"
+              onClick={() => onOpenLaunchLog(model)}
             >
-              <Spinner
-                aria-label={i18nService.t(
-                  unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
-                )}
-                data-icon="inline-start"
-                className="[animation-duration:2s]"
-              />
-              <span>
-                {i18nService.t(
-                  unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
-                )}
-              </span>
+              <ScrollText data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceModelLaunchLogAction')}
             </Button>
-            {loadingModel ? (
-              <Button
-                type="button"
-                size="default"
-                variant="outline"
-                className="pointer-events-auto"
-                onClick={handleOpenLaunchLog}
-              >
-                <ScrollText data-icon="inline-start" />
-                {i18nService.t('localInferenceModelLaunchLogAction')}
-              </Button>
-            ) : null}
-            {loadingModel ? (
-              <Button
-                type="button"
-                size="default"
-                variant="destructive"
-                className="pointer-events-auto"
-                disabled={cancellingModelLoad}
-                data-local-inference-cancel-load-button="true"
-                onClick={() => onCancelModelLoad(model.name)}
-              >
-                {i18nService.t(
-                  cancellingModelLoad
-                    ? 'localInferenceModelCancelling'
-                    : 'localInferenceCancelModelLoad',
-                )}
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
+          ) : null}
+          {loadingModel ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="pointer-events-auto"
+              disabled={cancellingModelLoad}
+              data-local-inference-cancel-load-button="true"
+              onClick={() => onCancelModelLoad(model.name)}
+            >
+              {i18nService.t(
+                cancellingModelLoad
+                  ? 'localInferenceModelCancelling'
+                  : 'localInferenceCancelModelLoad',
+              )}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
-        <CardHeader className="flex flex-row items-start gap-3 p-4 pb-2">
-          <span
-            aria-hidden="true"
-            className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-surface-raised text-muted-foreground"
+      <div role="cell" className="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'size-1.5 shrink-0 rounded-full',
+            isRunning ? 'bg-primary' : 'bg-muted-foreground/30',
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-foreground"
+        >
+          <ProviderIcon className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            className="block max-w-full truncate text-left text-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:underline"
+            onClick={() => onOpenInspector(model)}
           >
-            <ProviderIcon className="size-5" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <CardTitle className="theme-page-models-panel-card-title-1 line-clamp-2 text-base font-semibold leading-snug">
-              {displayName}
-            </CardTitle>
-            <CardDescription className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              {provider ? <span className="truncate">{provider}</span> : null}
-              {provider && modifiedDate ? (
-                <span className="text-muted-foreground/40">·</span>
-              ) : null}
-              {modifiedDate ? (
-                <span className="inline-flex items-center gap-1">
-                  <Clock3 aria-hidden="true" className="size-3.5 shrink-0" />
-                  <span>{modifiedDate}</span>
-                </span>
-              ) : null}
-            </CardDescription>
-          </div>
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {isRunning ? (
-              <BreathingDot
-                color="var(--zy-success)"
-                duration={2}
-                label={i18nService.t('localInferenceStatus_running')}
-                size={8}
-              />
+            {displayName}
+          </button>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {provider ? <span className="truncate">{provider}</span> : null}
+            {provider && modifiedDate ? <span aria-hidden="true">·</span> : null}
+            {modifiedDate ? (
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                <Clock3 aria-hidden="true" className="size-3 shrink-0" strokeWidth={1.75} />
+                <span>{modifiedDate}</span>
+              </span>
             ) : null}
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="theme-control-muted"
-                    disabled={buttonsDisabled}
-                    aria-label={i18nService.t('coworkSessionActions')}
-                    title={i18nService.t('coworkSessionActions')}
-                    data-local-inference-model-actions-button="true"
-                  >
-                    <Ellipsis className="size-5" />
-                  </Button>
-                }
-              />
-              <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuItem onClick={() => onOpenInspector(model)}>
-                  <PanelRightOpen className="size-4" />
-                  {i18nService.t('localInferenceOpenInspector')}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  variant="destructive"
-                  data-local-inference-delete-button="true"
-                  onClick={() => onDelete(model)}
-                >
-                  <Trash2 className="size-4" />
-                  {i18nService.t('delete')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           </div>
-        </CardHeader>
+        </div>
+      </div>
 
-        <CardContent className="flex flex-1 flex-col justify-center gap-1.5 px-4 py-2">
-          <p className="line-clamp-1 text-xs leading-5 text-muted-foreground">
-            {[
-              quantization,
-              formatModelFormatTag(model.details?.format),
-              model.size ? formatBytes(model.size) : null,
-            ]
-              .filter(Boolean)
-              .join(' · ') || i18nService.t('localInferenceDetails')}
-          </p>
-        </CardContent>
+      <div
+        role="cell"
+        className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground md:block"
+      >
+        {parameterSize || '—'}
+      </div>
 
-        <CardFooter className="mt-auto flex items-center justify-between gap-3 p-4 pt-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-            {hasDetailsTag ? (
-              <HoverCard>
-                <HoverCardTrigger
-                  delay={200}
-                  closeDelay={100}
-                  render={
-                    <Badge
-                      variant="outline"
-                      className={cn(modelCardTagBaseClassName, 'shrink-0 cursor-pointer')}
-                    >
-                      {i18nService.t('localInferenceDetails')}
-                    </Badge>
-                  }
-                />
-                <HoverCardContent
-                  side="right"
-                  align="start"
-                  className="theme-control-sizing-10 w-auto min-w-52"
-                >
-                  <div className="flex flex-col gap-2">
-                    {details.map(item => (
-                      <MetadataRow key={item.label} label={item.label} value={item.value} />
-                    ))}
-                  </div>
-                </HoverCardContent>
-              </HoverCard>
-            ) : null}
-            {visibleTags.map(tag => (
-              <Badge
-                key={tag.label}
-                variant="secondary"
-                className={cn(modelCardTagBaseClassName, 'shrink-0')}
-              >
-                {tag.label}
-              </Badge>
-            ))}
-          </div>
+      <div role="cell" className="text-right font-mono text-xs tabular-nums">
+        {quantization ? (
+          <Badge variant="outline" className="font-mono text-xs font-normal">
+            {quantization}
+          </Badge>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </div>
 
-          <div className="flex shrink-0 items-center">
-            {loadingModel ? null : isRunning ? (
+      <div role="cell" className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+        {model.size ? formatBytes(model.size) : '—'}
+      </div>
+
+      <div
+        role="cell"
+        className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground md:block"
+      >
+        {contextValue ? formatContextValue(contextValue) : '—'}
+      </div>
+
+      <div role="cell" className="flex items-center justify-end gap-1">
+        {loadingModel ? null : isRunning ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-w-16"
+            disabled={buttonsDisabled}
+            data-local-inference-model-action-button="true"
+            data-local-inference-unload-button="true"
+            onClick={() => onUnload(model.name)}
+          >
+            {i18nService.t('close')}
+          </Button>
+        ) : renderLoadButton ? (
+          renderLoadButton(model, { disabled: buttonsDisabled, onClick: handleLoadModel })
+        ) : (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="min-w-16"
+            disabled={buttonsDisabled}
+            data-local-inference-model-action-button="true"
+            onClick={handleLoadModel}
+          >
+            {i18nService.t('start')}
+          </Button>
+        )}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
               <Button
                 type="button"
-                variant="destructive"
-                className="min-w-16"
+                variant="ghost"
+                size="icon-sm"
                 disabled={buttonsDisabled}
-                data-local-inference-model-action-button="true"
-                data-local-inference-unload-button="true"
-                onClick={() => onUnload(model.name)}
+                aria-label={i18nService.t('coworkSessionActions')}
+                title={i18nService.t('coworkSessionActions')}
+                data-local-inference-model-actions-button="true"
               >
-                {i18nService.t('close')}
+                <Ellipsis className="size-4" strokeWidth={1.75} />
               </Button>
-            ) : renderLoadButton ? (
-              renderLoadButton(model, { disabled: buttonsDisabled, onClick: handleLoadModel })
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                className="min-w-16"
-                disabled={buttonsDisabled}
-                data-local-inference-model-action-button="true"
-                onClick={handleLoadModel}
-              >
-                {i18nService.t('start')}
-              </Button>
-            )}
-          </div>
-        </CardFooter>
-      </Card>
+            }
+          />
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuItem onClick={() => onOpenInspector(model)}>
+              <PanelRightOpen className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceOpenInspector')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onOpenLaunchLog(model)}>
+              <ScrollText className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceModelLaunchLogs')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              data-local-inference-delete-button="true"
+              onClick={() => onDelete(model)}
+            >
+              <Trash2 className="size-4" strokeWidth={1.75} />
+              {i18nService.t('delete')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   );
 });
-
-function MetadataRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid grid-cols-[68px_minmax(0,1fr)] items-start gap-2.5">
-      <div className={cn('pt-0.5 text-xs font-medium leading-4', localInferenceMutedTextClass)}>
-        {label}
-      </div>
-      <div className="min-w-0 text-sm font-medium leading-5 text-foreground">
-        <span className="block break-all">{value}</span>
-      </div>
-    </div>
-  );
-}
-
-function getModelDetails(
-  model: LlamaCppModel,
-  quantization?: string,
-): Array<{ label: string; value: string }> {
-  const format = formatModelFormatTag(model.details?.format);
-
-  return [
-    quantization
-      ? {
-          label: i18nService.t('localInferenceQuantization'),
-          value: quantization,
-        }
-      : null,
-    format
-      ? {
-          label: i18nService.t('marketplaceFormatLabel'),
-          value: format,
-        }
-      : null,
-    model.size
-      ? {
-          label: i18nService.t('localInferenceSize'),
-          value: formatBytes(model.size),
-        }
-      : null,
-    model.modified_at
-      ? {
-          label: i18nService.t('localInferenceModified'),
-          value: formatModelCardDate(model.modified_at),
-        }
-      : null,
-  ].filter((item): item is { label: string; value: string } => Boolean(item));
-}
-
-function getModelCardTags(contextValue?: number): ModelCardTag[] {
-  if (!contextValue) return [];
-
-  return [
-    {
-      label: `${formatContextValue(contextValue)} ${i18nService.t('localInferenceContextShort')}`,
-    },
-  ];
-}
-
-function formatModelFormatTag(value?: string): string | null {
-  const normalized = formatModelTagValue(value);
-  return normalized ? normalized.toUpperCase() : null;
-}
-
-function formatModelTagValue(value?: string): string | null {
-  const normalized = value?.trim();
-  return normalized || null;
-}
 
 function getModelDisplayName(name: string): string {
   return name
@@ -849,7 +866,7 @@ function formatContextValue(value: number): string {
   return String(value);
 }
 
-function formatModelCardDate(value: string): string {
+function formatModelDate(value: string): string {
   const isoDateMatch = value.match(/^\d{4}-\d{2}-\d{2}/);
   if (isoDateMatch) return isoDateMatch[0];
 

@@ -580,6 +580,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   localModels={localModels}
                   runningModels={runningModels}
                   modelPreferences={modelPreferences}
+                  status={status}
+                  hardwareSummary={marketplaceHardware}
+                  hardwareSummaryReady={marketplaceHardwareChecked}
                   onLoadModel={handleLoadModel}
                   onCancelModelLoad={handleCancelModelLoad}
                   onUnload={handleUnload}
@@ -593,6 +596,12 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                     setInspectorModel(model);
                     setInspectorInitialTab(ModelInspectorTab.Logs);
                   }}
+                  onOpenLibrarySettings={() => {
+                    setDraftModelsDir(modelsDir);
+                    setLibrarySettingsOpen(true);
+                  }}
+                  onOpenMemorySettings={openMemorySettings}
+                  onOpenRuntimeSettings={() => setRuntimeSettingsOpen(true)}
                   showRegisteredModelsTitle={false}
                 />
               </LayeredTabsContent>

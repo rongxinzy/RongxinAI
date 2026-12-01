@@ -1,63 +1,62 @@
-import { Card, CardContent, CardFooter, CardHeader } from '@shared/components/ui/card';
 import { Skeleton } from '@shared/components/ui/skeleton';
+import { cn } from '@shared/lib/utils';
 import type { ReactNode } from 'react';
 
-/** Shared geometry for loaded cards and placeholders; no model or service state. */
+export const MARKETPLACE_INDEX_GRID_COLUMNS =
+  'grid grid-cols-[minmax(180px,2fr)_minmax(116px,152px)_minmax(124px,156px)_minmax(132px,auto)] @4xl/marketplace:grid-cols-[minmax(220px,2fr)_minmax(136px,176px)_minmax(144px,168px)_minmax(112px,140px)_minmax(132px,152px)] items-center gap-3 px-4';
+
+/** Shared hairline row geometry for loaded editorial index rows and loading skeletons. */
 export function MarketplaceCardLayout({
-  header,
   children,
-  footer,
   loading = false,
+  className,
 }: {
-  header: ReactNode;
   children: ReactNode;
-  footer: ReactNode;
   loading?: boolean;
+  className?: string;
 }) {
   return (
-    <Card
+    <div
+      role="row"
       data-marketplace-model-card={loading ? undefined : 'true'}
       aria-hidden={loading || undefined}
-      className="theme-market-card h-full min-w-0 gap-4"
+      className={cn(
+        MARKETPLACE_INDEX_GRID_COLUMNS,
+        'min-h-16 py-3 transition-colors duration-150',
+        !loading && 'hover:bg-accent',
+        className,
+      )}
     >
-      <CardHeader className="theme-control-sizing-20 theme-market-card-header flex min-w-0 flex-row items-start gap-3">
-        {header}
-      </CardHeader>
-      <CardContent className="theme-market-card-content flex min-w-0 flex-col gap-2">
-        {children}
-      </CardContent>
-      <CardFooter className="theme-market-card-footer mt-auto flex min-w-0 flex-wrap items-center gap-2">
-        {footer}
-      </CardFooter>
-    </Card>
+      {children}
+    </div>
   );
 }
 
 export function MarketplaceModelCardSkeleton() {
   return (
-    <MarketplaceCardLayout
-      loading
-      header={
-        <>
-          <Skeleton className="theme-scene-market-loading shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-4 w-24" />
-          </div>
-          <Skeleton className="size-8 shrink-0" />
-        </>
-      }
-      footer={
-        <>
-          <Skeleton className="h-8 min-w-0 flex-1" />
-          <Skeleton className="h-8 w-24 shrink-0" />
-        </>
-      }
-    >
-      <Skeleton className="h-4 w-full" />
-      <div className="flex w-full items-center justify-between gap-2">
-        <Skeleton className="h-4 w-28" />
-        <Skeleton className="h-4 w-20" />
+    <MarketplaceCardLayout loading>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Skeleton className="size-7 shrink-0 rounded-md" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-56 max-w-full" />
+        </div>
+      </div>
+      <Skeleton className="h-8 w-full" />
+      <div className="flex flex-col gap-1.5">
+        <div className="flex justify-between gap-2">
+          <Skeleton className="h-3 w-14" />
+          <Skeleton className="h-3 w-10" />
+        </div>
+        <Skeleton className="h-0.75 w-full rounded-full" />
+      </div>
+      <div className="hidden flex-col items-end gap-1.5 @4xl/marketplace:flex">
+        <Skeleton className="h-3 w-12" />
+        <Skeleton className="h-3 w-16" />
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <Skeleton className="size-8 shrink-0" />
+        <Skeleton className="h-8 w-20 shrink-0" />
       </div>
     </MarketplaceCardLayout>
   );

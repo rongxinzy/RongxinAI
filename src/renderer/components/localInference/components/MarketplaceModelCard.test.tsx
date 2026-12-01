@@ -230,4 +230,27 @@ describe('MarketplaceModelCard', () => {
       expect.objectContaining({ filePath: 'qwq-32b-fp16-00001-of-00017.gguf' }),
     );
   });
+
+  test('renders a 3px visual VRAM fit bar scaled against device memory', () => {
+    const { container } = renderCard(
+      makeModel({
+        fit: { status: 'excellent', estimatedVramMiB: 8192 },
+      }),
+      {
+        hardwareSummary: {
+          totalVramMiB: 16384,
+          freeVramMiB: 14000,
+          gpuCount: 1,
+          gpuNames: ['RTX 4080'],
+          systemMemoryMiB: 65536,
+          freeSystemMemoryMiB: 48000,
+          isDualGpu: false,
+        },
+      },
+    );
+
+    const fitBar = container.querySelector('[data-marketplace-vram-fit-bar="true"]');
+    expect(fitBar).toBeInTheDocument();
+    expect(fitBar?.firstElementChild).toHaveStyle({ width: '50%' });
+  });
 });
