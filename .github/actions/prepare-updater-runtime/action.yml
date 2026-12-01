@@ -1,0 +1,43 @@
+name: Prepare updater runtime
+description: Restore or provision pinned desync and zhiyuan-update-helper binaries with cache
+inputs:
+  target:
+    description: Target platform and arch (win32-x64, darwin-arm64, darwin-x64, linux-x64)
+    required: true
+  desync-only:
+    description: Only provision the desync CLI (skip building zhiyuan-update-helper)
+    required: false
+    default: 'false'
+  add-to-path:
+    description: Append the updater directory to GITHUB_PATH so desync is available on PATH
+    required: false
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Cache updater binaries
+      id: updater-cache
+      if: ${{ runner.environment == 'github-hosted' }}
+      uses: actions/cache@v5
+      with:
+        path: resources/updater/${{ inputs.target }}
+        key: updater-v1-desync1.1.5-${{ inputs.target }}-${{ inputs.desync-only }}-${{ hashFiles('scripts/prepare-updater-runtime.mjs', 'scripts/build-update-helper.mjs', 'scripts/update-helper/**') }}
+    - name: Set up Go for update helper build
+      if: ${{ steps.updater-cache.outputs.cache-hit != 'true' && inputs.desync-only != 'true' && inputs.target != 'linux-x64' }}
+      uses: actions/setup-go@v6
+      with:
+        go-version: '1.24.x'
+        cache: false
+    - name: Provision desync and zhiyuan-update-helper
+      shell: bash
+      run: |
+        set -euo pipefail
+        extra_args=()
+        if [[ '${{ inputs.desync-only }}' == 'true' ]]; then
+          extra_args+=(--desync-only)
+        fi
+        node scripts/prepare-updater-runtime.mjs '${{ inputs.target }}' "${extra_args[@]}"
+    - name: Expose desync on PATH
+      if: ${{ inputs.add-to-path == 'true' }}
+      shell: bash
+      run: echo "${GITHUB_WORKSPACE}/resources/updater/${{ inputs.target }}" >> "$GITHUB_PATH"
