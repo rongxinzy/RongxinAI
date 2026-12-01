@@ -82,7 +82,6 @@ const recipePrimitives = [
   'radio-group',
   'toggle',
   'toggle-group',
-  'table',
   'alert',
   'skeleton',
   'separator',
