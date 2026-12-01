@@ -19,7 +19,7 @@ export interface ArtifactTypeMeta {
   labelKey: string;
 }
 
-export const ARTIFACT_TYPE_META: Record<ArtifactType, ArtifactTypeMeta> = {
+const ARTIFACT_TYPE_META: Record<ArtifactType, ArtifactTypeMeta> = {
   html: { icon: Globe, labelKey: 'artifactTypeHtml' },
   svg: { icon: Palette, labelKey: 'artifactTypeSvg' },
   image: { icon: Image, labelKey: 'artifactTypeImage' },
