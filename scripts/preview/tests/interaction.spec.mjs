@@ -26,11 +26,11 @@ test('streams a mock reply in the default scenario', async ({ page, baseURL }) =
 
   const problem = await page.evaluate(async () => {
     const directory = await window.electron.dialog.selectDirectory();
-    const file = await window.electron.dialog.selectFile();
+    const files = await window.electron.dialog.selectFiles({ multiple: false });
     const box = await window.electron.dialog.showMessageBox({ message: 'Preview' });
     if (!directory.success || directory.path !== '/home/user/projects/preview')
       return 'selectDirectory';
-    if (!file.success || !file.path) return 'selectFile';
+    if (!files.success || files.paths.length !== 1) return 'selectFiles';
     if (box.response !== 0) return 'showMessageBox';
     return '';
   });
