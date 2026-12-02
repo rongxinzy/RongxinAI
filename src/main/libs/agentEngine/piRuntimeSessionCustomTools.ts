@@ -31,6 +31,7 @@ import { buildSessionSummaryTool } from '../../sessionSummary/tool';
 import { HarnessActivationType } from '../../../shared/harness/constants';
 import { buildPiPythonTools } from './piPythonTools';
 import { buildPiScheduledTaskTool } from './piScheduledTaskTool';
+import { buildGuardedPiShellTool } from './piShellToolTimeout';
 import { shouldExposeAskUserQuestionTool } from './piUnattendedPolicy';
 import { buildPiWebSearchTool } from './piWebSearchTool';
 import { createPiRuntimeResourceLoader } from './piRuntimeResourceLoader';
@@ -45,6 +46,7 @@ interface PiSessionCustomToolsParams {
   resourceState: PiResourceState;
   resolvedModel: PiResolvedModel;
   workspaceRoot: string;
+  shellPath?: string;
   workbenchRunId: string | null;
   expertIds: string[];
   abortSignal: AbortSignal;
@@ -179,6 +181,13 @@ export async function buildPiSessionCustomTools(
         workspace: workspaceRoot,
       }),
     );
+    const readOnlyWorkspace = options.planMode === true || options.readOnlyWorkspace === true;
+    if (!readOnlyWorkspace) {
+      const guardedShellTool = buildGuardedPiShellTool(pi, workspaceRoot, {
+        shellPath: params.shellPath,
+      });
+      if (guardedShellTool) customTools.push(guardedShellTool);
+    }
   }
 
   if (options.sessionMode === CoworkSessionMode.Work && resourceState.fileToolsEnabled) {
@@ -303,6 +312,8 @@ export async function buildPiSessionCustomTools(
             {
               sessionId,
               isSubagent: true,
+              isLocalModel:
+                host.activeSessions.get(sessionId)?.isLocalModel ?? resolvedModel.isLocalModel,
               getRunId: () => host.activeSessions.get(sessionId)?.workbenchRunId ?? workbenchRunId,
               getApprovalMode: () =>
                 host.activeSessions.get(sessionId)?.approvalMode ??

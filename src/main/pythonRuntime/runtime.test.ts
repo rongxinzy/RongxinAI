@@ -1,5 +1,14 @@
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -304,6 +313,443 @@ test.skipIf(process.platform === 'win32')(
       expect(await readdir(cancelled.stateRoot)).toEqual([]);
     } finally {
       await rm(cancelled.root, { recursive: true, force: true });
+    }
+  },
+);
+
+async function createBaselineUpgradeFixture(initialBaseline: Record<string, string>) {
+  const root = await mkdtemp(join(tmpdir(), 'python-upgrade-'));
+  const workspace = join(root, 'workspace');
+  const storageRoot = join(root, 'storage');
+  const skillPythonRoot = join(root, 'skill-python');
+  const sharedRoot = join(skillPythonRoot, 'layers', 'shared');
+  const sharedPurelib = join(sharedRoot, 'lib', 'python', 'site-packages');
+  const sharedScripts = join(sharedRoot, 'bin');
+  const sharedPython = join(sharedScripts, 'python');
+  const fakePython = join(root, 'python3');
+  const fakeUv = join(root, 'uv');
+  const uvInstallLog = join(root, 'uv-installs.json');
+  const helperScript = join(root, 'fake-runtime-tool.mjs');
+
+  await Promise.all([
+    mkdir(workspace, { recursive: true }),
+    mkdir(storageRoot, { recursive: true }),
+    mkdir(sharedPurelib, { recursive: true }),
+    mkdir(sharedScripts, { recursive: true }),
+  ]);
+  await writeFile(uvInstallLog, '[]');
+
+  await writeFile(
+    helperScript,
+    [
+      'import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";',
+      'import { dirname, join, resolve } from "node:path";',
+      'const [mode, ...args] = process.argv.slice(2);',
+      'const rootFromPython = py => dirname(dirname(resolve(py)));',
+      'const installedFile = py => join(rootFromPython(py), "lib", "python", "site-packages", "installed.json");',
+      'const readInstalled = py => existsSync(installedFile(py)) ? JSON.parse(readFileSync(installedFile(py), "utf8")) : {};',
+      'const writeInstalled = (py, data) => {',
+      '  const file = installedFile(py);',
+      '  mkdirSync(dirname(file), { recursive: true });',
+      '  writeFileSync(file, JSON.stringify(data));',
+      '};',
+      'if (mode === "python") {',
+      '  const selfPy = args[0];',
+      '  const pyArgs = args.slice(1);',
+      '  const venvRoot = rootFromPython(selfPy);',
+      '  if (pyArgs[0] === "-I" && pyArgs[1] === "-c") {',
+      '    const lib = join(venvRoot, "lib", "python", "site-packages");',
+      '    console.log(JSON.stringify({ purelib: lib, platlib: lib, scripts: join(venvRoot, "bin"), abi: "cpython-314:x86_64" }));',
+      '    process.exit(0);',
+      '  }',
+      '  if (pyArgs[0] === "-c" && pyArgs.length >= 3 && pyArgs[1].includes("importlib.metadata")) {',
+      '    const installed = readInstalled(selfPy);',
+      '    const reqs = JSON.parse(pyArgs[2]);',
+      '    const missing = reqs.filter(req => {',
+      '      const eq = req.match(/^([A-Za-z0-9._-]+)==([^,\\s]+)$/);',
+      '      if (eq) return installed[eq[1].toLowerCase()] !== eq[2];',
+      '      const name = req.split(/[\\[<>=!~]/)[0].trim().toLowerCase();',
+      '      return !(name in installed);',
+      '    });',
+      '    console.log(JSON.stringify(missing));',
+      '    process.exit(0);',
+      '  }',
+      '  console.log(JSON.stringify({ python: selfPy, installed: readInstalled(selfPy), args: pyArgs }));',
+      '  process.exit(0);',
+      '}',
+      'if (mode === "uv") {',
+      '  if (args[0] === "venv") {',
+      '    const target = args[args.length - 1];',
+      '    mkdirSync(join(target, "bin"), { recursive: true });',
+      '    mkdirSync(join(target, "lib", "python", "site-packages"), { recursive: true });',
+      '    const targetPy = join(target, "bin", "python");',
+      '    writeFileSync(targetPy, `#!/bin/sh\\nexec "${process.execPath}" "${import.meta.filename}" python "${targetPy}" "$@"\\n`, { mode: 0o755 });',
+      '    process.exit(0);',
+      '  }',
+      '  if (args[0] === "pip" && args[1] === "install") {',
+      '    const py = args[args.indexOf("--python") + 1];',
+      '    const reqFile = args[args.indexOf("--requirement") + 1];',
+      '    const specs = readFileSync(reqFile, "utf8").split(/\\r?\\n/).filter(Boolean);',
+      '    const log = JSON.parse(readFileSync(' + JSON.stringify(uvInstallLog) + ', "utf8"));',
+      '    log.push(specs);',
+      '    writeFileSync(' + JSON.stringify(uvInstallLog) + ', JSON.stringify(log));',
+      '    if (specs.some(s => s.startsWith("fail-pkg"))) {',
+      '      console.error("simulated offline install failure");',
+      '      process.exit(1);',
+      '    }',
+      '    const installed = readInstalled(py);',
+      '    for (const spec of specs) {',
+      '      const eq = spec.match(/^([A-Za-z0-9._-]+)==([^,\\s]+)$/);',
+      '      if (eq) installed[eq[1].toLowerCase()] = eq[2];',
+      '      else installed[spec.split(/[\\[<>=!~]/)[0].trim().toLowerCase()] = "1.0.2";',
+      '    }',
+      '    writeInstalled(py, installed);',
+      '    process.exit(0);',
+      '  }',
+      '  if (args[0] === "pip" && args[1] === "check") process.exit(0);',
+      '  if (args[0] === "pip" && args[1] === "freeze") {',
+      '    const py = args[args.indexOf("--python") + 1];',
+      '    const installed = readInstalled(py);',
+      '    for (const [k, v] of Object.entries(installed)) console.log(`${k}==${v}`);',
+      '    process.exit(0);',
+      '  }',
+      '}',
+    ].join('\n'),
+  );
+
+  await writeFile(
+    sharedPython,
+    `#!/bin/sh\nexec "${process.execPath}" "${helperScript}" python "${sharedPython}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  await writeFile(fakePython, '#!/bin/sh\necho "base"\n', { mode: 0o755 });
+  await writeFile(fakeUv, `#!/bin/sh\nexec "${process.execPath}" "${helperScript}" uv "$@"\n`, {
+    mode: 0o755,
+  });
+
+  const setBaseline = async (packages: Record<string, string>, manifestTag: string) => {
+    await writeFile(join(sharedPurelib, 'installed.json'), JSON.stringify(packages));
+    await writeFile(
+      join(sharedRoot, 'runtime.json'),
+      JSON.stringify({
+        version: 3,
+        kind: 'shared-layer',
+        tag: manifestTag,
+        requirementsSha256: {},
+      }),
+    );
+  };
+  await setBaseline(initialBaseline, 'v1');
+
+  const realWorkspace = await realpath(workspace);
+  const key = createHash('sha256').update(realWorkspace).digest('hex');
+  const stateRoot = join(storageRoot, 'workspaces-v2', key);
+
+  const makeRequest = (
+    operation: PythonRunnerRequest['operation'],
+    extraInput: Record<string, unknown> = {},
+    runtimeId = bundledRuntimeId(),
+  ): PythonRunnerRequest =>
+    ({
+      operation,
+      storageRoot,
+      preinstalledRuntime: {
+        pythonPath: fakePython,
+        uvPath: fakeUv,
+        sharedPythonPath: sharedPython,
+        runtimeId,
+      },
+      input: { workspace, ...extraInput },
+    }) as PythonRunnerRequest;
+
+  const readCurrent = async () =>
+    JSON.parse(await readFile(join(stateRoot, 'current.json'), 'utf8')) as {
+      runtimeId: string;
+      baselineId: string;
+      environmentId: string;
+      requirements: string[];
+      userRequirements?: string[];
+      skillLocks: Record<string, string>;
+    };
+
+  const readInstallLog = async () => JSON.parse(await readFile(uvInstallLog, 'utf8')) as string[][];
+
+  return {
+    root,
+    workspace,
+    storageRoot,
+    stateRoot,
+    skillPythonRoot,
+    setBaseline,
+    makeRequest,
+    readCurrent,
+    readInstallLog,
+  };
+}
+
+test.skipIf(process.platform === 'win32')(
+  'transparently rebuilds workspace on baselineId change during prepare and execute without downgrading baseline packages',
+  async () => {
+    const f = await createBaselineUpgradeFixture({ pandas: '2.3.0', numpy: '2.3.0' });
+    try {
+      const initial = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Prepare),
+        new AbortController().signal,
+      );
+      expect(initial.exitCode).toBe(0);
+      const firstRecord = await f.readCurrent();
+      expect(firstRecord.requirements).toEqual(['pandas==2.3.0', 'numpy==2.3.0']);
+
+      // Simulate app upgrade: sharedPython baseline bumped pandas 2.3.0 -> 2.3.1
+      await f.setBaseline({ pandas: '2.3.1', numpy: '2.3.4' }, 'v2');
+
+      const prepared = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Prepare),
+        new AbortController().signal,
+      );
+      expect(prepared.exitCode).toBe(0);
+      expect(prepared.environmentId).not.toBe(firstRecord.environmentId);
+      const secondRecord = await f.readCurrent();
+      expect(secondRecord.baselineId).not.toBe(firstRecord.baselineId);
+      expect(secondRecord.requirements).toEqual(['pandas==2.3.1', 'numpy==2.3.4']);
+      expect(await f.readInstallLog()).toEqual([]);
+
+      // Upgrade again and trigger via execute
+      await f.setBaseline({ pandas: '2.3.2', numpy: '2.3.5' }, 'v3');
+      const executed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Execute, { code: 'print("upgraded")' }),
+        new AbortController().signal,
+      );
+      expect(executed.exitCode).toBe(0);
+      expect(executed.environmentId).not.toBe(secondRecord.environmentId);
+      expect(JSON.parse(executed.stdout).installed).toEqual({ pandas: '2.3.2', numpy: '2.3.5' });
+      expect(await f.readInstallLog()).toEqual([]);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'rebuilds transparently on runtimeId change without executing broken old workspace python',
+  async () => {
+    const f = await createBaselineUpgradeFixture({ pandas: '2.3.1', packaging: '25.0' });
+    try {
+      const oldRuntimeId = 'bundled-cpython-3.13.0-uv-0.10.0';
+      const oldEnvId = `${oldRuntimeId}-old-env`;
+      const oldEnvBin = join(f.stateRoot, oldEnvId, 'bin');
+      await mkdir(oldEnvBin, { recursive: true });
+      // Broken old python: fails loudly if anything tries to execute pythonIn(current).
+      await writeFile(
+        join(oldEnvBin, 'python'),
+        '#!/bin/sh\necho "OLD PYTHON MUST NOT RUN" >&2\nexit 99\n',
+        { mode: 0o755 },
+      );
+      await writeFile(
+        join(f.stateRoot, 'current.json'),
+        JSON.stringify({
+          runtimeId: oldRuntimeId,
+          baselineId: 'stale-baseline',
+          environmentId: oldEnvId,
+          requirements: ['pandas==2.3.0'],
+          userRequirements: [],
+          skillLocks: {},
+        }),
+      );
+
+      // Prepare with new runtimeId
+      const prepared = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Prepare),
+        new AbortController().signal,
+      );
+      expect(prepared.exitCode).toBe(0);
+      expect(prepared.runtimeId).toBe(bundledRuntimeId());
+      expect(prepared.environmentId).not.toBe(oldEnvId);
+
+      // Now reset current.json to broken old runtimeId and test Execute with a v2 skill manifest
+      const skillDir = join(f.root, 'skills', 'xlsx');
+      const reqPath = join(skillDir, 'requirements.txt');
+      const manifestDir = join(f.skillPythonRoot, 'skills', 'xlsx');
+      await Promise.all([
+        mkdir(skillDir, { recursive: true }),
+        mkdir(manifestDir, { recursive: true }),
+      ]);
+      const reqContent = 'pandas>=2.0\n';
+      await writeFile(reqPath, reqContent);
+      await writeFile(
+        join(manifestDir, 'runtime.json'),
+        JSON.stringify({
+          version: 2,
+          skillId: 'xlsx',
+          requirementsSha256: createHash('sha256').update(reqContent).digest('hex'),
+          coverage: 'core',
+        }),
+      );
+      await writeFile(
+        join(f.stateRoot, 'current.json'),
+        JSON.stringify({
+          runtimeId: oldRuntimeId,
+          baselineId: 'stale-baseline',
+          environmentId: oldEnvId,
+          requirements: ['pandas==2.3.0'],
+          userRequirements: [],
+          skillLocks: {},
+        }),
+      );
+
+      const executed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Execute, {
+          code: 'print("skill-ok")',
+          skill: { skillId: 'xlsx', requirementsPath: reqPath },
+        }),
+        new AbortController().signal,
+      );
+      expect(executed.exitCode).toBe(0);
+      expect(executed.runtimeId).toBe(bundledRuntimeId());
+      expect(executed.environmentId).not.toBe(oldEnvId);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'preserves user-installed packages and legacy non-baseline packages across version change and rolls back on failure',
+  async () => {
+    const f = await createBaselineUpgradeFixture({ pandas: '2.3.0' });
+    try {
+      // 1. Fresh install tracks userRequirements separately from baseline
+      const installed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Install, { packages: ['pyfiglet>=1.0.2,<2'] }),
+        new AbortController().signal,
+      );
+      expect(installed.exitCode).toBe(0);
+      const record1 = await f.readCurrent();
+      expect(record1.userRequirements).toEqual(['pyfiglet>=1.0.2,<2']);
+
+      // Upgrade baseline and execute: restores pyfiglet without downgrading pandas
+      await f.setBaseline({ pandas: '2.3.1' }, 'v2');
+      const executed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Execute, { code: 'print("with-extra")' }),
+        new AbortController().signal,
+      );
+      expect(executed.exitCode).toBe(0);
+      expect(JSON.parse(executed.stdout).installed).toEqual({
+        pandas: '2.3.1',
+        pyfiglet: '1.0.2',
+      });
+      const installLog = await f.readInstallLog();
+      expect(installLog[installLog.length - 1]).toEqual(['pyfiglet>=1.0.2,<2']);
+
+      // 2. Legacy current.json (without userRequirements) preserves non-baseline extras only
+      const record2 = await f.readCurrent();
+      await writeFile(
+        join(f.stateRoot, 'current.json'),
+        JSON.stringify({
+          runtimeId: record2.runtimeId,
+          baselineId: 'legacy-baseline',
+          environmentId: record2.environmentId,
+          requirements: ['pandas==2.3.0', 'tablib==3.10.0'],
+          skillLocks: {},
+        }),
+      );
+      await f.setBaseline({ pandas: '2.3.2' }, 'v3');
+      const legacyPrepared = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Prepare),
+        new AbortController().signal,
+      );
+      expect(legacyPrepared.exitCode).toBe(0);
+      const record3 = await f.readCurrent();
+      expect(record3.userRequirements).toEqual(['tablib==3.10.0']);
+      expect(record3.requirements).toEqual(['pandas==2.3.2', 'tablib==3.10.0']);
+
+      // 3. Failed rebuild cleans up candidateRoot and preserves existing current.json
+      await writeFile(
+        join(f.stateRoot, 'current.json'),
+        JSON.stringify({
+          ...record3,
+          userRequirements: ['fail-pkg==1.0.0'],
+        }),
+      );
+      await f.setBaseline({ pandas: '2.3.3' }, 'v4');
+      const entriesBefore = new Set(await readdir(f.stateRoot));
+      const failed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Execute, { code: 'print("should-not-run")' }),
+        new AbortController().signal,
+      );
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stderr).toContain('simulated offline install failure');
+      expect((await f.readCurrent()).environmentId).toBe(record3.environmentId);
+      expect(new Set(await readdir(f.stateRoot))).toEqual(entriesBefore);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
+    }
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'install with rebuild=true across baselineId change preserves upgraded baseline packages and user extras',
+  async () => {
+    const f = await createBaselineUpgradeFixture({ pandas: '2.3.0', numpy: '1.26.0' });
+    try {
+      const installed = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Install, { packages: ['pyfiglet>=1.0.2,<2'] }),
+        new AbortController().signal,
+      );
+      expect(installed.exitCode).toBe(0);
+      const firstRecord = await f.readCurrent();
+      expect(firstRecord.requirements).toEqual([
+        'pandas==2.3.0',
+        'numpy==1.26.0',
+        'pyfiglet==1.0.2',
+      ]);
+
+      // Simulate app upgrade bumping sharedPython baseline packages, followed immediately by explicit rebuild.
+      await f.setBaseline({ pandas: '2.3.1', numpy: '2.0.0' }, 'v2');
+      const rebuilt = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Install, { packages: [], rebuild: true }),
+        new AbortController().signal,
+      );
+      expect(rebuilt.exitCode).toBe(0);
+      expect(rebuilt.environmentId).not.toBe(firstRecord.environmentId);
+      const secondRecord = await f.readCurrent();
+      expect(secondRecord.baselineId).not.toBe(firstRecord.baselineId);
+      expect(secondRecord.userRequirements).toEqual(['pyfiglet>=1.0.2,<2']);
+      expect(secondRecord.requirements).toEqual([
+        'pandas==2.3.1',
+        'numpy==2.0.0',
+        'pyfiglet==1.0.2',
+      ]);
+      const installLogAfterEmptyRebuild = await f.readInstallLog();
+      expect(installLogAfterEmptyRebuild[installLogAfterEmptyRebuild.length - 1]).toEqual([
+        'pyfiglet>=1.0.2,<2',
+      ]);
+
+      // Explicit rebuild with additional packages across another baseline upgrade preserves both old and new extras.
+      await f.setBaseline({ pandas: '2.3.2', numpy: '2.0.1' }, 'v3');
+      const rebuiltWithExtra = await runPythonOperation(
+        f.makeRequest(PythonRuntimeOperation.Install, {
+          packages: ['tablib==3.10.0'],
+          rebuild: true,
+        }),
+        new AbortController().signal,
+      );
+      expect(rebuiltWithExtra.exitCode).toBe(0);
+      const thirdRecord = await f.readCurrent();
+      expect(thirdRecord.userRequirements).toEqual(['pyfiglet>=1.0.2,<2', 'tablib==3.10.0']);
+      expect(thirdRecord.requirements).toEqual([
+        'pandas==2.3.2',
+        'numpy==2.0.1',
+        'pyfiglet==1.0.2',
+        'tablib==3.10.0',
+      ]);
+      const installLogAfterExtraRebuild = await f.readInstallLog();
+      expect(installLogAfterExtraRebuild[installLogAfterExtraRebuild.length - 1]).toEqual([
+        'pyfiglet>=1.0.2,<2',
+        'tablib==3.10.0',
+      ]);
+    } finally {
+      await rm(f.root, { recursive: true, force: true });
     }
   },
 );

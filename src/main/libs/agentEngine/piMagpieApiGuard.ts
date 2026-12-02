@@ -21,6 +21,7 @@ import {
   normalizeLlamaCppOverflowBody,
   normalizeLlamaCppOverflowMessage,
 } from '../llamacppModelGateway';
+import { getLocalHttpIdleFetch } from './piHttpIdleTimeout';
 
 const CONTEXT_SAFETY_TOKENS = 4096;
 const CONTEXT_SAFETY_RATIO = 0.15;
@@ -403,12 +404,15 @@ function wrapStreamWithOverflowNormalization(
 export function wrapMagpieNativeApi<TApi extends MagpieNativeApiSurface>(
   nativeApi: TApi,
   createEventStream: () => AssistantMessageEventStream = createLocalAssistantMessageEventStream,
+  apiOptions?: { isLocalModel?: boolean },
 ): TApi {
   if (!nativeApi) return nativeApi;
   return {
     ...nativeApi,
     stream: (model, context, options) => {
-      const guardedFetch = wrapFetchWithOverflowNormalization(options?.fetch);
+      const baseFetch =
+        options?.fetch ?? (apiOptions?.isLocalModel ? getLocalHttpIdleFetch() : undefined);
+      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch);
       const nextOptions = options ? { ...options, fetch: guardedFetch } : { fetch: guardedFetch };
       return wrapStreamWithOverflowNormalization(
         model,
@@ -479,7 +483,9 @@ export function wrapMagpieNativeApi<TApi extends MagpieNativeApiSurface>(
       const upstreamModel = bypassUpstreamFixedReserve
         ? { ...model, contextWindow: 0, maxTokens: targetMaxTokens }
         : model;
-      const guardedFetch = wrapFetchWithOverflowNormalization(options?.fetch);
+      const baseFetch =
+        options?.fetch ?? (apiOptions?.isLocalModel ? getLocalHttpIdleFetch() : undefined);
+      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch);
       const upstreamOptions = {
         ...options,
         maxTokens: safeMaxTokens,

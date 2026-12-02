@@ -16,6 +16,7 @@ import {
 } from './piRuntimeAdapter.testHarness';
 
 import { describe, expect, it, vi } from 'vitest';
+import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import { ArtifactLedger } from '../../artifactLedger/artifactLedger';
 import { ArtifactRecorder } from '../../artifactLedger/artifactRecorder';
 import { createCoworkStoreHarness } from '../../coworkStore/coworkStore.testHarness';
@@ -364,6 +365,104 @@ describe('PiRuntimeAdapter', () => {
 
       expect(mockSession.reload).toHaveBeenCalledOnce();
       expect(beginRun).toHaveBeenCalledTimes(2);
+    });
+
+    it('emits continuation turn lifecycle logs and records startPiTurn/finishPiTurn across success and failure paths', async () => {
+      const startSpy = vi.spyOn(agentResourceDiagnostics, 'startPiTurn');
+      const finishSpy = vi.spyOn(agentResourceDiagnostics, 'finishPiTurn');
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const errorListener = vi.fn();
+      adapter.on('error', errorListener);
+
+      try {
+        await adapter.startSession('cont-obs', 'First turn', { sessionMode: 'work' });
+        const listener = mockSession.subscribe.mock.calls.at(-1)![0] as (event: unknown) => void;
+        listener({ type: 'agent_start' });
+        listener({ type: 'turn_start' });
+        listener({
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            stopReason: 'stop',
+            content: [{ type: 'text', text: 'First answer' }],
+          },
+        });
+        listener({ type: 'agent_settled' });
+        expect(agentResourceDiagnostics.hasPiTurn('cont-obs')).toBe(false);
+
+        startSpy.mockClear();
+        finishSpy.mockClear();
+        logSpy.mockClear();
+
+        // Reuse continuation turn -> settles cleanly
+        await adapter.continueSession('cont-obs', 'Second turn');
+        expect(startSpy).toHaveBeenCalledWith('cont-obs', 1, 1, { turnKind: 'continue' });
+        expect(agentResourceDiagnostics.hasPiTurn('cont-obs')).toBe(true);
+        listener({ type: 'agent_start' });
+        listener({ type: 'turn_start' });
+        listener({
+          type: 'message_end',
+          message: {
+            role: 'assistant',
+            stopReason: 'stop',
+            content: [{ type: 'text', text: 'Second answer' }],
+          },
+        });
+        listener({ type: 'agent_settled' });
+
+        expect(finishSpy).toHaveBeenCalledWith('cont-obs', 1, 0, { failed: false });
+        expect(agentResourceDiagnostics.hasPiTurn('cont-obs')).toBe(false);
+        const logMessages = logSpy.mock.calls.map(call => String(call[0]));
+        expect(
+          logMessages.some(m => m.includes('continueSession: reusing active session cont-obs')),
+        ).toBe(true);
+        expect(
+          logMessages.some(m =>
+            m.includes('continueSession: dispatching prompt for session cont-obs'),
+          ),
+        ).toBe(true);
+        expect(
+          logMessages.some(m => m.includes('agent_start for cont-obs (continuation turn)')),
+        ).toBe(true);
+        expect(logMessages.some(m => m.includes('turn_start for cont-obs'))).toBe(true);
+        expect(
+          logMessages.some(m => m.includes('agent_settled for cont-obs (outcome=completed)')),
+        ).toBe(true);
+
+        // Reuse continuation turn -> settles with error (must still call finishPiTurn)
+        finishSpy.mockClear();
+        await adapter.continueSession('cont-obs', 'Third turn');
+        listener({ type: 'agent_start' });
+        listener({ type: 'turn_start' });
+        listener({
+          type: 'message_end',
+          message: { role: 'assistant', stopReason: 'aborted', content: [] },
+        });
+        listener({ type: 'agent_settled' });
+        expect(finishSpy).toHaveBeenCalledWith('cont-obs', 1, 0, {
+          failed: true,
+          reason: expect.any(String),
+        });
+        expect(agentResourceDiagnostics.hasPiTurn('cont-obs')).toBe(false);
+
+        // Reuse continuation turn -> prompt rejects before agent_settled
+        finishSpy.mockClear();
+        mockSession.prompt.mockRejectedValueOnce(new Error('Dispatch failed'));
+        await expect(adapter.continueSession('cont-obs', 'Fourth turn')).rejects.toThrow(
+          'Dispatch failed',
+        );
+        expect(finishSpy).toHaveBeenCalledWith('cont-obs', 1, 0, {
+          failed: true,
+          reason: 'Dispatch failed',
+        });
+        expect(agentResourceDiagnostics.hasPiTurn('cont-obs')).toBe(false);
+      } finally {
+        startSpy.mockRestore();
+        finishSpy.mockRestore();
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
     });
   });
 });

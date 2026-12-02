@@ -48,6 +48,7 @@ export interface PiResourceLoaderApprovalContext {
   sessionId: string;
   getRunId: () => string | null;
   settingsManager?: PiSettingsManager | null;
+  isLocalModel?: boolean;
   getApprovalMode: () => WorkbenchApprovalMode;
   /** True for ephemeral subagent sessions; skips parent turn memory/plan injection. */
   isSubagent?: boolean;
@@ -138,7 +139,9 @@ export async function createPiRuntimeResourceLoader(
   approvalContext?: PiResourceLoaderApprovalContext,
   additionalExtensionFactories: PiExtensionFactory[] = [],
 ): Promise<PiResourceLoader> {
-  const settingsManager = approvalContext?.settingsManager ?? createPiSettingsManager(pi, cwd);
+  const settingsManager =
+    approvalContext?.settingsManager ??
+    createPiSettingsManager(pi, cwd, undefined, { isLocalModel: approvalContext?.isLocalModel });
   if (resourceState.companionChat) {
     const resourceLoader = new pi.DefaultResourceLoader({
       cwd,
@@ -364,6 +367,7 @@ export async function createPiRuntimeResourceLoader(
                   toolInput,
                   approvalMode: approvalContext.getApprovalMode(),
                   annotations: toolDef?.annotations,
+                  signal: active?.abortController.signal,
                 });
                 if (authorization.allow) return undefined;
                 return {

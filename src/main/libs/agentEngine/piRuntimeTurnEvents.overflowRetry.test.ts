@@ -5,7 +5,7 @@ import { CoworkErrorKind } from '../../../common/coworkError';
 import { PiRuntimeTurnEvents, type PiRuntimeTurnHost } from './piRuntimeTurnEvents';
 import type { ActivePiSession } from './piRuntimeSessionState';
 import { PiAgentEventType, PiCompactionReason } from './piStreamConstants';
-import { PiAssistantStopReason } from './piToolConstants';
+import { PiAssistantStopReason, PiContentBlockType } from './piToolConstants';
 
 describe('PiRuntimeTurnEvents - context overflow auto_retry handling', () => {
   let mockHost: PiRuntimeTurnHost;
@@ -195,6 +195,7 @@ describe('PiRuntimeTurnEvents - context overflow auto_retry handling', () => {
   it('does not turn completed work into failure because subsequent maintenance failed', () => {
     activeSession.lastAssistantMessage = {
       role: 'assistant',
+      content: [{ type: PiContentBlockType.Text, text: 'Completed answer' }],
       stopReason: PiAssistantStopReason.Stop,
     };
     turnEvents.handlePiEvent('test-session', activeSession as ActivePiSession, {
