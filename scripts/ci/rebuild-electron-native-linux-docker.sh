@@ -24,7 +24,7 @@ HOST_GID="$(id -g)"
 echo "[rebuild-electron-native-linux-docker] Pulling ${IMAGE}"
 docker pull "${IMAGE}"
 
-echo "[rebuild-electron-native-linux-docker] Rebuilding better-sqlite3 and node-pty for Electron (Node ${NODE_VERSION})"
+echo "[rebuild-electron-native-linux-docker] Rebuilding better-sqlite3 for Electron (Node ${NODE_VERSION})"
 docker run --rm \
   -v "${ROOT_DIR}:/workspace" \
   -w /workspace \
@@ -71,30 +71,22 @@ docker run --rm \
 
     cd /workspace
     node scripts/packaging/prepare-linux-electron-native-rebuild.cjs
-    ./node_modules/.bin/electron-rebuild --only better-sqlite3,node-pty --force --build-from-source
+    ./node_modules/.bin/electron-rebuild --only better-sqlite3 --force --build-from-source
 
     sqlite_binding="node_modules/better-sqlite3/build/Release/better_sqlite3.node"
-    pty_binding="node_modules/node-pty/build/Release/pty.node"
     if [[ ! -f "${sqlite_binding}" ]]; then
       echo "[rebuild-electron-native-linux-docker] electron-rebuild reported success but ${sqlite_binding} is missing." >&2
       echo "[rebuild-electron-native-linux-docker] better-sqlite3 build tree:" >&2
       find node_modules/better-sqlite3/build -type f 2>/dev/null | head -50 >&2 || true
       exit 2
     fi
-    if [[ ! -f "${pty_binding}" ]]; then
-      echo "[rebuild-electron-native-linux-docker] electron-rebuild reported success but ${pty_binding} is missing." >&2
-      exit 2
-    fi
 
     chown -R "${HOST_UID}:${HOST_GID}" \
       node_modules/better-sqlite3/build \
-      node_modules/better-sqlite3/prebuilds \
-      node_modules/node-pty/build
+      node_modules/better-sqlite3/prebuilds
   '
 
-# spawn-helper is macOS-only in node-pty binding.gyp; Linux uses forkpty in pty.cc.
 for artifact in \
-  "${ROOT_DIR}/node_modules/node-pty/build/Release/pty.node" \
   "${ROOT_DIR}/node_modules/better-sqlite3/build/Release/better_sqlite3.node"; do
   if [[ ! -f "${artifact}" ]]; then
     echo "[rebuild-electron-native-linux-docker] Missing rebuilt artifact: ${artifact}" >&2

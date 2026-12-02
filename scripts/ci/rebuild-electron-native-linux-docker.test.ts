@@ -13,10 +13,9 @@ describe('rebuild-electron-native-linux-docker.sh', () => {
     );
     expect(script).toMatch(/ubuntu:22\.04/);
     expect(script).toMatch(/xz-utils/);
-    expect(script).toMatch(/electron-rebuild --only better-sqlite3,node-pty/);
-    expect(script).not.toMatch(/node-pty\/build\/Release\/spawn-helper/);
+    expect(script).toMatch(/electron-rebuild --only better-sqlite3 --force/);
+    expect(script).not.toMatch(/node-pty/);
     expect(script).toMatch(/require_cmd/);
-    expect(script).toMatch(/pty\.node/);
     expect(script).toMatch(/prepare-linux-electron-native-rebuild\.cjs/);
     expect(script).toMatch(/better_sqlite3\.node/);
   });

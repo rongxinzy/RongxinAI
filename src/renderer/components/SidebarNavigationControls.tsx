@@ -58,6 +58,7 @@ export const SidebarNavigationControls = ({
       onClick,
       active: activeView === id,
       currentPage: activeView === id,
+      testId: `sidebar-view-${id}`,
       onIntent: prefetch ? () => onPrefetchView?.(prefetch) : undefined,
     });
   };

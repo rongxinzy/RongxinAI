@@ -201,7 +201,7 @@ test('installer-related pull requests build and exercise the Windows installer',
   assert.doesNotMatch(smoke, /phase=defender-exclusion/);
   assert.match(smoke, /'uninstall'/);
   assert.match(smoke, /function Invoke-Checked/);
-  assert.match(smoke, /verify-packaged-acp-resources\.mjs/);
+  assert.doesNotMatch(smoke, /verify-packaged-acp-resources\.mjs/);
 
   const sizeSmoke = readFileSync(
     path.join(root, 'scripts', 'ci', 'windows-installer-size-smoke.ps1'),
