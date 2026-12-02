@@ -3,8 +3,10 @@ import { useSelector } from 'react-redux';
 
 import type { CoworkPermissionMode } from '../../../../shared/cowork/constants';
 import { i18nService } from '../../../services/i18n';
+import type { RootState } from '../../../store';
 import {
   selectCurrentSession,
+  selectIsSessionCompacting,
   selectIsStreaming,
   selectLoadingSessionId,
   selectRemoteManaged,
@@ -38,6 +40,9 @@ export function StageComposer({
   const currentSession = useSelector(selectCurrentSession);
   const loadingSessionId = useSelector(selectLoadingSessionId);
   const isStreaming = useSelector(selectIsStreaming);
+  const isCompacting = useSelector((state: RootState) =>
+    selectIsSessionCompacting(state, displayedSessionId),
+  );
   const remoteManaged = useSelector(selectRemoteManaged);
   const switching = Boolean(
     displayedSessionId &&
@@ -56,9 +61,13 @@ export function StageComposer({
           ) : null,
         isStreaming: !switching && isStreaming,
         sessionContextPending: switching,
-        disabled: !switching && (managed || awaitingQuestion || awaitingPermission),
+        disabled: !switching && (managed || awaitingQuestion || awaitingPermission || isCompacting),
         placeholder: i18nService.t(
-          managed ? 'coworkRemoteManagedPlaceholder' : 'coworkContinuePlaceholder',
+          isCompacting
+            ? 'coworkRunCompacting'
+            : managed
+              ? 'coworkRemoteManagedPlaceholder'
+              : 'coworkContinuePlaceholder',
         ),
         remoteManaged: managed,
         showFolderSelector: false,

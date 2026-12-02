@@ -82,7 +82,7 @@ for (const platform of ['MacIntel', 'Win32']) {
         .poll(() => globalShortcut.evaluate(input => input.selectionEnd - input.selectionStart))
         .toBe(label.length);
       await page.emulateMedia({ colorScheme });
-      const foreground = colorScheme === 'dark' ? 'rgb(223, 225, 230)' : 'rgb(24, 29, 39)';
+      const foreground = colorScheme === 'dark' ? 'rgb(242, 242, 245)' : 'rgb(14, 15, 17)';
       await expect(globalShortcut).toHaveCSS('color', foreground);
       await expect(page.locator('label[for="shortcut-companion"]')).toHaveCSS('color', foreground);
       const accessibility = await new AxeBuilder({ page })

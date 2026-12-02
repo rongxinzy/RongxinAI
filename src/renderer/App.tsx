@@ -23,6 +23,7 @@ import {
   isAskUserQuestionPermission,
 } from './components/cowork/askUserQuestion';
 import type { ExpertTab } from './components/expert/ExpertView';
+import { PromptDraftKey } from './components/cowork/promptInput/constants';
 import type { McpRegistryId } from './components/mcp/constants';
 import type { SettingsOpenOptions } from './components/settings/types';
 import { prefetchFeatureView } from './components/featureViewPrefetch';
@@ -45,9 +46,10 @@ import { workspaceService } from './services/workspace';
 import { RootState, store } from './store';
 import {
   selectCurrentSessionId,
+  selectDisplayedSessionId,
   selectPendingPermissionForSession,
 } from './store/selectors/coworkSelectors';
-import { setDraftPrompt } from './store/slices/coworkSlice';
+import { requestPromptFocus, setDraftPrompt } from './store/slices/coworkSlice';
 import { clearSelection } from './store/slices/quickActionSlice';
 import { clearActiveSkills, setActiveSkillIds } from './store/slices/skillSlice';
 import { WorkMode } from './store/workMode/constants';
@@ -397,9 +399,9 @@ const App: React.FC = () => {
 
   const handleAskAi = useCallback(
     (prompt: string) => {
-      const sessionId = selectCurrentSessionId(store.getState()) ?? '__home__';
+      const draftKey = selectDisplayedSessionId(store.getState()) ?? PromptDraftKey.Home;
       setMainView(MainView.Cowork);
-      dispatch(setDraftPrompt({ sessionId, draft: prompt }));
+      dispatch(requestPromptFocus({ draftKey, text: prompt }));
     },
     [dispatch],
   );

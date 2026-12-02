@@ -169,8 +169,8 @@ test('hot theme and language changes preserve input, focus, selection and open p
   await expect(page.getByRole('listbox', { name: '工作区', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: '切换伙伴', exact: true })).toHaveCount(0);
   // Audit the completed light appearance, after the browser has committed the token change.
-  await expect(input).toHaveCSS('color', 'rgb(24, 29, 39)');
-  await expect(page.locator('[data-slot="select-value"]')).toHaveCSS('color', 'rgb(24, 29, 39)');
+  await expect(input).toHaveCSS('color', 'rgb(14, 15, 17)');
+  await expect(page.locator('[data-slot="select-value"]')).toHaveCSS('color', 'rgb(14, 15, 17)');
   const popupAccessibility = await new AxeBuilder({ page }).analyze();
   expect(
     popupAccessibility.violations.map(item => ({

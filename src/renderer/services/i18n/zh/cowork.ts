@@ -45,6 +45,7 @@ export const zhCowork: Record<string, string> = {
   coworkNoSessionsHint: '新建任务，交代你想做的事。',
   coworkPinSession: '置顶任务',
   coworkUnpinSession: '取消置顶',
+  coworkShareSession: '分享会话',
   coworkSessionActions: '更多操作',
   coworkPlaceholder: '描述一个任务，或者问任何问题',
   coworkHomeSubtitle: '本地优先 · 多步自主执行 · 关键操作授权确认',
