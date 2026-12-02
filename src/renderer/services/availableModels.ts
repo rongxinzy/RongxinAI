@@ -108,7 +108,7 @@ export async function selectMagpieDefaultModel(id: string): Promise<MagpieModelC
   }
   return catalog;
 }
-export function subscribeLlamaCppRunningModelsChanged(listener: () => void): () => void {
+function subscribeLlamaCppRunningModelsChanged(listener: () => void): () => void {
   runningModelsChangedListeners.add(listener);
   return () => {
     runningModelsChangedListeners.delete(listener);

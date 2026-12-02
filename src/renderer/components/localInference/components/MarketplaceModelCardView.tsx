@@ -185,7 +185,7 @@ export function MarketplaceModelCardView({
       </div>
 
       <div role="cell" className="min-w-0">
-        {variants.length > 0 ? (
+        {variants.length > 1 ? (
           <Select
             value={selectedVariant?.id ?? ''}
             onValueChange={value => {

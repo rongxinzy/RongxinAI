@@ -9,7 +9,7 @@ import { WorkbenchApprovalMode } from '@shared/workbenchTask';
 import { CoworkExecutionMode } from '../src/shared/cowork/constants';
 import { CoworkStore } from '../src/main/coworkStore';
 import { composeCoworkSystemPrompt } from '../src/main/coworkPrompt/composer';
-import { installTestMagpie } from './helpers/installTestMagpie';
+import { createTestMagpie } from './helpers/createTestMagpie';
 import { PiRuntimeAdapter } from '../src/main/libs/agentEngine/piRuntimeAdapter';
 import { SqliteStore } from '../src/main/sqliteStore';
 import { initializeWorkbenchTaskSchema } from '../src/main/workbenchTask/schema';
@@ -97,7 +97,7 @@ async function runLiveOrReplayProbe(opts: {
       app: { port: 0, isDevelopment: false },
     });
 
-    const gateway = installTestMagpie({
+    const gateway = createTestMagpie({
       gatewayUrl: `http://127.0.0.1:${aimock.port}`,
       defaultModelId: MODEL,
       acceptUnknownModels: false,
@@ -106,16 +106,17 @@ async function runLiveOrReplayProbe(opts: {
       context_window: 65_536,
       max_output_tokens: 4096,
     });
-    disposeGateway = gateway.dispose;
 
     const db = store.getDatabase();
     initializeWorkbenchTaskSchema(db);
     const coworkStore = new CoworkStore(db);
     const workbenchTaskService = new WorkbenchTaskService(db);
 
-    adapter = new PiRuntimeAdapter();
-    adapter.setCoworkStore(coworkStore);
-    adapter.setWorkbenchTaskService(workbenchTaskService);
+    adapter = new PiRuntimeAdapter({
+      modelService: gateway.modelService,
+      coworkStore,
+      workbenchTaskService,
+    });
 
     const toolsCalled: string[] = [];
     const errors: string[] = [];

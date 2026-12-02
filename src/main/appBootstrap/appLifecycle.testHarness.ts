@@ -29,7 +29,6 @@ const mocks = vi.hoisted(() => ({
   stopTodoReminders: vi.fn(),
   interruptCompanion: vi.fn(),
   stopSessionRuntime: vi.fn<typeof import('./sessionServices').shutdownSessionRuntime>(),
-  shutdownCodingRoom: vi.fn<import('./codingRoomRuntime').CodingRoomRuntime['stop']>(),
   stopLocalInference: vi.fn<
     (readyToStop: Promise<void>) => {
       drained: Promise<void>;
@@ -113,7 +112,6 @@ beforeEach(() => {
     drained: readyToStop,
     stopped: readyToStop,
   }));
-  mocks.shutdownCodingRoom.mockReturnValue(undefined);
 });
 
 afterEach(() => {
@@ -133,7 +131,6 @@ async function register(startup = Promise.resolve()) {
       stopManagedGateway: mocks.stopManagedGateway,
     },
     { stop: mocks.stopLocalInference },
-    mocks.shutdownCodingRoom,
     startup,
   );
   await Promise.resolve();

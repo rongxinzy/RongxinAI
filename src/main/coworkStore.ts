@@ -612,17 +612,12 @@ export class CoworkStore {
 
     const filters: string[] = [];
     const params: Array<string | number> = [];
-    const workspace = workspaceId ? this.workspaces.getWorkspace(workspaceId) : null;
-    const isDefaultWorkspace = workspace
-      ? isDefaultConversationWorkspacePath(workspace.path)
-      : false;
+    const defaultWorkspacePath = getDefaultConversationWorkspacePath();
     if (workspaceId) {
-      if (isDefaultWorkspace) {
-        filters.push("(workspace_id = ? OR workspace_id IS NULL OR TRIM(workspace_id) = '')");
-      } else {
-        filters.push('workspace_id = ?');
-      }
-      params.push(workspaceId);
+      filters.push(
+        "(workspace_id = ? OR ((workspace_id IS NULL OR TRIM(workspace_id) = '') AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND path = ?)))",
+      );
+      params.push(workspaceId, workspaceId, defaultWorkspacePath);
     } else if (agentId) {
       filters.push('agent_id = ?');
       params.push(agentId);

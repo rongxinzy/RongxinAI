@@ -90,7 +90,7 @@ export interface MagpieModelCatalog {
   models: MagpieModel[];
   defaultModelId: string | null;
 }
-export interface MagpieAgent {
+interface MagpieAgent {
   id: string;
   name: string;
   cliMissing: boolean;

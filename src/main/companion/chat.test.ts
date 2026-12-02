@@ -8,7 +8,6 @@ import { CompanionRequestState } from '../../shared/companion/constants';
 import { DesktopPetBuiltinId } from '../../shared/desktopPet/catalog';
 import { piCompanionChatSessionId, type PiRuntime } from '../libs/agentEngine/piRuntimeTypes';
 import { ActivityService } from '../activity/activityService';
-import { CodingRoomRepository } from '../codingAgent/codingRoomRepository';
 import { SqliteScheduledTaskStore } from '../../scheduledTask/sqliteScheduledTaskStore';
 import { recoverInterruptedWork } from '../appBootstrap/recoverInterruptedWork';
 import { SqliteStore } from '../sqliteStore';
@@ -76,7 +75,7 @@ test('persists admitted turns, deduplicates retries, and leaves unfinished repli
         new WorkbenchTaskService(db),
         new SqliteScheduledTaskStore(db),
         new ActivityService(db),
-        new CodingRoomRepository(db),
+        undefined,
       ),
     ).toEqual({
       runs: 0,
@@ -84,7 +83,6 @@ test('persists admitted turns, deduplicates retries, and leaves unfinished repli
       scheduledRuns: 0,
       activityRuns: 0,
       prunedActivity: 0,
-      codingLanes: 0,
     });
 
     const reopened = new CompanionChat(db, models, runtime);

@@ -26,6 +26,16 @@ import { WorkbenchExecutionStatus } from '../../../shared/workbenchTask';
 import { CoworkSubmissionErrorCode } from '../../../shared/cowork/constants';
 
 vi.mock('../../ipc/handleIpcContract', () => ({ handleIpcContract: vi.fn() }));
+vi.mock('../../appBootstrap/sessionExperts', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../appBootstrap/sessionExperts')>()),
+  resolveCoworkPromptLanguage: () => 'en',
+}));
+vi.mock('../../workbenchTask/artifactWorkerPool', () => ({
+  decodeCoworkImageAsync: async (data: string) => ({
+    bytes: Uint8Array.from(Buffer.from(data, 'base64')).buffer,
+    hash: 'a'.repeat(32),
+  }),
+}));
 
 const image = { name: 'shot.png', mimeType: 'image/png', base64Data: 'YQ==' };
 

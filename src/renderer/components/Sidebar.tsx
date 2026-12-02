@@ -74,12 +74,25 @@ const Sidebar: React.FC<SidebarProps> = ({
   managedModelsOnly = false,
   inferenceEdition,
   onPrefetchView,
+  searchOpen,
+  onSearchOpenChange,
 }) => {
   const dispatch = useDispatch();
   const currentAgentId = useSelector((state: RootState) => state.agent.currentAgentId);
   const sessions = useSelector(selectCoworkSessions);
   const currentSessionId = useSelector(selectCurrentSessionId);
-  const [searchActive, setSearchActive] = useState(false);
+  const [internalSearchActive, setInternalSearchActive] = useState(false);
+  const searchActive = searchOpen ?? internalSearchActive;
+  const setSearchActive = useCallback(
+    (open: boolean) => {
+      if (onSearchOpenChange) {
+        onSearchOpenChange(open);
+      } else {
+        setInternalSearchActive(open);
+      }
+    },
+    [onSearchOpenChange],
+  );
   const [isBatchMode, setIsBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [recentlyDeletedSessionIds, setRecentlyDeletedSessionIds] = useState<string[]>([]);

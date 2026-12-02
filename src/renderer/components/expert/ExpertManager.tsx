@@ -1,3 +1,4 @@
+import { AgentId } from '@shared/agent';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
@@ -160,9 +161,11 @@ const ExpertManager: React.FC<ExpertManagerProps> = ({ onChatWithExpert }) => {
     () =>
       agents.filter(
         agent =>
-          agent.source === 'custom' ||
-          (agent.source !== CoworkSessionExpertSource.Package &&
-            agent.source !== CoworkSessionExpertSource.Member),
+          !agent.isDefault &&
+          agent.id !== AgentId.Main &&
+          (agent.source === 'custom' ||
+            (agent.source !== CoworkSessionExpertSource.Package &&
+              agent.source !== CoworkSessionExpertSource.Member)),
       ),
     [agents],
   );

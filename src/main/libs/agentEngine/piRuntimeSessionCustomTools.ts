@@ -25,7 +25,6 @@ import { createPiPlanTool } from './piPlanTool';
 import { buildPiSubagentTool } from './piSubagentTool';
 import { buildPiSkillScriptTool } from './piSkillScriptTool';
 import { buildPiSkillDiscoveryTools } from './piSkillDiscoveryTools';
-import { resolvePiSkillRoots } from './piSkillRoots';
 import { buildPiCadViewerTool } from './piCadViewerTool';
 import { buildPiSkillRuntimeCapabilitiesTool } from './piSkillRuntimeCapabilitiesTool';
 import { buildPiDocumentReaderTool } from './piDocumentReaderTool';
@@ -316,7 +315,7 @@ export async function buildPiSessionCustomTools(
   if (subagentTool) {
     customTools.push(subagentTool);
   }
-  if (!resourceState.nativeToolsOnly) {
+  if (!resourceState.nativeToolsOnly && !resourceState.chatMode) {
     customTools.push(...buildPiSkillDiscoveryTools(resourceState));
   }
 

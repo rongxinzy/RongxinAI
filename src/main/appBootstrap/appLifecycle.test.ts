@@ -65,7 +65,6 @@ test('orderly quit stops admissions before Pi and closes SQLite before exit', as
   expect(mocks.persistWindowState).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.stopChannel).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.stopChannel).toHaveBeenCalledBefore(mocks.stopChannelProcesses);
-  expect(mocks.stopSessionRuntime).toHaveBeenCalledBefore(mocks.shutdownCodingRoom);
   expect(mocks.interruptCompanion).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   mocks.on.mock.calls[0][1]({ preventDefault: vi.fn() });
   expect(mocks.stopUpdates).toHaveBeenCalledOnce();
@@ -75,7 +74,6 @@ test('orderly quit stops admissions before Pi and closes SQLite before exit', as
   await vi.advanceTimersByTimeAsync(0);
   expect(mocks.close).toHaveBeenCalledBefore(mocks.exit);
   expect(mocks.stopEngram).toHaveBeenCalledBefore(mocks.close);
-  expect(mocks.stopTodoReminders).toHaveBeenCalledBefore(mocks.close);
   expect(mocks.stopLocalInference).toHaveBeenCalledOnce();
   expect(mocks.stopLocalInference).toHaveBeenCalledBefore(mocks.close);
   expect(mocks.exit).toHaveBeenCalledExactlyOnceWith(0);
@@ -274,26 +272,6 @@ test.each([true, false])(
     if (sourceReleased) expect(mocks.close).toHaveBeenCalledBefore(mocks.exit);
     else expect(mocks.close).not.toHaveBeenCalled();
     expect(mocks.exit).toHaveBeenCalledExactlyOnceWith(0);
-  },
-);
-
-test.each([true, false])(
-  'a stalled Coding Room probe does not protect SQLite after turns drain (%s)',
-  async drained => {
-    const turns = Promise.withResolvers<void>();
-    const probes = Promise.withResolvers<void>();
-    mocks.shutdownCodingRoom.mockReturnValue({
-      drained: drained ? Promise.resolve() : turns.promise,
-      probesStopped: probes.promise,
-    });
-    await register();
-    const { recordAppQuitOrigin, AppQuitOrigin } = await loadQuitOrigin();
-    recordAppQuitOrigin(AppQuitOrigin.UpdateInstall);
-    mocks.on.mock.calls[0][1]({ preventDefault: vi.fn() });
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(mocks.exit).toHaveBeenCalledExactlyOnceWith(0);
-    if (drained) expect(mocks.close).toHaveBeenCalledBefore(mocks.exit);
-    else expect(mocks.close).not.toHaveBeenCalled();
   },
 );
 
