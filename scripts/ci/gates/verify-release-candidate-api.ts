@@ -73,7 +73,8 @@ async function paginateWorkflowRuns(
 ): Promise<GitHubWorkflowRun[]> {
   const pages: Array<{ items?: GitHubWorkflowRun[] }> = [];
   for (let page = 1; pages.length < 10; page += 1) {
-    const payload = await client.fetchJson(`${url}&per_page=100&page=${page}`);
+    const separator = url.includes('?') ? '&' : '?';
+    const payload = await client.fetchJson(`${url}${separator}per_page=100&page=${page}`);
     pages.push({ items: parseWorkflowRuns(payload) });
     const items = pages.at(-1)?.items ?? [];
     if (items.length < 100) break;
@@ -189,12 +190,21 @@ async function verifyDailyCi(
   repository: string,
   sourceCommit: string,
 ): Promise<GitHubWorkflowRun> {
-  const runs = await paginateWorkflowRuns(
+  let runs = await paginateWorkflowRuns(
     client,
     `${repoBase(repository)}/actions/workflows/ci.yml/runs?head_sha=${sourceCommit}`,
     100,
   );
-  const latest = selectLatestWorkflowRun(runs.filter(run => run.head_sha === sourceCommit));
+  let latest = selectLatestWorkflowRun(runs.filter(run => run.head_sha === sourceCommit));
+  if (!latest) {
+    // GitHub's head_sha filter can omit workflow_dispatch runs; retain exact-SHA matching locally.
+    runs = await paginateWorkflowRuns(
+      client,
+      `${repoBase(repository)}/actions/workflows/ci.yml/runs`,
+      1000,
+    );
+    latest = selectLatestWorkflowRun(runs.filter(run => run.head_sha === sourceCommit));
+  }
   if (!latest) throw new Error(`No CI workflow run found for commit ${sourceCommit}`);
   const jobsPayload = await client.fetchJson(
     `${repoBase(repository)}/actions/runs/${latest.id}/jobs?per_page=100`,
