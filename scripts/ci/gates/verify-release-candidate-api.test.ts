@@ -31,7 +31,7 @@ function records(
     dispatchRef: 'refs/heads/main',
     workflowHeadSha: workflowHead,
     sourceCommit,
-    packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+    packagingResults: { 'windows-install': 'success' },
   });
   return { source, attestation };
 }

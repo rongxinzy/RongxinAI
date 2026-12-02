@@ -124,13 +124,14 @@ test('release preflight gates every retained heavy check and binds one source co
   expect(quality).toContain('bun run test:bundle-budget');
 });
 
-test('release preflight does not forward secrets to unsigned Linux packaging', () => {
+test('release preflight excludes retired Linux packaging and forwards no signing secrets', () => {
   const preflight = workflow('release-preflight.yml');
-  const linux = preflight.jobs['linux-install'];
-  expect(linux).not.toHaveProperty('secrets');
-  expect(linux.uses).toBe('./.github/workflows/linux-install-pr.yml');
-  expect(linux.if).toBe('inputs.include-packaging');
-  expect(linux.with?.['source-ref']).toBe('${{ needs.source.outputs.commit }}');
+  expect(preflight.jobs).not.toHaveProperty('linux-install');
+  const windows = preflight.jobs['windows-install'];
+  expect(windows).not.toHaveProperty('secrets');
+  expect(windows.uses).toBe('./.github/workflows/windows-installer-pr.yml');
+  expect(windows.if).toBe('inputs.include-packaging');
+  expect(windows.with?.['source-ref']).toBe('${{ needs.source.outputs.commit }}');
   const callable = preflight.on.workflow_call as {
     secrets?: { MODELSCOPE_TOKENS?: { required?: boolean } };
   };

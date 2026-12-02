@@ -17,7 +17,7 @@ const shaInput = {
 const shaSource = buildPreflightSourceRecord({ ...shaInput, includePackaging: true });
 const shaAttestation = buildReleaseCandidateAttestation({
   ...shaInput,
-  packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+  packagingResults: { 'windows-install': 'success' },
 });
 
 for (const kind of ['source', 'attestation'] as const) {
