@@ -4,7 +4,7 @@ const hasToolCall = (message: { content?: unknown }): boolean =>
   Array.isArray(message.content) &&
   message.content.some(block => block?.type === PiContentBlockType.ToolCall);
 
-export const hasPiVisibleText = (message: { content?: unknown }): boolean => {
+const hasPiVisibleText = (message: { content?: unknown }): boolean => {
   if (typeof message.content === 'string') {
     return message.content.trim().length > 0;
   }

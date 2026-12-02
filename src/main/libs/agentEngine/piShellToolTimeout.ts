@@ -15,7 +15,7 @@ export const DEFAULT_SHELL_TOOL_TIMEOUT_SECONDS = 300;
  * `waitForChildProcess` hangs on Windows inherited stdout/stderr pipes held open
  * by detached descendants.
  */
-export const SHELL_POST_DEADLINE_GRACE_MS = 2_000;
+const SHELL_POST_DEADLINE_GRACE_MS = 2_000;
 
 const MAX_SET_TIMEOUT_MS = 2_147_483_647;
 

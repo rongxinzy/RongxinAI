@@ -23,7 +23,7 @@ import { classifyWorkbenchToolRisk } from '../../workbenchTask/riskClassifier';
 import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import type { PiPermissionRequest, PiPermissionResult } from './piRuntimeTypes';
 
-export const PI_TOOL_PERMISSION_TIMEOUT_MS = 600_000;
+const PI_TOOL_PERMISSION_TIMEOUT_MS = 600_000;
 
 export type PiToolAuthorizationOutcome =
   | 'allow'
