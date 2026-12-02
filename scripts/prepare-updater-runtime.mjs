@@ -128,9 +128,10 @@ async function ensureDesync() {
     await fsp.writeFile(archivePath, archiveBytes);
 
     const isZip = spec.archive.endsWith('.zip');
+    const tarArgs = process.platform === 'win32' ? ['--force-local'] : [];
     const extractCmd = isZip
       ? spawnSync('unzip', ['-oq', archivePath, '-d', extractDir], { stdio: 'inherit' })
-      : spawnSync('tar', ['--force-local', '-xzf', archivePath, '-C', extractDir], {
+      : spawnSync('tar', [...tarArgs, '-xzf', archivePath, '-C', extractDir], {
           stdio: 'inherit',
         });
     if (extractCmd.error) throw extractCmd.error;

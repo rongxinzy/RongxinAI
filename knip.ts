@@ -55,8 +55,6 @@ const config: KnipConfig = {
         'scripts/ci/measure-llamacpp-bundled.cjs',
         // Invoked from release.yml and publish workflows, not static imports.
         'scripts/build-update-helper.mjs',
-        'scripts/release/build-desync-bundle.mjs',
-        'scripts/release/upload-desync-chunks.mjs',
         'scripts/release/print-release-candidate-layout.mjs',
         'scripts/release/print-required-release-targets.mjs',
         'scripts/release/stage-downloaded-release-candidates.sh',
