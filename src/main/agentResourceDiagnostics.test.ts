@@ -86,3 +86,31 @@ test('records bounded Pi history statistics without logging message contents', (
   expect(logs[0]).toContain('messageCount":32');
   expect(logs[0]).not.toContain('message contents');
 });
+
+test('tracks Pi turn duration, failure metadata, and always cleans up piTurns', () => {
+  const logs: string[] = [];
+  const diagnostics = new AgentResourceDiagnostics({
+    getMemoryUsage: memory,
+    getElectronMetrics: () => [],
+    log: message => logs.push(message),
+  });
+
+  diagnostics.startPiTurn('session-cont', 1, 1, { turnKind: 'continue' });
+  expect(diagnostics.hasPiTurn('session-cont')).toBe(true);
+
+  diagnostics.finishPiTurn('session-cont', 1, 0, {
+    failed: true,
+    reason: 'Stream interrupted',
+  });
+  expect(diagnostics.hasPiTurn('session-cont')).toBe(false);
+  // Idempotent second finish does not log duplicate pi-turn-finished.
+  diagnostics.finishPiTurn('session-cont', 1, 0, { failed: false });
+
+  expect(logs).toHaveLength(2);
+  expect(logs[0]).toContain('pi-turn-started');
+  expect(logs[0]).toContain('"turnKind":"continue"');
+  expect(logs[1]).toContain('pi-turn-finished');
+  expect(logs[1]).toContain('"durationMs":');
+  expect(logs[1]).toContain('"failed":true');
+  expect(logs[1]).toContain('"reason":"Stream interrupted"');
+});

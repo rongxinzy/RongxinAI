@@ -11,6 +11,7 @@
 
 import { observeWorkbench } from '../../workbenchTask/observe';
 
+import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import { classifyCoworkError } from '../../../common/coworkError';
 import { normalizeSingleExpertIds } from '../../../shared/cowork/sessionExperts';
 import { CoworkSessionMode } from '../../../shared/cowork/constants';
@@ -21,6 +22,7 @@ import { WorkbenchContractKind, WorkbenchRunTrigger } from '../../../shared/work
 import { resolveProjectMemoryContextForPiPrompt } from '../../memory/piRuntimeProjectMemoryPrompt';
 import { compactPiSessionIfOversizedBeforePrompt } from './piBoundedCompaction';
 import { collectImagePathReferences } from './piImageInputFallback';
+import { applyPiEmbeddedHttpIdleTimeout } from './piHttpIdleTimeout';
 import { resolvePiModel } from './piMagpiePiModel';
 import { resolveZhiyuanSkillDirs } from './piRuntimeSkillDirs';
 import { resolvePiSkillRoots } from './piSkillRoots';
@@ -202,6 +204,15 @@ export async function continuePiRuntimeSession(
     active.approvalMode = options.approvalMode;
   }
   active.isRunning = true;
+  console.log(
+    `[PiRuntime] continueSession: reusing active session ${sessionId} (model=${active.harnessModelProfile.model}, mode=${active.resourceState.chatMode ? 'chat' : 'work'})`,
+  );
+  agentResourceDiagnostics.startPiTurn(
+    sessionId,
+    host.activeSessions.size,
+    [...host.activeSessions.values()].filter(session => session.isRunning).length,
+    { turnKind: 'continue' },
+  );
   active.onSettled = options.onSettled;
   const submissionToken = Symbol();
   active.submissionToken = submissionToken;
@@ -248,6 +259,13 @@ export async function continuePiRuntimeSession(
       active.isRunning = false;
       active.onSettled = undefined;
       const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[PiRuntime] continueSession: reload failed for ${sessionId}: ${message}`);
+      agentResourceDiagnostics.finishPiTurn(
+        sessionId,
+        host.activeSessions.size,
+        [...host.activeSessions.values()].filter(session => session.isRunning).length,
+        { failed: true, reason: message },
+      );
       host.recovery.reportSessionError(sessionId, classifyCoworkError(message));
       throw error;
     }
@@ -360,6 +378,7 @@ export async function continuePiRuntimeSession(
       active,
     });
     if (!isCurrentTurn()) return;
+    console.log(`[PiRuntime] continueSession: dispatching prompt for session ${sessionId}`);
     host.recovery.reportOmittedImages(sessionId, continuedImagePrompt);
     await sendPiPrompt(active.piSession, continuedImagePrompt);
   } catch (error) {
@@ -368,6 +387,13 @@ export async function continuePiRuntimeSession(
     active.isRunning = false;
     active.onSettled = undefined;
     const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[PiRuntime] continueSession: prompt failed for ${sessionId}: ${message}`);
+    agentResourceDiagnostics.finishPiTurn(
+      sessionId,
+      host.activeSessions.size,
+      [...host.activeSessions.values()].filter(session => session.isRunning).length,
+      { failed: true, reason: message },
+    );
     host.recovery.failWorkbenchRun(sessionId, active.workbenchRunId, message);
     host.recovery.reportSessionError(sessionId, classifyCoworkError(message));
     throw error;
@@ -409,10 +435,12 @@ export async function patchPiRuntimeSession(
   const model = resolvedModel.model;
   await active.piSession.setModel(model);
   active.model = model;
+  active.isLocalModel = resolvedModel.isLocalModel;
   active.requestedModelOverride = patch.model;
   active.modelRuntime = resolvedModel.modelRuntime;
   active.isCurrentModelRoute = resolvedModel.isCurrentModelRoute;
   active.revalidateModelScope = resolvedModel.revalidateModelScope;
+  applyPiEmbeddedHttpIdleTimeout(active.settingsManager, { isLocal: resolvedModel.isLocalModel });
   active.capabilities = {
     ...active.capabilities,
     ...resolvedModel.capabilities,

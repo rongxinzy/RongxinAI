@@ -23,6 +23,16 @@ import { classifyWorkbenchToolRisk } from '../../workbenchTask/riskClassifier';
 import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import type { PiPermissionRequest, PiPermissionResult } from './piRuntimeTypes';
 
+export const PI_TOOL_PERMISSION_TIMEOUT_MS = 600_000;
+
+export type PiToolAuthorizationOutcome =
+  | 'allow'
+  | 'deny'
+  | 'timeout'
+  | 'aborted'
+  | 'session_cleared'
+  | 'emit_failed';
+
 export interface PiToolAuthorizationInput {
   sessionId: string;
   runId: string | null;
@@ -31,6 +41,8 @@ export interface PiToolAuthorizationInput {
   toolInput: Record<string, unknown>;
   approvalMode: WorkbenchApprovalMode;
   annotations?: ToolAnnotations;
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export interface PiToolAuthorizationResult {
@@ -46,8 +58,11 @@ export interface PiToolPermissionGateHost {
 
 type PendingToolApproval = {
   sessionId: string;
+  toolName: string;
   requestedAt: number;
   resolve: (result: PiToolAuthorizationResult) => void;
+  timer?: ReturnType<typeof setTimeout>;
+  removeAbortListener?: () => void;
 };
 
 function requiresToolPermissionPrompt(
@@ -85,20 +100,76 @@ export class PiToolPermissionGate {
       });
     });
     if (!promptRequired) return { allow: true };
+    if (input.signal?.aborted) {
+      console.log(
+        `[PiPermissionGate] permission cancelled before dispatch (sessionId=${input.sessionId}, requestId=${requestId}, tool=${input.toolName}, outcome=aborted, elapsedMs=0)`,
+      );
+      observeWorkbench(input.sessionId, () => {
+        this.host.getWorkbenchTaskService()?.recordToolApprovalDecision?.({
+          approvalId: requestId,
+          decision: WorkbenchApprovalDecision.Expired,
+          reason: 'The tool authorization was cancelled.',
+        });
+      });
+      return { allow: false, reason: 'The tool authorization was cancelled.' };
+    }
+
+    const timeoutMs = input.timeoutMs ?? PI_TOOL_PERMISSION_TIMEOUT_MS;
+    const requestedAt = performance.now();
+    console.log(
+      `[PiPermissionGate] permission requested (sessionId=${input.sessionId}, requestId=${requestId}, tool=${input.toolName}, timeoutMs=${timeoutMs})`,
+    );
+
     const decisionPromise = new Promise<PiToolAuthorizationResult>(resolve => {
+      const timer =
+        Number.isFinite(timeoutMs) && timeoutMs > 0
+          ? setTimeout(() => {
+              this.settlePendingApproval(
+                requestId,
+                'timeout',
+                { allow: false, reason: 'The tool permission request timed out.' },
+                WorkbenchApprovalDecision.Expired,
+              );
+            }, timeoutMs)
+          : undefined;
+      timer?.unref?.();
+
+      const onAbort = () => {
+        this.settlePendingApproval(
+          requestId,
+          'aborted',
+          { allow: false, reason: 'The tool authorization was cancelled.' },
+          WorkbenchApprovalDecision.Expired,
+        );
+      };
+      input.signal?.addEventListener('abort', onAbort, { once: true });
+
       this.pendingApprovals.set(requestId, {
         sessionId: input.sessionId,
-        requestedAt: performance.now(),
+        toolName: input.toolName,
+        requestedAt,
         resolve,
+        timer,
+        removeAbortListener: () => input.signal?.removeEventListener('abort', onAbort),
       });
     });
 
-    this.host.emit('permissionRequest', input.sessionId, {
-      requestId,
-      toolName: input.toolName,
-      toolInput: input.toolInput,
-      toolUseId: input.toolCallId,
-    });
+    try {
+      this.host.emit('permissionRequest', input.sessionId, {
+        requestId,
+        toolName: input.toolName,
+        toolInput: input.toolInput,
+        toolUseId: input.toolCallId,
+      });
+    } catch (error) {
+      console.error('[PiPermissionGate] failed to emit permission request:', error);
+      this.settlePendingApproval(
+        requestId,
+        'emit_failed',
+        { allow: false, reason: 'Unable to show the permission request to the user.' },
+        WorkbenchApprovalDecision.Expired,
+      );
+    }
 
     return await decisionPromise;
   }
@@ -112,40 +183,60 @@ export class PiToolPermissionGate {
   }
 
   resolvePermission(requestId: string, result: PiPermissionResult): void {
-    const pending = this.pendingApprovals.get(requestId);
-    if (!pending) return;
-
-    this.pendingApprovals.delete(requestId);
-
     const denied = result.behavior === 'deny';
     const reason = denied ? result.message || 'The user denied this action.' : undefined;
-    observeWorkbench(pending.sessionId, () => {
-      this.host.getWorkbenchTaskService()?.recordToolApprovalDecision?.({
-        approvalId: requestId,
-        decision: denied ? WorkbenchApprovalDecision.Denied : WorkbenchApprovalDecision.Approved,
-        reason,
-      });
-    });
-    pending.resolve(denied ? { allow: false, reason } : { allow: true });
-    this.host.emit('permissionDismiss', requestId);
+    this.settlePendingApproval(
+      requestId,
+      denied ? 'deny' : 'allow',
+      denied ? { allow: false, reason } : { allow: true },
+      denied ? WorkbenchApprovalDecision.Denied : WorkbenchApprovalDecision.Approved,
+    );
   }
 
   clearBySession(
     sessionId: string,
     reason = 'The session stopped before the approval resolved.',
   ): void {
-    for (const [requestId, pending] of this.pendingApprovals.entries()) {
+    for (const [requestId, pending] of [...this.pendingApprovals.entries()]) {
       if (pending.sessionId !== sessionId) continue;
-      this.pendingApprovals.delete(requestId);
-      observeWorkbench(sessionId, () => {
-        this.host.getWorkbenchTaskService()?.recordToolApprovalDecision?.({
-          approvalId: requestId,
-          decision: WorkbenchApprovalDecision.Expired,
-          reason,
-        });
-      });
-      pending.resolve({ allow: false, reason });
-      this.host.emit('permissionDismiss', requestId);
+      this.settlePendingApproval(
+        requestId,
+        'session_cleared',
+        { allow: false, reason },
+        WorkbenchApprovalDecision.Expired,
+      );
     }
+  }
+
+  private settlePendingApproval(
+    requestId: string,
+    outcome: PiToolAuthorizationOutcome,
+    result: PiToolAuthorizationResult,
+    decision: Exclude<WorkbenchApprovalDecision, typeof WorkbenchApprovalDecision.Pending>,
+  ): void {
+    const pending = this.pendingApprovals.get(requestId);
+    if (!pending) return;
+
+    this.pendingApprovals.delete(requestId);
+    if (pending.timer) clearTimeout(pending.timer);
+    pending.removeAbortListener?.();
+
+    const elapsedMs = Math.max(0, Math.round(performance.now() - pending.requestedAt));
+    const logMessage = `[PiPermissionGate] permission settled (sessionId=${pending.sessionId}, requestId=${requestId}, tool=${pending.toolName}, outcome=${outcome}, elapsedMs=${elapsedMs})`;
+    if (outcome === 'timeout' || outcome === 'emit_failed') {
+      console.warn(logMessage);
+    } else {
+      console.log(logMessage);
+    }
+
+    observeWorkbench(pending.sessionId, () => {
+      this.host.getWorkbenchTaskService()?.recordToolApprovalDecision?.({
+        approvalId: requestId,
+        decision,
+        reason: result.reason,
+      });
+    });
+    pending.resolve(result);
+    this.host.emit('permissionDismiss', requestId);
   }
 }

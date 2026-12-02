@@ -333,6 +333,7 @@ export async function startPiRuntimeSession(
       pi,
       workspaceRoot,
       () => sessionOptions.sessionManager,
+      { isLocalModel: resolvedModel.isLocalModel },
     );
     const codemodeEnabled =
       options.codemode === true && !resourceState.chatMode && confirmationMode !== 'text';
@@ -378,6 +379,7 @@ export async function startPiRuntimeSession(
             resourceState,
             resolvedModel,
             workspaceRoot,
+            shellPath: settingsManager?.getShellPath?.(),
             workbenchRunId,
             expertIds,
             abortSignal: abortController.signal,
@@ -456,6 +458,7 @@ export async function startPiRuntimeSession(
       piSession: session,
       abortController,
       model: sessionModel,
+      isLocalModel: resolvedModel.isLocalModel,
       modelRuntime: resolvedModel.modelRuntime,
       isCurrentModelRoute: resolvedModel.isCurrentModelRoute,
       revalidateModelScope: resolvedModel.revalidateModelScope,
@@ -575,6 +578,7 @@ export async function startPiRuntimeSession(
       sessionId,
       host.activeSessions.size,
       [...host.activeSessions.values()].filter(session => session.isRunning).length,
+      { turnKind: 'launch' },
     );
     host.initializingSessions.delete(sessionId);
     // A live Pi session replaces the lightweight IM retention marker.
@@ -629,10 +633,20 @@ export async function startPiRuntimeSession(
     // A stopped turn can immediately restart from the first queued follow-up.
     // Its eventual abort rejection must not delete that replacement session.
     if (ownsActiveSession) {
+      activeSession.isRunning = false;
       activeSession.artifactRecorder?.dispose();
       host.stopNativeSession(sessionId, activeSession);
       host.memoryInjectionDedup.reset(sessionId);
       host.activeSessions.delete(sessionId);
+      agentResourceDiagnostics.finishPiTurn(
+        sessionId,
+        host.activeSessions.size,
+        [...host.activeSessions.values()].filter(session => session.isRunning).length,
+        {
+          failed: true,
+          reason: cancelled ? 'aborted' : error instanceof Error ? error.message : String(error),
+        },
+      );
     }
     // The stop path already reported cancellation. This promise can finish
     // after a replacement starts under the same session ID.

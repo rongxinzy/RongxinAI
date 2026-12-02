@@ -23,6 +23,10 @@ import type { ArtifactRecorder } from '../../artifactLedger/artifactRecorder';
 import type {
   AgentSession,
   CreateAgentSessionOptions,
+  createBashToolDefinition,
+  createLocalBashOperations,
+  createLocalPowerShellOperations,
+  createPowerShellToolDefinition,
   formatSkillsForPrompt,
 } from '@earendil-works/pi-coding-agent';
 import type { Provider } from '@earendil-works/pi-ai';
@@ -204,6 +208,7 @@ export interface ActivePiSession {
   piSession: PiSession;
   abortController: AbortController;
   model: Record<string, unknown>;
+  isLocalModel?: boolean;
   modelRuntime: PiModelRuntime;
   isCurrentModelRoute: () => boolean;
   revalidateModelScope?: () => Promise<void>;
@@ -352,6 +357,10 @@ export interface PiModules {
   createToolSearchExtension?: () => unknown;
   /** Registers the builtin MCP extension (config/transport injectable). */
   createMcpExtension?: (options?: Record<string, unknown>) => unknown;
+  createPowerShellToolDefinition?: typeof createPowerShellToolDefinition;
+  createLocalPowerShellOperations?: typeof createLocalPowerShellOperations;
+  createBashToolDefinition?: typeof createBashToolDefinition;
+  createLocalBashOperations?: typeof createLocalBashOperations;
 }
 
 export interface PiResourceLoader {
@@ -434,6 +443,7 @@ interface PiModelRuntimeCreateOptions {
 export type PiResolvedModel = {
   isCurrentModelRoute: () => boolean;
   model: Record<string, unknown>;
+  isLocalModel?: boolean;
   modelRuntime: PiModelRuntime;
   maxOutputTokens: number;
   providerName: string;
@@ -617,6 +627,30 @@ export async function getPiModules(): Promise<PiModules> {
                 createMcpExtension?: unknown;
               }
             ).createMcpExtension as PiModules['createMcpExtension'])
+          : undefined,
+        createPowerShellToolDefinition: Object.prototype.hasOwnProperty.call(
+          codingAgent,
+          'createPowerShellToolDefinition',
+        )
+          ? codingAgent.createPowerShellToolDefinition
+          : undefined,
+        createLocalPowerShellOperations: Object.prototype.hasOwnProperty.call(
+          codingAgent,
+          'createLocalPowerShellOperations',
+        )
+          ? codingAgent.createLocalPowerShellOperations
+          : undefined,
+        createBashToolDefinition: Object.prototype.hasOwnProperty.call(
+          codingAgent,
+          'createBashToolDefinition',
+        )
+          ? codingAgent.createBashToolDefinition
+          : undefined,
+        createLocalBashOperations: Object.prototype.hasOwnProperty.call(
+          codingAgent,
+          'createLocalBashOperations',
+        )
+          ? codingAgent.createLocalBashOperations
           : undefined,
         createProvider: compat.createProvider,
         createAssistantMessageEventStream:

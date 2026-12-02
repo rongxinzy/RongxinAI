@@ -15,6 +15,7 @@ import { runtimeNetworkEnvironment } from './process';
 const MAX_RUNNING_OPERATIONS = 2;
 const MAX_WAITING_OPERATIONS = 64;
 const SLOW_OPERATION_LOG_MS = 5_000;
+const IPC_DRAIN_TIMEOUT_MS = 1_000;
 type QueuedOperation = {
   workspace: string;
   request: PythonRunnerRequest;
@@ -160,40 +161,76 @@ export class PythonRuntimeService {
       this.active.add(child);
       let settled = false;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
+      let ipcDrainTimer: ReturnType<typeof setTimeout> | undefined;
+      let exitInfo: { code: number | null; sig: NodeJS.Signals | null } | undefined;
       let diagnostics = '';
-      child.stderr?.on('data', chunk => {
+      const onStderr = (chunk: unknown) => {
         if (diagnostics.length < 4000)
           diagnostics += String(chunk).slice(0, 4000 - diagnostics.length);
-      });
-      const abort = () => {
-        if (child.connected) child.send({ cancel: true }, () => {});
-        killTimer ??= setTimeout(() => child.kill(), 1500);
       };
-      signal?.addEventListener('abort', abort, { once: true });
-      if (signal?.aborted) abort();
+      child.stderr?.on('data', onStderr);
+      const exitError = () =>
+        new Error(
+          signal?.aborted
+            ? 'Python operation cancelled.'
+            : `Python Runner exited (${exitInfo?.code ?? exitInfo?.sig}): ${diagnostics}`,
+        );
       const finish = (error?: Error, result?: PythonExecutionResult) => {
         if (settled) return;
         settled = true;
         signal?.removeEventListener('abort', abort);
         if (killTimer) clearTimeout(killTimer);
+        if (ipcDrainTimer) clearTimeout(ipcDrainTimer);
+        child.stderr?.off('data', onStderr);
+        child.off('error', onError);
+        child.off('message', onMessage);
+        child.off('disconnect', onChannelClosed);
+        child.off('close', onChannelClosed);
         if (error) reject(error);
         else resolve(result!);
       };
-      child.once('error', error => finish(error));
-      child.on('message', (message: PythonRunnerResponse) => {
+      const abort = () => {
+        if (exitInfo) {
+          finish(new Error('Python operation cancelled.'));
+          return;
+        }
+        if (child.connected) child.send({ cancel: true }, () => {});
+        killTimer ??= setTimeout(() => child.kill(), 1500);
+      };
+      const onError = (error: Error) => {
+        this.active.delete(child);
+        finish(error);
+      };
+      const onMessage = (message: PythonRunnerResponse) => {
         if (message.success === true) finish(undefined, message.result);
         else finish(new Error(message.error));
-      });
-      child.once('exit', (code, sig) => {
+      };
+      const onExit = (code: number | null, sig: NodeJS.Signals | null) => {
         this.active.delete(child);
-        finish(
-          new Error(
-            signal?.aborted
-              ? 'Python operation cancelled.'
-              : `Python Runner exited (${code ?? sig}): ${diagnostics}`,
-          ),
-        );
-      });
+        if (settled) return;
+        if (signal?.aborted) {
+          finish(new Error('Python operation cancelled.'));
+          return;
+        }
+        exitInfo = { code, sig };
+        // Windows can deliver child 'exit' before buffered IPC 'message' frames drain.
+        // Only treat exit as an immediate failure if IPC is already disconnected.
+        if (!child.connected) {
+          finish(exitError());
+          return;
+        }
+        ipcDrainTimer ??= setTimeout(() => finish(exitError()), IPC_DRAIN_TIMEOUT_MS);
+      };
+      const onChannelClosed = () => {
+        if (exitInfo && !settled) finish(exitError());
+      };
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) abort();
+      child.once('error', onError);
+      child.on('message', onMessage);
+      child.once('exit', onExit);
+      child.once('disconnect', onChannelClosed);
+      child.once('close', onChannelClosed);
       child.send(request, error => {
         if (error) finish(error);
       });

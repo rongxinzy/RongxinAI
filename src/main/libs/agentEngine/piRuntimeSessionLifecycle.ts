@@ -11,6 +11,7 @@ import { observeWorkbench } from '../../workbenchTask/observe';
 
 import { randomUUID } from 'crypto';
 
+import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import { CoworkSessionStatus } from '../../../shared/cowork/constants';
 import {
   CoworkInterruptionCause,
@@ -59,6 +60,12 @@ export function disposePiSessionForRecreation(
   host.clearToolPermissionsBySession(sessionId);
   host.memoryInjectionDedup.reset(sessionId);
   host.activeSessions.delete(sessionId);
+  agentResourceDiagnostics.finishPiTurn(
+    sessionId,
+    host.activeSessions.size,
+    [...host.activeSessions.values()].filter(session => session.isRunning).length,
+    { failed: true, reason: 'The session was recreated.' },
+  );
 }
 
 export function stopActivePiRuntimeSession(
@@ -161,6 +168,12 @@ export function stopActivePiRuntimeSession(
     }
   }
   releaseStoppedSession(host, sessionId);
+  agentResourceDiagnostics.finishPiTurn(
+    sessionId,
+    host.activeSessions.size,
+    [...host.activeSessions.values()].filter(session => session.isRunning).length,
+    { failed: true, reason },
+  );
   host.queue.clear(sessionId);
   if (transcriptErrors.length === 1) throw transcriptErrors[0];
   if (transcriptErrors.length > 1) {
@@ -280,6 +293,12 @@ export function evictIdlePiRuntimeSessions(host: PiRuntimeAdapterHost, now = Dat
     host.queue.resetNativeDispatch(session.sessionId);
     host.memoryInjectionDedup.reset(session.sessionId);
     host.activeSessions.delete(session.sessionId);
+    agentResourceDiagnostics.finishPiTurn(
+      session.sessionId,
+      host.activeSessions.size,
+      [...host.activeSessions.values()].filter(candidate => candidate.isRunning).length,
+      { failed: true, reason: 'The idle session was evicted.' },
+    );
     host.retainedSessionIds.add(session.sessionId);
     host.transcript.clearThrottleStateBySession(session.sessionId, true);
     console.debug(`[PiRuntime] evicted idle session ${session.sessionId} from memory`);

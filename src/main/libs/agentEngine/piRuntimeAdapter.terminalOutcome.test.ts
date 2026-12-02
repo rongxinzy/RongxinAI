@@ -127,7 +127,11 @@ test('a settled response completes directly without a workbench verification gat
     listener({ type: 'turn_start' });
     listener({
       type: 'message_end',
-      message: { role: 'assistant', content: [], stopReason: PiAssistantStopReason.Stop },
+      message: {
+        role: 'assistant',
+        content: [{ type: PiContentBlockType.Text, text: 'Task finished.' }],
+        stopReason: PiAssistantStopReason.Stop,
+      },
     });
     listener({ type: 'agent_settled' });
     await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce());
@@ -139,6 +143,70 @@ test('a settled response completes directly without a workbench verification gat
     adapter.stopAllSessions();
     db.close();
   }
+});
+
+test.each([
+  { label: 'empty array', content: [] },
+  { label: 'undefined', content: undefined },
+  { label: 'whitespace-only text', content: [{ type: PiContentBlockType.Text, text: '  \n\t' }] },
+])(
+  'settling with stopReason=stop and $label content without thinking reports StreamInterrupted',
+  async ({ content }) => {
+    const db = new Database(':memory:');
+    initializeWorkbenchTaskSchema(db);
+    const service = new WorkbenchTaskService(db);
+    const runtime = createTestPiRuntime({ workbenchTaskService: service });
+    const complete = vi.fn();
+    const error = vi.fn();
+    runtime.on('complete', complete);
+    runtime.on('error', error);
+    try {
+      await runtime.startSession('empty-stop', 'Finish the task', { sessionMode: 'work' });
+      const listener = mockSession.subscribe.mock.calls.at(-1)![0];
+      listener({ type: 'turn_start' });
+      listener({
+        type: 'message_end',
+        message: { role: 'assistant', content, stopReason: PiAssistantStopReason.Stop },
+      });
+      listener({ type: 'agent_end' });
+      listener({ type: 'agent_settled' });
+      await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+      expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
+      expect(error.mock.calls[0][1].message).toBe(t('modelPoolStreamInterrupted'));
+      expect(complete).not.toHaveBeenCalled();
+      expect(service.getCurrent('empty-stop')!.runs[0].status).toBe(
+        WorkbenchExecutionStatus.Failed,
+      );
+    } finally {
+      runtime.stopAllSessions();
+      db.close();
+    }
+  },
+);
+
+test('compaction failure after empty stopReason=stop is not treated as finished', async () => {
+  const complete = vi.fn();
+  const error = vi.fn();
+  adapter.on('complete', complete);
+  adapter.on('error', error);
+
+  await adapter.startSession('empty-compaction', 'Finish the task', { sessionMode: 'work' });
+  const listener = mockSession.subscribe.mock.calls.at(-1)![0];
+  listener({ type: 'turn_start' });
+  listener({
+    type: 'message_end',
+    message: { role: 'assistant', content: [], stopReason: PiAssistantStopReason.Stop },
+  });
+  listener({
+    type: 'compaction_end',
+    reason: 'threshold',
+    errorMessage: 'Compaction failed after empty response.',
+  });
+  listener({ type: 'agent_settled' });
+
+  await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+  expect(error.mock.calls[0][1].message).toBe('Compaction failed after empty response.');
+  expect(complete).not.toHaveBeenCalled();
 });
 
 test('Pi settles a failure on its own run when another run was reserved later', async () => {
