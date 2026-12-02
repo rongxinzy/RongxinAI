@@ -4,34 +4,18 @@
  * shared `chunks/` prefix in Cloudflare R2, skipping chunks that already exist.
  *
  * Usage:
- *   R2_BUCKET=zhiyuan-releases node scripts/release/upload-desync-chunks.mjs <local-chunk-store-dir>
+ *   R2_BUCKET=zhiyuan-releases node scripts/release/upload-desync-chunks.mjs <local-chunk-store-dir> <index.caidx>
  */
 import { spawnSync } from 'node:child_process';
-import fsp from 'node:fs/promises';
-import path from 'node:path';
+import { collectDesyncChunks } from './desync-chunk-store.mjs';
 
-const [chunkStoreDir] = process.argv.slice(2);
-if (!chunkStoreDir) {
-  throw new Error('usage: upload-desync-chunks.mjs <local-chunk-store-dir>');
+const [chunkStoreDir, indexPath] = process.argv.slice(2);
+if (!chunkStoreDir || !indexPath) {
+  throw new Error('usage: upload-desync-chunks.mjs <local-chunk-store-dir> <index.caidx>');
 }
 
 const bucket = process.env.R2_BUCKET;
 if (!bucket) throw new Error('R2_BUCKET is required');
-
-async function walkChunks(dir, baseDir) {
-  const results = [];
-  const entries = await fsp.readdir(dir, { withFileTypes: true });
-  for (const entry of entries) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...(await walkChunks(full, baseDir)));
-    } else if (entry.isFile() && entry.name.endsWith('.cacnk')) {
-      const rel = path.relative(baseDir, full).split(path.sep).join('/');
-      results.push({ full, key: `chunks/${rel}` });
-    }
-  }
-  return results;
-}
 
 function runAws(args) {
   const res = spawnSync('aws', args, { encoding: 'utf8', stdio: 'pipe' });
@@ -39,7 +23,7 @@ function runAws(args) {
   return res;
 }
 
-const chunks = await walkChunks(chunkStoreDir, chunkStoreDir);
+const chunks = await collectDesyncChunks(chunkStoreDir, indexPath);
 let uploaded = 0;
 let skipped = 0;
 

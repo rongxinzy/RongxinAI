@@ -26,8 +26,28 @@ test('updater provisioning handles Windows drive paths and empty optional argume
   const action = readFileSync('.github/actions/prepare-updater-runtime/action.yml', 'utf8');
   expect(prepare).toContain("spawnSync('unzip'");
   expect(prepare).not.toContain("isZip && process.platform === 'linux'");
-  expect(prepare).toContain("'--force-local'");
+  expect(prepare).toContain("process.platform === 'win32' ? ['--force-local'] : []");
   expect(action).toContain('${extra_args[@]+"${extra_args[@]}"}');
+});
+
+test('release candidates carry desync indices and upload verified chunk stores', () => {
+  for (const file of [
+    '.github/actions/freeze-windows-candidate/action.yml',
+    '.github/actions/assemble-inference-candidate/action.yml',
+  ]) {
+    const action = readFileSync(file, 'utf8');
+    expect(action, file).toContain('scripts/release/build-desync-bundle.mjs');
+    expect(action, file).not.toContain('normalize-electron-updater-metadata.mjs');
+  }
+  for (const file of [
+    '.github/workflows/release.yml',
+    'scripts/release/publish-platform-beta-release.sh',
+  ]) {
+    expect(readFileSync(file, 'utf8'), file).toContain('upload-desync-chunks.mjs');
+  }
+  expect(readFileSync('scripts/release/upload-desync-chunks.mjs', 'utf8')).toContain(
+    'collectDesyncChunks(chunkStoreDir, indexPath)',
+  );
 });
 
 test('workflow dependency installs do not hardlink packages into the Bun cache', () => {
