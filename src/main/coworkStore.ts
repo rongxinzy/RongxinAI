@@ -36,6 +36,7 @@ import type {
 import { CoworkWorkspaceStore } from './coworkStore/workspaceStore';
 import {
   ensureDefaultConversationWorkspacePath,
+  getDefaultConversationWorkspacePath,
   isDefaultConversationWorkspacePath,
 } from './defaultConversationWorkspace';
 import { normalizeWorkspacePath } from './workspaceUtils';
@@ -320,7 +321,10 @@ export class CoworkStore {
           ? CoworkExecutionMode.Auto
           : CoworkExecutionMode.Local,
       activeSkillIds,
-      workspaceId: row.workspace_id || this.workspaces.ensureWorkspace(row.cwd).id,
+      workspaceId:
+        row.workspace_id?.trim() ||
+        this.workspaces.ensureWorkspace(row.cwd?.trim() || getDefaultConversationWorkspacePath())
+          .id,
       agentId: row.agent_id || 'main',
       source: (row.source as CoworkSessionSource) || CoworkSessionSource.Manual,
       experts: this.getSessionExperts(id),
@@ -608,9 +612,12 @@ export class CoworkStore {
 
     const filters: string[] = [];
     const params: Array<string | number> = [];
+    const defaultWorkspacePath = getDefaultConversationWorkspacePath();
     if (workspaceId) {
-      filters.push('workspace_id = ?');
-      params.push(workspaceId);
+      filters.push(
+        "(workspace_id = ? OR ((workspace_id IS NULL OR TRIM(workspace_id) = '') AND EXISTS (SELECT 1 FROM workspaces WHERE id = ? AND path = ?)))",
+      );
+      params.push(workspaceId, workspaceId, defaultWorkspacePath);
     } else if (agentId) {
       filters.push('agent_id = ?');
       params.push(agentId);
@@ -647,7 +654,10 @@ export class CoworkStore {
       mode: (row.mode as CoworkSessionModeType) || CoworkSessionMode.Work,
       pinned: Boolean(row.pinned),
       pinOrder: row.pin_order ?? null,
-      workspaceId: row.workspace_id || this.workspaces.ensureWorkspace(row.cwd).id,
+      workspaceId:
+        row.workspace_id?.trim() ||
+        this.workspaces.ensureWorkspace(row.cwd?.trim() || getDefaultConversationWorkspacePath())
+          .id,
       agentId: row.agent_id || 'main',
       source: (row.source as CoworkSessionSource) || CoworkSessionSource.Manual,
       createdAt: row.created_at,

@@ -234,7 +234,6 @@ class CoworkService {
       agentId:
         workspaceService.isWorkspaceApiAvailable() && effectiveWorkspaceId ? undefined : agentId,
       workspaceId: workspaceService.isWorkspaceApiAvailable() ? effectiveWorkspaceId : undefined,
-      mode: CoworkSessionMode.Work,
     });
     if (result?.success && result.sessions) {
       // High-frequency IM traffic can trigger overlapping list refreshes.
@@ -278,7 +277,6 @@ class CoworkService {
       limit,
       offset,
       workspaceId: workspaceService.isWorkspaceApiAvailable() ? workspaceId : undefined,
-      mode: CoworkSessionMode.Work,
       sources,
     });
     return result ?? { success: false, error: 'Cowork IPC is unavailable' };
@@ -300,7 +298,6 @@ class CoworkService {
       workspaceId: workspaceService.isWorkspaceApiAvailable()
         ? (store.getState().workspace.currentWorkspaceId ?? undefined)
         : undefined,
-      mode: CoworkSessionMode.Work,
     });
     if (result?.success && result.sessions) {
       store.dispatch(

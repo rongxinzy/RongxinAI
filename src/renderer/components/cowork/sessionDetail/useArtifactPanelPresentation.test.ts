@@ -80,7 +80,7 @@ test('unmounts the panel only after the close transition ends', () => {
   expect(result.current.isArtifactPanelTransitioning).toBe(true);
 
   act(() => {
-    vi.advanceTimersByTime(200);
+    vi.advanceTimersByTime(280);
   });
 
   expect(result.current.shouldRenderArtifactPanel).toBe(false);
@@ -107,7 +107,7 @@ test('plays the open transition across two animation frames', () => {
   expect(result.current.isArtifactPanelTransitioning).toBe(true);
 
   act(() => {
-    vi.advanceTimersByTime(200);
+    vi.advanceTimersByTime(280);
   });
   expect(result.current.isArtifactPanelTransitioning).toBe(false);
 });

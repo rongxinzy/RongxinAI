@@ -6,7 +6,6 @@ import { McpIpc } from '../../shared/ipc/channels';
 
 import { getMcpStore, getStore } from './runtimeServices';
 import { FEISHU_MCP_REGISTRY_ID } from './feishuConnector';
-import { shutdownMcpDiagnostics } from './codingMcpDiagnostics';
 import {
   hasVerifiedAgentTools,
   OfficialIntegrationId,
@@ -85,5 +84,4 @@ export async function refreshMcpBridge(
 
 export async function shutdownMcpBridge(): Promise<void> {
   bridgeShutdown.abort(new Error(MCP_BRIDGE_SHUTDOWN_MESSAGE));
-  await shutdownMcpDiagnostics();
 }

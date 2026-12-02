@@ -256,6 +256,29 @@ export function formatDuration(ms: number | null): string {
   return `${Math.round(ms / 60_000)}m`;
 }
 
+export function formatNextRunRelative(nextRunAtMs: number | null): string | null {
+  if (nextRunAtMs === null) return null;
+  const diffMs = nextRunAtMs - Date.now();
+  if (diffMs <= 0) return null;
+
+  if (diffMs < 60_000) {
+    return i18nService.t('scheduledTasksNextRunSoon');
+  }
+  if (diffMs < 3_600_000) {
+    return tpl(i18nService.t('scheduledTasksNextRunMinutes'), {
+      n: String(Math.round(diffMs / 60_000)),
+    });
+  }
+  if (diffMs < 86_400_000) {
+    return tpl(i18nService.t('scheduledTasksNextRunHours'), {
+      n: String(Math.round(diffMs / 3_600_000)),
+    });
+  }
+  return tpl(i18nService.t('scheduledTasksNextRunDays'), {
+    n: String(Math.round(diffMs / 86_400_000)),
+  });
+}
+
 export type PlanType = 'once' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'cron' | 'advanced';
 
 export interface PlanInfo {

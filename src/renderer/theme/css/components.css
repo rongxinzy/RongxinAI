@@ -35,6 +35,10 @@
   & h3,
   & h4 {
     color: var(--zy-text-primary);
+    letter-spacing: -0.01em;
+  }
+  & p {
+    line-height: 1.7;
   }
   & strong {
     color: var(--zy-text-primary);
@@ -393,6 +397,33 @@ select::-ms-expand {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+/* Conversation stage View Transition choreography & off-screen turn deferral */
+.stage-composer-shell {
+  view-transition-name: stage-composer;
+}
+
+::view-transition-group(stage-composer) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.turn-settled-offscreen {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
 }
 
 /* Base UI select popup dimensions use runtime CSS variables. */
@@ -400,20 +431,6 @@ select::-ms-expand {
   width: var(--anchor-width) !important;
   max-height: var(--available-height) !important;
   transform-origin: var(--transform-origin) !important;
-}
-
-/* Work/Chat geometry belongs here; appearance and motion come from its recipe. */
-[data-mode='work-chat'] [data-slot='switch-thumb'] {
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  transform: none;
-}
-[data-mode='work-chat'] [data-slot='switch-thumb'][data-unchecked] {
-  translate: 0px;
-}
-[data-mode='work-chat'] [data-slot='switch-thumb'][data-checked] {
-  translate: calc(100% + 4px) 0px;
 }
 
 /* Marketplace model selector: keep the five-row popup and scrollbar inside its rounded surface. */

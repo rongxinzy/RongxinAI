@@ -8,8 +8,6 @@ import { initializeCompanionSchema } from './schema';
 import { CoworkStore } from '../coworkStore';
 import { createCoworkStoreHarness } from '../coworkStore/coworkStore.testHarness';
 import { ActivityService } from '../activity/activityService';
-import { CodingRoomRepository } from '../codingAgent/codingRoomRepository';
-import { initializeCodingAgentSchema } from '../codingAgent/schema';
 import { initializeActivitySchema } from '../activity/schema';
 import { initializeScheduledTaskSchema } from '../../scheduledTask/schema';
 import { SqliteScheduledTaskStore } from '../../scheduledTask/sqliteScheduledTaskStore';
@@ -218,14 +216,13 @@ test('restart and session deletion preserve the original receipt and never repla
     db = new Database(databasePath);
     const store = new CoworkStore(db);
     const tasks = new WorkbenchTaskService(db);
-    initializeCodingAgentSchema(db);
     expect(
       recoverInterruptedWork(
         db,
         tasks,
         new SqliteScheduledTaskStore(db),
         new ActivityService(db),
-        new CodingRoomRepository(db),
+        undefined,
       ).runs,
     ).toBe(1);
     const restored = new CompanionTasks({

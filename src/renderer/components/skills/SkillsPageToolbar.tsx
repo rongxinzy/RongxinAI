@@ -11,37 +11,27 @@ import {
 } from '@shared/components/ui/dropdown-menu';
 import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import {
-  InputGroup,
-  InputGroupAddon,
-  InputGroupButton,
-  InputGroupInput,
-} from '@shared/components/ui/input-group';
-import {
   ExternalLink,
   FolderOpen,
   Link,
+  ListChecks,
   MessageSquare,
-  Pencil,
   Plus,
-  PlusCircle,
-  Search,
   Upload,
-  XCircle,
 } from 'lucide-react';
 
 import { i18nService } from '../../services/i18n';
-import { PlusMenuSkillsIcon } from '../cowork/plusMenuIcons';
 import { SkillTab } from './constants';
 
 interface SkillsPageToolbarProps {
   activeTab: SkillTab;
   installedCount: number;
-  searchQuery: string;
+  readOnly?: boolean;
+  isBatchMode: boolean;
   isAddMenuOpen: boolean;
   isDownloading: boolean;
   onTabChange: (tab: SkillTab) => void;
-  onSearchQueryChange: (value: string) => void;
-  onClearSearch: () => void;
+  onToggleBatchMode: () => void;
   onAddMenuOpenChange: (open: boolean) => void;
   onUploadZip: () => void;
   onUploadFolder: () => void;
@@ -54,12 +44,12 @@ interface SkillsPageToolbarProps {
 export function SkillsPageToolbar({
   activeTab,
   installedCount,
-  searchQuery,
+  readOnly,
+  isBatchMode,
   isAddMenuOpen,
   isDownloading,
   onTabChange,
-  onSearchQueryChange,
-  onClearSearch,
+  onToggleBatchMode,
   onAddMenuOpenChange,
   onUploadZip,
   onUploadFolder,
@@ -69,68 +59,60 @@ export function SkillsPageToolbar({
   onCreateCustomSkill,
 }: SkillsPageToolbarProps) {
   return (
-    <header className="flex flex-col gap-4">
-      <div className="flex items-center gap-4">
-        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted">
-          <PlusMenuSkillsIcon className="size-5 text-muted-foreground" />
-        </div>
-        <p className="min-w-0 text-sm text-muted-foreground">
-          {i18nService.t('skillsDescription')}
-        </p>
-      </div>
+    <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
+      <FluidTabs
+        aria-label={i18nService.t('skills')}
+        value={activeTab}
+        onValueChange={onTabChange}
+        items={[
+          {
+            value: SkillTab.Installed,
+            label: (
+              <span className="inline-flex items-center gap-1.5">
+                <span>{i18nService.t('skillInstalled')}</span>
+                {installedCount > 0 ? (
+                  <Badge variant="secondary" className="tabular-nums">
+                    {installedCount}
+                  </Badge>
+                ) : null}
+              </span>
+            ),
+          },
+          { value: SkillTab.Marketplace, label: i18nService.t('skillMarketplace') },
+        ]}
+      />
 
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <InputGroup className="flex-1">
-          <InputGroupAddon>
-            <Search />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            placeholder={i18nService.t('searchSkills')}
-            value={searchQuery}
-            onChange={event => onSearchQueryChange(event.target.value)}
-            aria-label={i18nService.t('searchSkills')}
-          />
-          {searchQuery && (
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-xs"
-                aria-label={i18nService.t('clear')}
-                onClick={onClearSearch}
-              >
-                <XCircle />
-              </InputGroupButton>
-            </InputGroupAddon>
-          )}
-        </InputGroup>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {onCreateCustomSkill && (
-            <Button
-              type="button"
-              variant="default"
-              onClick={onCreateCustomSkill}
-              className="gap-1.5"
-            >
-              <Plus data-icon="inline-start" />
-              {i18nService.t('createCustomSkill')}
-            </Button>
-          )}
-
+      <div className="flex flex-wrap items-center gap-1.5">
+        {activeTab === SkillTab.Installed && !readOnly && (
           <Button
             type="button"
-            variant="outline"
-            onClick={onCreateByChat}
-            disabled={isDownloading}
+            variant={isBatchMode ? 'secondary' : 'ghost'}
+            size="sm"
             className="gap-1.5"
+            onClick={onToggleBatchMode}
           >
-            <MessageSquare data-icon="inline-start" />
-            {i18nService.t('createSkillByChat')}
+            <ListChecks className="size-4" strokeWidth={1.75} />
+            {i18nService.t('skillBatchManage')}
           </Button>
+        )}
 
+        {activeTab === SkillTab.Marketplace && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="gap-1.5"
+            onClick={onOpenMarketplace}
+          >
+            <ExternalLink className="size-4" strokeWidth={1.75} />
+            {i18nService.t('skillMarketplaceOpenExternal')}
+          </Button>
+        )}
+
+        {!readOnly && (
           <DropdownMenu open={isAddMenuOpen} onOpenChange={onAddMenuOpenChange}>
-            <DropdownMenuTrigger render={<Button type="button" variant="outline" />}>
-              <PlusCircle data-icon="inline-start" />
+            <DropdownMenuTrigger render={<Button type="button" variant="outline" size="sm" />}>
+              <Plus className="size-4" strokeWidth={1.75} />
               {i18nService.t('addSkill')}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-64">
@@ -139,58 +121,31 @@ export function SkillsPageToolbar({
                 <DropdownMenuSeparator />
                 {onCreateCustomSkill && (
                   <DropdownMenuItem onClick={onCreateCustomSkill}>
-                    <Plus />
+                    <Plus className="size-4" strokeWidth={1.75} />
                     {i18nService.t('createCustomSkill')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={onCreateByChat} disabled={isDownloading}>
-                  <Pencil />
+                  <MessageSquare className="size-4" strokeWidth={1.75} />
                   {i18nService.t('createSkillByChat')}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={onUploadZip} disabled={isDownloading}>
-                  <Upload />
+                  <Upload className="size-4" strokeWidth={1.75} />
                   {i18nService.t('uploadSkillZip')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onUploadFolder} disabled={isDownloading}>
-                  <FolderOpen />
+                  <FolderOpen className="size-4" strokeWidth={1.75} />
                   {i18nService.t('uploadSkillFolder')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={onOpenRemoteImport} disabled={isDownloading}>
-                  <Link />
+                  <Link className="size-4" strokeWidth={1.75} />
                   {i18nService.t('remoteImport')}
                 </DropdownMenuItem>
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-
-          {activeTab === SkillTab.Marketplace && (
-            <Button type="button" variant="outline" onClick={onOpenMarketplace}>
-              <ExternalLink data-icon="inline-start" />
-              {i18nService.t('skillMarketplaceOpenExternal')}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <div className="flex items-center">
-        <FluidTabs
-          aria-label={i18nService.t('skills')}
-          value={activeTab}
-          onValueChange={onTabChange}
-          items={[
-            {
-              value: SkillTab.Installed,
-              label: (
-                <span className="inline-flex items-center gap-1.5">
-                  <span>{i18nService.t('skillInstalled')}</span>
-                  {installedCount > 0 ? <Badge variant="secondary">{installedCount}</Badge> : null}
-                </span>
-              ),
-            },
-            { value: SkillTab.Marketplace, label: i18nService.t('skillMarketplace') },
-          ]}
-        />
+        )}
       </div>
     </header>
   );

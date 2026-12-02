@@ -76,7 +76,7 @@ const ArtifactPanelFrame: React.FC<ArtifactPanelFrameProps> = ({
         'h-full overflow-hidden',
         isWorkspace ? 'flex-1' : 'shrink-0',
         isTransitioning &&
-          'transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none',
+          'transition-[width,opacity] duration-[280ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
         isVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
       )}
       style={frameStyle}

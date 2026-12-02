@@ -2,7 +2,10 @@ import {
   WorkbenchApprovalDecision,
   WorkbenchApprovalDecisionSource,
   WorkbenchApprovalEffectStatus,
+  WorkbenchApprovalRiskLevel,
   WorkbenchArtifactKind,
+  WorkbenchArtifactProvenance,
+  WorkbenchArtifactVerificationStatus,
   WorkbenchContractKind,
   WorkbenchRunEventType,
   WorkbenchExecutionStatus,
@@ -56,6 +59,26 @@ const artifactKindTranslationKeys: Record<string, string> = {
   [WorkbenchArtifactKind.Evidence]: 'workbenchTaskArtifactEvidence',
 };
 
+const riskLevelTranslationKeys: Record<string, string> = {
+  [WorkbenchApprovalRiskLevel.ReadOnly]: 'workbenchTaskRiskReadOnly',
+  [WorkbenchApprovalRiskLevel.Reversible]: 'workbenchTaskRiskReversible',
+  [WorkbenchApprovalRiskLevel.Irreversible]: 'workbenchTaskRiskIrreversible',
+  [WorkbenchApprovalRiskLevel.Unknown]: 'workbenchTaskRiskUnknown',
+};
+
+const provenanceTranslationKeys: Record<string, string> = {
+  [WorkbenchArtifactProvenance.Workspace]: 'workbenchTaskProvenanceWorkspace',
+  [WorkbenchArtifactProvenance.Message]: 'workbenchTaskProvenanceMessage',
+  [WorkbenchArtifactProvenance.Controller]: 'workbenchTaskProvenanceController',
+  [WorkbenchArtifactProvenance.External]: 'workbenchTaskProvenanceExternal',
+};
+
+const verificationTranslationKeys: Record<string, string> = {
+  [WorkbenchArtifactVerificationStatus.Pending]: 'workbenchTaskArtifactPending',
+  [WorkbenchArtifactVerificationStatus.Verified]: 'workbenchTaskArtifactVerified',
+  [WorkbenchArtifactVerificationStatus.Failed]: 'workbenchTaskArtifactFailed',
+};
+
 const contractTranslationKeys: Record<string, string> = {
   [WorkbenchContractKind.Chat]: 'workbenchTaskContractChat',
   [WorkbenchContractKind.Research]: 'workbenchTaskContractResearch',
@@ -91,6 +114,12 @@ export const decisionSourceLabel = (value: string): string =>
 export const effectLabel = (value: string): string => translated(effectTranslationKeys, value);
 export const artifactKindLabel = (value: string): string =>
   translated(artifactKindTranslationKeys, value);
+export const riskLevelLabel = (value: string): string =>
+  translated(riskLevelTranslationKeys, value);
+export const provenanceLabel = (value: string): string =>
+  translated(provenanceTranslationKeys, value);
+export const verificationLabel = (value: string): string =>
+  translated(verificationTranslationKeys, value);
 export const contractLabel = (value: string): string => translated(contractTranslationKeys, value);
 export const eventLabel = (value: string): string => translated(eventTranslationKeys, value);
 

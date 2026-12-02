@@ -83,9 +83,6 @@ test('initApp prepares the shared Pi runtime before opening Channel or arming Cr
   const source = readSource('./initApp.ts');
   const config = source.indexOf("profiler.measure('enterpriseConfigSync')");
   const mcp = source.indexOf('ensureBuiltInMcpDefaultsDisabled();');
-  const codingRoom = source.indexOf(
-    'codingRoomRuntime.start(magpie.modelService, piRuntime, codingRepository)',
-  );
   const binding = source.indexOf('bindPiWorkbenchRuntimeForwarder(piRuntime,');
   const channel = source.indexOf('void channelDelivery.trackStartup(');
   const model = source.indexOf('await magpie.start();');
@@ -94,8 +91,7 @@ test('initApp prepares the shared Pi runtime before opening Channel or arming Cr
 
   expect(config).toBeGreaterThan(-1);
   expect(mcp).toBeGreaterThan(config);
-  expect(codingRoom).toBeGreaterThan(mcp);
-  expect(binding).toBeGreaterThan(codingRoom);
+  expect(binding).toBeGreaterThan(mcp);
   expect(source).toContain('const channelDelivery = getCcConnectDeliveryTransport();');
   expect(source).toContain('initializeSessionRuntime(magpie.modelService, channelDelivery)');
   expect(source.indexOf('localInference.start(magpie);')).toBeGreaterThan(-1);

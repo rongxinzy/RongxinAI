@@ -52,9 +52,7 @@ import {
   hasRunningPiSessions,
   getWorkbenchTaskService,
 } from './sessionServices';
-import type { CodingRoomRuntime } from './codingRoomRuntime';
 import { registerShellIpc } from '../ipcHandlers/shell';
-import { CodingRoomRepository } from '../codingAgent/codingRoomRepository';
 import { initializeCompanionServices } from './companionTasks';
 import { getCoworkImageRoot } from './workspacePaths';
 import {
@@ -73,8 +71,6 @@ import { startSqliteDiagnostics } from '../sqliteDiagnostics';
 import type { SqliteStore } from '../sqliteStore';
 import { isAllowedLocalfilePath, resolveLocalfileRequestPath } from '../localfilePathValidation';
 import { registerWorkbenchTaskIpcHandlers } from '../workbenchTask/ipc';
-import { registerTodoIpcHandlers } from '../todo/ipc';
-import { registerCodingAgentIpcHandlers } from '../ipcHandlers/codingAgent';
 import { registerMemoryIpcHandlers } from '../memory/ipc';
 import { resolveMemorySessionTitles } from '../memory/sessionTitleResolver';
 import { cleanupLegacyCopilotStoredToken } from '../legacyCredentialCleanup';
@@ -106,7 +102,6 @@ import { recoverSessionDirectoryRemovals } from '../removeSessionDirectory';
 export const initApp = async (
   magpie: MagpieRuntime,
   localInference: Pick<LocalInferenceRuntime, 'start'>,
-  codingRoomRuntime: Pick<CodingRoomRuntime, 'start'>,
 ): Promise<void> => {
   // Original bootstrap body, kept as one unit; invoked below so exported
   // initApp() actually runs the startup sequence.
@@ -214,12 +209,10 @@ export const initApp = async (
     profiler.mark('initStore');
     console.log('[Main] initApp: starting initStore()');
     let store: SqliteStore;
-    let codingRepository: CodingRoomRepository;
     try {
       store = await initStore();
       if (lifecycleRuntime.isQuitting) return;
       const db = store.getDatabase();
-      codingRepository = new CodingRoomRepository(db, getArtifactLedger());
       const scheduledTaskStore = getScheduledTaskStore();
       const migration = {
         db,
@@ -235,13 +228,13 @@ export const initApp = async (
         console.warn('[Scheduler] Failed to import scheduled task runs:', error);
       });
       if (lifecycleRuntime.isQuitting) return;
-      const { runs, companionReplies, scheduledRuns, activityRuns, prunedActivity, codingLanes } =
+      const { runs, companionReplies, scheduledRuns, activityRuns, prunedActivity } =
         recoverInterruptedWork(
           db,
           getWorkbenchTaskService(),
           scheduledTaskStore,
           getActivityService(),
-          codingRepository,
+          undefined,
           getCoworkStore().messages,
         );
       if (runs || companionReplies || scheduledRuns || activityRuns) {
@@ -251,9 +244,6 @@ export const initApp = async (
       }
       if (prunedActivity) {
         console.log(`[Activity] Removed ${prunedActivity} expired activity runs.`);
-      }
-      if (codingLanes > 0) {
-        console.warn(`[CodingAgent] Recovered ${codingLanes} interrupted lane(s) after restart.`);
       }
     } catch (error) {
       if (lifecycleRuntime.isQuitting) return;
@@ -299,7 +289,6 @@ export const initApp = async (
       getService: getWorkbenchTaskService,
       getMainWindow: () => lifecycleRuntime.mainWindow,
     });
-    registerTodoIpcHandlers(store.getDatabase());
     registerMemoryIpcHandlers({
       getService: getProjectMemoryService,
       resolveSessionTitles: sessionIds =>
@@ -382,28 +371,12 @@ export const initApp = async (
 
     const channelDelivery = getCcConnectDeliveryTransport();
     const piRuntime = initializeSessionRuntime(magpie.modelService, channelDelivery);
-    const codingRoom = codingRoomRuntime.start(magpie.modelService, piRuntime, codingRepository);
     initializeCompanionServices(magpie.modelService, piRuntime);
-    registerCodingAgentIpcHandlers(
-      () => codingRoom,
-      () => lifecycleRuntime.mainWindow,
-    );
     registerShellIpc({
       getCoworkStore,
-      getCodingWorkspaceRoots: () =>
-        codingRoom
-          .listWorkspaces()
-          .flatMap(workspace => [
-            workspace.primaryRoot,
-            ...workspace.sources.map(source => source.path),
-          ]),
+      getCodingWorkspaceRoots: () => [],
     });
     bindPiWorkbenchRuntimeForwarder(piRuntime, () => lifecycleRuntime.mainWindow);
-    void codingRoom.registry.discoverExternalAgents().catch(error => {
-      if (!lifecycleRuntime.isQuitting) {
-        console.warn('[CodingAgent] External ACP discovery failed:', error);
-      }
-    });
     const defaultAgentModelRef = resolveDefaultAgentModelRef();
     const backfilledAgentModels = getCoworkStore().backfillEmptyAgentModels(defaultAgentModelRef);
     if (backfilledAgentModels > 0) {

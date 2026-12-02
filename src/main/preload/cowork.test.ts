@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { ipcRenderer } from 'electron';
 
-import { TodoIpc } from '../../shared/todo';
 import { WorkbenchTaskIpc } from '../../shared/workbenchTask';
 import { CoworkStreamIpc } from '../../shared/ipc/channels';
 import { coworkApi } from './cowork';
@@ -64,20 +63,6 @@ describe('coworkApi contract invokers', () => {
     expect(invoke).toHaveBeenLastCalledWith(WorkbenchTaskIpc.ExportAudit, 'task-1');
   });
 
-  test('todo invoke methods forward to the contract channels', async () => {
-    const invoke = vi.spyOn(ipcRenderer, 'invoke').mockResolvedValue({ success: true });
-
-    await coworkApi.todo.list({ view: 'all' });
-    expect(invoke).toHaveBeenCalledWith(TodoIpc.List, { view: 'all' });
-
-    await coworkApi.todo.delete('todo-1');
-    expect(invoke).toHaveBeenLastCalledWith(TodoIpc.Delete, 'todo-1');
-
-    await coworkApi.todo.listLists();
-    expect(invoke).toHaveBeenLastCalledWith(TodoIpc.ListLists);
-    expect(invoke.mock.calls[2]).toHaveLength(1);
-  });
-
   test('push subscriptions stay wired to their channels', async () => {
     const subscribe = vi.spyOn(ipcRenderer, 'invoke').mockResolvedValue({ success: true });
     const on = vi.fn().mockReturnValue(() => undefined);
@@ -86,7 +71,6 @@ describe('coworkApi contract invokers', () => {
     expect(typeof coworkApi.cowork.onStreamRunState).toBe('function');
     expect(typeof coworkApi.cowork.onStreamUiEvent).toBe('function');
     expect(typeof coworkApi.workbenchTask.onChanged).toBe('function');
-    expect(typeof coworkApi.todo.onChanged).toBe('function');
 
     const cleanup = coworkApi.cowork.onStreamUiEvent(() => undefined);
     expect(on).toHaveBeenCalledWith(CoworkStreamIpc.UiEvent, expect.any(Function));

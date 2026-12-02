@@ -175,12 +175,14 @@ describe('buildPiLoadedMcpConfig', () => {
       type: 'http',
       url: 'https://example.com/mcp',
       headers: { Authorization: 'Bearer x' },
+      exposure: 'deferred',
       description: 'Blender MCP',
       timeout: 90.5,
     });
     expect(config.servers[1]?.config).toEqual({
       type: 'http',
       url: 'https://example.com/sse',
+      exposure: 'deferred',
       description: 'Blender MCP',
     });
     expect(config.errors).toEqual(['MCP server "blender": stored credentials could not be read']);

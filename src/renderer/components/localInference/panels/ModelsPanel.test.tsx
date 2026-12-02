@@ -1,42 +1,115 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
-import { i18nService } from '../../../services/i18n';
+import '@testing-library/jest-dom/vitest';
+import { render, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test, vi } from 'vitest';
+
+import {
+  LlamaCppRuntimeBackend,
+  type LlamaCppModel,
+  type LlamaCppRunningModel,
+  type LlamaCppStatusSnapshot,
+} from '../../../../shared/llamacpp';
 import { ModelsPanel } from './ModelsPanel';
 
-test('groups the running model first and keeps log and cancel available while another model loads', () => {
-  const model = { id: 'first', name: 'first', model: 'first' };
-  const running = { id: 'second', name: 'second', model: 'second' };
-  const cancel = vi.fn();
-  const log = vi.fn();
-  render(
-    <ModelsPanel
-      loading
-      loadingModelName={model.name}
-      cancellingModelLoad={false}
-      unloadingModelName={null}
-      localModels={[model, running]}
-      runningModels={[running]}
-      modelPreferences={{}}
-      onLoadModel={vi.fn()}
-      onCancelModelLoad={cancel}
-      onUnload={vi.fn()}
-      onDelete={vi.fn()}
-      onOpenLaunchLog={log}
-    />,
-  );
-  const titles = screen.getAllByRole('heading');
-  expect(titles[0]).toHaveTextContent(i18nService.t('localInferenceStatus_running'));
-  expect(within(titles[0].parentElement!).getByText('second')).toBeVisible();
-  const installed = within(titles[1].parentElement!);
-  expect(installed.queryByText('second')).toBeNull();
-  expect(installed.queryByRole('button', { name: i18nService.t('start') })).toBeNull();
-  fireEvent.click(
-    installed.getByRole('button', { name: i18nService.t('localInferenceModelLaunchLogAction') }),
-  );
-  fireEvent.click(
-    installed.getByRole('button', { name: i18nService.t('localInferenceCancelModelLoad') }),
-  );
-  expect(log).toHaveBeenCalledWith(model);
-  expect(cancel).toHaveBeenCalledWith(model.name);
+const sampleModels: LlamaCppModel[] = [
+  {
+    name: 'Qwen3-8B-Q4_K_M.gguf',
+    id: 'qwen3-8b',
+    size: 5_000_000_000,
+    modified_at: '2026-11-20T10:00:00Z',
+    details: {
+      parameter_size: '8B',
+      quantization_level: 'Q4_K_M',
+      context_length: 32768,
+    },
+  },
+  {
+    name: 'DeepSeek-R1-14B-Q4_K_M.gguf',
+    id: 'deepseek-r1-14b',
+    size: 9_000_000_000,
+    modified_at: '2026-11-21T10:00:00Z',
+    details: {
+      parameter_size: '14B',
+      quantization_level: 'Q4_K_M',
+      context_length: 65536,
+    },
+  },
+];
+
+const runningModel: LlamaCppRunningModel = {
+  ...sampleModels[0],
+  size_vram: 5_368_709_120,
+  runtime_context_length: 32768,
+};
+
+const runningStatus: LlamaCppStatusSnapshot = {
+  status: 'running',
+  runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+  checkedAt: '2026-12-01T12:00:00Z',
+};
+
+describe('ModelsPanel Hardware Console & Rack', () => {
+  test('renders hardware telemetry strip, pinned active slot, and aligned model rack table', async () => {
+    const user = userEvent.setup();
+    const onUnload = vi.fn();
+    const onLoadModel = vi.fn();
+    const onOpenInspector = vi.fn();
+    const onOpenLibrarySettings = vi.fn();
+
+    const { container } = render(
+      <ModelsPanel
+        loading={false}
+        loadingModelName={null}
+        cancellingModelLoad={false}
+        unloadingModelName={null}
+        localModels={sampleModels}
+        runningModels={[runningModel]}
+        modelPreferences={{}}
+        status={runningStatus}
+        hardwareSummaryReady
+        hardwareSummary={{
+          totalVramMiB: 0,
+          freeVramMiB: 0,
+          gpuCount: 0,
+          gpuNames: [],
+          systemMemoryMiB: 36864,
+          freeSystemMemoryMiB: 28000,
+          isDualGpu: false,
+        }}
+        onLoadModel={onLoadModel}
+        onCancelModelLoad={vi.fn()}
+        onUnload={onUnload}
+        onDelete={vi.fn()}
+        onOpenInspector={onOpenInspector}
+        onOpenLibrarySettings={onOpenLibrarySettings}
+      />,
+    );
+
+    const telemetryStrip = container.querySelector('[data-local-inference-telemetry-strip="true"]');
+    expect(telemetryStrip).toBeInTheDocument();
+    expect(within(telemetryStrip as HTMLElement).getByText('cuda')).toBeInTheDocument();
+
+    const activeSlots = container.querySelector('[data-local-inference-active-slots="true"]');
+    expect(activeSlots).toBeInTheDocument();
+    expect(within(activeSlots as HTMLElement).getByText('Qwen3-8B-Q4_K_M')).toBeInTheDocument();
+
+    const rack = container.querySelector('[data-local-inference-model-rack="true"]');
+    expect(rack).toBeInTheDocument();
+    expect(within(rack as HTMLElement).getByText('8B')).toBeInTheDocument();
+    expect(within(rack as HTMLElement).getByText('14B')).toBeInTheDocument();
+    expect(within(rack as HTMLElement).getByText('32K')).toBeInTheDocument();
+    expect(within(rack as HTMLElement).getByText('64K')).toBeInTheDocument();
+
+    await user.click(within(activeSlots as HTMLElement).getByRole('button', { name: '关闭' }));
+    expect(onUnload).toHaveBeenCalledWith('Qwen3-8B-Q4_K_M.gguf');
+
+    await user.click(within(rack as HTMLElement).getByRole('button', { name: '启动' }));
+    expect(onLoadModel).toHaveBeenCalledWith(sampleModels[1]);
+
+    await user.click(
+      within(rack as HTMLElement).getByRole('button', { name: 'DeepSeek-R1-14B-Q4_K_M' }),
+    );
+    expect(onOpenInspector).toHaveBeenCalledWith(sampleModels[1]);
+  });
 });

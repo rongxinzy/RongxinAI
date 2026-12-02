@@ -10,7 +10,6 @@ import {
   coworkSessionLifecycleContract,
   workspaceContract,
 } from './coworkContract';
-import { todoContract } from './todoContract';
 import { workbenchTaskContract } from './workbenchTaskContract';
 
 /**
@@ -52,12 +51,11 @@ describe('cowork contract registration uniqueness', () => {
     );
   });
 
-  test('todo and workbench channels are disjoint from cowork', () => {
-    const coworkChannels = new Set(Object.values(coworkContract).map(method => method.channel));
-    for (const [name, contract] of [
-      ['todo', todoContract],
-      ['workbenchTask', workbenchTaskContract],
-    ] as const) {
+  test('workbench channels are disjoint from cowork', () => {
+    const coworkChannels = new Set<string>(
+      Object.values(coworkContract).map(method => method.channel),
+    );
+    for (const [name, contract] of [['workbenchTask', workbenchTaskContract]] as const) {
       for (const [method, definition] of Object.entries(contract)) {
         expect(coworkChannels.has(definition.channel), `${name}.${method}`).toBe(false);
       }
@@ -465,52 +463,4 @@ test('workbench contract exposes only read-only projection channels', () => {
   ]);
   expect(workbenchTaskContract.getCurrent.args.safeParse(['session-1']).success).toBe(true);
   expect(workbenchTaskContract.getCurrent.args.safeParse([123]).success).toBe(false);
-});
-
-// --- Todo -------------------------------------------------------------------------------
-
-test('todo list accepts the view filters the renderer sends', () => {
-  expect(
-    todoContract.list.args.safeParse([{ view: 'my_day', referenceDate: '2026-10-18' }]).success,
-  ).toBe(true);
-  expect(
-    todoContract.list.args.safeParse([{ view: 'all', listId: 'list-1', query: 'report' }]).success,
-  ).toBe(true);
-  expect(todoContract.list.args.safeParse([{ view: 'someday' }]).success).toBe(false);
-});
-
-test('todo create and update pin the partial-update semantics', () => {
-  expect(
-    todoContract.create.args.safeParse([
-      {
-        title: 'Ship the contract migration',
-        note: 'verify preload tests',
-        important: true,
-        dueAt: 1770000000000,
-        remindAt: null,
-        listId: 'list-1',
-        myDayDate: '2026-10-18',
-      },
-    ]).success,
-  ).toBe(true);
-  // Partial update: only the keys present are applied, unknown keys reject.
-  expect(todoContract.update.args.safeParse([{ todoId: 'todo-1', completed: true }]).success).toBe(
-    false,
-  );
-  expect(
-    todoContract.update.args.safeParse([{ todoId: 'todo-1', status: 'completed' }]).success,
-  ).toBe(true);
-  expect(todoContract.update.args.safeParse([{ todoId: 'todo-1', title: '   ' }]).success).toBe(
-    false,
-  );
-});
-
-test('todo step update keeps the order guard', () => {
-  expect(
-    todoContract.updateStep.args.safeParse([{ id: 'step-1', completed: true, order: 2 }]).success,
-  ).toBe(true);
-  expect(todoContract.updateStep.args.safeParse([{ id: 'step-1', order: -1 }]).success).toBe(false);
-  expect(todoContract.updateStep.args.safeParse([{ id: 'step-1', order: 1.5 }]).success).toBe(
-    false,
-  );
 });

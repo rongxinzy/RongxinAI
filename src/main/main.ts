@@ -30,7 +30,6 @@ import { registerCoworkQueueIpc } from './ipcHandlers/cowork/queue';
 import { registerCoreIpc } from './ipcHandlers/appSystem/core';
 import { registerManagedProvidersIpc } from './ipcHandlers/appSystem/managedProviders';
 import { registerAppUpdateIpc } from './ipcHandlers/appUpdate';
-import { createCodingRoomRuntime } from './appBootstrap/codingRoomRuntime';
 import { registerIntegrationsIpc } from './ipcHandlers/integrations';
 import { registerMcpIpc } from './ipcHandlers/mcp';
 import { registerProjectIpc } from './ipcHandlers/project';
@@ -128,7 +127,6 @@ if (updateInstallGuard?.inProgress) {
   registerCommunityAuthBootstrap();
   registerCoreIpc({ getStore });
   const localInference = createLocalInferenceRuntime(getStore);
-  const codingRoom = createCodingRoomRuntime();
   const magpie = setupMagpieRuntime(localInference.readModelBindings);
   registerManagedProvidersIpc({
     isMagpieRunning: magpie.isRunning,
@@ -151,7 +149,6 @@ if (updateInstallGuard?.inProgress) {
     getStore,
     onConfigurationChanged: () => {
       markPiMcpConfigurationChanged();
-      codingRoom.bumpCommandCatalog();
     },
   });
   registerWorkspaceIpc(workspaceId =>
@@ -183,7 +180,6 @@ if (updateInstallGuard?.inProgress) {
     getSkillManager,
     deleteAgentWithSessions: agentId =>
       deleteCoworkSessions({ agentId }, () => getAgentManager().deleteAgent(agentId)),
-    bumpCodingCommandCatalog: codingRoom.bumpCommandCatalog,
     resolveDefaultAgentModelRef,
   });
   registerScheduledTaskIpc({
@@ -216,14 +212,8 @@ if (updateInstallGuard?.inProgress) {
     getAppUpdateCoordinator,
     hasRunningSessions: hasRunningPiSessions,
   });
-  const startup = initApp(magpie, localInference, codingRoom);
-  registerAppLifecycleHandlers(
-    shutdownMcpAuthorizations,
-    magpie,
-    localInference,
-    codingRoom.stop,
-    startup,
-  );
+  const startup = initApp(magpie, localInference);
+  registerAppLifecycleHandlers(shutdownMcpAuthorizations, magpie, localInference, startup);
 
   // 当所有窗口关闭时退出应用
   app.on('window-all-closed', () => {

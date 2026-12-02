@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createElement, type ComponentProps } from 'react';
 import { Provider } from 'react-redux';
 import { beforeEach, expect, test, vi } from 'vitest';
@@ -59,14 +59,8 @@ vi.mock('../services/i18n', () => ({
   },
 }));
 vi.mock('./SidebarNavigationControls', () => ({
-  SidebarNavigationControls: (props: ComponentProps<typeof SidebarNavigationControls>) =>
-    createElement(
-      'button',
-      {
-        onClick: () => props.onWorkModeChange(props.workMode !== WorkMode.Chat),
-      },
-      'switch mode',
-    ),
+  SidebarNavigationControls: (_props: ComponentProps<typeof SidebarNavigationControls>) =>
+    createElement('div', { 'data-testid': 'sidebar-nav-controls' }),
 }));
 vi.mock('./agentSidebar/AgentTaskRow', () => ({
   default: (props: ComponentProps<typeof AgentTaskRow>) => {
@@ -85,6 +79,7 @@ vi.mock('./agentSidebar/AgentTaskRow', () => ({
         }),
       ),
       createElement('button', { onClick: props.onSelect }, 'chat select'),
+      createElement('button', { onClick: props.onShare }, 'chat share'),
       createElement('button', { onClick: props.onEnterBatchMode }, 'chat batch'),
     );
   },
@@ -145,26 +140,17 @@ const session: CoworkSessionSummary = {
 };
 const props = (): ComponentProps<typeof Sidebar> => ({
   activeView: 'cowork',
-  searchOpen: false,
-  onSearchOpenChange: vi.fn(),
   isCollapsed: false,
   hideLogin: true,
   onShowSettings: vi.fn(),
   onShowSkills: vi.fn(),
   onShowCowork: vi.fn(),
   onShowScheduledTasks: vi.fn(),
-  onShowActivity: vi.fn(),
   onShowMcp: vi.fn(),
   onShowLocalInference: vi.fn(),
   onShowExpert: vi.fn(),
-  onShowCoding: vi.fn(),
-  onShowTodo: vi.fn(),
   onNewChat: vi.fn(),
   onToggleCollapse: vi.fn(),
-  codingSelection: { workspaceId: null, workspaceRoot: '', laneId: null, draft: null },
-  onCodingSelectionChange: vi.fn(),
-  onCreateCodingSession: vi.fn(),
-  onOpenCodingAgentManager: vi.fn(),
 });
 
 async function mountSidebar() {
@@ -220,11 +206,9 @@ test('navigation skips history renders and preserves expanded state and cached p
   const initialRow = screen.getByTestId(session.id);
   const expanded = initialRow.textContent;
   const routes: ComponentProps<typeof Sidebar>['activeView'][] = [
-    'todo',
     'scheduledTasks',
     'activity',
     'expert',
-    'coding',
     'settings',
     'cowork',
   ];
@@ -237,71 +221,6 @@ test('navigation skips history renders and preserves expanded state and cached p
   fireEvent.click(screen.getAllByRole('button', { name: 'expand' })[0]);
   expect(mocks.renderWorkspace.mock.calls.length).toBeGreaterThan(renders);
   expect(initialRow).toHaveTextContent('"isExpanded":false');
-});
-
-test('navigation skips unchanged chat task row renders', async () => {
-  const view = await mountSidebar();
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  await waitFor(() => expect(mocks.renderTask).toHaveBeenCalledTimes(2));
-  const initialRow = screen.getByTestId('chat-one');
-  const routes: ComponentProps<typeof Sidebar>['activeView'][] = [
-    'todo',
-    'scheduledTasks',
-    'activity',
-    'expert',
-    'coding',
-    'settings',
-    'cowork',
-  ];
-
-  for (const activeView of routes) view.rerender(view.element({ activeView }));
-
-  expect(mocks.renderTask).toHaveBeenCalledTimes(2);
-  expect(screen.getByTestId('chat-one')).toBe(initialRow);
-
-  mocks.language = 'zh';
-  act(() => mocks.languageListeners.forEach(listener => listener()));
-  expect(mocks.renderTask.mock.calls.length).toBeGreaterThan(2);
-});
-
-test('memoized chat tasks still react to selection, titles, streams, unread and batch state', async () => {
-  await mountSidebar();
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  await waitFor(() => expect(mocks.renderTask).toHaveBeenCalledTimes(2));
-
-  act(() => store.dispatch(setCurrentSessionId('chat-one')));
-  expect(mocks.renderTask.mock.calls.length).toBeGreaterThan(2);
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"selected":true');
-  act(() => store.dispatch(updateSessionTitle({ sessionId: 'chat-one', title: 'Chat renamed' })));
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"title":"Chat renamed"');
-  act(() =>
-    store.dispatch(
-      updateSessionStatus({ sessionId: 'chat-one', status: CoworkSessionStatusValue.Running }),
-    ),
-  );
-  expect(screen.getByTestId('chat-one')).toHaveTextContent(AgentSidebarIndicator.Running);
-  act(() => store.dispatch(setCurrentSessionId(null)));
-  act(() =>
-    store.dispatch(
-      updateSessionStatus({ sessionId: 'chat-one', status: CoworkSessionStatusValue.Completed }),
-    ),
-  );
-  expect(screen.getByTestId('chat-one')).toHaveTextContent(AgentSidebarIndicator.CompletedUnread);
-  fireEvent.click(screen.getAllByRole('button', { name: 'chat batch' })[0]);
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"batch":true');
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"selected":true');
-});
-
-test('selecting a chat history row opens and loads that conversation', async () => {
-  const { handlers } = await mountSidebar();
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  vi.mocked(handlers.onShowCowork).mockClear();
-
-  const row = await screen.findByTestId('chat-one');
-  fireEvent.click(within(row).getByRole('button', { name: 'chat select' }));
-
-  await waitFor(() => expect(mocks.loadSession).toHaveBeenCalledExactlyOnceWith('chat-one'));
-  expect(handlers.onShowCowork).toHaveBeenCalledOnce();
 });
 
 test('memoized history still reacts to selection, streaming, unread, titles and language', async () => {
@@ -348,107 +267,4 @@ test('batch selection and replacement callbacks reach the memoized tree', async 
   expect(onShowScheduledTasks).toHaveBeenCalledOnce();
   expect(view.handlers.onShowScheduledTasks).not.toHaveBeenCalled();
   expect(consumeScheduledTaskCreateRequest()).toEqual({ workspaceId: workspace.id });
-});
-
-test('bidirectional mode switches skip unchanged work history and keep expansion and previews', async () => {
-  await mountSidebar();
-  const renders = mocks.renderWorkspace.mock.calls.length;
-  const row = screen.getByTestId(session.id);
-  const expanded = row.textContent;
-  for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  expect(store.getState().workMode.mode).toBe(WorkMode.Work);
-  expect(mocks.renderWorkspace).toHaveBeenCalledTimes(renders);
-  expect(mocks.listPreviews).toHaveBeenCalledTimes(2);
-  expect(screen.getByTestId(session.id)).toBe(row);
-  expect(row.textContent).toBe(expanded);
-});
-
-test('mode switches exit batch selection and keep work and chat select-all scopes separate', async () => {
-  await mountSidebar();
-  fireEvent.click(screen.getAllByRole('button', { name: 'batch' })[0]);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'en:batchSelectAll' }));
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"selected":["history","scheduled"]');
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  expect(screen.queryByRole('checkbox', { name: 'en:batchSelectAll' })).toBeNull();
-  fireEvent.click(screen.getAllByRole('button', { name: 'chat batch' })[0]);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'en:batchSelectAll' }));
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"selected":true');
-  expect(screen.getByTestId('chat-two')).toHaveTextContent('"selected":true');
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"selected":["chat-one","chat-two"]');
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"batch":false');
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"selected":[]');
-  fireEvent.click(screen.getAllByRole('button', { name: 'batch' })[0]);
-  fireEvent.click(screen.getByRole('checkbox', { name: 'en:batchSelectAll' }));
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"selected":["history","scheduled"]');
-});
-
-test('hidden asynchronous work preview updates cannot overwrite chat select-all', async () => {
-  await mountSidebar();
-  const late = { ...session, id: 'late-work', workspaceId: 'late-project' };
-  let resolvePreview!: (value: {
-    success: boolean;
-    sessions: CoworkSessionSummary[];
-    hasMore: boolean;
-  }) => void;
-  mocks.listPreviews.mockImplementationOnce(
-    () =>
-      new Promise(resolve => {
-        resolvePreview = resolve;
-      }),
-  );
-  act(() => store.dispatch(setWorkspaces([workspace, { ...workspace, id: 'late-project' }])));
-  await waitFor(() => expect(resolvePreview).toBeTypeOf('function'));
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  fireEvent.click(screen.getAllByRole('button', { name: 'chat batch' })[0]);
-  await act(async () => resolvePreview({ success: true, sessions: [late], hasMore: false }));
-  await waitFor(() => expect(screen.getByTestId(late.id)).toBeTruthy());
-  fireEvent.click(screen.getByRole('checkbox', { name: 'en:batchSelectAll' }));
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"selected":true');
-  expect(screen.getByTestId('chat-two')).toHaveTextContent('"selected":true');
-  expect(screen.getByRole('checkbox', { name: 'en:batchSelectAll' })).toBeChecked();
-  expect(within(screen.getByTestId(late.id)).getByRole('status')).toHaveTextContent(
-    '"selected":["chat-one","chat-two"]',
-  );
-  fireEvent.click(screen.getByRole('checkbox', { name: 'en:batchSelectAll' }));
-  expect(screen.getByTestId('chat-one')).toHaveTextContent('"selected":false');
-  expect(screen.getByTestId('chat-two')).toHaveTextContent('"selected":false');
-});
-
-test('hidden work history still responds to current session, stream, unread, title and language', async () => {
-  await mountSidebar();
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  act(() => store.dispatch(setCurrentSessionId(session.id)));
-  expect(screen.getByTestId(session.id)).toHaveTextContent('"isSelected":true');
-  act(() =>
-    store.dispatch(updateSessionTitle({ sessionId: session.id, title: 'Background rename' })),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId(session.id)).toHaveTextContent('Background rename'),
-  );
-  act(() =>
-    store.dispatch(
-      updateSessionStatus({ sessionId: session.id, status: CoworkSessionStatusValue.Running }),
-    ),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId(session.id)).toHaveTextContent(AgentSidebarIndicator.Running),
-  );
-  act(() => store.dispatch(setCurrentSessionId(null)));
-  act(() =>
-    store.dispatch(
-      updateSessionStatus({ sessionId: session.id, status: CoworkSessionStatusValue.Completed }),
-    ),
-  );
-  await waitFor(() =>
-    expect(screen.getByTestId(session.id)).toHaveTextContent(AgentSidebarIndicator.CompletedUnread),
-  );
-  act(() => {
-    mocks.language = 'zh';
-    mocks.languageListeners.forEach(listener => listener());
-  });
-  expect(screen.getByRole('tree', { hidden: true })).toHaveAttribute('aria-label', 'zh:workspaces');
-  fireEvent.click(screen.getByRole('button', { name: 'switch mode' }));
-  expect(screen.getByTestId(session.id)).toHaveTextContent('Background rename');
-  expect(mocks.listPreviews).toHaveBeenCalledTimes(2);
 });

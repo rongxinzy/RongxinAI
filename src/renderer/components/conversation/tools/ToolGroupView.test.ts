@@ -72,10 +72,39 @@ describe('ToolGroupView', () => {
     expect(trigger).toHaveTextContent('Bash');
     expect(trigger).toHaveTextContent('git status');
     expect(trigger).toHaveTextContent('3 步');
+    expect(trigger).not.toHaveTextContent(i18nService.t('codingAgentToolCompleted'));
 
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('DESIGN.md')).toBeVisible();
+  });
+
+  test('prioritizes failed tool in collapsed header even when followed by settled steps', () => {
+    setPersistentToggleNamespace('group-error-priority');
+    const group: ToolGroupTurnPart = {
+      kind: 'tool_group',
+      id: 'group:err-priority',
+      parts: [
+        makeTool('t1', {
+          toolName: 'bash',
+          category: 'shell',
+          readOnly: false,
+          input: { command: 'bun run lint' },
+          phase: 'output-error',
+          isError: true,
+          output: 'Lint error',
+        }),
+        makeReasoning('r2', 'Reviewing lint output'),
+      ],
+      hasError: true,
+      hasApproval: false,
+    };
+
+    render(createElement(ToolGroupView, { group }));
+    const trigger = screen.getAllByRole('button')[0];
+    expect(trigger).toHaveTextContent('Bash');
+    expect(trigger).toHaveTextContent('bun run lint');
+    expect(trigger).toHaveTextContent(i18nService.t('codingAgentToolFailed'));
   });
 
   test('prioritizes currently running step in header while settled steps follow', () => {

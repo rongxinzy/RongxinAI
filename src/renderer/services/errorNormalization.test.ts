@@ -21,7 +21,7 @@ describe('error normalization', () => {
   test('leaves the app copy it already produced untouched', () => {
     // Toasts dispatch through this function a second time; wrapping our own
     // sentence again would read as "操作失败：加载待发送消息失败。".
-    const queueCopy = i18nService.t('codingErrorQueueLoadFailed');
+    const queueCopy = i18nService.t('coworkQueueUpdateFailed');
     expect(normalizeError(queueCopy)).toBe(queueCopy);
     expect(normalizeError(i18nService.t('coworkErrorStreamInterrupted'))).toBe(
       i18nService.t('coworkErrorStreamInterrupted'),
@@ -31,7 +31,7 @@ describe('error normalization', () => {
   test('leaves the caller fallback copy untouched too', () => {
     // appErrorText returns this copy when there is no error to translate; the
     // isError toast path must not prefix it a second time.
-    for (const key of ['codingAgentActionFailed', 'codingGitActionFailed', 'operationFailed']) {
+    for (const key of ['coworkQueueDeleteFailed', 'coworkQueueRetryFailed', 'operationFailed']) {
       const copy = i18nService.t(key);
       expect(normalizeError(copy)).toBe(copy);
     }

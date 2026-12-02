@@ -20,9 +20,6 @@ import { createMagpie } from './createMagpie';
 import { createArtifacts } from './createArtifacts';
 import { createCowork } from './createCowork';
 import { createWorkbenchTask } from './createWorkbenchTask';
-import { createTodo } from './createTodo';
-import { createCodingAgentPart0 } from './createCodingAgentPart0';
-import { createCodingAgentPart1 } from './createCodingAgentPart1';
 import { createDialog } from './createDialog';
 import { createProject } from './createProject';
 import { createShell } from './createShell';
@@ -65,8 +62,6 @@ export function createGeneratedSurface(runtime: BrowserMockRuntime): Window['ele
     artifacts: createArtifacts(runtime),
     cowork: createCowork(runtime),
     workbenchTask: createWorkbenchTask(runtime),
-    todo: createTodo(runtime),
-    codingAgent: { ...createCodingAgentPart0(runtime), ...createCodingAgentPart1(runtime) },
     dialog: createDialog(runtime),
     project: createProject(runtime),
     shell: createShell(runtime),

@@ -1,71 +1,63 @@
-import { Separator } from '@shared/components/ui/separator';
 import { Skeleton } from '@shared/components/ui/skeleton';
+import { cn } from '@shared/lib/utils';
 import type { ReactNode } from 'react';
-import { i18nService } from '../../../services/i18n';
 
-const columns =
-  'grid items-center gap-x-4 gap-y-2 py-4 grid-cols-[minmax(0,1fr)_auto] @min-[43rem]/marketplace:grid-cols-[minmax(0,1fr)_7rem_5rem_6rem_4.5rem]';
+export const MARKETPLACE_INDEX_GRID_COLUMNS =
+  'grid grid-cols-[minmax(180px,2fr)_minmax(116px,152px)_minmax(124px,156px)_minmax(132px,auto)] @4xl/marketplace:grid-cols-[minmax(220px,2fr)_minmax(136px,176px)_minmax(144px,168px)_minmax(112px,140px)_minmax(132px,152px)] items-center gap-3 px-4';
 
-export function MarketplaceListHeader() {
-  return (
-    <div className={`theme-control-caption-muted ${columns} hidden @min-[43rem]/marketplace:grid`}>
-      {[
-        'model',
-        'localInferenceQuantization',
-        'marketplaceDownloadSize',
-        'marketplaceFitLabel',
-      ].map(label => (
-        <span key={label}>{i18nService.t(label)}</span>
-      ))}
-    </div>
-  );
-}
-
+/** Shared hairline row geometry for loaded editorial index rows and loading skeletons. */
 export function MarketplaceCardLayout({
-  name,
-  quantization,
-  size,
-  fit,
-  actions,
+  children,
   loading = false,
+  className,
 }: {
-  name: ReactNode;
-  quantization: ReactNode;
-  size: ReactNode;
-  fit: ReactNode;
-  actions: ReactNode;
+  children: ReactNode;
   loading?: boolean;
+  className?: string;
 }) {
   return (
     <div
+      role="row"
       data-marketplace-model-card={loading ? undefined : 'true'}
       aria-hidden={loading || undefined}
+      className={cn(
+        MARKETPLACE_INDEX_GRID_COLUMNS,
+        'min-h-16 py-3 transition-colors duration-150',
+        !loading && 'hover:bg-accent',
+        className,
+      )}
     >
-      <div className={columns}>
-        <div className="min-w-0">{name}</div>
-        <div className="flex items-center gap-3 @min-[43rem]/marketplace:contents">
-          <div className="min-w-0">{quantization}</div>
-          <span className="theme-control-caption-muted whitespace-nowrap tabular-nums">{size}</span>
-        </div>
-        <div className="justify-self-end @min-[43rem]/marketplace:justify-self-start">{fit}</div>
-        <div className="col-start-2 row-start-1 flex items-center justify-end @min-[43rem]/marketplace:col-auto @min-[43rem]/marketplace:row-auto">
-          {actions}
-        </div>
-      </div>
-      <Separator />
+      {children}
     </div>
   );
 }
 
 export function MarketplaceModelCardSkeleton() {
   return (
-    <MarketplaceCardLayout
-      loading
-      name={<Skeleton className="h-5 w-3/4" />}
-      quantization={<Skeleton className="h-6 w-20" />}
-      size={<Skeleton className="h-4 w-12" />}
-      fit={<Skeleton className="h-4 w-16" />}
-      actions={<Skeleton className="size-7" />}
-    />
+    <MarketplaceCardLayout loading>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Skeleton className="size-7 shrink-0 rounded-md" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-3 w-56 max-w-full" />
+        </div>
+      </div>
+      <Skeleton className="h-8 w-full" />
+      <div className="flex flex-col gap-1.5">
+        <div className="flex justify-between gap-2">
+          <Skeleton className="h-3 w-14" />
+          <Skeleton className="h-3 w-10" />
+        </div>
+        <Skeleton className="h-0.75 w-full rounded-full" />
+      </div>
+      <div className="hidden flex-col items-end gap-1.5 @4xl/marketplace:flex">
+        <Skeleton className="h-3 w-12" />
+        <Skeleton className="h-3 w-16" />
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <Skeleton className="size-8 shrink-0" />
+        <Skeleton className="h-8 w-20 shrink-0" />
+      </div>
+    </MarketplaceCardLayout>
   );
 }

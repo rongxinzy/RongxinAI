@@ -1,7 +1,5 @@
-import React, { type Dispatch, type SetStateAction } from 'react';
-import type { CodingWorkspaceSummary } from '../../shared/codingAgent';
+import React from 'react';
 
-import type { CodingSidebarSelection } from '../components/coding/CodingWorkspaceSidebar';
 import type { ExpertTab } from '../components/expert/ExpertView';
 import { LazyChunkErrorBoundary } from '../components/LazyChunkErrorBoundary';
 import type { McpRegistryId } from '../components/mcp/constants';
@@ -11,7 +9,6 @@ import type { CoworkPermissionRequest, CoworkPermissionResult } from '../types/c
 import { MainView } from './constants';
 import {
   ActivityView,
-  CodingWorkbenchView,
   CoworkView,
   ExpertView,
   LocalInferenceView,
@@ -19,7 +16,6 @@ import {
   ScheduledTasksView,
   SettingsPage,
   SkillsView,
-  TodoView,
   lazyViewFallback,
 } from './lazyViews';
 
@@ -31,7 +27,6 @@ export interface MainViewCanvasProps {
   /** Settings view */
   settingsOptions: SettingsOpenOptions;
   onLeaveSettings: () => void;
-  onAskAi: (prompt: string) => void;
   onRequestAppSettings: (options?: SettingsOpenOptions) => void;
   enterpriseConfig: SettingsEnterpriseConfig | null;
   managedModelsOnly: boolean;
@@ -50,19 +45,13 @@ export interface MainViewCanvasProps {
   mcpOpenMarketplace: boolean;
   /** Activity */
   onShowScheduledTasks: () => void;
-  /** Coding workbench */
-  codingSelection: CodingSidebarSelection;
-  onCodingSelectionChange: Dispatch<SetStateAction<CodingSidebarSelection>>;
-  codingSessionSetupWorkspace: CodingWorkspaceSummary | null;
-  onCloseCodingSessionSetup: () => void;
-  codingAgentManagerOpen: boolean;
-  onCodingAgentManagerOpenChange: (open: boolean) => void;
-  onOpenCreateCodingWorkspace: () => void;
   /** Local inference keep-alive view */
   hasMountedLocalInference: boolean;
   isLocalInferenceDormant: boolean;
   localInferenceRefreshRequestId: number;
+  onOpenModelSettings: () => void;
   onOpenLocalModels?: () => void;
+  onAskAi: (prompt: string) => void;
   /** Cowork inline permission prompts */
   currentSessionId: string | null;
   pendingPermission: CoworkPermissionRequest | null;
@@ -81,7 +70,6 @@ export function MainViewCanvas({
   onNewChat,
   settingsOptions,
   onLeaveSettings,
-  onAskAi,
   onRequestAppSettings,
   enterpriseConfig,
   managedModelsOnly,
@@ -97,17 +85,12 @@ export function MainViewCanvas({
   mcpOpenRegistryId,
   mcpOpenMarketplace,
   onShowScheduledTasks,
-  codingSelection,
-  onCodingSelectionChange,
-  codingSessionSetupWorkspace,
-  onCloseCodingSessionSetup,
-  codingAgentManagerOpen,
-  onCodingAgentManagerOpenChange,
-  onOpenCreateCodingWorkspace,
   hasMountedLocalInference,
   isLocalInferenceDormant,
   localInferenceRefreshRequestId,
+  onOpenModelSettings,
   onOpenLocalModels,
+  onAskAi,
   currentSessionId,
   pendingPermission,
   isInlineAskUserQuestion,
@@ -137,6 +120,7 @@ export function MainViewCanvas({
                     isVisible={mainView === MainView.LocalInference}
                     onToggleSidebar={onToggleSidebar}
                     onNewChat={onNewChat}
+                    onOpenModelSettings={onOpenModelSettings}
                     updateBadge={null}
                   />
                 </React.Suspense>
@@ -148,7 +132,6 @@ export function MainViewCanvas({
             {mainView === MainView.Settings ? (
               <SettingsPage
                 onClose={onLeaveSettings}
-                onAskAi={onAskAi}
                 initialTab={settingsOptions.initialTab}
                 initialProvider={settingsOptions.initialProvider}
                 notice={settingsOptions.notice}
@@ -159,6 +142,7 @@ export function MainViewCanvas({
                 onToggleSidebar={onToggleSidebar}
                 onNewChat={onNewChat}
                 onOpenLocalModels={localInferenceEnabled ? onOpenLocalModels : undefined}
+                onAskAi={onAskAi}
               />
             ) : mainView === MainView.Skills ? (
               <SkillsView
@@ -207,33 +191,6 @@ export function MainViewCanvas({
                 onChatWithExpert={onChatWithExpert}
                 onUseMcp={onUseMcp}
                 initialTab={expertInitialTab}
-              />
-            ) : mainView === MainView.Coding ? (
-              <CodingWorkbenchView
-                workspaceRoot={codingSelection.workspaceRoot}
-                selectedLaneId={codingSelection.laneId}
-                draftSession={codingSelection.draft}
-                agentManagerOpen={codingAgentManagerOpen}
-                onAgentManagerOpenChange={onCodingAgentManagerOpenChange}
-                onOpenCreateWorkspace={onOpenCreateCodingWorkspace}
-                onSessionDraftCreated={onCodingSelectionChange}
-                sessionSetupWorkspace={codingSessionSetupWorkspace}
-                onCloseSessionSetup={onCloseCodingSessionSetup}
-                onSessionCreated={laneId =>
-                  onCodingSelectionChange(current => ({ ...current, laneId, draft: null }))
-                }
-                onLaneSelected={laneId =>
-                  onCodingSelectionChange(current => ({ ...current, laneId, draft: null }))
-                }
-                isSidebarCollapsed={isSidebarCollapsed}
-                onToggleSidebar={onToggleSidebar}
-              />
-            ) : mainView === MainView.Todo ? (
-              <TodoView
-                isSidebarCollapsed={isSidebarCollapsed}
-                onToggleSidebar={onToggleSidebar}
-                onNewChat={onNewChat}
-                updateBadge={null}
               />
             ) : mainView === MainView.LocalInference ? null : (
               <CoworkView

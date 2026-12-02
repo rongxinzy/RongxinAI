@@ -118,10 +118,6 @@
       "to": "ocr"
     },
     {
-      "from": "resources/acp/registry.json",
-      "to": "acp/registry.json"
-    },
-    {
       "from": "resources/magpie/upstream.json",
       "to": "magpie/upstream.json"
     }
@@ -282,8 +278,6 @@
   "electronVersion": "44.9.3",
   "electronLanguages": ["en-US", "zh-CN", "zh-TW", "ja", "ko", "fr", "es", "es-419"],
   "asarUnpack": [
-    "node_modules/@agentclientprotocol/codex-acp/**",
-    "node_modules/@agentclientprotocol/claude-agent-acp/**",
     "node_modules/@anthropic-ai/claude-agent-sdk/**",
     "node_modules/zod/**",
     "node_modules/@img/**",

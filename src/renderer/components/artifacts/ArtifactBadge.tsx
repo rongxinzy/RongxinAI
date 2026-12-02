@@ -1,33 +1,12 @@
 import { Button } from '@shared/components/ui/button';
-import {
-  Box,
-  FileCode2,
-  FileSpreadsheet,
-  FileText,
-  GitBranch,
-  Globe,
-  Image,
-  Palette,
-} from 'lucide-react';
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { i18nService } from '@/services/i18n';
 import { selectArtifact, selectSelectedArtifact } from '@/store/slices/artifactSlice';
-import type { Artifact, ArtifactType } from '@/types/artifact';
+import type { Artifact } from '@/types/artifact';
 
-const TYPE_ICONS: Record<ArtifactType, React.ReactNode> = {
-  html: <Globe className="size-4 shrink-0 text-muted-foreground" />,
-  svg: <Palette className="size-4 shrink-0 text-muted-foreground" />,
-  image: <Image className="size-4 shrink-0 text-muted-foreground" />,
-  mermaid: <GitBranch className="size-4 shrink-0 text-muted-foreground" />,
-  code: <FileCode2 className="size-4 shrink-0 text-muted-foreground" />,
-  markdown: <FileText className="size-4 shrink-0 text-muted-foreground" />,
-  text: <FileText className="size-4 shrink-0 text-muted-foreground" />,
-  document: <FileSpreadsheet className="size-4 shrink-0 text-muted-foreground" />,
-  model: <Box className="size-4 shrink-0 text-muted-foreground" />,
-  unsupported: <FileText className="size-4 shrink-0 text-muted-foreground" />,
-};
+import { getArtifactTypeMeta } from './artifactTypeMeta';
 
 interface ArtifactBadgeProps {
   artifact: Artifact;
@@ -37,6 +16,7 @@ const ArtifactBadge: React.FC<ArtifactBadgeProps> = ({ artifact }) => {
   const dispatch = useDispatch();
   const selected = useSelector(selectSelectedArtifact);
   const isSelected = selected?.id === artifact.id;
+  const { icon: TypeIcon } = getArtifactTypeMeta(artifact.type);
 
   const handleClick = () => {
     dispatch(selectArtifact(artifact.id));
@@ -54,7 +34,7 @@ const ArtifactBadge: React.FC<ArtifactBadgeProps> = ({ artifact }) => {
           : 'theme-page-artifact-badge-button-variant-2'
       }`}
     >
-      {TYPE_ICONS[artifact.type] ?? TYPE_ICONS.text}
+      <TypeIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span className="max-w-[200px] truncate">{artifact.title}</span>
     </Button>
   );

@@ -173,27 +173,44 @@ export function WorkbenchTaskTrajectory({
 
 function WorkbenchTaskTrajectorySkeleton() {
   return (
-    <div className="h-full w-full overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-col px-6">
-        <div className="flex flex-col gap-3 pt-8 pb-6">
-          <div className="flex items-center justify-between gap-3">
+    <div className="flex h-full min-h-0 w-full flex-col bg-background">
+      <div className="flex flex-col gap-3 px-6 pt-5 pb-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Skeleton className="theme-scene-trajectory-loading size-2 rounded-full" />
             <Skeleton className="h-5 w-20" />
-            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-4 w-32" />
           </div>
-          <Skeleton className="h-7 w-3/4" />
-          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="h-8 w-24" />
         </div>
-        <div className="relative flex flex-col gap-6">
-          <span aria-hidden="true" className="absolute inset-y-0 left-3.5 w-px bg-border" />
+        <Skeleton className="h-6 w-2/3 max-w-2xl" />
+      </div>
+      <div className="flex items-center justify-between gap-3 border-y border-border bg-surface px-6 py-2.5">
+        <div className="flex items-center gap-6">
           {[0, 1, 2, 3, 4].map(index => (
-            <div key={index} className="relative pl-10">
-              <Skeleton className="theme-scene-trajectory-loading absolute top-0 left-0" />
-              <div className="flex flex-col gap-2 pt-1.5">
-                <Skeleton className="h-4 w-40" />
-                <Skeleton className="h-3 w-24" />
-              </div>
-            </div>
+            <Skeleton key={index} className="h-4 w-16" />
           ))}
+        </div>
+        <Skeleton className="h-8 w-20" />
+      </div>
+      <div className="flex flex-col gap-2 border-b border-border px-6 py-3">
+        <Skeleton className="h-3.5 w-48" />
+        <div className="flex items-center gap-1.5">
+          {[0, 1, 2, 3, 4, 5, 6, 7].map(index => (
+            <Skeleton key={index} className="h-8 flex-1" />
+          ))}
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <div className="flex flex-col gap-2 border-b border-border bg-surface p-4 lg:w-[36%] lg:max-w-md lg:border-r lg:border-b-0">
+          {[0, 1, 2, 3, 4].map(index => (
+            <Skeleton key={index} className="h-9 w-full" />
+          ))}
+        </div>
+        <div className="flex flex-1 flex-col gap-4 p-6">
+          <Skeleton className="h-4 w-40" />
+          <Skeleton className="h-6 w-1/2" />
+          <Skeleton className="h-32 w-full rounded-xl" />
         </div>
       </div>
     </div>

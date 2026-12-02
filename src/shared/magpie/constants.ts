@@ -38,13 +38,5 @@ export const MAGPIE_EXTERNAL_AGENT_CATALOG: ReadonlyArray<{
   { id: MagpieExternalAgentId.Codex, upstreamIds: ['codex'] },
 ];
 
-export function resolveMagpieExternalAgentRowId(upstreamId: string): MagpieExternalAgentId | null {
-  const normalized = upstreamId.trim().toLowerCase();
-  for (const entry of MAGPIE_EXTERNAL_AGENT_CATALOG) {
-    if (entry.upstreamIds.some(candidate => candidate === normalized)) return entry.id;
-  }
-  return null;
-}
-
 /** Host provider id under which the running local GPU (llama.cpp) models are registered. */
 export const LOCAL_GPU_MAGPIE_PROVIDER_ID = 'zhiyuan-host-local-gpu';

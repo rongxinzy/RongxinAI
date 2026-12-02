@@ -23,7 +23,7 @@ export function PageHeaderLayout({
     <header className="shrink-0 bg-background">
       <div
         className={cn(
-          'draggable flex h-12 items-center justify-between gap-3 px-4',
+          'draggable flex h-12 items-center justify-between gap-3 pl-4 pr-2',
           !tabs && divider && 'border-b border-border',
         )}
       >

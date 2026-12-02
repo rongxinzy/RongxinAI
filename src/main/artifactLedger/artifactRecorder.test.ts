@@ -9,8 +9,6 @@ import { initializeArtifactLedgerSchema } from './schema';
 import { ArtifactRecorder } from './artifactRecorder';
 import { setArtifactUpsertPublisher, type ArtifactUpsertEvent } from './publisher';
 import * as workspaceSnapshots from './workspaceSnapshot';
-import { recordCodingLaneArtifact } from './codingLaneArtifacts';
-import { CodingAgentProfileId, CodingEventKind } from '../../shared/codingAgent';
 
 const { takeWorkspaceSnapshot } = workspaceSnapshots;
 const workspaces: string[] = [];
@@ -363,103 +361,6 @@ test('a truncated workspace snapshot disables diff detection with one warning', 
   expect(warn).toHaveBeenCalledTimes(1);
   recorder.dispose();
 });
-
-// ── Scenario 9: coding lane events → lane-scope rows ────────────────────────
-
-test('coding lane events record under the lane scope', async () => {
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE coding_agent_lanes (
-      id TEXT PRIMARY KEY,
-      profile_id TEXT NOT NULL,
-      execution_root TEXT,
-      source_root TEXT
-    );
-    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
-  `);
-  initializeArtifactLedgerSchema(db);
-  databases.push(db);
-  db.prepare(
-    `INSERT INTO coding_agent_lanes (id, profile_id, execution_root, source_root) VALUES
-      ('lane-1', 'external', '/repo/worktree', '/repo'),
-      ('builtin-lane', ?, '/repo/worktree', '/repo')`,
-  ).run(CodingAgentProfileId.Builtin);
-
-  capturePublishes();
-  const ledger = new ArtifactLedger(db);
-  recordCodingLaneArtifactsForTest(db, ledger);
-  const artifacts = ledger.list('lane-1');
-  expect(artifacts).toHaveLength(1);
-  expect(artifacts[0]).toMatchObject({
-    filePath: '/repo/worktree/out/report.html',
-    content: '<h1>x</h1>',
-    messageId: '',
-    toolCallId: 'call-1',
-    role: 'deliverable',
-    type: 'html',
-  });
-
-  // Source-code files stay out of the artifact ledger.
-  recordCodingLaneArtifact(db, ledger, 'lane-1', CodingEventKind.FileChange, {
-    path: 'src/main.ts',
-    type: 'diff',
-    newText: 'export {}',
-  });
-  expect(ledger.list('lane-1')).toHaveLength(1);
-
-  recordCodingLaneArtifact(db, ledger, 'builtin-lane', CodingEventKind.FileChange, {
-    path: 'out/report.html',
-    type: 'diff',
-    newText: '<h1>x</h1>',
-  });
-  expect(ledger.list('builtin-lane')).toHaveLength(0);
-});
-
-test('coding lane rows carry the workbench run of the lane assignment', () => {
-  const db = new Database(':memory:');
-  db.exec(`
-    CREATE TABLE coding_agent_lanes (
-      id TEXT PRIMARY KEY, profile_id TEXT NOT NULL, execution_root TEXT, source_root TEXT
-    );
-    CREATE TABLE coding_assignments (
-      id TEXT PRIMARY KEY, lane_id TEXT, workbench_run_id TEXT, created_at INTEGER
-    );
-    CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
-  `);
-  initializeArtifactLedgerSchema(db);
-  databases.push(db);
-  db.prepare(
-    `INSERT INTO coding_agent_lanes (id, profile_id, execution_root, source_root)
-      VALUES ('lane-1', 'external', '/repo', '/repo')`,
-  ).run();
-  db.prepare(
-    `INSERT INTO coding_assignments (id, lane_id, workbench_run_id, created_at) VALUES
-      ('old', 'lane-1', 'run-old', 1), ('new', 'lane-1', 'run-new', 2)`,
-  ).run();
-
-  const ledger = new ArtifactLedger(db);
-  recordCodingLaneArtifact(db, ledger, 'lane-1', CodingEventKind.FileChange, {
-    path: 'out/report.html',
-    type: 'diff',
-    newText: '<h1>x</h1>',
-  });
-
-  expect(ledger.list('lane-1')[0].runId).toBe('run-new');
-});
-
-function recordCodingLaneArtifactsForTest(db: Database.Database, ledger: ArtifactLedger): void {
-  recordCodingLaneArtifact(db, ledger, 'lane-1', CodingEventKind.FileChange, {
-    path: 'out/report.html',
-    type: 'diff',
-    newText: '<h1>x</h1>',
-    toolCallId: 'call-1',
-  });
-  // Unknown lanes never throw.
-  recordCodingLaneArtifact(db, ledger, 'lane-missing', CodingEventKind.FileChange, {
-    path: 'x.html',
-    type: 'diff',
-  });
-}
 
 // ── Recorder lifecycle ──────────────────────────────────────────────────────
 

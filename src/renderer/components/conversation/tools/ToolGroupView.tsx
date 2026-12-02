@@ -2,7 +2,7 @@ import { Shimmer } from '@shared/components/ai-elements/shimmer';
 import { ToolState } from '@shared/components/ai-elements/constants';
 import { Steps, StepsContent, StepsItem, StepsTrigger } from '@shared/components/conversation';
 import { Badge } from '@shared/components/ui/badge';
-import { CheckCircle2, Clock, Layers, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 
 import { i18nService } from '../../../services/i18n';
@@ -26,16 +26,28 @@ export interface ToolGroupViewProps {
 
 const isPartActive = (part: ActivityGroupItemPart): boolean => {
   if (part.kind === 'reasoning') return part.isStreaming;
-  return (
-    part.phase === 'approval-requested' ||
-    part.phase === 'running' ||
-    part.phase === 'input-streaming'
-  );
+  return part.phase === 'running' || part.phase === 'input-streaming';
 };
 
-const findTargetPart = (parts: readonly ActivityGroupItemPart[]): ActivityGroupItemPart => {
+const isPartFailed = (part: ActivityGroupItemPart): boolean =>
+  part.kind === 'tool' &&
+  (part.isError || part.phase === 'output-error' || part.phase === 'output-denied');
+
+const findTargetPart = (
+  parts: readonly ActivityGroupItemPart[],
+  hasError: boolean,
+): ActivityGroupItemPart => {
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const part = parts[i];
+    if (part.kind === 'tool' && part.phase === 'approval-requested') return part;
+  }
   for (let i = parts.length - 1; i >= 0; i -= 1) {
     if (isPartActive(parts[i])) return parts[i];
+  }
+  if (hasError) {
+    for (let i = parts.length - 1; i >= 0; i -= 1) {
+      if (isPartFailed(parts[i])) return parts[i];
+    }
   }
   return parts[parts.length - 1];
 };
@@ -69,7 +81,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
     const lockedOpen = forceExpand || group.hasApproval;
     const isOpen = lockedOpen || open;
 
-    const targetPart = findTargetPart(group.parts);
+    const targetPart = findTargetPart(group.parts, group.hasError);
     const liveThinkingText = useLiveMessageText(
       targetPart.kind === 'reasoning' ? targetPart.message.id : '',
       targetPart.kind === 'reasoning' && targetPart.isStreaming,
@@ -118,12 +130,15 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
           ? i18nService.t('codingAgentToolFailed')
           : i18nService.t('codingAgentToolCompleted');
 
+    const isSettledSuccess = !isRunning && !group.hasApproval && !group.hasError;
+    const trailingText = isSettledSuccess ? stepCountLabel : `${stepCountLabel} · ${statusLabel}`;
+
     const leftIcon = group.hasApproval ? (
       <Clock className="theme-conversation-icon" />
     ) : isRunning ? (
-      <Layers className="theme-conversation-icon" />
+      <Loader2 className="theme-conversation-icon text-primary animate-spin motion-reduce:animate-none" />
     ) : group.hasError ? (
-      <XCircle className="theme-conversation-icon" />
+      <XCircle className="theme-conversation-icon text-destructive" />
     ) : (
       <CheckCircle2 className="theme-conversation-icon" />
     );
@@ -134,6 +149,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
         onOpenChange={next => {
           if (!lockedOpen) setOpen(next);
         }}
+        className={isOpen ? 'mb-1' : undefined}
       >
         <StepsTrigger
           data-slot="tool"
@@ -142,18 +158,19 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
           leftIcon={leftIcon}
           trailing={
             <Badge
-              className="theme-chat-tool-status"
+              className="theme-chat-tool-status shrink-0 tabular-nums"
               variant="secondary"
               data-tool-state={badgeState}
+              title={`${stepCountLabel} · ${statusLabel}`}
             >
-              {stepCountLabel} · {statusLabel}
+              {trailingText}
             </Badge>
           }
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span className="theme-chat-tool-title shrink-0">
               {isRunning ? (
-                <Shimmer as="span" duration={1.5}>
+                <Shimmer as="span" duration={1.8}>
                   {title}
                 </Shimmer>
               ) : (
@@ -167,7 +184,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
             ) : null}
           </span>
         </StepsTrigger>
-        <StepsContent>
+        <StepsContent className="pb-1.5">
           {group.parts.map(part => (
             <StepsItem key={part.id}>
               {part.kind === 'reasoning' ? (
@@ -175,6 +192,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
               ) : (
                 <ToolPartView
                   part={part}
+                  nested
                   forceExpand={forceExpand}
                   onRespondToPermission={onRespondToPermission}
                 />

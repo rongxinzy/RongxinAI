@@ -9,7 +9,36 @@ import tavilyIcon from '../../../assets/mcp-icons/tavily.webp';
 import type { McpRegistryEntry, McpServerConfig } from '../../../types/mcp';
 import { McpTab, MCP_PAGE_SIZE, type McpTab as McpTabType } from '../constants';
 
-export const TRANSPORT_BADGE_CLASS_NAME = 'bg-muted text-muted-foreground';
+export const TRANSPORT_BADGE_CLASS_NAME =
+  'inline-flex h-5 shrink-0 items-center rounded-sm border border-border bg-accent px-1.5 font-mono text-xs text-muted-foreground';
+
+export const formatTransportLabel = (transportType: McpServerConfig['transportType']): string => {
+  if (transportType === 'sse') return 'SSE';
+  if (transportType === 'http') return 'HTTP';
+  return 'stdio';
+};
+
+export interface McpTransportCounts {
+  enabled: number;
+  total: number;
+  stdio: number;
+  sse: number;
+  http: number;
+}
+
+export const summarizeMcpTransports = (servers: readonly McpServerConfig[]): McpTransportCounts => {
+  let enabled = 0;
+  let stdio = 0;
+  let sse = 0;
+  let http = 0;
+  for (const server of servers) {
+    if (server.enabled) enabled += 1;
+    if (server.transportType === 'stdio') stdio += 1;
+    else if (server.transportType === 'sse') sse += 1;
+    else if (server.transportType === 'http') http += 1;
+  }
+  return { enabled, total: servers.length, stdio, sse, http };
+};
 
 export const MCP_ICON_BY_ID: Record<string, string> = {
   tavily: tavilyIcon,

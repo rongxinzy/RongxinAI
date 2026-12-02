@@ -105,7 +105,6 @@ const CoworkSearchModal: React.FC<CoworkSearchModalProps> = ({
     const normalizedQuery = query.trim().toLocaleLowerCase();
     const sessionById = new Map<string, CoworkSessionSummary>();
     const items = searchSessions
-      .filter(session => (isChat ? session.mode === WorkMode.Chat : session.mode !== WorkMode.Chat))
       .slice()
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .flatMap(session => {

@@ -1,3 +1,4 @@
+import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import {
   Select,
@@ -8,14 +9,25 @@ import {
   SelectValue,
 } from '@shared/components/ui/select';
 import { cn } from '@shared/lib/utils';
-import { Ban, BadgeCheck, CheckCircle2, CircleHelp, Download, Gauge, ThumbsUp } from 'lucide-react';
+import {
+  BadgeCheck,
+  Ban,
+  Check,
+  CheckCircle2,
+  CircleHelp,
+  Download,
+  Gauge,
+  ThumbsUp,
+} from 'lucide-react';
 import type { MarketplaceModel } from '../../../../shared/marketplace';
+import type { MarketplaceHardwareProfile } from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
 import {
   capabilityLabel,
   getMarketplaceCapabilityTags,
   getMarketplaceDisplayName,
   getMarketplacePublisher,
+  getMarketplaceRecommendedQuantization,
   marketplaceFitLabel,
   MARKETPLACE_GGUF_FORMAT,
   type MarketplaceVariant,
@@ -30,6 +42,8 @@ interface MarketplaceModelCardViewProps {
   details: MarketplaceDetailRow[];
   variants: MarketplaceVariant[];
   selectedVariant?: MarketplaceVariant;
+  hardwareSummary?: MarketplaceHardwareProfile;
+  isInstalled?: boolean;
   onSelectVariant: (id: string) => void;
   loading: boolean;
   installable: boolean;
@@ -40,26 +54,46 @@ interface MarketplaceModelCardViewProps {
 }
 
 const fitPresentation = {
-  excellent: { icon: CheckCircle2, tone: 'text-success' },
-  good: { icon: ThumbsUp, tone: 'text-muted-foreground' },
-  limited: { icon: Gauge, tone: 'text-warning' },
-  unsupported: { icon: Ban, tone: 'text-destructive' },
-  unknown: { icon: CircleHelp, tone: 'text-muted-foreground' },
+  excellent: { icon: CheckCircle2, tone: 'text-success', bar: 'bg-success', fallbackPct: 35 },
+  good: { icon: ThumbsUp, tone: 'text-muted-foreground', bar: 'bg-primary', fallbackPct: 62 },
+  limited: { icon: Gauge, tone: 'text-warning', bar: 'bg-warning', fallbackPct: 84 },
+  unsupported: { icon: Ban, tone: 'text-destructive', bar: 'bg-destructive', fallbackPct: 100 },
+  unknown: {
+    icon: CircleHelp,
+    tone: 'text-muted-foreground',
+    bar: 'bg-muted-foreground/40',
+    fallbackPct: 20,
+  },
 } satisfies Record<
   NonNullable<MarketplaceModel['fit']>['status'],
-  { icon: typeof CheckCircle2; tone: string }
+  { icon: typeof CheckCircle2; tone: string; bar: string; fallbackPct: number }
 >;
 
 function variantLabel(variant: MarketplaceVariant) {
   return `${variant.quantization ?? MARKETPLACE_GGUF_FORMAT} · ${formatBytes(variant.totalSizeBytes)}${variant.isSplit ? ` · ${variant.files.length}${i18nService.t('marketplaceVariantParts')}` : ''}`;
 }
 
-/** Stateless presentation: selection and download orchestration stay in the controller. */
+function getDeviceCapacityMiB(hardwareSummary?: MarketplaceHardwareProfile): number {
+  if (!hardwareSummary) return 0;
+  if (hardwareSummary.gpuCount > 0 && hardwareSummary.totalVramMiB > 0) {
+    return hardwareSummary.totalVramMiB;
+  }
+  return hardwareSummary.systemMemoryMiB;
+}
+
+function formatMiBAsGiB(mib: number): string {
+  const gib = mib / 1024;
+  return `${gib >= 10 ? gib.toFixed(1) : gib.toFixed(1)} GB`;
+}
+
+/** Stateless editorial spec-index row: selection and download orchestration stay in the controller. */
 export function MarketplaceModelCardView({
   model,
   details,
   variants,
   selectedVariant,
+  hardwareSummary,
+  isInstalled = false,
   onSelectVariant,
   loading,
   installable,
@@ -71,64 +105,87 @@ export function MarketplaceModelCardView({
   const displayName = getMarketplaceDisplayName(model.repoId);
   const publisher = getMarketplacePublisher(model.repoId);
   const capabilities = getMarketplaceCapabilityTags(model);
-  const { icon: FitIcon, tone } = fitPresentation[model.fit?.status ?? 'unknown'];
+  const fitStatus = model.fit?.status ?? 'unknown';
+  const { icon: FitIcon, tone, bar, fallbackPct } = fitPresentation[fitStatus];
 
-  const actionLabel = i18nService.t(
-    isDownloadActive
-      ? 'marketplaceDownloadInProgress'
-      : installable
-        ? 'marketplaceInstall'
-        : 'marketplaceVerifyAndInstall',
-  );
+  const estimatedMemoryMiB =
+    model.fit?.estimatedVramMiB ??
+    model.fit?.estimatedSystemMemoryMiB ??
+    (selectedVariant?.totalSizeBytes ? selectedVariant.totalSizeBytes / (1024 * 1024) : undefined);
+  const deviceCapacityMiB = getDeviceCapacityMiB(hardwareSummary);
+  const fitBarPercent =
+    deviceCapacityMiB > 0 && estimatedMemoryMiB && estimatedMemoryMiB > 0
+      ? Math.min(100, Math.max(6, Math.round((estimatedMemoryMiB / deviceCapacityMiB) * 100)))
+      : fallbackPct;
+
+  const parameterLabel =
+    model.sizes[0]?.trim() ||
+    (model.parameterCount && model.parameterCount > 0 ? `${model.parameterCount}B` : null);
+  const fileSizeLabel = selectedVariant?.totalSizeBytes
+    ? formatBytes(selectedVariant.totalSizeBytes)
+    : null;
+  const fallbackQuant =
+    selectedVariant?.quantization ||
+    getMarketplaceRecommendedQuantization(model.recommendedTag) ||
+    MARKETPLACE_GGUF_FORMAT;
+
   return (
-    <MarketplaceCardLayout
-      name={
-        <div className="flex min-w-0 items-center gap-3">
-          <span aria-hidden="true" className="theme-control-muted shrink-0">
-            <MarketplaceModelIcon name={displayName} />
-          </span>
-          <div className="min-w-0">
-            <div className="theme-heading flex min-w-0 items-center gap-1.5">
-              {model.detailUrl ? (
-                <a
-                  href={model.detailUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  title={displayName}
-                  className="theme-surface-market-link truncate"
-                  onClick={event => {
-                    event.preventDefault();
-                    onOpenModel();
-                  }}
-                >
-                  {displayName}
-                </a>
-              ) : (
-                <span className="truncate" title={displayName}>
-                  {displayName}
-                </span>
-              )}
-              {model.metadataStatus === 'verified' && (
-                <BadgeCheck
-                  className="theme-control-muted size-3.5 shrink-0"
-                  aria-label={publisher ?? undefined}
-                />
-              )}
-            </div>
-            <div
-              className="theme-control-caption-muted mt-1 truncate"
-              title={[publisher, model.description, ...capabilities.map(capabilityLabel)]
-                .filter(Boolean)
-                .join(' · ')}
-            >
-              {model.description ||
-                [publisher, ...capabilities.map(capabilityLabel)].filter(Boolean).join(' · ')}
-            </div>
+    <MarketplaceCardLayout>
+      <div role="cell" className="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-foreground"
+        >
+          <MarketplaceModelIcon name={displayName} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            {model.detailUrl ? (
+              <a
+                href={model.detailUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={displayName}
+                className="truncate text-sm font-medium text-foreground hover:underline"
+                onClick={event => {
+                  event.preventDefault();
+                  onOpenModel();
+                }}
+              >
+                {displayName}
+              </a>
+            ) : (
+              <span className="truncate text-sm font-medium text-foreground" title={displayName}>
+                {displayName}
+              </span>
+            )}
+            {model.metadataStatus === 'verified' ? (
+              <BadgeCheck
+                className="size-3.5 shrink-0 text-muted-foreground"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+            ) : null}
+            {publisher ? (
+              <Badge
+                variant="outline"
+                className="hidden max-w-28 truncate text-xs font-normal sm:inline-flex"
+              >
+                {publisher}
+              </Badge>
+            ) : null}
           </div>
+          <p
+            className="mt-0.5 truncate text-xs text-muted-foreground"
+            title={model.description || capabilities.map(capabilityLabel).join(' · ')}
+          >
+            {model.description || capabilities.map(capabilityLabel).join(' · ')}
+          </p>
         </div>
-      }
-      quantization={
-        variants.length > 1 ? (
+      </div>
+
+      <div role="cell" className="min-w-0">
+        {variants.length > 1 ? (
           <Select
             value={selectedVariant?.id ?? ''}
             onValueChange={value => {
@@ -136,13 +193,12 @@ export function MarketplaceModelCardView({
             }}
           >
             <SelectTrigger
+              size="sm"
               aria-label={i18nService.t('marketplaceSelectQuantization')}
-              className="w-full min-w-0"
+              className="h-8 w-full min-w-0 font-mono text-xs tabular-nums"
             >
               <SelectValue className="min-w-0 truncate">
-                {selectedVariant
-                  ? (selectedVariant.quantization ?? MARKETPLACE_GGUF_FORMAT)
-                  : MARKETPLACE_GGUF_FORMAT}
+                {selectedVariant ? variantLabel(selectedVariant) : fallbackQuant}
               </SelectValue>
             </SelectTrigger>
             <SelectContent
@@ -150,48 +206,97 @@ export function MarketplaceModelCardView({
               sideOffset={4}
               alignItemWithTrigger={false}
               data-marketplace-model-select="true"
-              className="max-h-40"
+              className="max-h-48"
             >
               <SelectGroup>
                 {variants.map(variant => (
-                  <SelectItem key={variant.id} value={variant.id}>
+                  <SelectItem
+                    key={variant.id}
+                    value={variant.id}
+                    className="font-mono text-xs tabular-nums"
+                  >
                     {variantLabel(variant)}
                   </SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
           </Select>
-        ) : selectedVariant ? (
-          <span className="theme-control-caption-muted" title={variantLabel(selectedVariant)}>
-            {selectedVariant.quantization ?? MARKETPLACE_GGUF_FORMAT}
-          </span>
         ) : (
-          '—'
-        )
-      }
-      size={selectedVariant?.totalSizeBytes ? formatBytes(selectedVariant.totalSizeBytes) : '—'}
-      fit={
-        <div className={cn('theme-control-caption flex items-center gap-1', tone)}>
-          <FitIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          <span>{marketplaceFitLabel(model.fit?.status)}</span>
+          <Badge variant="outline" className="font-mono text-xs font-normal">
+            {fallbackQuant}
+          </Badge>
+        )}
+      </div>
+
+      <div role="cell" className="flex min-w-0 flex-col gap-1">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className={cn('inline-flex min-w-0 items-center gap-1 truncate', tone)}>
+            <FitIcon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            <span className="truncate">{marketplaceFitLabel(model.fit?.status)}</span>
+          </div>
+          {estimatedMemoryMiB && estimatedMemoryMiB > 0 ? (
+            <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+              {formatMiBAsGiB(estimatedMemoryMiB)}
+            </span>
+          ) : null}
         </div>
-      }
-      actions={
-        <>
-          <MarketplaceModelDetails model={model} details={details} />
+        <div
+          aria-hidden="true"
+          data-marketplace-vram-fit-bar="true"
+          className="h-0.75 w-full overflow-hidden rounded-full bg-sidebar-accent"
+        >
+          <div
+            className={cn('h-full rounded-full transition-[width] duration-150 ease-out', bar)}
+            style={{ width: `${fitBarPercent}%` }}
+          />
+        </div>
+      </div>
+
+      <div
+        role="cell"
+        className="hidden flex-col items-end gap-0.5 font-mono text-xs tabular-nums text-muted-foreground @4xl/marketplace:flex"
+      >
+        <span className="text-foreground">{parameterLabel ?? '—'}</span>
+        <span>{fileSizeLabel ?? '—'}</span>
+      </div>
+
+      <div role="cell" className="flex items-center justify-end gap-1.5">
+        <MarketplaceModelDetails model={model} details={details} />
+        {isDownloadActive ? (
           <Button
             type="button"
-            size="icon"
-            variant={isDownloadActive ? 'secondary' : 'ghost'}
-            title={actionLabel}
-            disabled={!isDownloadActive && loading}
-            onClick={isDownloadActive ? onOpenDownload : onInstall}
+            variant="secondary"
+            size="sm"
+            className="min-w-20"
+            onClick={onOpenDownload}
           >
-            <Download />
-            <span className="sr-only">{actionLabel}</span>
+            <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+            {i18nService.t('marketplaceDownloadInProgress')}
           </Button>
-        </>
-      }
-    />
+        ) : isInstalled ? (
+          <Badge
+            variant="outline"
+            className="h-8 gap-1 rounded-lg px-2.5 text-xs font-medium text-success"
+          >
+            <Check className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            {i18nService.t('marketplaceInstalled')}
+          </Badge>
+        ) : (
+          <Button
+            type="button"
+            variant={installable && fitStatus === 'excellent' ? 'default' : 'outline'}
+            size="sm"
+            className="min-w-20"
+            disabled={loading}
+            onClick={onInstall}
+          >
+            <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+            {installable
+              ? i18nService.t('marketplaceInstall')
+              : i18nService.t('marketplaceVerifyAndInstall')}
+          </Button>
+        )}
+      </div>
+    </MarketplaceCardLayout>
   );
 }

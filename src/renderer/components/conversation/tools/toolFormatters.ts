@@ -14,6 +14,36 @@ const hasText = (value: unknown): value is string =>
 const truncatePreview = (value: string, maxLength = 120): string =>
   value.length <= maxLength ? value : `${value.slice(0, maxLength - 3)}...`;
 
+const normalizeSingleLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
+
+const truncatePath = (value: string, maxLength = 96): string => {
+  if (value.length <= maxLength) return value;
+  const tailBudget = Math.max(4, maxLength - 3);
+  const rawTail = value.slice(value.length - tailBudget);
+  const firstSeparator = Math.min(
+    rawTail.indexOf('/') === -1 ? Number.POSITIVE_INFINITY : rawTail.indexOf('/'),
+    rawTail.indexOf('\\') === -1 ? Number.POSITIVE_INFINITY : rawTail.indexOf('\\'),
+  );
+  if (Number.isFinite(firstSeparator) && firstSeparator < rawTail.length - 1) {
+    return `...${rawTail.slice(firstSeparator)}`;
+  }
+  return `...${rawTail}`;
+};
+
+const toPositiveInteger = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
+
+export function formatToolDuration(startedAt?: number, updatedAt?: number): string | null {
+  if (startedAt == null || updatedAt == null || updatedAt <= startedAt) return null;
+  const ms = updatedAt - startedAt;
+  if (ms < 100) return null;
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const minutes = Math.floor(ms / 60_000);
+  const seconds = Math.round((ms % 60_000) / 1000);
+  return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
+}
+
 const toTrimmedString = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null;
 
@@ -121,41 +151,92 @@ export function getToolInputSummary(
   const key = toolName.trim().toLowerCase();
   if (key === 'bash' || key === 'exec' || key === 'shell') {
     const cmd = getToolInputString(input, ['command', 'cmd', 'script']);
-    return cmd ? truncatePreview(cmd.split('\n')[0].trim(), 96) : null;
+    return cmd ? truncatePreview(normalizeSingleLine(cmd.split('\n')[0]), 96) : null;
   }
-  if (
-    key === 'read' ||
-    key === 'read_file' ||
-    key === 'write' ||
-    key === 'write_file' ||
-    key === 'edit' ||
-    key === 'edit_file'
-  ) {
-    return getToolInputString(input, [
+  if (key === 'read' || key === 'read_file') {
+    const filePath = getToolInputString(input, [
       'path',
       'file_path',
       'filePath',
       'target_file',
       'targetFile',
     ]);
+    if (!filePath) return null;
+    const start = toPositiveInteger(input.startLine ?? input.start_line ?? input.offset);
+    const end = toPositiveInteger(input.endLine ?? input.end_line);
+    const limit = toPositiveInteger(input.limit);
+    const rangeSuffix =
+      start && end && end >= start
+        ? `:${start}-${end}`
+        : start && limit
+          ? `:${start}-${start + limit - 1}`
+          : '';
+    return `${truncatePath(filePath, 96 - rangeSuffix.length)}${rangeSuffix}`;
   }
-  if (key === 'grep' || key === 'find' || key === 'glob' || key === 'ls') {
-    return getToolInputString(input, ['pattern', 'query', 'path']);
+  if (key === 'write' || key === 'write_file' || key === 'edit' || key === 'edit_file') {
+    const filePath = getToolInputString(input, [
+      'path',
+      'file_path',
+      'filePath',
+      'target_file',
+      'targetFile',
+    ]);
+    return filePath ? truncatePath(filePath, 96) : null;
+  }
+  if (key === 'grep' || key === 'find' || key === 'glob') {
+    const pattern = getToolInputString(input, ['pattern', 'query']);
+    const searchPath = getToolInputString(input, ['path']);
+    if (pattern && searchPath) {
+      return truncatePreview(
+        `${normalizeSingleLine(pattern)} · ${truncatePath(searchPath, 40)}`,
+        96,
+      );
+    }
+    return pattern
+      ? truncatePreview(normalizeSingleLine(pattern), 96)
+      : searchPath
+        ? truncatePath(searchPath, 96)
+        : null;
+  }
+  if (key === 'ls') {
+    const dirPath = getToolInputString(input, ['path']);
+    return dirPath ? truncatePath(dirPath, 96) : null;
   }
   if (key === 'web_search' || key === 'websearch') {
-    return getToolInputString(input, ['query']);
+    const query = getToolInputString(input, ['query']);
+    return query ? truncatePreview(normalizeSingleLine(query), 96) : null;
   }
   if (key === 'web_fetch' || key === 'webfetch') {
-    return getToolInputString(input, ['url']);
+    const url = getToolInputString(input, ['url']);
+    return url ? truncatePreview(url, 96) : null;
   }
   if (key === 'python_execute') {
     const code = getToolInputString(input, ['code']);
-    return code ? truncatePreview(code.split('\n')[0].trim(), 80) : null;
+    return code ? truncatePreview(normalizeSingleLine(code.split('\n')[0]), 80) : null;
+  }
+  if (key === 'python_install') {
+    if (Array.isArray(input.packages)) {
+      const pkgs = input.packages
+        .map(pkg => toTrimmedString(pkg))
+        .filter((pkg): pkg is string => Boolean(pkg));
+      if (pkgs.length > 0) return truncatePreview(pkgs.join(', '), 96);
+    }
+    const pkg = getToolInputString(input, ['packages', 'package', 'spec']);
+    return pkg ? truncatePreview(normalizeSingleLine(pkg), 96) : null;
   }
   if (key === 'run_skill_script') {
     return getToolInputString(input, ['script', 'skillId', 'skill']);
   }
-  return getToolInputString(input, ['path', 'query', 'command', 'description']);
+  const fallback = getToolInputString(input, [
+    'path',
+    'query',
+    'command',
+    'url',
+    'name',
+    'title',
+    'description',
+  ]);
+  return fallback ? truncatePreview(normalizeSingleLine(fallback), 96) : null;
 }
 
 const normalizeToolResultText = (value: string): string => {

@@ -36,11 +36,14 @@ vi.mock('../../services/scheduledTask', () => ({
 }));
 vi.mock('../../services/cowork', () => ({ coworkService: {} }));
 vi.mock('../PageHeader', () => ({
-  default: ({ tabs, actions }: { tabs: ReactNode; actions: ReactNode }) =>
-    createElement('header', null, tabs, actions),
+  default: ({ tabs }: { tabs: ReactNode }) => createElement('header', null, tabs),
 }));
 vi.mock('./TaskList', () => ({ default: () => null }));
 vi.mock('./AllRunsHistory', () => ({ default: () => null }));
+vi.mock('./TaskTemplateGallery', () => ({
+  default: ({ onCustom }: { onCustom: () => void }) =>
+    createElement('button', { onClick: onCustom }, 'custom'),
+}));
 
 beforeEach(() => {
   mocks.state.workspace.currentWorkspaceId = 'current';
@@ -66,7 +69,7 @@ test('a parked sidebar request opens the real form with the requested folder', a
 test('an already mounted view consumes new requests and does not leak the folder into custom creation', async () => {
   const user = userEvent.setup();
   render(createElement(ScheduledTasksView));
-  await screen.findByRole('tab', { name: 'scheduledTasksTabTasks' });
+  const templateToggle = await screen.findByRole('button', { name: 'taskTemplateSectionTitle' });
   act(() => requestScheduledTaskCreate({ workspaceId: 'requested' }));
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: /scheduledTasksFormWorkspace/ })).toHaveTextContent(
@@ -83,7 +86,8 @@ test('an already mounted view consumes new requests and does not leak the folder
   );
   await user.click(screen.getByRole('button', { name: 'cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  await user.click(screen.getByRole('button', { name: 'scheduledTasksNewTask' }));
+  await user.click(templateToggle);
+  await user.click(screen.getByRole('button', { name: 'custom' }));
   await waitFor(() =>
     expect(screen.getByRole('combobox', { name: /scheduledTasksFormWorkspace/ })).toHaveTextContent(
       'current',

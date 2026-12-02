@@ -1,13 +1,19 @@
 import { Alert, AlertDescription, AlertTitle } from '@shared/components/ui/alert';
 import { Button } from '@shared/components/ui/button';
+import { FluidTabs, FluidTabsSize } from '@shared/components/ui/fluid-tabs';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@shared/components/ui/input-group';
-import { Monitor, Search } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-
 import {
-  MarketplaceListHeader,
-  MarketplaceModelCardSkeleton,
-} from '../components/MarketplaceCardLayout';
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@shared/components/ui/select';
+import { Separator } from '@shared/components/ui/separator';
+import { cn } from '@shared/lib/utils';
+import { Monitor, RefreshCw, Search } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   type MarketplaceModel,
@@ -19,19 +25,13 @@ import {
   type MarketplaceHardwareProfile,
 } from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
-import { EmptyState } from '../components/Common';
-import { MarketplaceModelCard } from '../components/MarketplaceModelCard';
-import { FluidTabs, FluidTabsSize } from '@shared/components/ui/fluid-tabs';
-import { Separator } from '@shared/components/ui/separator';
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@shared/components/ui/select';
 import { ListPagination } from '../../common/ListPagination';
+import { EmptyState } from '../components/Common';
+import {
+  MARKETPLACE_INDEX_GRID_COLUMNS,
+  MarketplaceModelCardSkeleton,
+} from '../components/MarketplaceCardLayout';
+import { MarketplaceModelCard } from '../components/MarketplaceModelCard';
 import { localInferenceCompactButtonClass, MARKETPLACE_PAGE_SIZE } from '../constants';
 import { getInstallableMarketplaceModels } from '../utils/marketplace';
 
@@ -107,6 +107,12 @@ export function MarketplacePanel({
     hardwareSummaryParts.systemMemoryGiB !== null
       ? `${hardwareSummaryParts.systemMemoryGiB}GB`
       : i18nService.t('marketplaceHardwareNotDetected');
+  const fitHeaderCapacityLabel =
+    hardwareSummaryParts.gpuCount > 0 && hardwareSummaryParts.totalVramGiB > 0
+      ? `${hardwareSummaryParts.totalVramGiB} GB`
+      : hardwareSummaryParts.systemMemoryGiB !== null
+        ? `${hardwareSummaryParts.systemMemoryGiB} GB`
+        : null;
 
   useEffect(() => {
     pageRef.current = 1;
@@ -134,6 +140,7 @@ export function MarketplacePanel({
     // type completeness of the fit filter union.
     unsupported: i18nService.t('marketplaceFitUnsupported'),
   }[fitFilter];
+
   const searchParamsForPage = useCallback(
     (queryValue = submittedQuery, pageNumber = 1): MarketplaceSearchParams => {
       return {
@@ -220,7 +227,7 @@ export function MarketplacePanel({
         <div className="flex gap-2">
           <InputGroup className="theme-control-sizing-23 min-w-0 flex-1">
             <InputGroupAddon>
-              <Search />
+              <Search className="size-4" strokeWidth={1.75} />
             </InputGroupAddon>
             <InputGroupInput
               value={query}
@@ -235,13 +242,14 @@ export function MarketplacePanel({
             className={`${localInferenceCompactButtonClass} self-center`}
             variant="outline"
           >
+            <RefreshCw data-icon="inline-start" className="size-4" strokeWidth={1.75} />
             {i18nService.t('marketplaceSearch')}
           </Button>
         </div>
       </form>
 
       <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           <div className="shrink-0">
             <FluidTabs
               className="w-fit max-w-full"
@@ -261,8 +269,8 @@ export function MarketplacePanel({
               ]}
             />
           </div>
-          <div className="flex items-center gap-2">
-            <span className="theme-control-caption-muted">
+          <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border-subtle bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
+            <span className="font-medium text-muted-foreground">
               {i18nService.t('marketplaceFilterFit')}
             </span>
             <Select
@@ -271,7 +279,11 @@ export function MarketplacePanel({
                 setFitFilter(value as NonNullable<MarketplaceSearchParams['fit']>)
               }
             >
-              <SelectTrigger size="sm" aria-label={i18nService.t('marketplaceFilterFit')}>
+              <SelectTrigger
+                size="sm"
+                aria-label={i18nService.t('marketplaceFilterFit')}
+                className="theme-page-marketplace-panel-select-trigger-1 h-7 min-w-28 border-0 bg-transparent px-2 text-xs shadow-none hover:bg-surface-raised"
+              >
                 <SelectValue className="theme-part-marketplace-panel-select-value-1">
                   {fitFilterLabel}
                 </SelectValue>
@@ -295,8 +307,8 @@ export function MarketplacePanel({
             </Select>
           </div>
         </div>
-        <div className="inline-flex min-w-0 max-w-full items-center gap-2 self-center text-sm text-muted-foreground">
-          <Monitor className="size-4 shrink-0" aria-hidden="true" />
+        <div className="inline-flex min-w-0 max-w-full items-center gap-2 self-center font-mono text-xs tabular-nums text-muted-foreground">
+          <Monitor className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
           {hardwareSummaryReady ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-2">
               <span className="min-w-0 truncate">
@@ -331,7 +343,10 @@ export function MarketplacePanel({
           ref={marketplaceGridViewportRef}
           className="@container/marketplace relative min-h-0 w-full flex-1 overflow-y-auto overflow-x-hidden scrollbar-gutter-stable"
         >
-          <MarketplaceGridSkeleton pageSize={MARKETPLACE_PAGE_SIZE} />
+          <MarketplaceIndexSkeleton
+            pageSize={MARKETPLACE_PAGE_SIZE}
+            fitCapacityLabel={fitHeaderCapacityLabel}
+          />
         </div>
       ) : !hasSearched ? null : visibleModels.length === 0 ? (
         <EmptyState
@@ -355,20 +370,33 @@ export function MarketplacePanel({
           ref={marketplaceGridViewportRef}
           className="@container/marketplace relative min-h-0 w-full flex-1 overflow-y-auto overflow-x-hidden scrollbar-gutter-stable"
         >
-          <div>
-            <MarketplaceListHeader />
-            {visibleModels.map(model => {
-              return (
-                <MarketplaceModelCard
-                  key={model.repoId || model.id}
-                  model={model}
-                  loading={loading}
-                  isDownloadActive={model.repoId === activeDownloadModelId}
-                  onInstall={onInstall}
-                  onOpenDownload={onOpenDownloadPanel}
-                />
-              );
-            })}
+          <div
+            role="table"
+            aria-label={i18nService.t('marketplaceTitle')}
+            data-marketplace-spec-index="true"
+            className="overflow-hidden rounded-xl border border-border bg-background"
+          >
+            <MarketplaceIndexHeader fitCapacityLabel={fitHeaderCapacityLabel} />
+            <div role="rowgroup" className="divide-y divide-border">
+              {visibleModels.map(model => {
+                const isInstalled = Boolean(
+                  model.installed ||
+                  (model.installedPath && installedModelPathMap.has(model.installedPath)),
+                );
+                return (
+                  <MarketplaceModelCard
+                    key={model.repoId || model.id}
+                    model={model}
+                    loading={loading}
+                    isInstalled={isInstalled}
+                    hardwareSummary={hardwareSummary}
+                    isDownloadActive={model.repoId === activeDownloadModelId}
+                    onInstall={onInstall}
+                    onOpenDownload={onOpenDownloadPanel}
+                  />
+                );
+              })}
+            </div>
           </div>
         </div>
       )}
@@ -387,16 +415,52 @@ export function MarketplacePanel({
   );
 }
 
-// In-place loading placeholder that mirrors the model card grid, so the first
+function MarketplaceIndexHeader({ fitCapacityLabel }: { fitCapacityLabel: string | null }) {
+  return (
+    <div
+      role="row"
+      className={cn(
+        MARKETPLACE_INDEX_GRID_COLUMNS,
+        'border-b border-border bg-surface py-2 text-xs font-medium text-muted-foreground',
+      )}
+    >
+      <div role="columnheader">{i18nService.t('localInferenceModel')}</div>
+      <div role="columnheader">{i18nService.t('marketplaceRecommendedQuantizationLabel')}</div>
+      <div role="columnheader" className="font-mono tabular-nums">
+        {i18nService.t('marketplaceFitLabel')}
+        {fitCapacityLabel ? ` · ${fitCapacityLabel}` : ''}
+      </div>
+      <div role="columnheader" className="hidden text-right @4xl/marketplace:block">
+        {i18nService.t('localInferenceSize')}
+      </div>
+      <div role="columnheader" className="text-right">
+        {i18nService.t('managedMemoryColumnActions')}
+      </div>
+    </div>
+  );
+}
+
+// In-place loading placeholder that mirrors the editorial spec index, so the first
 // paint of a search never flashes a centered spinner (DESIGN.md: skeletons,
 // not full-screen spinners).
-function MarketplaceGridSkeleton({ pageSize }: { pageSize: number }) {
+function MarketplaceIndexSkeleton({
+  pageSize,
+  fitCapacityLabel,
+}: {
+  pageSize: number;
+  fitCapacityLabel: string | null;
+}) {
   return (
-    <div aria-hidden="true">
-      <MarketplaceListHeader />
-      {Array.from({ length: pageSize }, (_, index) => (
-        <MarketplaceModelCardSkeleton key={index} />
-      ))}
+    <div
+      aria-hidden="true"
+      className="overflow-hidden rounded-xl border border-border bg-background"
+    >
+      <MarketplaceIndexHeader fitCapacityLabel={fitCapacityLabel} />
+      <div className="divide-y divide-border">
+        {Array.from({ length: pageSize }, (_, index) => (
+          <MarketplaceModelCardSkeleton key={index} />
+        ))}
+      </div>
     </div>
   );
 }

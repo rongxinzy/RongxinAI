@@ -35,7 +35,7 @@ const McpView: React.FC<McpViewProps> = ({
       />
 
       <div className="flex-1 overflow-y-auto min-h-0 scrollbar-gutter-stable">
-        <div className="mx-auto w-full max-w-4xl px-4 py-4 sm:px-6">
+        <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6">
           <McpManager
             onUseMcp={onUseMcp}
             openRegistryId={openRegistryId}

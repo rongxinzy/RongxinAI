@@ -8,7 +8,6 @@ const read = (name: string): string =>
 
 const shell = read('./PermissionRequestCard.tsx');
 const workCard = read('../cowork/CoworkPermissionModal.tsx');
-const codingCard = read('../coding/CodingPermissionCard.tsx');
 
 test('owns the inline permission surface, risk banner and footer slots', () => {
   expect(shell).toContain('theme-permission-inline-surface');
@@ -19,11 +18,9 @@ test('owns the inline permission surface, risk banner and footer slots', () => {
   expect(shell).toContain('export const PermissionToolBody');
 });
 
-test('renders both permission cards through the shared shell', () => {
+test('renders permission card through the shared shell', () => {
   expect(workCard).toContain('<PermissionRequestCard');
   expect(workCard).toContain('<PermissionToolBody');
-  expect(codingCard).toContain('<PermissionRequestCard');
-  expect(codingCard).toContain('<PermissionToolBody');
 });
 
 test('keeps the risk banner appearance in theme hooks, not local palettes', () => {
@@ -35,5 +32,4 @@ test('keeps the risk banner appearance in theme hooks, not local palettes', () =
   expect(shell).not.toContain('dark:');
   expect(workCard).not.toContain('bg-red-50');
   expect(workCard).not.toContain('bg-yellow-50');
-  expect(codingCard).not.toContain('bg-red-50');
 });

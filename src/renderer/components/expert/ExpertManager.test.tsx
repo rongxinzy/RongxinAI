@@ -14,6 +14,8 @@ vi.mock('react-redux', () => ({
   useSelector: (selector: (state: RootState) => unknown) =>
     selector({
       agent: { agents: fixture.agents, currentAgentId: AgentId.Main },
+      skill: { skills: [] },
+      mcp: { servers: [] },
     } as unknown as RootState),
 }));
 
@@ -79,9 +81,9 @@ describe('ExpertManager', () => {
     render(<ExpertManager />);
 
     await waitFor(() => {
-      expect(screen.getByText('Research Helper')).toBeTruthy();
+      expect(screen.getAllByText('Research Helper').length).toBeGreaterThan(0);
     });
     expect(screen.queryByText(DefaultAgentProfile.Name)).toBeNull();
-    expect(screen.getByRole('tab', { name: /\(1\)/ })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: /1/ })).toBeTruthy();
   });
 });

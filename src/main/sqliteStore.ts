@@ -14,8 +14,6 @@ import { initializeActivitySchema } from './activity/schema';
 import { initializeCompanionSchema } from './companion/schema';
 import { initializeIMSchema } from './im/schema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
-import { initializeCodingAgentSchema } from './codingAgent/schema';
-import { initializeTodoSchema } from './todo/schema';
 
 type ChangePayload<T = unknown> = {
   key: string;
@@ -70,8 +68,6 @@ export class SqliteStore {
     initializeCompanionSchema(this.db);
     initializeIMSchema(this.db);
     initializeWorkbenchTaskSchema(this.db);
-    initializeCodingAgentSchema(this.db);
-    initializeTodoSchema(this.db);
     initializeScheduledTaskSchema(this.db);
     initializeActivitySchema(this.db);
   }

@@ -34,6 +34,7 @@ interface TurnViewProps {
   skills: Skill[];
   cwd?: string;
   forceExpand?: boolean;
+  deferOffscreen?: boolean;
   onReEdit?: (message: CoworkMessage) => void;
   onRespondToPermission?: (result: CoworkPermissionResult) => void | Promise<void>;
   onRespondToQuestion?: (result: CoworkPermissionResult) => void | Promise<void>;
@@ -201,6 +202,7 @@ export const TurnView: React.FC<TurnViewProps> = React.memo(
     skills,
     cwd,
     forceExpand = false,
+    deferOffscreen = false,
     onReEdit,
     onRespondToPermission,
     onRespondToQuestion,
@@ -214,14 +216,18 @@ export const TurnView: React.FC<TurnViewProps> = React.memo(
       Boolean(primaryExpert);
 
     return (
-      <section data-turn-id={turn.id} data-turn-index={turn.index}>
+      <section
+        data-turn-id={turn.id}
+        data-turn-index={turn.index}
+        className={deferOffscreen ? 'turn-settled-offscreen' : undefined}
+      >
         {turn.userMessage ? (
           <UserPromptBubble message={turn.userMessage} skills={skills} onReEdit={onReEdit} />
         ) : null}
 
         {hasAssistantBody ? (
           <div data-export-role="assistant-block" className="group/turn pt-2 pb-4">
-            <div className="mx-auto w-full max-w-4xl min-w-[320px]">
+            <div className="mx-auto w-full max-w-[46rem] min-w-[320px]">
               <div className="flex min-w-0 flex-col gap-2.5">
                 {primaryExpert ? (
                   <div className="flex items-center gap-2 theme-conversation-heading">

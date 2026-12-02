@@ -1,7 +1,7 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 
-import { CoworkSessionMode, CoworkSessionSource } from '../../../shared/cowork/constants';
+import { CoworkSessionSource } from '../../../shared/cowork/constants';
 import { coworkService } from '../../services/cowork';
 import { i18nService } from '../../services/i18n';
 import { localStore } from '../../services/store';
@@ -31,11 +31,6 @@ import {
 } from './workspaceSessionPreviews';
 
 export const WORKSPACE_SIDEBAR_STATE_KEY = 'workspaceSidebar.state';
-
-const modeMatches = (session: CoworkSessionSummary, workMode: WorkModeType) =>
-  workMode === WorkMode.Chat
-    ? session.mode === CoworkSessionMode.Chat
-    : session.mode !== CoworkSessionMode.Chat;
 
 const isScheduledSession = (session: CoworkSessionSummary): boolean =>
   session.source === CoworkSessionSource.Scheduled;
@@ -69,7 +64,7 @@ const toTaskNode = (
 });
 
 export const useWorkspaceSidebarState = (
-  workMode: WorkModeType = WorkMode.Work,
+  _workMode: WorkModeType = WorkMode.Work,
   searchQuery = '',
   searchCorpus: CoworkSessionSummary[] = [],
 ) => {
@@ -213,13 +208,8 @@ export const useWorkspaceSidebarState = (
   }, [loadWorkspaceTasks, workspaces]);
 
   useEffect(() => {
-    setPreviews(current =>
-      mergeSessionsIntoWorkspacePreviews(
-        current,
-        sessions.filter(session => modeMatches(session, workMode)),
-      ),
-    );
-  }, [sessions, workMode]);
+    setPreviews(current => mergeSessionsIntoWorkspacePreviews(current, sessions));
+  }, [sessions]);
 
   const toggleExpanded = useCallback((workspaceId: string) => {
     setExpandedIds(current =>
@@ -306,7 +296,6 @@ export const useWorkspaceSidebarState = (
             (previews[workspace.id] ?? []).filter(
               session =>
                 isSessionOwnedByWorkspace(session, workspace.id) &&
-                modeMatches(session, workMode) &&
                 isScheduledSession(session) === scheduled,
             ),
           );
@@ -345,7 +334,6 @@ export const useWorkspaceSidebarState = (
       previews,
       streamingSessionIdSet,
       unreadSet,
-      workMode,
       workspaces,
     ],
   );
@@ -368,14 +356,13 @@ export const useWorkspaceSidebarState = (
     if (!searching) return {};
     const byWorkspace = new Map<string, CoworkSessionSummary[]>();
     for (const session of searchCorpus) {
-      if (!modeMatches(session, workMode)) continue;
       const key = session.workspaceId ?? '__none__';
       const list = byWorkspace.get(key);
       if (list) list.push(session);
       else byWorkspace.set(key, [session]);
     }
     return Object.fromEntries(byWorkspace);
-  }, [searchCorpus, searching, workMode]);
+  }, [searchCorpus, searching]);
 
   const searchedWorkspaceNodes = useMemo(() => {
     if (!searching) return { workspaceNodes, scheduledWorkspaceNodes };
