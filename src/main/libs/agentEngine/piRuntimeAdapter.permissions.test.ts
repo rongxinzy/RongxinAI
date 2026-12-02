@@ -24,6 +24,7 @@ import {
   WorkbenchExecutionStatus,
 } from '../../../shared/workbenchTask';
 import { PiExtensionEventType } from './piExtensionTypes';
+import { PiToolPermissionGate } from './piToolPermissionGate';
 import { PiUnattendedSystemPrompt } from './piUnattendedPolicy';
 import { WorkbenchTaskService as RealWorkbenchTaskService } from '../../workbenchTask/taskService';
 import { initializeWorkbenchTaskSchema } from '../../workbenchTask/schema';
@@ -372,6 +373,130 @@ describe('PiRuntimeAdapter', () => {
       await adapter.startSession('test', 'Hello');
       await adapter.onSessionDeleted('test');
       expect(adapter.isSessionActive('test')).toBe(false);
+    });
+  });
+
+  describe('PiToolPermissionGate boundaries and diagnostics', () => {
+    it('denies, emits permissionDismiss, records Expired, and logs elapsedMs on timeout', async () => {
+      vi.useFakeTimers();
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const emitted: Array<{ event: string; payload: unknown }> = [];
+      const recordDecision = vi.fn();
+      const gate = new PiToolPermissionGate({
+        getWorkbenchTaskService: () =>
+          ({
+            recordToolCallObserved: vi.fn(),
+            recordToolApprovalDecision: recordDecision,
+          }) as never,
+        emit: (event, payload) => {
+          emitted.push({ event, payload });
+        },
+      });
+
+      try {
+        const authPromise = gate.authorizeToolCall({
+          sessionId: 'gate-timeout',
+          runId: 'run-1',
+          toolCallId: 'call-1',
+          toolName: 'bash',
+          toolInput: { command: 'rm -rf tmp' },
+          approvalMode: WorkbenchApprovalMode.Ask,
+          timeoutMs: 1_500,
+        });
+
+        await vi.advanceTimersByTimeAsync(1_500);
+        await expect(authPromise).resolves.toEqual({
+          allow: false,
+          reason: 'The tool permission request timed out.',
+        });
+
+        expect(emitted.some(item => item.event === 'permissionDismiss')).toBe(true);
+        expect(recordDecision).toHaveBeenCalledWith(
+          expect.objectContaining({ decision: WorkbenchApprovalDecision.Expired }),
+        );
+        const warnLogs = warnSpy.mock.calls.map(call => String(call[0]));
+        expect(
+          warnLogs.some(
+            msg =>
+              msg.includes('[PiPermissionGate] permission settled') &&
+              msg.includes('sessionId=gate-timeout') &&
+              msg.includes('outcome=timeout') &&
+              msg.includes('elapsedMs='),
+          ),
+        ).toBe(true);
+      } finally {
+        vi.useRealTimers();
+        logSpy.mockRestore();
+        warnSpy.mockRestore();
+      }
+    });
+
+    it('denies, emits permissionDismiss, and logs outcome=aborted when AbortSignal fires', async () => {
+      const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const dismissed: string[] = [];
+      const requested: string[] = [];
+      const gate = new PiToolPermissionGate({
+        getWorkbenchTaskService: () => null,
+        emit: (event, arg1) => {
+          if (event === 'permissionRequest') {
+            requested.push(String(arg1));
+          } else if (event === 'permissionDismiss') {
+            dismissed.push(String(arg1));
+          }
+        },
+      });
+
+      try {
+        const preAborted = new AbortController();
+        preAborted.abort();
+        await expect(
+          gate.authorizeToolCall({
+            sessionId: 'gate-pre-abort',
+            runId: null,
+            toolCallId: 'call-pre',
+            toolName: 'bash',
+            toolInput: { command: 'echo 1' },
+            approvalMode: WorkbenchApprovalMode.Ask,
+            signal: preAborted.signal,
+          }),
+        ).resolves.toEqual({
+          allow: false,
+          reason: 'The tool authorization was cancelled.',
+        });
+        expect(requested).toHaveLength(0);
+
+        const controller = new AbortController();
+        const pending = gate.authorizeToolCall({
+          sessionId: 'gate-abort',
+          runId: null,
+          toolCallId: 'call-2',
+          toolName: 'bash',
+          toolInput: { command: 'echo 2' },
+          approvalMode: WorkbenchApprovalMode.Ask,
+          signal: controller.signal,
+        });
+        expect(requested).toHaveLength(1);
+        controller.abort();
+
+        await expect(pending).resolves.toEqual({
+          allow: false,
+          reason: 'The tool authorization was cancelled.',
+        });
+        expect(dismissed).toHaveLength(1);
+        const logs = logSpy.mock.calls.map(call => String(call[0]));
+        expect(
+          logs.some(
+            msg =>
+              msg.includes('[PiPermissionGate] permission settled') &&
+              msg.includes('sessionId=gate-abort') &&
+              msg.includes('outcome=aborted') &&
+              msg.includes('elapsedMs='),
+          ),
+        ).toBe(true);
+      } finally {
+        logSpy.mockRestore();
+      }
     });
   });
 });

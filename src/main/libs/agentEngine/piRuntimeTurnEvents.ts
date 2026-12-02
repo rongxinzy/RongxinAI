@@ -155,6 +155,8 @@ export class PiRuntimeTurnEvents {
           console.log(
             `[PiRuntime] agent_start for ${sessionId} after ${active.agentStartedAt - active.piSessionCreatedAt}ms from Pi session creation`,
           );
+        } else {
+          console.log(`[PiRuntime] agent_start for ${sessionId} (continuation turn)`);
         }
         this.host.emit('started', sessionId);
         active.artifactRecorder?.onRunStart(active.workbenchRunId);
@@ -163,6 +165,9 @@ export class PiRuntimeTurnEvents {
       case 'turn_start':
         active.isRunning = true;
         active.lastUsedAt = Date.now();
+        console.log(
+          `[PiRuntime] turn_start for ${sessionId} (retryReuse=${active.retryStreamReusePending})`,
+        );
         active.toolStartedAtByCallId.clear();
         active.preparingToolCallIdByContentIndex.clear();
         {
@@ -768,9 +773,19 @@ export class PiRuntimeTurnEvents {
     // Run settled with a deferred or surfaced failure: never complete it.
     // flushPendingError is idempotent after auto_retry_end.
     if (active.pendingError || active.errorSurfaced) {
+      const failureReason = active.pendingError?.message ?? 'Pi failed before settlement.';
+      console.warn(
+        `[PiRuntime] agent_settled for ${sessionId} (outcome=failed, reason=${failureReason})`,
+      );
+      agentResourceDiagnostics.finishPiTurn(
+        sessionId,
+        this.host.sessionCount(),
+        this.host.activeSessions().filter(session => session.isRunning).length,
+        { failed: true, reason: failureReason },
+      );
       onSettled?.({
         ok: false,
-        error: active.pendingError?.message ?? 'Pi failed before settlement.',
+        error: failureReason,
       });
       this.host.flushPendingError(sessionId, active);
       void this.host.flushControlActions(sessionId, active);
@@ -781,10 +796,12 @@ export class PiRuntimeTurnEvents {
     this.host.transcript.flushContextUsageSync(sessionId);
     this.host.transcript.clearThrottleStateBySession(sessionId, false);
     active.lastUsedAt = Date.now();
+    console.log(`[PiRuntime] agent_settled for ${sessionId} (outcome=completed)`);
     agentResourceDiagnostics.finishPiTurn(
       sessionId,
       this.host.sessionCount(),
       this.host.activeSessions().filter(session => session.isRunning).length,
+      { failed: false },
     );
     const checkpoint = {
       checkpointWritten: active.summaryCheckpointWritten === true,

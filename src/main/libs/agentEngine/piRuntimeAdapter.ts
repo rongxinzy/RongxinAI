@@ -203,6 +203,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     string,
     {
       sessionId: string;
+      requestedAt?: number;
       resolve: (response: PiCodingElicitationResponse) => void;
       removeAbortListener?: () => void;
     }

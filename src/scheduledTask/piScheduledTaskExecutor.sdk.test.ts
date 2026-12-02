@@ -33,7 +33,10 @@ test('reopened scheduled history supplies context only while its Cowork session 
     const chunks = await Array.fromAsync(req);
     const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { messages: unknown[] };
     requests.push(JSON.stringify(body.messages));
-    const content = requests.length === 1 ? 'Previous scheduled answer.' : '';
+    const content =
+      requests.length === 1
+        ? 'Previous scheduled answer.'
+        : `Follow-up scheduled answer ${requests.length}.`;
     const chunk = (delta: unknown, finishReason: string | null) =>
       `data: ${JSON.stringify({ id: `run-${requests.length}`, object: 'chat.completion.chunk', model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -86,11 +89,17 @@ test('reopened scheduled history supplies context only while its Cowork session 
       sessionId,
       output: 'Previous scheduled answer.',
     });
-    await expect(execute(1)).resolves.toEqual({ sessionId, output: null });
+    await expect(execute(1)).resolves.toEqual({
+      sessionId,
+      output: 'Follow-up scheduled answer 2.',
+    });
 
     adapter.stopAllSessions();
     adapter = createAdapter();
-    await expect(execute(2)).resolves.toEqual({ sessionId, output: null });
+    await expect(execute(2)).resolves.toEqual({
+      sessionId,
+      output: 'Follow-up scheduled answer 3.',
+    });
     expect(requests[2]).toContain('Previous scheduled answer.');
     expect(coworkStore.getSession(sessionId)?.messages).toEqual(
       expect.arrayContaining([expect.objectContaining({ content: 'Previous scheduled answer.' })]),
@@ -133,7 +142,10 @@ test('reopened scheduled history supplies context only while its Cowork session 
 
     adapter.stopAllSessions();
     adapter = createAdapter();
-    await expect(execute(3)).resolves.toEqual({ sessionId, output: null });
+    await expect(execute(3)).resolves.toEqual({
+      sessionId,
+      output: 'Follow-up scheduled answer 4.',
+    });
     expect(coworkStore.getPiHistoryKey(sessionId)).toEqual(expect.any(String));
     expect(coworkStore.getPiHistoryKey(sessionId)).not.toBe(oldKey);
     expect(requests).toHaveLength(4);

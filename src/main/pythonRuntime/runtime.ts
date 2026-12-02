@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { assertWindowsJobRunnerAvailable, runtimeNetworkEnvironment, runProcess } from './process';
+import {
+  assertWindowsJobRunnerAvailable,
+  type ProcessResult,
+  runtimeNetworkEnvironment,
+  runProcess,
+} from './process';
 import {
   type PythonExecuteInput,
   type PythonExecutionResult,
@@ -67,8 +72,47 @@ type EnvironmentRecord = {
   baselineId: string;
   environmentId: string;
   requirements: string[];
+  userRequirements?: string[];
   skillLocks: Record<string, string>;
 };
+
+function parsePackageName(requirement: string): string | undefined {
+  const trimmed = requirement.trim();
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('-')) return undefined;
+  try {
+    return packageName(trimmed);
+  } catch {
+    return undefined;
+  }
+}
+
+function mergeRequirements(base: string[], added: string[]): string[] {
+  if (added.length === 0) return [...base];
+  const overridden = new Set(added.map(packageName));
+  return [...base.filter(requirement => !overridden.has(packageName(requirement))), ...added];
+}
+
+async function nonBaselineRequirements(
+  requirements: string[],
+  uv: string,
+  sharedPython: string | undefined,
+  run: (command: string, args: string[]) => Promise<ProcessResult>,
+): Promise<string[]> {
+  if (!sharedPython || requirements.length === 0) return [...requirements];
+  const baselineFrozen = await run(uv, ['pip', 'freeze', '--no-config', '--python', sharedPython]);
+  if (baselineFrozen.exitCode !== 0)
+    throw new Error(`Unable to inspect Python baseline packages: ${baselineFrozen.stderr}`);
+  const baselineNames = new Set(
+    baselineFrozen.stdout
+      .split(/\r?\n/)
+      .map(parsePackageName)
+      .filter((name): name is string => name !== undefined),
+  );
+  return requirements.filter(requirement => {
+    const name = parsePackageName(requirement);
+    return name === undefined || !baselineNames.has(name);
+  });
+}
 
 const MIN_OPERATION_TIMEOUT_MS = 100;
 const DEFAULT_EXECUTION_TIMEOUT_MS = 60_000;
@@ -196,6 +240,11 @@ export async function runPythonOperation(
         if (!Array.isArray(current.requirements) || current.requirements.length > 4096)
           throw new Error('Invalid Python environment requirements.');
         for (const requirement of current.requirements) validatePackages([requirement]);
+        if (current.userRequirements !== undefined) {
+          if (!Array.isArray(current.userRequirements) || current.userRequirements.length > 4096)
+            throw new Error('Invalid Python environment user requirements.');
+          for (const requirement of current.userRequirements) validatePackages([requirement]);
+        }
       }
       const baselineManifest = runtime.sharedPython
         ? join(dirname(dirname(runtime.sharedPython)), 'runtime.json')
@@ -214,21 +263,23 @@ export async function runPythonOperation(
             provisioningSignal,
           )
         : undefined;
-      const rebuild =
-        request.operation === PythonRuntimeOperation.Install && 'rebuild' in input && input.rebuild;
-      if (
-        current &&
-        (current.runtimeId !== runtime.runtimeId || current.baselineId !== baselineId) &&
-        !rebuild
-      )
-        throw new Error(
-          'Python runtime version changed. Explicitly rebuild this workspace environment before continuing.',
-        );
+      const explicitRebuild =
+        request.operation === PythonRuntimeOperation.Install &&
+        'rebuild' in input &&
+        Boolean(input.rebuild);
+      const versionChanged = Boolean(
+        current && (current.runtimeId !== runtime.runtimeId || current.baselineId !== baselineId),
+      );
+      const rebuild = explicitRebuild || versionChanged;
       const packages =
         request.operation === PythonRuntimeOperation.Install && 'packages' in input
           ? validatePackages(input.packages)
           : [];
-      if (request.operation === PythonRuntimeOperation.Install && packages.length === 0 && !rebuild)
+      if (
+        request.operation === PythonRuntimeOperation.Install &&
+        packages.length === 0 &&
+        !explicitRebuild
+      )
         throw new Error('At least one package or an explicit rebuild is required.');
       if (
         request.operation === PythonRuntimeOperation.Execute &&
@@ -240,14 +291,19 @@ export async function runPythonOperation(
       const skillRequirements = skill
         ? [
             ...skill.requirements,
-            ...(skill.lock && current?.skillLocks?.[skill.skillId] !== skill.lock.sha256
+            ...(skill.lock &&
+            (rebuild || current?.skillLocks?.[skill.skillId] !== skill.lock.sha256)
               ? (skill.lockedRequirements ?? [])
               : []),
           ]
         : [];
-      const needsSkillInstall =
+      // Skip pythonIn(current) when rebuilding so a stale/broken old interpreter
+      // never blocks atomic replacement from runtime.sharedPython.
+      const needsSkillInstall = Boolean(
         skill &&
-        (!current || !(await requirementsSatisfied(pythonIn(current), skillRequirements, run)));
+        !rebuild &&
+        (!current || !(await requirementsSatisfied(pythonIn(current), skillRequirements, run))),
+      );
       if (
         needsSkillInstall &&
         skill?.confirmationPackages?.length &&
@@ -259,15 +315,32 @@ export async function runPythonOperation(
       let installOutput = { stdout: '', stderr: '', exitCode: 0, truncated: false };
       const install = request.operation === PythonRuntimeOperation.Install || needsSkillInstall;
       const relocate = isWindows && current && !standaloneEnvironmentId.test(current.environmentId);
-      if (!current || install || relocate) {
+      if (!current || install || relocate || rebuild) {
+        const baseUserRequirements = !current
+          ? []
+          : current.userRequirements !== undefined
+            ? current.userRequirements
+            : rebuild || packages.length > 0
+              ? await nonBaselineRequirements(
+                  current.requirements,
+                  runtime.uv,
+                  runtime.sharedPython,
+                  run,
+                )
+              : undefined;
+        const nextUserRequirements =
+          baseUserRequirements !== undefined
+            ? mergeRequirements(baseUserRequirements, packages)
+            : undefined;
         const candidate: EnvironmentRecord = {
           runtimeId: runtime.runtimeId,
           baselineId,
           environmentId: isWindows ? randomUUID() : `${runtime.runtimeId}-${randomUUID()}`,
           requirements: [],
-          // An install can change dependencies of previously used Skills. Their
-          // locks must be revalidated before reuse, even when packages were copied.
-          skillLocks: relocate && !install ? (current.skillLocks ?? {}) : {},
+          ...(nextUserRequirements !== undefined ? { userRequirements: nextUserRequirements } : {}),
+          // An install or rebuild can change dependencies of previously used Skills.
+          // Their locks must be revalidated before reuse, even when packages were copied.
+          skillLocks: relocate && !install && !rebuild ? (current.skillLocks ?? {}) : {},
         };
         const candidateRoot = environmentRoot(candidate);
         await mkdir(stateRoot, { recursive: true });
@@ -293,15 +366,12 @@ export async function runPythonOperation(
               signal: provisioningSignal,
             });
           }
-          const overridden = new Set(packages.map(packageName));
-          const requested = rebuild
-            ? [
-                ...(current?.requirements ?? []).filter(
-                  requirement => !overridden.has(packageName(requirement)),
-                ),
-                ...packages,
-              ]
-            : packages;
+          const requested =
+            explicitRebuild && !versionChanged
+              ? mergeRequirements(current?.requirements ?? [], packages)
+              : versionChanged
+                ? (nextUserRequirements ?? [])
+                : packages;
           // The baseline already contains most frozen packages. Rebuilding must not
           // resolve or redownload those distributions just to restore a few extras.
           const desired = rebuild
@@ -337,7 +407,21 @@ export async function runPythonOperation(
             throw new Error(
               'The rebuilt Python environment does not match its locked requirements.',
             );
-          if (skill && install) {
+          const installSkill =
+            skill &&
+            (needsSkillInstall ||
+              (rebuild &&
+                !(await requirementsSatisfied(pythonIn(candidate), skillRequirements, run))));
+          if (
+            installSkill &&
+            skill?.confirmationPackages?.length &&
+            !input.skill?.confirmDependencyInstall &&
+            (!skill.lock || current?.skillLocks?.[skill.skillId] !== skill.lock.sha256)
+          )
+            throw new Error(
+              `Skill dependencies require confirmation for ${skill.skillId}: ${skill.confirmationPackages.join(', ')}. Ask the user to confirm this download, then retry with confirmDependencyInstall=true.`,
+            );
+          if (skill && installSkill) {
             if (skill.lock) {
               // Install a verified immutable snapshot, never a mutable requirements
               // path supplied by a model or changed after manifest verification.
