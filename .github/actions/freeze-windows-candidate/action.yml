@@ -13,6 +13,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Prepare desync for candidate freezing
+      uses: ./.github/actions/prepare-updater-runtime
+      with:
+        target: win32-x64
+        desync-only: 'true'
+        add-to-path: 'true'
     - name: Archive acceptance and freeze candidate
       shell: bash
       env:
