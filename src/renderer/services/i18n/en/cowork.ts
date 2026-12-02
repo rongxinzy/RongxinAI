@@ -45,6 +45,7 @@ export const enCowork: Record<string, string> = {
   coworkNoSessionsHint: 'Start a new task with what you want to get done.',
   coworkPinSession: 'Pin task',
   coworkUnpinSession: 'Unpin task',
+  coworkShareSession: 'Share task',
   coworkSessionActions: 'More actions',
   coworkPlaceholder: 'Describe a task or ask any question',
   coworkHomeSubtitle: 'Local-first · Multi-step execution · Action verification',
