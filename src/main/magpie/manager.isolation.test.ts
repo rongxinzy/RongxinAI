@@ -38,7 +38,7 @@ describe('Magpie isolation and integrity', () => {
       PATH: '/bin',
     });
     expect(env.HOME).toBe('/real');
-    expect(env.XDG_CONFIG_HOME).toBe('/private/config');
+    expect(env.XDG_CONFIG_HOME).toBe(path.join('/private', 'config'));
     expect(env.OPENAI_API_KEY).toBeUndefined();
     expect(env.MAGPIE_ADDR).toBe('127.0.0.1:1234');
     expect(env.MAGPIE_NO_ACCOUNTS).toBe('1');

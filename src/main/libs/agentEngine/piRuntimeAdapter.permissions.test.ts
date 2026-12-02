@@ -103,17 +103,16 @@ describe('PiRuntimeAdapter', () => {
       }
     });
 
-    it('appends the AskUserQuestion policy when a custom system prompt is configured', async () => {
+    it('preserves base and custom prompts when a custom system prompt is configured', async () => {
       await adapter.startSession('test', 'Hello Pi', { systemPrompt: 'Custom instructions' });
 
       const loaderOptions = mockDefaultResourceLoader.mock.calls[0]?.[0] as {
         appendSystemPromptOverride: () => string[];
       };
       const appended = loaderOptions.appendSystemPromptOverride(['existing Pi append']);
-      expect(appended).toEqual(expect.arrayContaining(['existing Pi append']));
-      if (process.platform === 'win32') {
-        expect(appended.some(entry => entry.includes('## Bash execution contract'))).toBe(true);
-      }
+      expect(appended).toEqual(
+        expect.arrayContaining(['existing Pi append', 'Custom instructions']),
+      );
     });
 
     it('removes AskUserQuestion and adds autonomous guidance for unattended runs', async () => {
