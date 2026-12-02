@@ -222,11 +222,22 @@ export async function verifyPreflightAttestationProvenance(
 ): Promise<{ run: GitHubWorkflowRun; artifactId: number }> {
   const { repository, sourceCommit } = options;
   const maxRuns = options.maxPreflightRuns ?? MAX_PREFLIGHT_DISPATCH_RUNS_SCANNED;
-  const dispatchRuns = await paginateWorkflowRuns(
+  const filteredDispatchRuns = await paginateWorkflowRuns(
     client,
     `${repoBase(repository)}/actions/workflows/${RELEASE_PREFLIGHT_WORKFLOW_FILE}/runs?event=workflow_dispatch`,
     maxRuns,
   );
+  // Filtered listings can omit dispatches; merge recent runs before checking for newer candidates.
+  const recentRuns = await paginateWorkflowRuns(
+    client,
+    `${repoBase(repository)}/actions/workflows/${RELEASE_PREFLIGHT_WORKFLOW_FILE}/runs`,
+    maxRuns,
+  );
+  const dispatchRuns = [
+    ...new Map(
+      [...filteredDispatchRuns, ...recentRuns].map(run => [run.id, run] as const),
+    ).values(),
+  ];
 
   const bindings: SourceRunBinding[] = [];
   const unboundRuns: GitHubWorkflowRun[] = [];

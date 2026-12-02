@@ -409,7 +409,7 @@ test('newer failed preflight with an invalid source SHA cannot reuse older succe
   ).rejects.toThrow(/newer than accepted.*source cannot be verified/);
 });
 
-test('discovers a green workflow_dispatch CI when the head_sha filter omits it', async () => {
+test('discovers green dispatched CI and preflight when filtered listings omit them', async () => {
   const proof = records(2000, sha);
   const { client: proofClient } = mockClient({
     runs: [run(2000, 30)],
@@ -435,6 +435,12 @@ test('discovers a green workflow_dispatch CI when the head_sha filter omits it',
     ...proofClient,
     async fetchJson(url: string) {
       calls.push(url);
+      if (url.includes('/workflows/release-preflight.yml/runs?event=workflow_dispatch')) {
+        return { workflow_runs: [] };
+      }
+      if (url.includes('/workflows/release-preflight.yml/runs?per_page=')) {
+        return { workflow_runs: [run(2000, 30)] };
+      }
       if (url.includes('/workflows/ci.yml/runs?head_sha=')) return { workflow_runs: [] };
       if (url.includes('/workflows/ci.yml/runs?per_page=')) {
         return { workflow_runs: [ciRun] };
