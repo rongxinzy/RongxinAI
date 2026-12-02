@@ -68,6 +68,7 @@ test('unpacks npm for connector installation without a system Node.js runtime', 
   };
 
   assert.ok(config.asarUnpack?.includes('node_modules/npm/**'));
+  assert.ok(!config.asarUnpack?.includes('node_modules/node-pty/**'));
 });
 
 test('does not package ModelScope token files or source maps', () => {
@@ -110,7 +111,7 @@ test('does not package ModelScope token files or source maps', () => {
     path.join(root, 'scripts', 'packaging', 'verify-packaged-runtimes.cjs'),
     'utf8',
   );
-  assert.match(runtimeVerify, /verifyPackagedNodePty\(context\)/);
+  assert.doesNotMatch(runtimeVerify, /verifyPackagedNodePty|node-pty/);
 
   const packageJson = readFileSync(path.join(root, 'package.json'), 'utf8');
   assert.doesNotMatch(packageJson, /prepare:modelscope-tokens &&/);

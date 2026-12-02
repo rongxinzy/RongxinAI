@@ -62,10 +62,7 @@ test('preserves new-task workspace cleanup and view navigation callbacks', async
     await user.keyboard('{Enter}');
     expect(callback).toHaveBeenCalledTimes(1);
   }
-  expect(screen.getByRole('button', { name: 'scheduledTasks' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  expect(screen.getByTestId('sidebar-view-scheduledTasks')).toHaveAttribute('aria-current', 'page');
   expect(screen.getByTestId('sidebar-new-conversation')).not.toHaveAttribute('aria-current');
 });
 
