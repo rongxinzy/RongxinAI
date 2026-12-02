@@ -141,7 +141,6 @@ export function buildReleaseCandidateAttestation(input: {
     includePackaging: true,
     preflightGate: 'success',
     packaging: {
-      [PackagingJob.Linux]: 'success',
       [PackagingJob.Windows]: 'success',
     },
     issuedAt: input.issuedAt ?? new Date().toISOString(),
