@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
   exists: vi.fn(),
@@ -20,6 +20,23 @@ vi.mock('./service', () => ({
   },
 }));
 import { getPythonRuntimeService, shutdownPythonRuntime } from './host';
+
+const originalResourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
+
+beforeAll(() => {
+  Object.defineProperty(process, 'resourcesPath', {
+    configurable: true,
+    value: '/bundle/resources',
+  });
+});
+
+afterAll(() => {
+  if (originalResourcesPath) {
+    Object.defineProperty(process, 'resourcesPath', originalResourcesPath);
+  } else {
+    delete (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
+  }
+});
 
 beforeEach(() => {
   mocked.options.length = 0;
@@ -45,6 +62,11 @@ test('workspace Python resolves the interpreter, uv and dependency baseline from
     ),
     runtimeId: 'bundled-cpython-3.14.6-uv-0.11.32',
   });
+  if (process.platform === 'win32') {
+    expect(mocked.options[0].jobRunnerPath).toBe(
+      path.join('/bundle/resources', 'python-runtime', 'job-runner.exe'),
+    );
+  }
 });
 
 test('a partial bundle is unavailable instead of silently selecting another Python environment', () => {
