@@ -172,9 +172,13 @@ test('candidate freezing validates evidence before candidate creation', () => {
   expect(action).toContain('"${out_dir}/desync-chunks"');
   expect(action).toContain(':desync-index');
   expect(action).not.toContain('normalize-electron-updater-metadata.mjs');
+  const prepare = action.indexOf('uses: ./.github/actions/prepare-updater-runtime');
   const archive = action.indexOf('archive-windows-acceptance.mjs');
   const desync = action.indexOf('build-desync-bundle.mjs');
   const candidate = action.indexOf('create-release-candidate.mjs');
+  expect(prepare).toBeGreaterThanOrEqual(0);
+  expect(action).toContain("desync-only: 'true'");
+  expect(desync).toBeGreaterThan(prepare);
   expect(archive).toBeGreaterThanOrEqual(0);
   expect(desync).toBeGreaterThan(archive);
   expect(candidate).toBeGreaterThan(desync);
