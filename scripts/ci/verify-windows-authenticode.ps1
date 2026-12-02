@@ -65,7 +65,9 @@ $targets += @($shell[0].FullName, $updater[0].FullName,
 $magpieDirectory = Join-Path $ProjectRoot 'release\win-unpacked\resources\magpie\win32-x64'
 $magpieExecutable = Join-Path $magpieDirectory 'magpie.exe'
 $jobRunnerExecutable = Join-Path $ProjectRoot 'release\win-unpacked\resources\python-runtime\job-runner.exe'
-$targets += @($magpieExecutable, $jobRunnerExecutable)
+$desyncExecutable = Join-Path $ProjectRoot 'release\win-unpacked\resources\updater\desync.exe'
+$updateHelperExecutable = Join-Path $ProjectRoot 'release\win-unpacked\resources\updater\zhiyuan-update-helper.exe'
+$targets += @($magpieExecutable, $jobRunnerExecutable, $desyncExecutable, $updateHelperExecutable)
 foreach ($target in $targets) {
   if (-not (Test-Path -LiteralPath $target -PathType Leaf)) {
     throw "Signed Windows target was not found: $target"

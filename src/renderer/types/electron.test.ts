@@ -23,7 +23,6 @@ const ELECTRON_MEMBERS = [
   'llamacpp',
   'marketplace',
   'hardware',
-  'strata',
   'agents',
   'checkApiConfig',
   'generateSessionTitle',
@@ -49,12 +48,9 @@ const ELECTRON_MEMBERS = [
   'scheduledTasks',
   'permissions',
   'auth',
-  'modelPool',
   'enterprise',
   'managedProviders',
   'networkStatus',
-  'feishu',
-  'dingtalk',
   'activity',
 ] as const;
 

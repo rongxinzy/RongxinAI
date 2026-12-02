@@ -5,87 +5,95 @@ import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ root: '', spawn: vi.fn(), quit: vi.fn(), exit: vi.fn() }));
-vi.mock('child_process', () => ({ spawn: mocks.spawn }));
+vi.mock('node:child_process', () => ({ spawn: mocks.spawn }));
 vi.mock('electron', () => ({
-  app: { getPath: () => mocks.root, quit: mocks.quit, exit: mocks.exit },
+  app: {
+    getPath: () => mocks.root,
+    getAppPath: () => mocks.root,
+    isPackaged: false,
+    quit: mocks.quit,
+    exit: mocks.exit,
+  },
 }));
 
 import { readInstallResult } from './appUpdateInstallReceipt';
-import { installWindowsNsis } from './appUpdateInstaller';
+import { installStagedDirectory } from './appUpdateInstaller';
+
+const originalHelperBin = process.env.ZHIYUAN_UPDATE_HELPER_BIN;
 
 afterEach(async () => {
   vi.clearAllMocks();
+  if (originalHelperBin === undefined) delete process.env.ZHIYUAN_UPDATE_HELPER_BIN;
+  else process.env.ZHIYUAN_UPDATE_HELPER_BIN = originalHelperBin;
   if (mocks.root) await fs.promises.rm(mocks.root, { recursive: true, force: true });
 });
 
-test('confirms the Windows helper started before quitting and records the target version', async () => {
+test('confirms the Go update helper started before quitting and records the target version', async () => {
   mocks.root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'update-handoff-'));
-  const installer = path.join(mocks.root, 'ZhiYuan-Setup.exe');
-  await fs.promises.writeFile(installer, 'installer');
+  const stagingDir = path.join(mocks.root, 'staged-app');
+  const helperBin = path.join(mocks.root, 'zhiyuan-update-helper');
+  await fs.promises.mkdir(stagingDir, { recursive: true });
+  await fs.promises.writeFile(path.join(stagingDir, 'app.asar'), 'payload');
+  await fs.promises.writeFile(helperBin, 'binary-helper');
+  process.env.ZHIYUAN_UPDATE_HELPER_BIN = helperBin;
+
   mocks.spawn.mockImplementation((_command: string, args: string[]) => {
     const child = Object.assign(new EventEmitter(), { pid: 1234, unref: vi.fn() });
+    const handoffIndex = args.indexOf('--handoff-path');
+    const handoffPath = handoffIndex >= 0 ? args[handoffIndex + 1] : '';
     queueMicrotask(() => {
-      fs.writeFileSync(args[0].replace(/\.vbs$/, '.started'), 'started');
+      if (handoffPath) fs.writeFileSync(handoffPath, 'started');
       child.emit('spawn');
     });
     return child;
   });
 
-  await installWindowsNsis(installer, '2026.7.2');
+  await installStagedDirectory(stagingDir, '2026.7.2', {
+    installDir: path.join(mocks.root, 'ZhiYuan.app'),
+  });
 
   expect(mocks.quit).toHaveBeenCalledOnce();
-  expect(mocks.spawn).toHaveBeenCalledWith('wscript.exe', [expect.stringMatching(/\.vbs$/)], {
-    detached: true,
-    stdio: 'ignore',
-  });
+  expect(mocks.spawn).toHaveBeenCalledWith(
+    expect.stringMatching(/zhiyuan-update-helper-\d+/),
+    expect.arrayContaining([
+      '--pid',
+      String(process.pid),
+      '--staging-dir',
+      stagingDir,
+      '--target-version',
+      '2026.7.2',
+    ]),
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
   expect(readInstallResult('2026.7.1')).toMatchObject({
     outcome: 'pending',
     targetVersion: '2026.7.2',
   });
-  const scriptPath = path.join(
-    mocks.root,
-    fs.readdirSync(mocks.root).find(name => name.endsWith('.ps1'))!,
-  );
-  const script = await fs.promises.readFile(scriptPath, 'utf8');
-  expect(script).toContain("$installerStart.Arguments = '/S --updated'");
-  expect(script).toContain('$installerStart.UseShellExecute = $false');
-  expect(script).toContain('[System.Diagnostics.Process]::Start($installerStart)');
-  expect(script).toContain('Wait-Process -Id $appPid -Timeout 120');
-  expect(script).not.toContain('Start-Sleep');
-  // A bare $null binds as an empty path and throws; [NullString]::Value is the
-  // documented way to ask .NET for "no backup file".
-  expect(script).toContain('[IO.File]::Replace($tmp, $receiptPath, [NullString]::Value)');
-  expect(script).not.toContain('[IO.File]::Replace($tmp, $receiptPath, $null)');
-  expect(script).toContain('if ($installerExitCode -ne 0)');
-  expect(script).toContain('Write-Receipt "failed"');
-  // The installed NSIS wizard must never appear, in any update scenario.
-  expect(script).not.toContain('Start-Process -FilePath $installerPath');
-  // A silent install has no finish page, so the helper owns the relaunch and
-  // cannot rely on --force-run to start the application.
-  expect(script).not.toContain('--force-run');
-  expect(script).toContain('Start-Process -FilePath $appPath');
-  expect(script.indexOf('Write-Receipt "succeeded" $null')).toBeLessThan(
-    script.indexOf('Start-Process -FilePath $appPath'),
-  );
-  const vbsPath = path.join(
-    mocks.root,
-    fs.readdirSync(mocks.root).find(name => name.endsWith('.vbs'))!,
-  );
-  const vbs = await fs.promises.readFile(vbsPath, 'utf8');
-  expect(vbs).toContain('-NoProfile -NonInteractive -NoLogo');
 });
 
 test('keeps the app open and records a failed handoff when the helper cannot launch', async () => {
   mocks.root = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'update-handoff-'));
-  const installer = path.join(mocks.root, 'ZhiYuan-Setup.exe');
-  await fs.promises.writeFile(installer, 'installer');
+  const stagingDir = path.join(mocks.root, 'staged-app');
+  const helperBin = path.join(mocks.root, 'zhiyuan-update-helper');
+  await fs.promises.mkdir(stagingDir, { recursive: true });
+  await fs.promises.writeFile(helperBin, 'binary-helper');
+  process.env.ZHIYUAN_UPDATE_HELPER_BIN = helperBin;
+
   mocks.spawn.mockImplementation(() => {
     const child = Object.assign(new EventEmitter(), { pid: undefined, unref: vi.fn() });
-    queueMicrotask(() => child.emit('error', new Error('wscript unavailable')));
+    queueMicrotask(() => child.emit('error', new Error('helper unavailable')));
     return child;
   });
 
-  await expect(installWindowsNsis(installer, '2026.7.2')).rejects.toThrow('wscript unavailable');
+  await expect(
+    installStagedDirectory(stagingDir, '2026.7.2', {
+      installDir: path.join(mocks.root, 'ZhiYuan.app'),
+    }),
+  ).rejects.toThrow('helper unavailable');
   expect(mocks.quit).not.toHaveBeenCalled();
   expect(readInstallResult('2026.7.1')?.outcome).toBe('failed');
 });

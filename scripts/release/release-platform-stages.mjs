@@ -1,7 +1,7 @@
-/** @typedef {'win32' | 'darwin' | 'linux'} ReleasePlatform */
+/** @typedef {'win32' | 'darwin'} ReleasePlatform */
 
-/** Permanent platform rollout order: Windows, then macOS, then Linux. */
-export const RELEASE_PLATFORM_STAGES = /** @type {const} */ (['win32', 'darwin', 'linux']);
+/** Permanent platform rollout order: Windows, then macOS. */
+export const RELEASE_PLATFORM_STAGES = /** @type {const} */ (['win32', 'darwin']);
 
 /** @type {ReleasePlatform[]} */
 export const RELEASE_PLATFORMS = [...RELEASE_PLATFORM_STAGES];

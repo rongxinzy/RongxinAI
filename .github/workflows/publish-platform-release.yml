@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: 'Platform stage: win32, darwin, or linux'
+        description: 'Platform stage: win32 or darwin'
         required: true
         type: string
       version:

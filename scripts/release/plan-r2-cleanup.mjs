@@ -8,6 +8,9 @@ import {
   referencedObjectKeys,
 } from './update-manifest-lib.mjs';
 
+/** Orphan desync chunks are kept for 7 days to protect in-flight releases and active downloads. */
+export const CHUNK_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
 const [
   stablePath,
   previousPath,
@@ -16,6 +19,7 @@ const [
   previousGeneration,
   objectListPath,
   outputDirectory,
+  activeChunksPath = '-',
 ] = process.argv.slice(2);
 if (
   !stablePath ||
@@ -27,7 +31,7 @@ if (
   !outputDirectory
 ) {
   throw new Error(
-    'usage: plan-r2-cleanup.mjs <stable> <previous-or-dash> <previous-head-or-dash> <active-generation-or-dash> <previous-generation-or-dash> <object-list> <output-dir>',
+    'usage: plan-r2-cleanup.mjs <stable> <previous-or-dash> <previous-head-or-dash> <active-generation-or-dash> <previous-generation-or-dash> <object-list> <output-dir> [active-chunks-file-or-dash]',
   );
 }
 for (const generation of [activeGeneration, previousGeneration]) {
@@ -38,6 +42,7 @@ for (const generation of [activeGeneration, previousGeneration]) {
 
 const now = Date.now();
 const cutoff = now - RETENTION_MS;
+const chunkCutoff = now - CHUNK_GRACE_MS;
 const trustedKey = loadTrustedReleaseKey();
 const stableEntries = await readAndVerifyCollection(stablePath, trustedKey);
 const referencedKeys = referencedObjectKeys(stableEntries);
@@ -57,21 +62,39 @@ if (previousPath !== '-' && previousHeadPath !== '-') {
   }
 }
 
+const activeChunkKeys = new Set();
+const canSweepChunks = activeChunksPath !== '-';
+if (canSweepChunks) {
+  const raw = await fs.readFile(activeChunksPath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    activeChunkKeys.add(trimmed.startsWith('chunks/') ? trimmed : `chunks/${trimmed.slice(0, 4)}/${trimmed}.cacnk`);
+  }
+}
+
 const objectList = JSON.parse(await fs.readFile(objectListPath, 'utf8'));
 const objects = Array.isArray(objectList.Contents) ? objectList.Contents : [];
 const keysToDelete = objects
   .filter(object => {
+    if (!object || typeof object.Key !== 'string') return false;
+    const lastModified = Date.parse(object.LastModified);
+    if (!Number.isFinite(lastModified)) return false;
+
+    if (object.Key.startsWith('chunks/')) {
+      if (!canSweepChunks) return false;
+      if (activeChunkKeys.has(object.Key)) return false;
+      return lastModified < chunkCutoff;
+    }
+
     if (
-      !object ||
-      typeof object.Key !== 'string' ||
       (!object.Key.startsWith('releases/') && !object.Key.startsWith('generations/')) ||
       referencedKeys.has(object.Key) ||
       [...protectedGenerationPrefixes].some(prefix => object.Key.startsWith(prefix))
     ) {
       return false;
     }
-    const lastModified = Date.parse(object.LastModified);
-    return Number.isFinite(lastModified) && lastModified < cutoff;
+    return lastModified < cutoff;
   })
   .map(object => object.Key);
 
@@ -89,5 +112,5 @@ for (let index = 0; index < keysToDelete.length; index += 1000) {
 }
 
 console.log(
-  `[UpdateRelease] planned deletion of ${keysToDelete.length} unreferenced objects older than 24 hours`,
+  `[UpdateRelease] planned deletion of ${keysToDelete.length} unreferenced objects (chunk mark-and-sweep=${canSweepChunks})`,
 );

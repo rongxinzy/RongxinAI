@@ -1,5 +1,4 @@
 import {
-  LINUX_INFERENCE_VARIANTS,
   MACOS_INFERENCE_VARIANTS,
   WINDOWS_INFERENCE_VARIANTS,
   resolveReleasePlatforms,
@@ -11,17 +10,11 @@ import {
 export function listReleaseCandidateBundles(platforms = resolveReleasePlatforms()) {
   /** @type {ReleaseCandidateBundle[]} */
   const bundles = [];
-  // Windows/Linux ship lite + cuda; macOS ships cpu (Metal) per arch.
+  // Windows ships lite + cuda; macOS ships cpu (Metal) per arch.
   for (const edition of WINDOWS_INFERENCE_VARIANTS) {
     bundles.push({
       bundleId: `win32-x64-${edition}`,
       manifestName: `candidate-win32-x64-${edition}.json`,
-    });
-  }
-  for (const edition of LINUX_INFERENCE_VARIANTS) {
-    bundles.push({
-      bundleId: `linux-x64-${edition}`,
-      manifestName: `candidate-linux-x64-${edition}.json`,
     });
   }
   for (const arch of ['arm64', 'x64']) {

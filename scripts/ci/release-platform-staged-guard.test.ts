@@ -14,11 +14,9 @@ test('release builds platforms independently and publishes one complete generati
   expect(releaseWorkflow).not.toMatch(/ZHIYUAN_RELEASE_PLATFORMS/);
   expect(releaseWorkflow).toContain('build-windows:');
   expect(releaseWorkflow).toContain('build-macos:');
-  expect(releaseWorkflow).toContain('build-linux:');
+  expect(releaseWorkflow).not.toMatch(/^\s{2}build-linux:/m);
   expect(releaseWorkflow).not.toContain('build-kylin');
-  expect(releaseWorkflow).toContain(
-    'needs: [prepare-release, build-windows, build-macos, build-linux]',
-  );
+  expect(releaseWorkflow).toContain('needs: [prepare-release, build-windows, build-macos]');
   expect(releaseWorkflow).not.toContain('publish-windows:');
   expect(releaseWorkflow).not.toContain('publish-macos:');
   expect(releaseWorkflow).not.toContain('publish-linux:');
@@ -27,7 +25,7 @@ test('release builds platforms independently and publishes one complete generati
   expect(releaseWorkflow).toContain('collect-github-release-assets.mjs');
   expect(releaseWorkflow).toContain('upload-release-candidate.mjs');
   expect(releaseWorkflow).not.toContain('kylin-v11-x64-rpm');
-  expect(RELEASE_PLATFORM_STAGES).toEqual(['win32', 'darwin', 'linux']);
+  expect(RELEASE_PLATFORM_STAGES).toEqual(['win32', 'darwin']);
 });
 
 test('Kylin package builds on a native Kylin V11 x64 runner with Chinese defaults', () => {
@@ -47,7 +45,9 @@ test('Kylin package builds on a native Kylin V11 x64 runner with Chinese default
   expect(workflow).toContain('${ID:-}" == "kylin"');
   expect(workflow).toContain('ZHIYUAN_DEFAULT_LOCALE: zh-CN');
   expect(workflow).toContain('ZHIYUAN_GO_PROXY: https://goproxy.cn,direct');
-  expect(workflow).toContain('Magpie build failed after $attempt attempts');
+  expect(workflow).toMatch(
+    /prepare-magpie-runtime\s+with:\s+target: linux-x64\s+build-attempts: '3'/,
+  );
   expect(workflow).toContain('bun run dist:kylin:x64');
   expect(workflow).toContain('rpm -qip');
   expect(workflow).toContain('name: kylin-v11-x64-rpm');

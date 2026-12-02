@@ -8,7 +8,6 @@ import { createMcp } from './createMcp';
 import { createLlamacpp } from './createLlamacpp';
 import { createMarketplace } from './createMarketplace';
 import { createHardware } from './createHardware';
-import { createStrata } from './createStrata';
 import { createAgents } from './createAgents';
 import { createCheckApiConfig } from './createCheckApiConfig';
 import { createGenerateSessionTitle } from './createGenerateSessionTitle';
@@ -34,12 +33,9 @@ import { createIm } from './createIm';
 import { createScheduledTasks } from './createScheduledTasks';
 import { createPermissions } from './createPermissions';
 import { createAuth } from './createAuth';
-import { createModelPool } from './createModelPool';
 import { createEnterprise } from './createEnterprise';
 import { createManagedProviders } from './createManagedProviders';
 import { createNetworkStatus } from './createNetworkStatus';
-import { createFeishu } from './createFeishu';
-import { createDingtalk } from './createDingtalk';
 import { createActivity } from './createActivity';
 
 export function createGeneratedSurface(runtime: BrowserMockRuntime): Window['electron'] {
@@ -54,7 +50,6 @@ export function createGeneratedSurface(runtime: BrowserMockRuntime): Window['ele
     llamacpp: createLlamacpp(runtime),
     marketplace: createMarketplace(runtime),
     hardware: createHardware(runtime),
-    strata: createStrata(runtime),
     agents: createAgents(runtime),
     checkApiConfig: createCheckApiConfig(runtime),
     generateSessionTitle: createGenerateSessionTitle(runtime),
@@ -80,12 +75,9 @@ export function createGeneratedSurface(runtime: BrowserMockRuntime): Window['ele
     scheduledTasks: createScheduledTasks(runtime),
     permissions: createPermissions(runtime),
     auth: createAuth(runtime),
-    modelPool: createModelPool(runtime),
     enterprise: createEnterprise(runtime),
     managedProviders: createManagedProviders(runtime),
     networkStatus: createNetworkStatus(runtime),
-    feishu: createFeishu(runtime),
-    dingtalk: createDingtalk(runtime),
     activity: createActivity(runtime),
   };
 }

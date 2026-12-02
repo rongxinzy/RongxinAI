@@ -1,16 +1,56 @@
 import { describe, it, expect, vi } from 'vitest';
 
 import { EventEmitter } from 'node:events';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { projectMagpieCatalog } from './catalog';
+import {
+  MAGPIE_COMMIT,
+  MAGPIE_PATCH_SHA256,
+  MAGPIE_PATCHED_SOURCE_SHA256,
+  MAGPIE_VERSION,
+  resolveMagpieBinaryForLaunch,
+} from './integrity';
 import { MagpieManager } from './manager';
 
 import { MAGPIE_LAN_KEY_NAME } from './lanAccess';
 
-import { setup, temporary } from './manager.testHarness';
+import { installJobRunnerFixture, setup, temporary } from './manager.testHarness';
 describe('Magpie owned lifecycle', () => {
+  it('limits the graceful quit request before falling back to the owned process', async () => {
+    const { root, manager, fetcher, child } = await setup();
+    const quitRequest = Promise.withResolvers<Response>();
+    const quitStarted = Promise.withResolvers<void>();
+    let stopping: ReturnType<typeof manager.shutdown> | undefined;
+    try {
+      expect((await manager.start()).state).toBe('running');
+      const fetchNormally = fetcher.getMockImplementation()!;
+      fetcher.mockImplementation((url, init) => {
+        if (!url.endsWith('/api/window/quit')) return fetchNormally(url, init);
+        quitStarted.resolve();
+        return quitRequest.promise;
+      });
+      const deadline = vi.spyOn(AbortSignal, 'timeout');
+      try {
+        stopping = manager.shutdown();
+        await quitStarted.promise;
+        expect(deadline).toHaveBeenCalledWith(1_000);
+      } finally {
+        deadline.mockRestore();
+        quitRequest.reject(new Error('Graceful quit unavailable'));
+        await stopping;
+      }
+      expect(child.kill).toHaveBeenCalledWith('SIGTERM');
+      expect(manager.status().state).toBe('stopped');
+    } finally {
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('stays stopped until explicitly enabled, starts once, projects only public fields, stops owned process', async () => {
     const { root, manager, spawn, fetcher, child } = await setup();
     try {
@@ -28,7 +68,17 @@ describe('Magpie owned lifecycle', () => {
       ).toBe(false);
       expect(JSON.stringify(await manager.agents())).not.toContain('secret');
       expect(await manager.models()).toMatchObject([{ id: 'm1', owned_by: 'test' }]);
-      await manager.setModel({ agentId: 'codex', field: 'model', value: 'm2' });
+      fetcher.mockClear();
+      await expect(
+        manager.setModel({ agentId: 'codex', field: 'model', value: 'm2' }),
+      ).resolves.toMatchObject({
+        agents: [{ id: 'codex', version: '1' }],
+      });
+      expect(fetcher.mock.calls.map(([url]) => new URL(url).pathname)).toEqual([
+        '/api/state',
+        '/api/set',
+        '/api/agents/cli',
+      ]);
       await expect(
         manager.setModel({ agentId: 'codex', field: 'model', value: 'gateway-id-not-valid-here' }),
       ).rejects.toThrow('Unknown agent model selection');
@@ -69,6 +119,86 @@ describe('Magpie owned lifecycle', () => {
       expect((await stop).state).toBe('stopped');
       expect(spawn).not.toHaveBeenCalled();
     } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  it('provides a private Work key only for the current owned gateway process', async () => {
+    const ports = [21001, 21002, 21001, 21003];
+    const { manager, root, spawn, child, callerKeys } = await setup(
+      undefined,
+      undefined,
+      undefined,
+      {
+        managerOptions: { port: async () => ports.shift()! },
+      },
+    );
+    const origin = 'http://127.0.0.1:21001';
+    try {
+      expect(manager.workKeyResolver(origin)).toBeUndefined();
+      const status = await manager.start();
+      expect(status.gatewayUrl).toBe(origin);
+      expect(manager.workKeyResolver(`${origin}/`)).toBeUndefined();
+      const firstResolver = manager.workKeyResolver(origin)!;
+      const key = firstResolver()!;
+      expect(key).toMatch(/^sk-zhiyuan-work-[A-Za-z0-9_-]{43}$/);
+      const [, args, options] = spawn.mock.calls[0];
+      expect(options.env?.MAGPIE_WORK_KEY_SHA256).toBe(
+        createHash('sha256').update(key).digest('hex'),
+      );
+      expect(JSON.stringify([args, options.env, manager.status()])).not.toContain(key);
+      expect(callerKeys).toEqual([]);
+      expect(
+        await fs.readFile(path.join(root, 'config/magpie/settings.json'), 'utf8'),
+      ).not.toContain(key);
+
+      const stopping = manager.stop();
+      expect(firstResolver()).toBeUndefined();
+      expect(manager.workKeyResolver(origin)).toBeUndefined();
+      await stopping;
+      child.exitCode = null;
+      expect((await manager.start()).gatewayUrl).toBe(origin);
+      const secondResolver = manager.workKeyResolver(origin)!;
+      expect(secondResolver()).toBeTruthy();
+      expect(secondResolver()).not.toBe(key);
+      expect(firstResolver()).toBeUndefined();
+
+      child.emit('exit', 1);
+      expect(manager.status().state).toBe('failed');
+      expect(secondResolver()).toBeUndefined();
+    } finally {
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+  it('does not share a pending catalog read with a restarted process on the same port', async () => {
+    const ports = [21001, 21002, 21001, 21003];
+    const old = Promise.withResolvers<{ id: string }[]>();
+    const parsing = Promise.withResolvers<void>();
+    const parseCatalog = vi
+      .fn(async () => [{ id: 'next/model' }])
+      .mockImplementationOnce(() => {
+        parsing.resolve();
+        return old.promise;
+      });
+    const { manager, root, child } = await setup(undefined, undefined, undefined, {
+      managerOptions: { port: async () => ports.shift()!, parseCatalog },
+    });
+    try {
+      const first = await manager.start();
+      const before = manager.models();
+      const oldRejected = expect(before).rejects.toThrow();
+      await parsing.promise;
+      await manager.stop();
+      child.exitCode = null;
+      expect((await manager.start()).gatewayUrl).toBe(first.gatewayUrl);
+      const after = manager.models();
+      expect(after).not.toBe(before);
+      expect(await after).toEqual([{ id: 'next/model' }]);
+      old.resolve([{ id: 'previous/model' }]);
+      await oldRejected;
+    } finally {
+      old.resolve([]);
+      await manager.shutdown();
       await fs.rm(root, { recursive: true, force: true });
     }
   });
@@ -167,6 +297,9 @@ describe('Magpie owned lifecycle', () => {
       expect((await manager.onLanAccessChanged()).state).toBe('stopped');
       expect(enabled).toBe(false);
       expect(await manager.ensureRunning().catch((): null => null)).toBeNull();
+      lanEnabled = true;
+      expect((await manager.onLanAccessChanged()).state).toBe('running');
+      expect(enabled).toBe(false);
     } finally {
       await manager.shutdown();
       await fs.rm(root, { recursive: true, force: true });
@@ -202,6 +335,31 @@ describe('Magpie owned lifecycle', () => {
     }
   });
 
+  it('does not relaunch a pending LAN restart after application shutdown', async () => {
+    let lanEnabled = false;
+    const write = vi.fn();
+    const { manager, root, spawn } = await setup({ read: () => true, write }, undefined, {
+      read: () => ({ enabled: lanEnabled, lanToken: 'sk-lan-token' }),
+    });
+    try {
+      await manager.start();
+      write.mockClear();
+      lanEnabled = true;
+      const toggling = manager.onLanAccessChanged();
+      const shutdown = manager.shutdown();
+      expect(await toggling).toMatchObject({ state: 'stopped', enabled: true });
+      await shutdown;
+      await expect(manager.ensureRunning()).rejects.toThrow();
+      await expect(manager.start()).rejects.toThrow();
+      expect((await manager.onLanAccessChanged()).state).toBe('stopped');
+      expect(spawn).toHaveBeenCalledOnce();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('replaces the imported key after the LAN token is regenerated', async () => {
     let lanToken: string | null = 'sk-lan-first';
     const lanAccess = { read: () => ({ enabled: true, lanToken }) };
@@ -220,6 +378,43 @@ describe('Magpie owned lifecycle', () => {
     }
   });
 
+  it('keeps only the latest LAN key when a rotation overlaps the startup import', async () => {
+    let lanToken = 'sk-lan-startup';
+    const { manager, root, fetcher, callerKeys } = await setup(undefined, undefined, {
+      read: () => ({ enabled: true, lanToken }),
+    });
+    const originalFetch = fetcher.getMockImplementation()!;
+    const firstRead = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    const steps: string[] = [];
+    fetcher.mockImplementation(async (url, init) => {
+      if (url.endsWith('/api/caller-keys')) {
+        steps.push('read');
+        if (steps.length === 1) {
+          started.resolve();
+          return firstRead.promise;
+        }
+      }
+      if (url.endsWith('/api/caller-keys/add-key')) steps.push('add');
+      return originalFetch(url, init);
+    });
+    try {
+      await manager.start();
+      await started.promise;
+      lanToken = 'sk-lan-latest';
+      const rotated = manager.onLanAccessTokenRegenerated();
+      await new Promise<void>(resolve => setImmediate(resolve));
+      firstRead.resolve(Response.json({ keys: [] }));
+      await rotated;
+      expect(steps).toEqual(['read', 'add', 'read', 'add']);
+      await vi.waitFor(() => expect(callerKeys.map(key => key.secret)).toEqual(['sk-lan-latest']));
+    } finally {
+      firstRead.resolve(Response.json({ keys: [] }));
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('logs sanitized startup stderr and exit phase when launch fails while keeping status error sanitized', async () => {
     const root = await temporary();
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -227,6 +422,7 @@ describe('Magpie owned lifecycle', () => {
       privateHome: root,
       resourcesRoot: root,
       serviceEnabled: { read: () => true, write: () => {} },
+      platform: 'darwin',
       verify: async () => '/fake/magpie.exe',
       spawn: (() => {
         const stderr = new PassThrough();
@@ -347,43 +543,51 @@ describe('Magpie owned lifecycle', () => {
     }
   });
 
-  it('wraps Magpie with job-runner.exe and invokes Windows process-tree kill when SIGTERM stalls', async () => {
-    const killProcessTree = vi.fn(async () => {});
+  it('refuses an unsupervised Windows launch when the bundled job runner is missing', async () => {
+    const { manager, root, spawn } = await setup(undefined, undefined, undefined, {
+      managerOptions: { platform: 'win32' },
+    });
+    try {
+      expect((await manager.start()).state).toBe('failed');
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('wraps Magpie in the Windows job runner and confirms that the runner exited', async () => {
     const { manager, root, spawn } = await setup(
       { read: () => true, write: () => {} },
       undefined,
       undefined,
       {
-        managerOptions: {
-          platform: 'win32',
-          jobRunnerPath: 'C:\\Program Files\\ZhiYuan\\resources\\python-runtime\\job-runner.exe',
-          killProcessTree,
-        },
+        managerOptions: { platform: 'win32' },
       },
     );
     const originalSpawnImpl = spawn.getMockImplementation()!;
     let spawnedChild: ReturnType<typeof originalSpawnImpl> | undefined;
+    const signals: Array<NodeJS.Signals | number | undefined> = [];
     spawn.mockImplementation(((...args: Parameters<typeof originalSpawnImpl>) => {
       const child = originalSpawnImpl(...args);
       spawnedChild = child;
       (child as { pid?: number }).pid = 43210;
-      // Ignore SIGTERM once so terminate() exercises Windows taskkill tree cleanup, then exit.
+      // Keep the supervisor alive until the direct force signal.
       const origKill = child.kill.bind(child);
       child.kill = ((sig?: NodeJS.Signals | number) => {
+        signals.push(sig);
         if (sig === 'SIGTERM') return true;
         return origKill(sig);
       }) as typeof child.kill;
-      killProcessTree.mockImplementationOnce(async () => {
-        origKill('SIGTERM');
-      });
       return child;
     }) as typeof originalSpawnImpl);
 
     try {
+      const jobRunner = await installJobRunnerFixture(root);
       const started = await manager.start();
       expect(started.state).toBe('running');
       expect(spawn).toHaveBeenCalledWith(
-        'C:\\Program Files\\ZhiYuan\\resources\\python-runtime\\job-runner.exe',
+        jobRunner,
         [
           String(process.pid),
           expect.stringContaining('magpie'),
@@ -395,10 +599,401 @@ describe('Magpie owned lifecycle', () => {
         expect.objectContaining({ windowsHide: true, shell: false }),
       );
       expect(spawnedChild).toBeDefined();
-      await manager.shutdown();
-      expect(killProcessTree).toHaveBeenCalledWith(43210);
+      vi.useFakeTimers();
+      const stopped = vi.fn();
+      const stopping = manager.shutdown().then(stopped);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(signals).toEqual(['SIGTERM']);
+      expect(stopped).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+      expect(stopped).toHaveBeenCalledWith(expect.objectContaining({ state: 'stopped' }));
+      expect(spawnedChild?.exitCode).toBe(0);
+      await stopping;
     } finally {
+      vi.useRealTimers();
       await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps ownership and refuses to launch a replacement if the process never exits', async () => {
+    const { manager, root, child, spawn, fetcher } = await setup();
+    const originalKill = child.kill.getMockImplementation()!;
+    try {
+      await manager.start();
+      child.kill.mockImplementation(() => true);
+      vi.useFakeTimers();
+      const failure = expect(manager.stop()).rejects.toThrow();
+      await vi.advanceTimersByTimeAsync(5_000);
+      await failure;
+      expect(manager.status().state).toBe('failed');
+      await expect(manager.start()).rejects.toThrow('previous model service');
+      expect(spawn).toHaveBeenCalledOnce();
+      expect(fetcher.mock.calls.some(([url]) => url.endsWith('/api/window/quit'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      child.kill.mockImplementation(originalKill);
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('logs structured diagnostics and still launches Magpie when OS signature verification fails after integrity checks pass', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const originalPlatform = process.platform;
+    const targetPlatform = originalPlatform === 'win32' ? 'win32' : 'darwin';
+    const signingFormat = targetPlatform === 'win32' ? 'authenticode' : 'codesign';
+    const resourcesRoot = await temporary();
+    const platformDir = path.join(resourcesRoot, `${targetPlatform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = targetPlatform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(platformDir, binaryName);
+    await fs.writeFile(binaryPath, 'fake-magpie-binary');
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: targetPlatform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+        buildSha256: 'c'.repeat(64),
+        sizeBytes: Buffer.byteLength('fake-magpie-binary'),
+        signing: { platform: targetPlatform, format: signingFormat },
+      }),
+    );
+
+    const { manager, root, spawn } = await setup(
+      { read: () => true, write: () => {} },
+      undefined,
+      undefined,
+      {
+        managerOptions: {
+          resourcesRoot,
+          platform: 'darwin',
+          verify: undefined,
+          resolveBinary: (dir, signal) =>
+            resolveMagpieBinaryForLaunch(dir, signal, async () => 'a'.repeat(64), {
+              verifySignature: async () => {
+                throw new Error('Authenticode timeout');
+              },
+            }),
+        },
+      },
+    );
+
+    Object.defineProperty(process, 'platform', { value: targetPlatform, configurable: true });
+    try {
+      const started = await manager.start();
+      expect(started.state).toBe('running');
+      expect(spawn).toHaveBeenCalledWith(
+        binaryPath,
+        expect.arrayContaining(['web', '--no-open']),
+        expect.any(Object),
+      );
+      const degradedWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes(
+          '[Magpie] Binary integrity verification failed; proceeding with degraded launch:',
+        ),
+      );
+      expect(degradedWarn?.[1]).toMatchObject({
+        stage: 'os-signature',
+        binaryPath,
+        expectedSha256: 'a'.repeat(64),
+        actualSha256: 'a'.repeat(64),
+        error: 'Authenticode timeout',
+        degradedLaunch: true,
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+    }
+  });
+
+  it('fails closed in phase verify with structured diagnostics on sha256 mismatch', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resourcesRoot = await temporary();
+    const privateHome = await temporary();
+    const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(platformDir, binaryName);
+    await fs.writeFile(binaryPath, 'tampered-binary');
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+        sizeBytes: Buffer.byteLength('tampered-binary'),
+      }),
+    );
+
+    const spawn = vi.fn();
+    const manager = new MagpieManager({
+      resourcesRoot,
+      privateHome,
+      serviceEnabled: { read: () => true, write: () => {} },
+      resolveBinary: (dir, signal) =>
+        resolveMagpieBinaryForLaunch(dir, signal, async () => 'b'.repeat(64)),
+      spawn: spawn as never,
+    });
+
+    try {
+      await expect(manager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      expect(spawn).not.toHaveBeenCalled();
+      expect(manager.status()).toMatchObject({ state: 'failed', enabled: true });
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'verify',
+        verifyDiagnostics: {
+          stage: 'sha256',
+          binaryPath,
+          expectedSha256: 'a'.repeat(64),
+          actualSha256: 'b'.repeat(64),
+          degradedLaunch: false,
+        },
+      });
+    } finally {
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+      await fs.rm(privateHome, { recursive: true, force: true });
+    }
+  });
+
+  it('fails in phase verify with structured diagnostics when binary is missing on disk', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const resourcesRoot = await temporary();
+    const privateHome = await temporary();
+    const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: process.platform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+      }),
+    );
+
+    const spawn = vi.fn();
+    const manager = new MagpieManager({
+      resourcesRoot,
+      privateHome,
+      serviceEnabled: { read: () => true, write: () => {} },
+      spawn: spawn as never,
+    });
+
+    try {
+      await expect(manager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      expect(spawn).not.toHaveBeenCalled();
+      expect(manager.status()).toMatchObject({ state: 'failed', enabled: true });
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'verify',
+        verifyDiagnostics: {
+          stage: 'binary-missing',
+          binaryPath: path.join(platformDir, binaryName),
+          manifestPath: path.join(platformDir, 'manifest.json'),
+          degradedLaunch: false,
+        },
+      });
+    } finally {
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+      await fs.rm(privateHome, { recursive: true, force: true });
+    }
+  });
+
+  it('surfaces degradedVerify diagnostics when spawn or probe fails after degraded os-signature verification', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const originalPlatform = process.platform;
+    const targetPlatform = originalPlatform === 'win32' ? 'win32' : 'darwin';
+    const signingFormat = targetPlatform === 'win32' ? 'authenticode' : 'codesign';
+    const resourcesRoot = await temporary();
+    const privateHome = await temporary();
+    const platformDir = path.join(resourcesRoot, `${targetPlatform}-${process.arch}`);
+    await fs.mkdir(platformDir, { recursive: true });
+    const binaryName = targetPlatform === 'win32' ? 'magpie.exe' : 'magpie';
+    const binaryPath = path.join(platformDir, binaryName);
+    await fs.writeFile(binaryPath, 'signed-binary');
+    await fs.writeFile(
+      path.join(platformDir, 'manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        platform: targetPlatform,
+        arch: process.arch,
+        binary: binaryName,
+        source: {
+          commit: MAGPIE_COMMIT,
+          patchSha256: MAGPIE_PATCH_SHA256,
+          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
+        },
+        version: MAGPIE_VERSION,
+        sha256: 'a'.repeat(64),
+        buildSha256: 'c'.repeat(64),
+        signing: { platform: targetPlatform, format: signingFormat },
+      }),
+    );
+
+    const manager = new MagpieManager({
+      resourcesRoot,
+      privateHome,
+      platform: 'darwin',
+      serviceEnabled: { read: () => true, write: () => {} },
+      resolveBinary: (dir, signal) =>
+        resolveMagpieBinaryForLaunch(dir, signal, async () => 'a'.repeat(64), {
+          verifySignature: async () => {
+            throw new Error('Authenticode timeout');
+          },
+        }),
+      spawn: (() => {
+        const stderr = new PassThrough();
+        const child = Object.assign(new EventEmitter(), {
+          exitCode: null as number | null,
+          signalCode: null as string | null,
+          stderr,
+          kill: vi.fn(() => true),
+        });
+        queueMicrotask(() => {
+          stderr.write('corrupt executable image');
+          stderr.end();
+          child.exitCode = 126;
+          child.emit('exit', 126, null);
+        });
+        return child;
+      }) as never,
+    });
+
+    Object.defineProperty(process, 'platform', { value: targetPlatform, configurable: true });
+    try {
+      await expect(manager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      expect(manager.status()).toMatchObject({ state: 'failed' });
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'probe',
+        exitCode: 126,
+        stderr: 'corrupt executable image',
+        degradedVerify: {
+          stage: 'os-signature',
+          binaryPath,
+          expectedSha256: 'a'.repeat(64),
+          actualSha256: 'a'.repeat(64),
+          error: 'Authenticode timeout',
+          degradedLaunch: true,
+        },
+      });
+    } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await fs.rm(resourcesRoot, { recursive: true, force: true });
+      await fs.rm(privateHome, { recursive: true, force: true });
+    }
+  });
+
+  it('logs startup timing on success and sanitized lastProbeDetail with elapsedMs on probe timeout', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manager, root } = await setup({ read: () => true, write: () => {} });
+    const timeoutManager = new MagpieManager({
+      resourcesRoot: root,
+      privateHome: root,
+      platform: 'darwin',
+      startupTimeoutMs: 50,
+      serviceEnabled: { read: () => true, write: () => {} },
+      verify: async () => '/fake/magpie',
+      spawn: (() => {
+        const child = Object.assign(new EventEmitter(), {
+          pid: 54321,
+          exitCode: null as number | null,
+          signalCode: null as string | null,
+          kill: vi.fn(() => {
+            child.exitCode = 0;
+            child.emit('exit', 0, null);
+            return true;
+          }),
+        });
+        return child;
+      }) as never,
+      fetch: vi.fn(async () => {
+        throw new Error('connect ECONNREFUSED 127.0.0.1:18425 bearer secret-token');
+      }) as never,
+    });
+    try {
+      expect((await manager.start()).state).toBe('running');
+      expect(
+        logSpy.mock.calls.find(([msg]) =>
+          String(msg).includes('[Magpie] Model service started:'),
+        )?.[1],
+      ).toMatchObject({
+        version: MAGPIE_VERSION,
+        gatewayPort: expect.any(Number),
+        elapsedMs: expect.any(Number),
+        usedJobRunner: false,
+      });
+      await expect(timeoutManager.ensureRunning()).rejects.toThrow(
+        'Unable to start the verified model service',
+      );
+      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
+        String(msg).includes('[Magpie] Launch failed:'),
+      );
+      expect(launchWarn?.[1]).toMatchObject({
+        phase: 'probe',
+        error: 'Model service startup timed out',
+        elapsedMs: expect.any(Number),
+        gatewayPort: expect.any(Number),
+        pid: 54321,
+        usedJobRunner: false,
+        lastProbeDetail: expect.stringContaining('ECONNREFUSED'),
+      });
+      expect(JSON.stringify(launchWarn?.[1])).not.toContain('secret-token');
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      await manager.shutdown();
+      await timeoutManager.shutdown();
       await fs.rm(root, { recursive: true, force: true });
     }
   });

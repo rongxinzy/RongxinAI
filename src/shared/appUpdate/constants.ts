@@ -72,16 +72,27 @@ export interface AppUpdateInstallResult {
   recordedAt: number;
 }
 
+export interface AppUpdateDesyncInfo {
+  format: 'caidx';
+  /** HTTPS URL of the immutable `.caidx` directory index on the download CDN. */
+  indexUrl: string;
+  indexSize: number;
+  /** Lowercase hex SHA-256 of the `.caidx` index file, authorized by the Ed25519 manifest. */
+  indexSha256: string;
+  /** Content-addressable chunk store base URLs (e.g. `https://downloads.rongxzyai.com/chunks/`). */
+  chunkStores: string[];
+  /** Total unpacked application directory size in bytes for progress and disk-space checks. */
+  unpackedSize: number;
+}
+
 export interface AppUpdateInfo {
   latestVersion: string;
   url: string;
   expectedSize: number;
   expectedSha256: string;
-  /** SHA-512 of the electron-updater artifact authorized by the signed manifest. */
-  expectedUpdaterSha512: string;
-  /** Basename of the updater artifact whose SHA-512 was authorized. */
-  expectedUpdaterFileName: string;
-  /** The current build must open the installer URL instead of using electron-updater. */
+  /** Content-addressable directory update metadata authorized by the signed manifest. */
+  desync: AppUpdateDesyncInfo;
+  /** The current build must open the installer URL instead of running in-place desync updates. */
   manualDownloadOnly: boolean;
   mandatory: boolean;
   minimumSupportedVersion: string | null;

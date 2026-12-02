@@ -3,6 +3,7 @@ import { contextBridge } from 'electron';
 import { appSystemApi } from './preload/appSystem';
 import { artifactsApi } from './preload/artifacts';
 import { automationApi } from './preload/automation';
+import { companionNavigationApi } from './preload/companion';
 import { coworkApi } from './preload/cowork';
 import { imApi } from './preload/im';
 import { localInferenceApi } from './preload/localInference';
@@ -21,6 +22,7 @@ contextBridge.exposeInMainWorld('electron', {
   ...localInferenceApi,
   ...providersApi,
   ...coworkApi,
+  ...companionNavigationApi,
   ...imApi,
   ...memoryApi,
   ...automationApi,

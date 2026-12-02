@@ -23,10 +23,13 @@ function readAppPackageJson(): AppPackageJson | null {
   }
 }
 
-/** `lite`, `cpu`, `cuda` or `full`; unknown builds fall back to `lite`. */
+/**
+ * Windows: `lite`, `cpu`, `cuda` or `full` (unknown builds fall back to `lite`).
+ * macOS: `cpu` (matches `MACOS_INFERENCE_VARIANTS` in release scripts).
+ */
 export function resolveBuildVariant(): string {
-  if (process.platform === 'linux') return process.env.APPIMAGE ? 'appimage' : 'deb';
-  if (process.platform !== 'win32') return 'default';
+  if (process.platform === 'darwin') return 'cpu';
+  if (process.platform !== 'win32') return 'lite';
   const variant = readAppPackageJson()?.zhiyuanUpdateVariant;
   if (typeof variant !== 'string') return 'lite';
   const normalized = variant.trim().toLowerCase();
@@ -35,10 +38,15 @@ export function resolveBuildVariant(): string {
 }
 
 /**
- * A packaged macOS build must opt in only after CI has signed and notarized it.
- * Missing metadata therefore falls back to the manual DMG.
+ * A packaged macOS build opts in to in-place updates only after CI has signed
+ * and notarized it and when it is not running from a read-only AppTranslocation
+ * mount. Missing metadata falls back to the manual DMG download.
  */
-export function isElectronUpdaterEnabled(platform: string): boolean {
-  if (platform !== 'darwin' || !app.isPackaged) return true;
-  return readAppPackageJson()?.zhiyuanMacAutoUpdateEnabled === true;
+export function isDesyncAutoUpdateEnabled(platform: string): boolean {
+  if (platform === 'darwin') {
+    if (!app.isPackaged) return true;
+    if (process.execPath.includes('/AppTranslocation/')) return false;
+    return readAppPackageJson()?.zhiyuanMacAutoUpdateEnabled === true;
+  }
+  return platform === 'win32';
 }

@@ -51,7 +51,10 @@ const ReadOnlyAnnotations: ToolAnnotations = {
 const MAX_SKILL_FRONTMATTER_BYTES = 4096;
 const MAX_SKILL_CONTENT_CHARS = 48_000;
 
-function parseSkillFrontmatter(skillMdPath: string, fallbackId: string): {
+function parseSkillFrontmatter(
+  skillMdPath: string,
+  fallbackId: string,
+): {
   name: string;
   description: string;
 } {

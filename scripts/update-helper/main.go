@@ -1,0 +1,323 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+)
+
+type config struct {
+	pid           int
+	installDir    string
+	stagingDir    string
+	relaunchPath  string
+	receiptPath   string
+	handoffPath   string
+	logPath       string
+	targetVersion string
+	attemptID     string
+	skipRelaunch  bool
+	skipCodesign  bool
+	waitTimeout   time.Duration
+}
+
+type installReceipt struct {
+	SchemaVersion int     `json:"schemaVersion"`
+	AttemptID     string  `json:"attemptId"`
+	TargetVersion string  `json:"targetVersion"`
+	Status        string  `json:"status"`
+	Detail        *string `json:"detail"`
+	RecordedAt    int64   `json:"recordedAt"`
+}
+
+func main() {
+	cfg := parseFlags()
+	if err := run(cfg); err != nil {
+		fmt.Fprintf(os.Stderr, "update-helper error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func parseFlags() config {
+	var cfg config
+	flag.IntVar(&cfg.pid, "pid", 0, "Parent application PID to wait for")
+	flag.StringVar(&cfg.installDir, "install-dir", "", "Existing installation directory to replace")
+	flag.StringVar(&cfg.stagingDir, "staging-dir", "", "Staged new application directory")
+	flag.StringVar(&cfg.relaunchPath, "relaunch-path", "", "Executable or .app bundle path to relaunch")
+	flag.StringVar(&cfg.receiptPath, "receipt-path", "", "Path for the atomic JSON install receipt")
+	flag.StringVar(&cfg.handoffPath, "handoff-path", "", "Marker file written as soon as the helper starts")
+	flag.StringVar(&cfg.logPath, "log-path", "", "Log file path")
+	flag.StringVar(&cfg.targetVersion, "target-version", "", "Target SemVer version")
+	flag.StringVar(&cfg.attemptID, "attempt-id", "", "Attempt UUID for the install receipt")
+	flag.BoolVar(&cfg.skipRelaunch, "skip-relaunch", false, "Skip relaunching the application (for tests)")
+	flag.BoolVar(&cfg.skipCodesign, "skip-codesign", false, "Skip macOS codesign verification (for tests)")
+	flag.DurationVar(&cfg.waitTimeout, "wait-timeout", 120*time.Second, "Maximum duration to wait for parent PID exit")
+	flag.Parse()
+	return cfg
+}
+
+func run(cfg config) error {
+	logger := newFileLogger(cfg.logPath)
+	defer logger.Close()
+
+	if cfg.handoffPath != "" {
+		if err := os.WriteFile(cfg.handoffPath, []byte("started"), 0o644); err != nil {
+			logger.Printf("failed to write handoff marker: %v", err)
+			return err
+		}
+	}
+	logger.Printf("update helper started (pid=%d, targetVersion=%s, os=%s)", cfg.pid, cfg.targetVersion, runtime.GOOS)
+
+	var swapErr error
+	if cfg.installDir == "" || cfg.stagingDir == "" {
+		swapErr = errors.New("install-dir and staging-dir are required")
+	} else {
+		if cfg.pid > 0 {
+			logger.Printf("waiting for parent process %d to exit", cfg.pid)
+			if err := waitForProcessExit(cfg.pid, cfg.waitTimeout); err != nil {
+				logger.Printf("warning: wait for parent pid %d ended with: %v", cfg.pid, err)
+			}
+		}
+
+		if !cfg.skipCodesign {
+			if err := verifyStagedSignature(cfg.stagingDir); err != nil {
+				swapErr = fmt.Errorf("staged bundle signature verification failed: %w", err)
+			}
+		}
+
+		if swapErr == nil {
+			logger.Printf("swapping %s -> %s", cfg.stagingDir, cfg.installDir)
+			swapErr = swapDirectories(cfg.installDir, cfg.stagingDir, logger)
+		}
+
+		if swapErr == nil {
+			if err := postSwapHook(cfg.installDir, cfg.targetVersion, logger); err != nil {
+				logger.Printf("warning: post-swap hook failed: %v", err)
+			}
+		}
+	}
+
+	if swapErr != nil {
+		logger.Printf("ERROR: %v", swapErr)
+		detail := swapErr.Error()
+		if err := writeReceipt(cfg.receiptPath, installReceipt{
+			SchemaVersion: 1,
+			AttemptID:     cfg.attemptID,
+			TargetVersion: cfg.targetVersion,
+			Status:        "failed",
+			Detail:        &detail,
+			RecordedAt:    time.Now().UnixMilli(),
+		}); err != nil {
+			logger.Printf("warning: failed to write failure receipt: %v", err)
+		}
+	} else {
+		logger.Printf("directory swap succeeded for version %s", cfg.targetVersion)
+		if err := writeReceipt(cfg.receiptPath, installReceipt{
+			SchemaVersion: 1,
+			AttemptID:     cfg.attemptID,
+			TargetVersion: cfg.targetVersion,
+			Status:        "succeeded",
+			Detail:        nil,
+			RecordedAt:    time.Now().UnixMilli(),
+		}); err != nil {
+			logger.Printf("warning: failed to write success receipt: %v", err)
+		}
+	}
+
+	if !cfg.skipRelaunch && cfg.relaunchPath != "" {
+		if err := relaunchApp(cfg.relaunchPath); err != nil {
+			logger.Printf("warning: failed to relaunch %s: %v", cfg.relaunchPath, err)
+		} else {
+			logger.Printf("relaunched application: %s", cfg.relaunchPath)
+		}
+	}
+
+	return swapErr
+}
+
+func swapDirectories(installDir, stagingDir string, logger *fileLogger) error {
+	cleanInstall := filepath.Clean(installDir)
+	cleanStaging := filepath.Clean(stagingDir)
+
+	info, err := os.Stat(cleanStaging)
+	if err != nil || !info.IsDir() {
+		return fmt.Errorf("staging directory is invalid: %s", cleanStaging)
+	}
+
+	parent := filepath.Dir(cleanInstall)
+	base := filepath.Base(cleanInstall)
+	stamp := time.Now().UnixNano()
+	backupDir := filepath.Join(parent, fmt.Sprintf("%s.old.%d", base, stamp))
+
+	// Move current install out of the way (retry briefly for Windows AV/handle release).
+	var moveOldErr error
+	for attempt := 0; attempt < 30; attempt++ {
+		moveOldErr = os.Rename(cleanInstall, backupDir)
+		if moveOldErr == nil {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if moveOldErr != nil {
+		return fmt.Errorf("unable to move current installation to backup: %w", moveOldErr)
+	}
+
+	// Move staged directory into place. Fall back to same-volume copy + atomic rename on cross-device moves.
+	if err := moveDirectory(cleanStaging, cleanInstall); err != nil {
+		logger.Printf("move into place failed (%v); rolling back from %s", err, backupDir)
+		if rbErr := os.Rename(backupDir, cleanInstall); rbErr != nil {
+			return fmt.Errorf("swap failed (%v) and rollback failed (%v)", err, rbErr)
+		}
+		return fmt.Errorf("swap failed (rolled back cleanly): %w", err)
+	}
+
+	// Best-effort cleanup of the backup directory.
+	if err := os.RemoveAll(backupDir); err != nil {
+		logger.Printf("warning: could not remove backup directory %s: %v", backupDir, err)
+	}
+	return nil
+}
+
+func moveDirectory(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	// Cross-device fallback: copy into a sibling temp dir on dst's volume, then atomically rename.
+	parent := filepath.Dir(dst)
+	tmpDst := filepath.Join(parent, fmt.Sprintf(".%s.incoming.%d", filepath.Base(dst), time.Now().UnixNano()))
+	if err := copyDirectory(src, tmpDst); err != nil {
+		_ = os.RemoveAll(tmpDst)
+		return err
+	}
+	if err := os.Rename(tmpDst, dst); err != nil {
+		_ = os.RemoveAll(tmpDst)
+		return err
+	}
+	_ = os.RemoveAll(src)
+	return nil
+}
+
+func copyDirectory(src, dst string) error {
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dst, srcInfo.Mode().Perm()); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		srcPath := filepath.Join(src, entry.Name())
+		dstPath := filepath.Join(dst, entry.Name())
+		info, err := os.Lstat(srcPath)
+		if err != nil {
+			return err
+		}
+		mode := info.Mode()
+		switch {
+		case mode&os.ModeSymlink != 0:
+			linkTarget, err := os.Readlink(srcPath)
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(linkTarget, dstPath); err != nil {
+				return err
+			}
+		case info.IsDir():
+			if err := copyDirectory(srcPath, dstPath); err != nil {
+				return err
+			}
+		default:
+			if err := copyFile(srcPath, dstPath, mode.Perm()); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func copyFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func writeReceipt(receiptPath string, receipt installReceipt) error {
+	if receiptPath == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(receiptPath), 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(receipt)
+	if err != nil {
+		return err
+	}
+	tmpPath := receiptPath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, receiptPath)
+}
+
+func waitForProcessExit(pid int, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if !isProcessAlive(pid) {
+			return nil
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return fmt.Errorf("timed out waiting for process %d after %s", pid, timeout)
+}
+
+type fileLogger struct {
+	file *os.File
+}
+
+func newFileLogger(logPath string) *fileLogger {
+	if logPath == "" {
+		return &fileLogger{}
+	}
+	_ = os.MkdirAll(filepath.Dir(logPath), 0o755)
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return &fileLogger{}
+	}
+	return &fileLogger{file: f}
+}
+
+func (l *fileLogger) Printf(format string, args ...any) {
+	if l.file == nil {
+		return
+	}
+	ts := time.Now().Format("2006-01-02 15:04:05.000")
+	_, _ = fmt.Fprintf(l.file, "[%s] %s\n", ts, fmt.Sprintf(format, args...))
+}
+
+func (l *fileLogger) Close() {
+	if l.file != nil {
+		_ = l.file.Close()
+	}
+}

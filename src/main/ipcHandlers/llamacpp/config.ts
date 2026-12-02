@@ -66,10 +66,6 @@ export function getLlamaCppModelPreferences(store: SqliteStore): LlamaCppModelPr
   );
 }
 
-export function migrateLegacyLlamaCppConfig(store: SqliteStore): void {
-  enforceLlamaCppParallelTwo(store);
-}
-
 export function enforceLlamaCppParallelTwo(store: SqliteStore): void {
   const existing = store.get<LlamaCppServiceConfig>(LLAMACPP_SERVICE_CONFIG_KEY);
   if (!existing || existing.parallel === '2') return;

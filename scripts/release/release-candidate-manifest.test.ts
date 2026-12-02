@@ -48,8 +48,7 @@ describe('release candidate manifest', () => {
     const source = await temporaryDirectory();
     const output = await temporaryDirectory();
     const installer = await writeArtifact(source, 'ZhiYuan-Setup.exe', 'candidate bytes');
-    const blockmap = await writeArtifact(source, 'ZhiYuan-Setup.exe.blockmap');
-    const metadata = await writeArtifact(source, 'latest.yml');
+    const desyncIndex = await writeArtifact(source, 'app.caidx', 'caidx bytes');
 
     const manifest = await createCandidateManifest({
       releaseVersion: VERSION,
@@ -59,9 +58,7 @@ describe('release candidate manifest', () => {
       manifestName: 'candidate-win32-x64-lite.json',
       specs: [
         spec(installer, CandidateTarget.WindowsX64Lite, 'installer'),
-        spec(installer, CandidateTarget.WindowsX64Lite, 'updater'),
-        spec(blockmap, CandidateTarget.WindowsX64Lite, 'blockmap'),
-        spec(metadata, CandidateTarget.WindowsX64Lite, 'metadata'),
+        spec(desyncIndex, CandidateTarget.WindowsX64Lite, 'desync-index'),
       ],
     });
 
@@ -71,8 +68,8 @@ describe('release candidate manifest', () => {
       sourceCommit: COMMIT,
       candidateRunId: RUN_ID,
     });
-    expect(manifest.artifacts).toHaveLength(4);
-    expect(new Set(manifest.artifacts.map(artifact => artifact.relativePath)).size).toBe(3);
+    expect(manifest.artifacts).toHaveLength(2);
+    expect(new Set(manifest.artifacts.map(artifact => artifact.relativePath)).size).toBe(2);
     expect(manifest.artifacts.every(artifact => /^[0-9a-f]{64}$/.test(artifact.sha256))).toBe(true);
     expect(await fs.readFile(path.join(output, 'payload', CandidateTarget.WindowsX64Lite, 'ZhiYuan-Setup.exe'), 'utf8')).toBe(
       'candidate bytes',
@@ -83,12 +80,7 @@ describe('release candidate manifest', () => {
     const manifests = listRequiredReleaseTargets()
       .map(releaseTarget => {
         const target = candidateTargetFromReleaseTarget(releaseTarget);
-        const [platform] = releaseTarget.split(':');
-        const kinds =
-          platform === 'linux'
-            ? ['installer', 'updater', 'metadata']
-            : ['installer', 'updater', 'blockmap', 'metadata'];
-        return { target, kinds };
+        return { target, kinds: ['installer', 'desync-index'] };
       })
       .map(({ target, kinds }) => {
       const [platform, arch, ...variantParts] = target.split('-');

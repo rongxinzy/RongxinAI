@@ -10,6 +10,7 @@ import {
   verifyNoRetiredRuntimeArtifacts,
   verifyPackagedChannelRuntime,
   verifyPackagedLlamaCppBundled,
+  verifyPackagedMemoryRuntime,
 } from './verify-packaged-runtimes.cjs';
 
 const temporaryDirectories: string[] = [];
@@ -100,6 +101,92 @@ function linuxPackagingContext(projectRoot: string, appOutDir: string) {
       appInfo: { productFilename: 'ZhiYuan' },
     },
   };
+}
+
+function windowsPackagingContext(projectRoot: string, appOutDir: string) {
+  return {
+    appOutDir,
+    arch: 1,
+    electronPlatformName: 'win32',
+    packager: {
+      projectDir: projectRoot,
+      appInfo: { productFilename: 'ZhiYuan' },
+    },
+  };
+}
+
+function writeMemoryRuntimeFixture(options: {
+  projectRoot: string;
+  appOutDir: string;
+  platform?: 'win32' | 'linux' | 'darwin';
+  binaryBytes?: Buffer;
+  binarySha256Override?: string;
+  includeBuildInfo?: boolean;
+  includePackagePin?: boolean;
+  targetOverride?: string;
+  writeWrongPlatformBinary?: boolean;
+}) {
+  const {
+    projectRoot,
+    appOutDir,
+    platform = 'win32',
+    binaryBytes = Buffer.from('verified engram binary'),
+    binarySha256Override,
+    includeBuildInfo = true,
+    includePackagePin = true,
+    targetOverride,
+    writeWrongPlatformBinary = false,
+  } = options;
+  const isWin = platform === 'win32';
+  const binaryName = isWin ? 'engram.exe' : 'engram';
+  const wrongBinaryName = isWin ? 'engram' : 'engram.exe';
+  const targetId =
+    targetOverride ?? (isWin ? 'win-x64' : platform === 'darwin' ? 'mac-x64' : 'linux-x64');
+  const assetName = isWin
+    ? 'engram_v3.6.0-zhiyuan.2_windows_amd64.zip'
+    : 'engram_v3.6.0-zhiyuan.2_linux_amd64.tar.gz';
+  const archiveChecksum = 'a'.repeat(64);
+  const actualBinarySha256 = crypto.createHash('sha256').update(binaryBytes).digest('hex');
+  const binarySha256 = binarySha256Override ?? actualBinarySha256;
+
+  const memoryDir = path.join(appOutDir, 'resources', 'memory');
+  fs.mkdirSync(memoryDir, { recursive: true });
+  fs.writeFileSync(path.join(memoryDir, binaryName), binaryBytes);
+
+  if (writeWrongPlatformBinary) {
+    fs.writeFileSync(path.join(memoryDir, wrongBinaryName), Buffer.from('wrong platform'));
+  }
+
+  if (includeBuildInfo) {
+    fs.writeFileSync(
+      path.join(memoryDir, 'runtime-build-info.json'),
+      `${JSON.stringify({
+        target: targetId,
+        version: 'v3.6.0-zhiyuan.2',
+        repo: 'rongxinzy/engram',
+        assetName,
+        checksum: archiveChecksum,
+        binarySha256,
+      })}\n`,
+    );
+  }
+
+  if (includePackagePin) {
+    const pinTarget = isWin ? 'win-x64' : platform === 'darwin' ? 'mac-x64' : 'linux-x64';
+    fs.writeFileSync(
+      path.join(projectRoot, 'package.json'),
+      `${JSON.stringify({
+        engram: {
+          version: 'v3.6.0-zhiyuan.2',
+          repo: 'rongxinzy/engram',
+          runtimeAssets: { [pinTarget]: assetName },
+          runtimeChecksums: { [pinTarget]: archiveChecksum },
+        },
+      })}\n`,
+    );
+  }
+
+  return { actualBinarySha256, binarySha256 };
 }
 
 describe('verifyPackagedRuntimes', () => {
@@ -206,5 +293,136 @@ describe('verifyPackagedRuntimes', () => {
     expect(() =>
       verifyPackagedLlamaCppBundled(linuxPackagingContext(projectRoot, appOutDir)),
     ).toThrow('Lite edition must not include packaged llamacpp-bundled');
+  });
+
+  test('verifies packaged Windows memory runtime binary and binarySha256', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({ projectRoot, appOutDir, platform: 'win32' });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).not.toThrow();
+  });
+
+  test('verifies packaged POSIX memory runtime binary and binarySha256', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'linux',
+      includeBuildInfo: true,
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(linuxPackagingContext(projectRoot, appOutDir)),
+    ).not.toThrow();
+  });
+
+  test('rejects packaged memory runtime when runtime-build-info.json is missing', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'linux',
+      includeBuildInfo: false,
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(linuxPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('runtime-build-info.json');
+  });
+
+  test('rejects packaged memory runtime when binary is missing', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    fs.mkdirSync(path.join(appOutDir, 'resources', 'memory'), { recursive: true });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('Missing memory runtime binary');
+  });
+
+  test('rejects packaged memory runtime when binary is empty', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+      binaryBytes: Buffer.alloc(0),
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('Memory runtime binary is empty');
+  });
+
+  test('rejects packaged memory runtime when binarySha256 does not match binary', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    const { actualBinarySha256 } = writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+    });
+    const wrongHash = `${actualBinarySha256.slice(0, -1)}${actualBinarySha256.endsWith('0') ? '1' : '0'}`;
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+      binarySha256Override: wrongHash,
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('SHA-256 mismatch');
+  });
+
+  test('rejects packaged memory runtime when runtime-build-info.json lacks valid binarySha256', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+      binarySha256Override: 'not-a-sha256',
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('missing a valid binarySha256');
+  });
+
+  test('rejects wrong-platform memory runtime binary in packaged resources', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+      writeWrongPlatformBinary: true,
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('wrong-platform binary');
+  });
+
+  test('rejects packaged memory runtime when build info target mismatches packaging target', () => {
+    const projectRoot = tempRoot();
+    const appOutDir = path.join(projectRoot, 'out');
+    writeMemoryRuntimeFixture({
+      projectRoot,
+      appOutDir,
+      platform: 'win32',
+      targetOverride: 'linux-x64',
+    });
+
+    expect(() =>
+      verifyPackagedMemoryRuntime(windowsPackagingContext(projectRoot, appOutDir)),
+    ).toThrow('target mismatch');
   });
 });

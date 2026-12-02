@@ -35,6 +35,11 @@ jobs:
         run: |
           pipx install 'awscli>=1.45.10,<2'
           npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
+          add-to-path: 'true'
       - name: Validate release version
         shell: bash
         env:
@@ -126,25 +131,11 @@ jobs:
         env:
           UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
           UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
-      - name: Verify electron-updater metadata and publish immutable generation
+      - name: Publish immutable stable generation
         if: steps.version_check.outputs.idempotent != 'true'
         shell: bash
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          metadata=(uploaded-metadata/update-artifacts-*.json)
-          [[ ${#metadata[@]} -gt 0 ]] || { echo 'Missing uploaded artifact metadata' >&2; exit 1; }
-          mkdir -p manifest/electron
-          while IFS=$'\t' read -r key target filename; do
-            target_file="${target//:/-}"
-            mkdir -p "manifest/electron/${target_file}"
-            aws s3api get-object --bucket "$R2_BUCKET" --key "$key" "manifest/electron/${target_file}/${filename}" > /dev/null
-          done < <(jq -s -r '[.[].artifacts[] | select(.kind == "metadata")] | sort_by(.platform,.arch,.variant) | .[] | [.key,(.platform+":"+.arch+":"+.variant),.filename] | @tsv' "${metadata[@]}")
-          mapfile -t electron_specs < <(node scripts/release/print-electron-updater-verify-specs.mjs)
-          node scripts/release/verify-electron-updater-generation.mjs \
-            '${{ inputs.version }}' \
-            "${electron_specs[@]}" \
-            --artifact-metadata "${metadata[@]}"
           generation_key='generations/${{ inputs.version }}/legacy/stable.json'
           set +e
           aws s3api head-object --bucket "$R2_BUCKET" --key "$generation_key" > manifest/generation-head.json 2> manifest/generation-head.err

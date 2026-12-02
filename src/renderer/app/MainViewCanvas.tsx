@@ -51,6 +51,7 @@ export interface MainViewCanvasProps {
   localInferenceRefreshRequestId: number;
   onOpenModelSettings: () => void;
   onOpenLocalModels?: () => void;
+  onAskAi: (prompt: string) => void;
   /** Cowork inline permission prompts */
   currentSessionId: string | null;
   pendingPermission: CoworkPermissionRequest | null;
@@ -89,6 +90,7 @@ export function MainViewCanvas({
   localInferenceRefreshRequestId,
   onOpenModelSettings,
   onOpenLocalModels,
+  onAskAi,
   currentSessionId,
   pendingPermission,
   isInlineAskUserQuestion,
@@ -140,6 +142,7 @@ export function MainViewCanvas({
                 onToggleSidebar={onToggleSidebar}
                 onNewChat={onNewChat}
                 onOpenLocalModels={localInferenceEnabled ? onOpenLocalModels : undefined}
+                onAskAi={onAskAi}
               />
             ) : mainView === MainView.Skills ? (
               <SkillsView

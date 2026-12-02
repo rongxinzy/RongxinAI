@@ -388,10 +388,9 @@ const AllRunsHistory: React.FC<AllRunsHistoryProps> = ({
         )}
       </ScrollArea>
 
-      {viewingRun && (
+      {viewingRun && viewingRun.sessionId && (
         <RunSessionModal
           sessionId={viewingRun.sessionId}
-          sessionKey={viewingRun.sessionKey}
           title={viewingRun.taskName}
           onClose={() => setViewingRun(null)}
         />

@@ -82,7 +82,7 @@ function renderPanel(overrides: Partial<Parameters<typeof MarketplacePanel>[0]> 
     onOpenDownloadPanel: vi.fn(),
     ...overrides,
   };
-  return { ...render(<MarketplacePanel {...props} />), props };
+  return render(<MarketplacePanel {...props} />);
 }
 
 const lastSearchCall = (onSearch: ReturnType<typeof vi.fn>) =>

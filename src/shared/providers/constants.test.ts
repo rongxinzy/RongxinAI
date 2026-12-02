@@ -401,6 +401,7 @@ describe('ProviderRegistry', () => {
     expect(china).toContain(ProviderName.DeepSeek);
     expect(china).toContain(ProviderName.Qianfan);
     expect(china).toContain(ProviderName.LlamaCpp);
+    expect(china).not.toContain('ollama');
     expect(china).not.toContain(ProviderName.OpenAI);
   });
 
@@ -457,9 +458,9 @@ describe('ProviderRegistry', () => {
     expect(en[2]).toBe(ProviderName.Gemini);
   });
 
-  test('idsForEnLocale puts local providers at end', () => {
+  test('idsForEnLocale puts the built-in local provider at the end', () => {
     const en = ProviderRegistry.idsForEnLocale();
-    expect(en[en.length - 1]).toBe(ProviderName.LlamaCpp);
+    expect(en.at(-1)).toBe(ProviderName.LlamaCpp);
     expect(en).not.toContain(ProviderName.Custom);
   });
 

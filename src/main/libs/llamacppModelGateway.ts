@@ -1,8 +1,13 @@
+import { addAbortListener } from 'node:events';
 import http from 'node:http';
 
 const GATEWAY_HOST = '127.0.0.1';
+const DEFAULT_GATEWAY_PORT = 8080;
 const GATEWAY_PATH_PREFIX = '/v1/';
 const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
+const LLAMA_CPP_EXCEEDED_PATTERN = /context size has been exceeded/i;
+const PI_LLAMA_CPP_OVERFLOW_PATTERN = /exceeds the available context size/i;
+const PI_LLAMA_CPP_OVERFLOW_HINT = 'exceeds the available context size';
 
 export type LlamaCppGatewayModelLease = {
   baseUrl: string;
@@ -12,14 +17,19 @@ export type LlamaCppGatewayModelLease = {
 export type LlamaCppModelGatewayOptions = {
   acquireModel: (modelName: string) => Promise<LlamaCppGatewayModelLease>;
   listModels: () => Array<{ id: string; owned_by?: string }>;
-  getConfig: () => { port: number };
+  shutdownSignal: AbortSignal;
 };
 
 export type LlamaCppModelGateway = {
   baseUrl: () => string | null;
-  start: () => Promise<void>;
+  isChanging: () => boolean;
+  start: (port: number) => Promise<void>;
   stop: () => Promise<void>;
 };
+
+export function resolveLlamaCppGatewayPort(port?: string): number {
+  return Number.parseInt(port ?? '', 10) || DEFAULT_GATEWAY_PORT;
+}
 
 /**
  * Loopback-only model gateway in front of the llama-server router: on-demand
@@ -32,45 +42,80 @@ export function createLlamaCppModelGateway(
 ): LlamaCppModelGateway {
   let server: http.Server | null = null;
   let boundPort: number | null = null;
+  let configuredPort: number | null = null;
+  let pending: Promise<void> | undefined;
+  const { shutdownSignal } = options;
+
+  const changeListener = (change: () => Promise<void>): Promise<void> => {
+    const operation = Promise.resolve(pending)
+      .catch(() => {})
+      .then(change)
+      .finally(() => {
+        if (pending === operation) pending = undefined;
+      });
+    pending = operation;
+    return operation;
+  };
+
+  const closeListener = async (): Promise<void> => {
+    const current = server;
+    if (!current) return;
+    server = null;
+    boundPort = null;
+    configuredPort = null;
+    const closed = new Promise<void>((resolve, reject) => {
+      current.close(error => (error ? reject(error) : resolve()));
+    });
+    using _shutdown = addAbortListener(shutdownSignal, () => current.closeAllConnections());
+    await closed;
+  };
 
   return {
     baseUrl: () => (boundPort ? `http://${GATEWAY_HOST}:${boundPort}/v1` : null),
-    start: async () => {
-      if (server) return;
-      const config = options.getConfig();
-      await new Promise<void>((resolve, reject) => {
-        const nextServer = http.createServer((request, response) => {
-          void handleGatewayRequest(request, response, options).catch(error => {
-            const message = error instanceof Error ? error.message : 'Local model gateway failed.';
-            writeJsonError(response, 502, message);
+    isChanging: () => pending !== undefined,
+    start: port =>
+      changeListener(async () => {
+        shutdownSignal.throwIfAborted();
+        if (configuredPort === port) return;
+        await closeListener();
+        shutdownSignal.throwIfAborted();
+        await new Promise<void>((resolve, reject) => {
+          const nextServer = http.createServer((request, response) => {
+            void handleGatewayRequest(request, response, options).catch(error => {
+              if (response.destroyed || response.writableEnded) return;
+              if (response.headersSent) {
+                // A truncated stream must fail at the client so it can detect the missing output.
+                response.destroy();
+                return;
+              }
+              const message =
+                error instanceof Error ? error.message : 'Local model gateway failed.';
+              writeJsonError(response, 502, message);
+            });
+          });
+          nextServer.once('error', reject);
+          nextServer.listen(port, GATEWAY_HOST, () => {
+            const address = nextServer.address();
+            if (!address || typeof address === 'string') {
+              nextServer.close();
+              reject(new Error('Local model gateway did not expose a TCP port.'));
+              return;
+            }
+            server = nextServer;
+            boundPort = address.port;
+            configuredPort = port;
+            console.log(
+              `[LlamaCppGateway] local model gateway started on ${GATEWAY_HOST}:${boundPort}`,
+            );
+            resolve();
           });
         });
-        nextServer.once('error', reject);
-        nextServer.listen(config.port, GATEWAY_HOST, () => {
-          const address = nextServer.address();
-          if (!address || typeof address === 'string') {
-            nextServer.close();
-            reject(new Error('Local model gateway did not expose a TCP port.'));
-            return;
-          }
-          server = nextServer;
-          boundPort = address.port;
-          console.log(
-            `[LlamaCppGateway] local model gateway started on ${GATEWAY_HOST}:${boundPort}`,
-          );
-          resolve();
-        });
-      });
-    },
-    stop: async () => {
-      if (!server) return;
-      const current = server;
-      server = null;
-      boundPort = null;
-      await new Promise<void>((resolve, reject) => {
-        current.close(error => (error ? reject(error) : resolve()));
-      });
-    },
+        if (shutdownSignal.aborted) {
+          await closeListener();
+          shutdownSignal.throwIfAborted();
+        }
+      }),
+    stop: () => changeListener(closeListener),
   };
 }
 
@@ -128,25 +173,164 @@ async function forwardRequest(
       body: body.length > 0 ? new Uint8Array(body) : undefined,
       signal: controller.signal,
     });
+    if (!upstreamResponse.ok) {
+      const errorText = await upstreamResponse.text();
+      const normalized = normalizeLlamaCppOverflowBody(errorText);
+      const isLlamaOverflow = normalized !== errorText;
+      response.statusCode =
+        isLlamaOverflow && upstreamResponse.status >= 500 ? 400 : upstreamResponse.status;
+      upstreamResponse.headers.forEach((value, key) => {
+        const lower = key.toLowerCase();
+        if (
+          lower === 'transfer-encoding' ||
+          (isLlamaOverflow && (lower === 'content-length' || lower === 'content-encoding'))
+        ) {
+          return;
+        }
+        response.setHeader(key, value);
+      });
+      response.end(normalized);
+      return;
+    }
     response.statusCode = upstreamResponse.status;
+    const isSse =
+      upstreamResponse.headers.get('content-type')?.includes('text/event-stream') ?? false;
     upstreamResponse.headers.forEach((value, key) => {
-      if (key !== 'transfer-encoding') response.setHeader(key, value);
+      const lower = key.toLowerCase();
+      if (lower === 'transfer-encoding' || (isSse && lower === 'content-length')) return;
+      response.setHeader(key, value);
     });
     if (!upstreamResponse.body) {
       response.end();
       return;
     }
     const reader = upstreamResponse.body.getReader();
+    const decoder = isSse ? new TextDecoder() : null;
+    let sseBuffer = '';
+    const flushCompleteSseLines = (chunkText: string) => {
+      sseBuffer += chunkText;
+      const lastNewline = sseBuffer.lastIndexOf('\n');
+      if (lastNewline < 0) return;
+      const complete = sseBuffer.slice(0, lastNewline + 1);
+      sseBuffer = sseBuffer.slice(lastNewline + 1);
+      const output = complete
+        .split(/(?<=\n)/u)
+        .map(normalizeLlamaCppSseLine)
+        .join('');
+      if (output && !response.writableEnded) {
+        response.write(output);
+      }
+    };
     while (!response.writableEnded) {
       const { done, value } = await reader.read();
       if (done) break;
-      response.write(Buffer.from(value));
+      if (decoder) {
+        const text = decoder.decode(value, { stream: true });
+        if (text) {
+          flushCompleteSseLines(text);
+        }
+      } else {
+        response.write(Buffer.from(value));
+      }
+    }
+    if (decoder && !response.writableEnded) {
+      const trailing = decoder.decode();
+      if (trailing) {
+        flushCompleteSseLines(trailing);
+      }
+      if (sseBuffer && !response.writableEnded) {
+        response.write(normalizeLlamaCppSseLine(sseBuffer));
+      }
     }
     response.end();
   } finally {
     request.removeListener('aborted', abort);
     response.removeListener('close', abort);
   }
+}
+
+export function normalizeLlamaCppOverflowMessage(message: string): string {
+  if (!LLAMA_CPP_EXCEEDED_PATTERN.test(message) || PI_LLAMA_CPP_OVERFLOW_PATTERN.test(message)) {
+    return message;
+  }
+  return `${message} (${PI_LLAMA_CPP_OVERFLOW_HINT})`;
+}
+
+function tryNormalizeStructuredErrorJson(text: string): { parsed: boolean; text: string } {
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as { error?: unknown; choices?: unknown; message?: unknown };
+      if (record.error && typeof record.error === 'object' && !Array.isArray(record.error)) {
+        const errObj = record.error as { message?: unknown };
+        if (typeof errObj.message === 'string') {
+          const next = normalizeLlamaCppOverflowMessage(errObj.message);
+          if (next !== errObj.message) {
+            errObj.message = next;
+            return { parsed: true, text: JSON.stringify(record) };
+          }
+          return { parsed: true, text };
+        }
+      }
+      if (typeof record.error === 'string') {
+        const next = normalizeLlamaCppOverflowMessage(record.error);
+        if (next !== record.error) {
+          record.error = next;
+          return { parsed: true, text: JSON.stringify(record) };
+        }
+        return { parsed: true, text };
+      }
+      if (record.choices === undefined && typeof record.message === 'string') {
+        const next = normalizeLlamaCppOverflowMessage(record.message);
+        if (next !== record.message) {
+          record.message = next;
+          return { parsed: true, text: JSON.stringify(record) };
+        }
+      }
+    }
+    return { parsed: true, text };
+  } catch {
+    return { parsed: false, text };
+  }
+}
+
+export function normalizeLlamaCppOverflowBody(bodyText: string): string {
+  if (!LLAMA_CPP_EXCEEDED_PATTERN.test(bodyText) || PI_LLAMA_CPP_OVERFLOW_PATTERN.test(bodyText)) {
+    return bodyText;
+  }
+  const structured = tryNormalizeStructuredErrorJson(bodyText);
+  if (structured.parsed) {
+    return structured.text;
+  }
+  return normalizeLlamaCppOverflowMessage(bodyText);
+}
+
+function normalizeLlamaCppSseLine(line: string): string {
+  if (!LLAMA_CPP_EXCEEDED_PATTERN.test(line) || PI_LLAMA_CPP_OVERFLOW_PATTERN.test(line)) {
+    return line;
+  }
+  const suffix = line.endsWith('\r\n')
+    ? '\r\n'
+    : line.endsWith('\n')
+      ? '\n'
+      : line.endsWith('\r')
+        ? '\r'
+        : '';
+  const body = suffix ? line.slice(0, -suffix.length) : line;
+  if (!body.startsWith('data:')) {
+    return line;
+  }
+  const afterColon = body.slice(5);
+  const payload = afterColon.trimStart();
+  if (!payload || payload === '[DONE]') {
+    return line;
+  }
+  const structured = tryNormalizeStructuredErrorJson(payload);
+  if (!structured.parsed || structured.text === payload) {
+    return line;
+  }
+  const leadingSpace = afterColon.slice(0, afterColon.length - payload.length);
+  return `data:${leadingSpace}${structured.text}${suffix}`;
 }
 
 function copyRequestHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {

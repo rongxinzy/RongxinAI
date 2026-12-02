@@ -7,7 +7,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { upstream } = require('../magpie-runtime.cjs');
+const { upstream, pinnedSource } = require('../magpie-runtime.cjs');
 
 const root = path.resolve(__dirname, '../..');
 
@@ -84,6 +84,10 @@ test('signed releases check the packaged Magpie helper signature and sealed dige
   const authenticode = read('scripts/ci/verify-windows-authenticode.ps1');
   expect(authenticode).toContain('release\\win-unpacked\\resources\\magpie\\win32-x64');
   expect(authenticode).toContain("Join-Path $magpieDirectory 'magpie.exe'");
+  expect(authenticode).toContain('release\\win-unpacked\\resources\\updater\\desync.exe');
+  expect(authenticode).toContain(
+    'release\\win-unpacked\\resources\\updater\\zhiyuan-update-helper.exe',
+  );
   expect(authenticode).toContain('Magpie SHA-256 does not match the sealed manifest');
   expect(authenticode).toContain("signing.format -ne 'authenticode'");
   for (const filename of ['build-inference-editions.yml']) {
@@ -134,7 +138,7 @@ test('architecture gate accepts a pinned gateway binary that contains a retired-
         version: upstream.version,
         sha256: digest,
         buildSha256: digest,
-        source: { commit: upstream.commit },
+        source: pinnedSource,
       }),
     );
     const accepted = runGate();
@@ -150,7 +154,7 @@ test('architecture gate accepts a pinned gateway binary that contains a retired-
         version: 'not-the-pinned-version',
         sha256: digest,
         buildSha256: digest,
-        source: { commit: upstream.commit },
+        source: pinnedSource,
       }),
     );
     const rejected = runGate();

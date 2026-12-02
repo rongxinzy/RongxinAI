@@ -18,7 +18,7 @@ import { WorkbenchApprovalMode } from '@shared/workbenchTask';
 import { CoworkExecutionMode } from '../../src/shared/cowork/constants';
 import { CoworkStore } from '../../src/main/coworkStore';
 import { composeCoworkSystemPrompt } from '../../src/main/coworkPrompt/composer';
-import { installTestMagpie } from '../helpers/installTestMagpie';
+import { createTestMagpie } from '../helpers/createTestMagpie';
 import { PiRuntimeAdapter } from '../../src/main/libs/agentEngine/piRuntimeAdapter';
 import { SqliteStore } from '../../src/main/sqliteStore';
 import { initializeWorkbenchTaskSchema } from '../../src/main/workbenchTask/schema';
@@ -60,7 +60,6 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'aimock-probe-store-'));
   const store = await SqliteStore.create(userData);
   let adapter: PiRuntimeAdapter | null = null;
-  let disposeGateway: (() => void) | null = null;
   try {
     store.set('app_config', {
       api: { key: '', baseUrl: '' },
@@ -92,7 +91,7 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
       useSystemProxy: false,
       app: { port: 0, isDevelopment: false },
     });
-    const gateway = installTestMagpie({
+    const gateway = createTestMagpie({
       gatewayUrl: `http://127.0.0.1:${options.providerPort}`,
       defaultModelId: PROBE_MODEL_ID,
       acceptUnknownModels: false,
@@ -101,16 +100,17 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
       context_window: 65_536,
       max_output_tokens: 4096,
     });
-    disposeGateway = gateway.dispose;
 
     const db = store.getDatabase();
     initializeWorkbenchTaskSchema(db);
     const coworkStore = new CoworkStore(db);
     const workbenchTaskService = new WorkbenchTaskService(db);
 
-    adapter = new PiRuntimeAdapter();
-    adapter.setCoworkStore(coworkStore);
-    adapter.setWorkbenchTaskService(workbenchTaskService);
+    adapter = new PiRuntimeAdapter({
+      modelService: gateway.modelService,
+      coworkStore,
+      workbenchTaskService,
+    });
 
     const counts: AdapterProbeResult['counts'] = { total: 0, byType: {} };
     const errors: string[] = [];
@@ -193,7 +193,6 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
     };
   } finally {
     if (adapter) await adapter.stopAllSessions();
-    disposeGateway?.();
     store.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }

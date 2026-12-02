@@ -14,8 +14,7 @@ test('promote loads all generation build metadata dynamically', () => {
   expect(promoteWorkflow).not.toMatch(/update-artifacts-1\.json/);
   expect(promoteWorkflow).toContain('fetch-generation-build-metadata.sh');
   expect(promoteWorkflow).not.toMatch(/ZHIYUAN_RELEASE_PLATFORMS/);
-  expect(promoteWorkflow).toMatch(/metadata=\(uploaded-metadata\/update-artifacts-\*\.json\)/);
-  expect(promoteWorkflow).toContain('print-electron-updater-verify-specs.mjs');
+  expect(promoteWorkflow).not.toContain('print-electron-updater-verify-specs.mjs');
 });
 
 test('fetch-generation-build-metadata expects one metadata file per release bundle', () => {
@@ -25,5 +24,5 @@ test('fetch-generation-build-metadata expects one metadata file per release bund
   );
   expect(script).toContain('list-objects-v2');
   expect(script).toContain('listReleaseCandidateBundles');
-  expect(listReleaseCandidateBundles().length).toBeGreaterThan(4);
+  expect(listReleaseCandidateBundles().length).toBe(4);
 });

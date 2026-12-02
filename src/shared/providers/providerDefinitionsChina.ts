@@ -1,8 +1,8 @@
 /**
  * Provider definitions — China region (registry order part 1).
  *
- * ZhiYuan first, then China providers, then local runtimes (Ollama,
- * llama.cpp). Array order = Chinese UI display order; providerDefinitions.ts
+ * ZhiYuan first, then China providers, then the built-in local runtime.
+ * Array order = Chinese UI display order; providerDefinitions.ts
  * concatenates this list with the Global list to build registry order.
  */
 

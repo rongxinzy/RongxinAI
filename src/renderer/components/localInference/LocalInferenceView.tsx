@@ -20,7 +20,6 @@ import { LocalInferenceAccessSettingsDialog } from './components/LocalInferenceA
 import { LocalInferenceMemorySettingsDialog } from './components/LocalInferenceMemorySettingsDialog';
 import { LocalInferenceSettingsMenu } from './components/LocalInferenceSettingsMenu';
 import { ModelInspectorSidebar, ModelInspectorTab } from './components/ModelInspectorSidebar';
-import { ModelStartedDialog } from './components/ModelStartedDialog';
 import { MarketplaceDownloadSidebar } from './components/MarketplaceDownloadSidebar';
 import { ModelLibrarySettingsModal } from './components/ModelLibrarySettingsModal';
 import { RuntimeInstallCard } from './components/RuntimeInstallCard';
@@ -51,11 +50,7 @@ import {
 } from './utils/marketplace';
 import { getRemainingBusyMs, shouldBlockModelAction } from './utils/modelActions';
 import { getLocalInferenceUserFacingErrorMessage } from './utils/errors';
-import {
-  isSuccessfulMarketplaceInstallProgress,
-  normalizeInstallProgress,
-  isInstallTerminalPhase,
-} from './utils/progress';
+import { isSuccessfulMarketplaceInstallProgress, isInstallTerminalPhase } from './utils/progress';
 import {
   readLocalInferenceSessionState,
   writeLocalInferenceSessionState,
@@ -82,7 +77,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   isVisible = true,
   onToggleSidebar,
   onNewChat,
-  onOpenModelSettings,
+  onOpenModelSettings: _onOpenModelSettings,
   updateBadge,
 }) => {
   const restoredSessionRef = useRef<LocalInferenceSessionState | null>(null);
@@ -231,8 +226,6 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     loadingModelName,
     cancellingModelLoad,
     unloadingModelName,
-    startedModelName,
-    setStartedModelName,
     handleLoadModel,
     handleCancelModelLoad,
     handleUnload,
@@ -241,6 +234,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     runAction,
     showToast,
     setRunningModels,
+    refreshStatus,
     refreshRunningModels,
     refreshLocalModels,
     refreshModelPreferences,
@@ -384,8 +378,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
           setRunningModels([]);
         }
       }),
-      window.electron.llamacpp.onPullProgress(({ name, chunk }) => {
-        const progress = normalizeInstallProgress(name, chunk);
+      window.electron.llamacpp.onInstallProgress(progress => {
+        const name = progress.modelName ?? progress.modelId ?? '';
+        if (!name) return;
         if (!isInstallTerminalPhase(progress.phase)) {
           clearInstallProgressDismissTimer(name);
         }
@@ -671,12 +666,6 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
           />
         </div>
       </Tabs>
-
-      <ModelStartedDialog
-        startedModelName={startedModelName}
-        onClose={() => setStartedModelName(null)}
-        onOpenModelSettings={() => onOpenModelSettings?.()}
-      />
 
       <Dialog open={runtimeSettingsOpen} onOpenChange={handleRuntimeSettingsOpenChange}>
         <DialogContent className="w-[min(48rem,calc(100%-2rem))] max-h-[85vh] gap-4 overflow-y-auto sm:max-w-2xl">

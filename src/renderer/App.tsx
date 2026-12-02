@@ -35,10 +35,8 @@ import WindowTitleBar from './components/window/WindowTitleBar';
 import { agentService } from './services/agent';
 import {
   refreshMagpieModels,
-  LLAMACPP_RUNNING_MODELS_CHANGED_EVENT,
   notifyLlamaCppRunningModelsChanged,
 } from './services/availableModels';
-import { ZhiyuanModelPoolEvent } from '../shared/modelPool/constants';
 import { configService } from './services/config';
 import { coworkService } from './services/cowork';
 import { i18nService } from './services/i18n';
@@ -157,9 +155,6 @@ const App: React.FC = () => {
     const handleConfigUpdated = () => {
       void refreshAvailableModels();
     };
-    const handleLlamaCppRunningModelsChanged = () => {
-      void refreshAvailableModels();
-    };
     const handleLlamaCppModelBindingsChanged = () => {
       // Reload first so existing settings listeners receive the authoritative model configuration.
       void configService
@@ -174,11 +169,6 @@ const App: React.FC = () => {
     };
 
     window.addEventListener('config-updated', handleConfigUpdated);
-    window.addEventListener(
-      LLAMACPP_RUNNING_MODELS_CHANGED_EVENT,
-      handleLlamaCppRunningModelsChanged,
-    );
-    window.addEventListener(ZhiyuanModelPoolEvent.AuthChanged, handleLlamaCppRunningModelsChanged);
     const unsubscribeModelBindings = window.electron.llamacpp.onModelBindingsChanged(
       handleLlamaCppModelBindingsChanged,
     );
@@ -187,14 +177,6 @@ const App: React.FC = () => {
     );
     return () => {
       window.removeEventListener('config-updated', handleConfigUpdated);
-      window.removeEventListener(
-        LLAMACPP_RUNNING_MODELS_CHANGED_EVENT,
-        handleLlamaCppRunningModelsChanged,
-      );
-      window.removeEventListener(
-        ZhiyuanModelPoolEvent.AuthChanged,
-        handleLlamaCppRunningModelsChanged,
-      );
       unsubscribeModelBindings();
       unsubscribeManagedProviders();
     };
@@ -242,7 +224,6 @@ const App: React.FC = () => {
     setMainView(MainView.ScheduledTasks);
   }, []);
 
-
   const handleShowMcp = useCallback((registryId?: McpRegistryId) => {
     setMcpOpenRegistryId(registryId);
     setMcpOpenMarketplace(false);
@@ -265,8 +246,6 @@ const App: React.FC = () => {
     setExpertInitialTab(undefined);
     setMainView(MainView.Expert);
   }, []);
-
-
 
   const handleToggleSidebar = useCallback(() => {
     setIsSidebarCollapsed(prev => !prev);
@@ -416,6 +395,15 @@ const App: React.FC = () => {
     return unsubscribe;
   }, [handleNewChat]);
 
+  const handleAskAi = useCallback(
+    (prompt: string) => {
+      const sessionId = selectCurrentSessionId(store.getState()) ?? '__home__';
+      setMainView(MainView.Cowork);
+      dispatch(setDraftPrompt({ sessionId, draft: prompt }));
+    },
+    [dispatch],
+  );
+
   const updateEntry = (
     <AppUpdateSidebarEntry collapsed={isSidebarCollapsed} onOpenAbout={handleOpenAbout} />
   );
@@ -458,6 +446,7 @@ const App: React.FC = () => {
         enterpriseConfig={enterpriseConfig}
         managedModelsOnly={managedModelsOnly}
         inferenceEdition={inferenceEdition}
+        onAskAi={handleAskAi}
       />
     );
   }
@@ -516,6 +505,7 @@ const App: React.FC = () => {
             localInferenceRefreshRequestId={localInferenceRefreshRequestId}
             onOpenModelSettings={handleOpenLocalModelSettings}
             onOpenLocalModels={handleShowLocalInference}
+            onAskAi={handleAskAi}
             currentSessionId={currentSessionId}
             pendingPermission={pendingPermission}
             isInlineAskUserQuestion={isInlineAskUserQuestion}

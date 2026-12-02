@@ -1,7 +1,7 @@
 name: Release (tag)
 
-# Tag-triggered release: platform-staged build and publish (Windows, macOS,
-# Linux). Builds are independent; one complete generation is published. Stable promotion is
+# Tag-triggered release: platform-staged build and publish (Windows, macOS).
+# Builds are independent; one complete generation is published. Stable promotion is
 # manual via promote.yml.
 
 on:
@@ -141,24 +141,8 @@ jobs:
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-  build-linux:
-    needs: [prepare-release, release-typecheck, verify-release-candidate]
-    uses: ./.github/workflows/build-inference-editions.yml
-    with:
-      source-ref: ${{ needs.prepare-release.outputs.commit }}
-      app-build-version: ${{ needs.prepare-release.outputs.version }}
-      mode: release
-      fail-fast: false
-      build-windows: false
-      build-macos: false
-      windows-release-staged: true
-    secrets:
-      UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
-      UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
-      MODELSCOPE_TOKENS: ${{ secrets.MODELSCOPE_TOKENS }}
-
   publish:
-    needs: [prepare-release, build-windows, build-macos, build-linux]
+    needs: [prepare-release, build-windows, build-macos]
     runs-on: ubuntu-latest
     environment: release
     concurrency:

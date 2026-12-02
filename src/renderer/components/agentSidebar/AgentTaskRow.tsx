@@ -29,7 +29,7 @@ interface AgentTaskRowProps {
   showBatchOption?: boolean;
   onSelect: () => void;
   onDelete: () => Promise<void>;
-  onShare: () => Promise<void>;
+  onShare?: () => Promise<void>;
   onTogglePin: (pinned: boolean) => Promise<void>;
   onRename: (title: string) => Promise<void>;
   onToggleSelection: () => void;
@@ -249,7 +249,7 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
                 <DropdownMenuItem onClick={() => void onTogglePin(!task.pinned)}>
                   <Pin className="size-4" strokeWidth={1.75} /> {pinLabel}
                 </DropdownMenuItem>
-                <DropdownMenuItem className="hidden" onClick={() => void onShare()}>
+                <DropdownMenuItem className="hidden" onClick={() => void onShare?.()}>
                   <Share className="size-4" strokeWidth={1.75} />{' '}
                   {i18nService.t('coworkShareSession')}
                 </DropdownMenuItem>

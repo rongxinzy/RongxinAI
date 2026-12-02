@@ -107,11 +107,4 @@ function CommandItem({
   );
 }
 
-export {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-};
+export { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList };

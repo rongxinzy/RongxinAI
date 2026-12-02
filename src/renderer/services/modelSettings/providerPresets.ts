@@ -191,7 +191,7 @@ export const CONSOLIDATED_PROVIDER_PRESETS: readonly ConsolidatedProviderPreset[
     api: 'openai-completions',
     baseUrl: '',
     defaultModels: '',
-    requiresKey: true,
+    requiresKey: false,
   },
 ];
 

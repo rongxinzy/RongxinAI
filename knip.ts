@@ -35,7 +35,7 @@ const config: KnipConfig = {
         'src/main/magpie/catalogWorker.ts',
         'src/main/libs/hashWorker.ts',
         'src/main/libs/sqliteBackup/sqliteVerifyWorker.ts',
-        'src/main/libs/appUpdateHashWorker.ts',
+        'src/main/documentReader/documentWorker.ts',
         'src/main/libs/skillSecurity/skillSecurityScanWorker.ts',
         'src/main/pythonRuntime/runner.ts',
         // Spawned by path.join(__dirname, '...js'), not a static import.
@@ -53,20 +53,18 @@ const config: KnipConfig = {
         // Invoked by the shared composite Windows acceptance action.
         'scripts/ci/verify-packaged-app-version.mjs',
         'scripts/ci/measure-llamacpp-bundled.cjs',
-        'scripts/ci/build-checkpoint.mjs',
         // Invoked from release.yml and publish workflows, not static imports.
-        'scripts/release/print-electron-updater-verify-specs.mjs',
+        'scripts/build-update-helper.mjs',
+        'scripts/release/build-desync-bundle.mjs',
+        'scripts/release/upload-desync-chunks.mjs',
         'scripts/release/print-release-candidate-layout.mjs',
         'scripts/release/print-required-release-targets.mjs',
         'scripts/release/stage-downloaded-release-candidates.sh',
         'scripts/release/fetch-generation-build-metadata.sh',
         'scripts/release/publish-platform-beta-release.sh',
         'scripts/release/merge-update-manifest-collection.mjs',
-        'scripts/release/publish-update-manifest.mjs',
         'scripts/release/verify-release-candidate.mjs',
-        'scripts/release/windows/assemble-windows-edition.cjs',
         'scripts/ci/with-download-retries.sh',
-        'scripts/release/upload-update-artifacts.mjs',
         'tests/setup/rebuild-sqlite-for-node.cjs',
         // Bundled by `bun build` in the bench:stream script; Knip does not parse that form.
         'scripts/bench/streamBench.ts',
@@ -120,11 +118,11 @@ const config: KnipConfig = {
     'openssl',
     // Host-installed encoder used only by the offline companion media author.
     'ffmpeg',
-    'reg',
     // Packaged Linux e2e seeds and reads SQLite through the sqlite3 CLI.
     'sqlite3',
     'taskkill.exe',
-    'wscript.exe',
+    // Go toolchain used to cross-compile scripts/update-helper.
+    'go',
     // Binary shipped by electron-builder's @electron/rebuild.
     'electron-rebuild',
   ],
