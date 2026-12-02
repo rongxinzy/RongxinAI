@@ -53,6 +53,11 @@ const LONGTASK_MODEL_ID = process.env.AB_LONGTASK_MODEL ?? 'qwen3.8-flash-next';
 
 const PROVIDER_NAME = 'custom_ab';
 const ARTIFACT_NAMES = ['summaries.md', 'index.csv', 'report.md'] as const;
+const MANAGED_RUNTIME_TOOL_NAMES = new Set([
+  'python_execute',
+  'python_install',
+  'run_skill_script',
+]);
 
 const TASK_PROMPT = `工作目录下 data/ 子目录中有 32 个文本文档（doc-001.txt 到 doc-032.txt），是一份产品技术文档集的章节。请严格按以下步骤完成：
 
@@ -168,6 +173,7 @@ export interface LongTaskScenarioSummary {
   outcome: { status: string; reason?: string };
   counts: { total: number; byType: Record<string, number> };
   errors: string[];
+  toolErrors: string[];
   permissionRequestCount: number;
   workbenchTaskStatus: string | null;
   workbenchRunStatuses: string[];
@@ -316,6 +322,7 @@ export async function runLongTaskScenario(
 
     const counts: LongTaskScenarioSummary['counts'] = { total: 0, byType: {} };
     const errors: string[] = [];
+    const toolErrors: string[] = [];
     let permissionRequestCount = 0;
     adapter.on('executionEvent', (_sessionId, event) => {
       counts.total += 1;
@@ -323,6 +330,13 @@ export async function runLongTaskScenario(
       if (event.type === 'tool_execution_start') {
         const name = (event as { toolName?: string }).toolName ?? '';
         emit('tool', `${counts.byType['tool_execution_start']} ${name}`);
+      } else if (event.type === 'tool_execution_end' && event.isError) {
+        const detail = `Tool ${event.toolName} failed: ${safeSerialize(event.result)}`;
+        toolErrors.push(detail);
+        if (MANAGED_RUNTIME_TOOL_NAMES.has(event.toolName)) {
+          errors.push(detail);
+          emit('toolError', detail.slice(0, 300));
+        }
       }
     });
     adapter.on('permissionRequest', (_sessionId, request) => {
@@ -407,6 +421,7 @@ export async function runLongTaskScenario(
       outcome,
       counts,
       errors,
+      toolErrors,
       permissionRequestCount,
       workbenchTaskStatus: detail?.task.status ?? null,
       workbenchRunStatuses: detail?.runs.map(run => run.status) ?? [],
