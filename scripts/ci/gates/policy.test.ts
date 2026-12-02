@@ -21,6 +21,15 @@ const workflow = (name: string) =>
 const resultsFor = (names: string[]) =>
   Object.fromEntries(names.map(name => [name, { result: JobResult.Success as string }]));
 
+test('updater provisioning handles Windows drive paths and empty optional arguments', () => {
+  const prepare = readFileSync('scripts/prepare-updater-runtime.mjs', 'utf8');
+  const action = readFileSync('.github/actions/prepare-updater-runtime/action.yml', 'utf8');
+  expect(prepare).toContain("spawnSync('unzip'");
+  expect(prepare).not.toContain("isZip && process.platform === 'linux'");
+  expect(prepare).toContain("'--force-local'");
+  expect(action).toContain('${extra_args[@]+"${extra_args[@]}"}');
+});
+
 test('workflow dependency installs do not hardlink packages into the Bun cache', () => {
   const files = [
     ...readdirSync('.github/workflows')

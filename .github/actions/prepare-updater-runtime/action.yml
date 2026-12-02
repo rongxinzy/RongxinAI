@@ -36,7 +36,7 @@ runs:
         if [[ '${{ inputs.desync-only }}' == 'true' ]]; then
           extra_args+=(--desync-only)
         fi
-        node scripts/prepare-updater-runtime.mjs '${{ inputs.target }}' "${extra_args[@]}"
+        node scripts/prepare-updater-runtime.mjs '${{ inputs.target }}' ${extra_args[@]+"${extra_args[@]}"}
     - name: Expose desync on PATH
       if: ${{ inputs.add-to-path == 'true' }}
       shell: bash

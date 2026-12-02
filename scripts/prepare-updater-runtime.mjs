@@ -128,12 +128,11 @@ async function ensureDesync() {
     await fsp.writeFile(archivePath, archiveBytes);
 
     const isZip = spec.archive.endsWith('.zip');
-    const extractCmd =
-      isZip && process.platform === 'linux'
-        ? spawnSync('unzip', ['-oq', archivePath, '-d', extractDir], { stdio: 'inherit' })
-        : spawnSync('tar', [isZip ? '-xf' : '-xzf', archivePath, '-C', extractDir], {
-            stdio: 'inherit',
-          });
+    const extractCmd = isZip
+      ? spawnSync('unzip', ['-oq', archivePath, '-d', extractDir], { stdio: 'inherit' })
+      : spawnSync('tar', ['--force-local', '-xzf', archivePath, '-C', extractDir], {
+          stdio: 'inherit',
+        });
     if (extractCmd.error) throw extractCmd.error;
     if (extractCmd.status !== 0) {
       throw new Error(`Failed to extract ${spec.archive} (exit code ${extractCmd.status})`);
