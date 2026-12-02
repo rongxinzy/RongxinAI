@@ -62,15 +62,17 @@ test('shared Windows builds retain the updater and WebView2 distribution safegua
 });
 
 test.each(['build-inference-editions.yml'])(
-  '%s publishes the final signed, interactively tested shell separately from NSIS updates',
+  '%s publishes the final signed, interactively tested shell with desync updates',
   name => {
     const workflow = read(`.github/workflows/${name}`);
     expect(workflow).toContain('actions/setup-dotnet@v5');
     expect(workflow).toContain('uses: ./.github/actions/setup-certum-signing');
     expect(workflow).toContain('bun run dist:win:signed');
     expect(workflow).toContain(':win32:x64:${EDITION}:installer');
-    expect(workflow).toContain(':win32:x64:${EDITION}:updater');
-    expect(workflow).toContain('"${blockmaps[0]}" == "${updaters[0]}.blockmap"');
+    expect(workflow).toContain(':win32:x64:${EDITION}:desync-index');
+    expect(workflow).toContain('build-desync-bundle.mjs');
+    expect(workflow).toContain('candidate/desync-chunks');
+    expect(workflow).not.toContain('normalize-electron-updater-metadata.mjs');
     const signed = workflow.indexOf('bun run dist:win:signed');
     const signature = workflow.indexOf('verify-windows-authenticode.ps1');
     const acceptance = workflow.indexOf('node scripts/ci/windows-shell-interactive.mjs');

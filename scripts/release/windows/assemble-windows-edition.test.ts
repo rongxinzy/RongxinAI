@@ -167,10 +167,17 @@ test('candidate freezing validates evidence before candidate creation', () => {
   const action = readFileSync('.github/actions/freeze-windows-candidate/action.yml', 'utf8');
   expect(action).toContain('set -euo pipefail');
   expect(action).toContain('out_dir="bundle-win32-x64-${EDITION}"');
-  expect(action).toContain('Blockmap must belong to the updater');
-  expect(action.indexOf('archive-windows-acceptance.mjs')).toBeLessThan(
-    action.indexOf('create-release-candidate.mjs'),
-  );
+  expect(action).toContain('build-desync-bundle.mjs');
+  expect(action).toContain('release/win-unpacked');
+  expect(action).toContain('"${out_dir}/desync-chunks"');
+  expect(action).toContain(':desync-index');
+  expect(action).not.toContain('normalize-electron-updater-metadata.mjs');
+  const archive = action.indexOf('archive-windows-acceptance.mjs');
+  const desync = action.indexOf('build-desync-bundle.mjs');
+  const candidate = action.indexOf('create-release-candidate.mjs');
+  expect(archive).toBeGreaterThanOrEqual(0);
+  expect(desync).toBeGreaterThan(archive);
+  expect(candidate).toBeGreaterThan(desync);
   expect(action).not.toContain('continue-on-error');
 });
 
