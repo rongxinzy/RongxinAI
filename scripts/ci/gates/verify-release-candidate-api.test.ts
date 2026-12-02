@@ -3,7 +3,10 @@ import {
   buildPreflightSourceRecord,
   buildReleaseCandidateAttestation,
 } from './release-candidate-attestation.ts';
-import { verifyPreflightAttestationProvenance } from './verify-release-candidate-api.ts';
+import {
+  verifyPreflightAttestationProvenance,
+  verifyReleaseCandidateReadiness,
+} from './verify-release-candidate-api.ts';
 
 const repo = 'rongxinzy/RongxinAI';
 const sha = 'a'.repeat(40);
@@ -404,4 +407,58 @@ test('newer failed preflight with an invalid source SHA cannot reuse older succe
   await expect(
     verifyPreflightAttestationProvenance(client, { repository: repo, sourceCommit: sha }),
   ).rejects.toThrow(/newer than accepted.*source cannot be verified/);
+});
+
+test('discovers green dispatched CI and preflight when filtered listings omit them', async () => {
+  const proof = records(2000, sha);
+  const { client: proofClient } = mockClient({
+    runs: [run(2000, 30)],
+    artifacts: {
+      2000: [
+        artifact(1501, 2000, 'release-preflight-source'),
+        artifact(1502, 2000, 'release-candidate-attestation'),
+      ],
+    },
+    jsonByArtifact: {
+      1501: JSON.stringify(proof.source),
+      1502: JSON.stringify(proof.attestation),
+    },
+  });
+  const ciRun = run(3000, 31, {
+    head_sha: sha,
+    event: 'workflow_dispatch',
+    path: '.github/workflows/ci.yml',
+    created_at: '2026-12-02T17:35:00Z',
+  });
+  const calls: string[] = [];
+  const client = {
+    ...proofClient,
+    async fetchJson(url: string) {
+      calls.push(url);
+      if (url.includes('/workflows/release-preflight.yml/runs?event=workflow_dispatch')) {
+        return { workflow_runs: [] };
+      }
+      if (url.includes('/workflows/release-preflight.yml/runs?per_page=')) {
+        return { workflow_runs: [run(2000, 30)] };
+      }
+      if (url.includes('/workflows/ci.yml/runs?head_sha=')) return { workflow_runs: [] };
+      if (url.includes('/workflows/ci.yml/runs?per_page=')) {
+        return { workflow_runs: [ciRun] };
+      }
+      if (url.includes(`/actions/runs/${ciRun.id}/jobs`)) {
+        return {
+          jobs: [{ name: 'ci-gate', status: 'completed', conclusion: 'success' }],
+        };
+      }
+      return proofClient.fetchJson(url);
+    },
+  };
+
+  const result = await verifyReleaseCandidateReadiness(client, {
+    repository: repo,
+    sourceCommit: sha,
+  });
+  expect(result.ciRunId).toBe(ciRun.id);
+  expect(result.preflightRunId).toBe(2000);
+  expect(calls.some(url => url.includes('/workflows/ci.yml/runs?per_page=100&page=1'))).toBe(true);
 });
