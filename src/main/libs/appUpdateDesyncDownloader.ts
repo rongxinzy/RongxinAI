@@ -1,10 +1,9 @@
 /**
  * Directory-level incremental update downloader powered by `desync` (`.caidx`).
  *
- * Uses the currently installed application directory as a local `--seed` and a
- * persistent `<userData>/update-cache/chunks` directory as `--cache`. Pausing
- * or interrupting a download preserves every already-fetched verified chunk on
- * disk so resuming or restarting only fetches the remaining missing chunks.
+ * Uses a persistent `<userData>/update-cache/chunks` directory as `--cache`.
+ * Pausing or interrupting a download preserves every already-fetched verified
+ * chunk on disk so resuming or restarting only fetches the remaining missing chunks.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -63,10 +62,7 @@ function resolveDesyncBinaryPath(): string {
   );
 }
 
-/**
- * Resolves the root directory of the currently running application installation
- * to use both as the local `--seed` for desync and as the target for atomic swap.
- */
+/** Resolves the current application installation directory for the atomic swap. */
 export function resolveCurrentInstallDir(
   execPath = process.execPath,
   platform: NodeJS.Platform = process.platform,
@@ -114,16 +110,10 @@ function parseDesyncProgressPercent(text: string): number | null {
 export class DesyncUpdateDownloader implements AppUpdateDownloader {
   private readonly concurrency: number;
   private readonly binaryPathResolver: () => string;
-  private readonly installDirResolver: () => string | null;
 
-  constructor(options?: {
-    concurrency?: number;
-    binaryPathResolver?: () => string;
-    installDirResolver?: () => string | null;
-  }) {
+  constructor(options?: { concurrency?: number; binaryPathResolver?: () => string }) {
     this.concurrency = options?.concurrency ?? 6;
     this.binaryPathResolver = options?.binaryPathResolver ?? resolveDesyncBinaryPath;
-    this.installDirResolver = options?.installDirResolver ?? (() => resolveCurrentInstallDir());
   }
 
   startDownload(
@@ -189,13 +179,16 @@ export class DesyncUpdateDownloader implements AppUpdateDownloader {
       await fs.promises.mkdir(stagingAppDir, { recursive: true });
 
       // 3. Build `desync untar` arguments.
-      const args: string[] = ['untar', '-n', String(this.concurrency), '--cache', chunkCacheDir];
+      const args: string[] = [
+        'untar',
+        '--index',
+        '-n',
+        String(this.concurrency),
+        '--cache',
+        chunkCacheDir,
+      ];
       for (const store of info.desync.chunkStores) {
         args.push('-s', store);
-      }
-      const localSeedDir = this.installDirResolver();
-      if (localSeedDir && fs.existsSync(localSeedDir)) {
-        args.push('--seed', localSeedDir);
       }
       args.push(indexPath, stagingAppDir);
 
