@@ -6,12 +6,14 @@ interface WorkspaceState {
   workspaces: Workspace[];
   currentWorkspaceId: string | null;
   loading: boolean;
+  pendingSidebarExpansionIds: string[];
 }
 
 const initialState: WorkspaceState = {
   workspaces: [],
   currentWorkspaceId: null,
   loading: false,
+  pendingSidebarExpansionIds: [],
 };
 
 const workspaceSlice = createSlice({
@@ -34,8 +36,24 @@ const workspaceSlice = createSlice({
     setWorkspaceLoading(state, action: PayloadAction<boolean>) {
       state.loading = action.payload;
     },
+    requestSidebarWorkspaceExpansion(state, action: PayloadAction<string>) {
+      const id = action.payload;
+      if (state.workspaces.some(workspace => workspace.id === id && workspace.isHidden)) return;
+      if (!state.pendingSidebarExpansionIds.includes(id)) state.pendingSidebarExpansionIds.push(id);
+    },
+    consumeSidebarWorkspaceExpansions(state, action: PayloadAction<string[]>) {
+      state.pendingSidebarExpansionIds = state.pendingSidebarExpansionIds.filter(
+        id => !action.payload.includes(id),
+      );
+    },
   },
 });
 
-export const { setWorkspaces, setCurrentWorkspaceId, setWorkspaceLoading } = workspaceSlice.actions;
+export const {
+  setWorkspaces,
+  setCurrentWorkspaceId,
+  setWorkspaceLoading,
+  requestSidebarWorkspaceExpansion,
+  consumeSidebarWorkspaceExpansions,
+} = workspaceSlice.actions;
 export default workspaceSlice.reducer;

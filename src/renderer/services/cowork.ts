@@ -41,6 +41,7 @@ import {
   updateSessionTitle,
 } from '../store/slices/coworkSlice';
 import { clearActiveSkills } from '../store/slices/skillSlice';
+import { requestSidebarWorkspaceExpansion } from '../store/slices/workspaceSlice';
 import type {
   CoworkConfigUpdate,
   CoworkContinueOptions,
@@ -333,10 +334,14 @@ class CoworkService {
         : undefined,
     });
     if (result.success && result.session) {
-      store.dispatch(addSession(result.session, temporarySessionId));
-      workspaceService.promoteWorkspace(result.session.workspaceId);
+      const { session } = result;
+      store.dispatch(addSession(session, temporarySessionId));
+      workspaceService.promoteWorkspace(session.workspaceId);
+      if (session.workspaceId && session.mode !== CoworkSessionMode.Chat) {
+        store.dispatch(requestSidebarWorkspaceExpansion(session.workspaceId));
+      }
       await workspaceService.refreshWorkspaces();
-      return { session: result.session };
+      return { session };
     }
 
     // Show a user-visible error when session start fails
