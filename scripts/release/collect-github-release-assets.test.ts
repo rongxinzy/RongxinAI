@@ -53,6 +53,7 @@ function fixture(platform = 'win32') {
       writeFileSync(path.join(bundle, relativePath), bytes);
       return {
         platform, arch, variant: edition, kind, filename, relativePath,
+        ...(kind === 'desync-index' ? { unpackedSize: 50_000 } : {}),
         size: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         sha512: createHash('sha512').update(bytes).digest('base64'),

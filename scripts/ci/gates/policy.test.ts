@@ -37,6 +37,7 @@ test('release candidates carry desync indices and upload verified chunk stores',
   ]) {
     const action = readFileSync(file, 'utf8');
     expect(action, file).toContain('scripts/release/build-desync-bundle.mjs');
+    expect(action, file).toContain('"${index}.json"');
     expect(action, file).not.toContain('normalize-electron-updater-metadata.mjs');
   }
   for (const file of [

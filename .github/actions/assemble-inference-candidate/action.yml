@@ -44,7 +44,7 @@ runs:
         [[ ${#installers[@]} -eq 1 ]] || { echo 'Expected one WebView2 installer' >&2; exit 1; }
         index='release/${{ inputs.target }}.caidx'
         node scripts/release/build-desync-bundle.mjs \
-          release/win-unpacked "$index" candidate/desync-chunks
+          release/win-unpacked "$index" candidate/desync-chunks "${index}.json"
         node scripts/release/create-release-candidate.mjs \
           '${{ inputs.app-build-version }}' \
           '${{ inputs.source-commit }}' \
@@ -65,7 +65,7 @@ runs:
         [[ -n "$app_path" ]] || { echo 'Packaged macOS app was not found' >&2; exit 1; }
         index='release/${{ inputs.target }}.caidx'
         node scripts/release/build-desync-bundle.mjs \
-          "$app_path" "$index" candidate/desync-chunks
+          "$app_path" "$index" candidate/desync-chunks "${index}.json"
         node scripts/release/create-release-candidate.mjs \
           '${{ inputs.app-build-version }}' \
           '${{ inputs.source-commit }}' \

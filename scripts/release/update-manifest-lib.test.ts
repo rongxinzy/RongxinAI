@@ -119,6 +119,23 @@ describe('online update release tools (desync)', () => {
     }
   });
 
+  test('rejects a desync index without its real unpacked size', () => {
+    const version = '2026.9.3';
+    const metadataPath = path.join(temporaryDirectory, 'missing-unpacked-size.json');
+    const artifacts = buildUploadedArtifacts(version);
+    for (const artifact of artifacts) {
+      if (artifact.kind === 'desync-index') delete artifact.unpackedSize;
+    }
+    fs.writeFileSync(metadataPath, JSON.stringify({ schemaVersion: 1, releaseVersion: version, artifacts }));
+    const result = runScript(
+      'publish-update-manifest.mjs',
+      [path.join(temporaryDirectory, 'invalid-manifest.json'), version, 'a'.repeat(40), '--metadata', metadataPath],
+      { ...releaseEnvironment, UPDATE_SOURCE_PIPELINE_ID: '123456789' },
+    );
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Missing real unpackedSize');
+  });
+
   test('enforces monotonic version transitions via verify-update-transition', () => {
     const { manifestPath: v1 } = createManifestFromMetadata('2026.9.1');
     const { manifestPath: v2 } = createManifestFromMetadata('2026.9.2');
