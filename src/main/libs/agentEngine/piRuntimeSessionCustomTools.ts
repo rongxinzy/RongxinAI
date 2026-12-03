@@ -75,7 +75,7 @@ export async function buildPiSessionCustomTools(
   // Build custom tools for this Pi session.
   // Each call creates a distinct tool instance so sequential execution mode cannot block another session.
   const customTools: (ToolDefinition | any)[] = [];
-  if (resourceState.chatMode) customTools.push(buildPiWebSearchTool());
+  customTools.push(buildPiWebSearchTool());
 
   if (options.planTool === true || options.planMode === true) {
     // The plan tool never touches the workspace: it publishes the structured
