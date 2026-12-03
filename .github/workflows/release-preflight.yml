@@ -102,8 +102,14 @@ jobs:
       - name: Install Electron for native ABI integration tests
         run: node node_modules/electron/install.js
       - uses: ./.github/actions/prepare-node-test-native
+      - uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
       - name: Run the complete suite including Electron ABI fixtures
         run: bun run test:full
+        env:
+          ZHIYUAN_DESYNC_BIN: ${{ github.workspace }}/resources/updater/linux-x64/desync
       - name: Run streaming mutation guards
         run: bun run test:streaming-mutations
 
