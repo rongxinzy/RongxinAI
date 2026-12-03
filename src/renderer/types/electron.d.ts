@@ -25,9 +25,8 @@ import type {
 } from './electron/appSystemApi';
 import type { McpApi, SkillsApi } from './electron/skillsMcpApi';
 import type { HardwareApi, LlamaCppApi, MarketplaceApi } from './electron/localInferenceApi';
-import type { AgentsApi, TodoApi, WorkbenchTaskApi } from './electron/agentsApi';
+import type { AgentsApi, WorkbenchTaskApi } from './electron/agentsApi';
 import type { CoworkApi } from './electron/coworkApi';
-import type { CodingAgentApi } from './electron/codingAgentApi';
 import type { ImApi } from './electron/imApi';
 import type { ScheduledTasksApi } from './electron/scheduledTaskApi';
 import type {
@@ -73,8 +72,6 @@ export interface IElectronAPI {
   artifacts: ArtifactsApi;
   cowork: CoworkApi;
   workbenchTask: WorkbenchTaskApi;
-  todo: TodoApi;
-  codingAgent: CodingAgentApi;
   dialog: DialogApi;
   project: ProjectApi;
   shell: ShellApi;

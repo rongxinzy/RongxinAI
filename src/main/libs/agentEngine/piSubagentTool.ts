@@ -33,6 +33,7 @@ import {
   type PiSubagentSession,
 } from './piSubagentExecution';
 import { buildPiWebSearchTool } from './piWebSearchTool';
+import { buildGuardedPiShellTool, type PiShellToolFactoryModules } from './piShellToolTimeout';
 import { PiWebSearchToolName } from './constants';
 import type { PiResolvedModel, PiSettingsManager } from './piRuntimeSessionState';
 
@@ -66,7 +67,7 @@ interface PiSubagentSubSession extends PiSubagentSession {
  * Minimal Pi module surface used here. The dynamic import is cast to this
  * interface — the same approach piRuntimeAdapter takes.
  */
-interface PiSubagentModules {
+interface PiSubagentModules extends PiShellToolFactoryModules {
   createAgentSession: (options: Record<string, unknown>) => Promise<{
     session: PiSubagentSubSession;
   }>;
@@ -171,6 +172,30 @@ function getPiSubagentModules(): Promise<PiSubagentModules> {
               codingAgent.SessionManager as unknown as PiSubagentModules['SessionManager'],
           }
         : {}),
+      createPowerShellToolDefinition: Object.prototype.hasOwnProperty.call(
+        codingAgent,
+        'createPowerShellToolDefinition',
+      )
+        ? codingAgent.createPowerShellToolDefinition
+        : undefined,
+      createLocalPowerShellOperations: Object.prototype.hasOwnProperty.call(
+        codingAgent,
+        'createLocalPowerShellOperations',
+      )
+        ? codingAgent.createLocalPowerShellOperations
+        : undefined,
+      createBashToolDefinition: Object.prototype.hasOwnProperty.call(
+        codingAgent,
+        'createBashToolDefinition',
+      )
+        ? codingAgent.createBashToolDefinition
+        : undefined,
+      createLocalBashOperations: Object.prototype.hasOwnProperty.call(
+        codingAgent,
+        'createLocalBashOperations',
+      )
+        ? codingAgent.createLocalBashOperations
+        : undefined,
     }));
   }
   return _piSubagentModules;
@@ -215,17 +240,23 @@ async function runSubagent(
       // Subagent sessions are ephemeral and must never persist throwaway JSONL files.
       ...(pi.SessionManager ? { sessionManager: pi.SessionManager.inMemory(cwd) } : {}),
     };
-    if (
+    const isReadOnlyProfile =
       profile.id === PiSubagentProfileId.Reviewer ||
       profile.id === PiSubagentProfileId.Planner ||
-      profile.id === PiSubagentProfileId.Scout
-    ) {
+      profile.id === PiSubagentProfileId.Scout;
+    const researcher = profile.id === PiSubagentProfileId.Researcher;
+    if (isReadOnlyProfile) {
       subOptions.tools = ['read', 'grep', 'find', 'ls'];
     } else if (process.platform === 'win32') {
       subOptions.excludeTools = ['bash'];
     }
-    const researcher = profile.id === PiSubagentProfileId.Researcher;
-    if (researcher) subOptions.customTools = [buildPiWebSearchTool()];
+    const subCustomTools: unknown[] = [];
+    if (researcher) subCustomTools.push(buildPiWebSearchTool());
+    if (!isReadOnlyProfile) {
+      const guardedShellTool = buildGuardedPiShellTool(pi, cwd);
+      if (guardedShellTool) subCustomTools.push(guardedShellTool);
+    }
+    if (subCustomTools.length > 0) subOptions.customTools = subCustomTools;
     const systemPrompt = researcher
       ? `${profile.systemPrompt}\n\nUse ${PiWebSearchToolName} to retrieve sources before reporting current web claims.`
       : profile.systemPrompt;

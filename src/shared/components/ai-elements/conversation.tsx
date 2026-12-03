@@ -1,11 +1,9 @@
 'use client';
 
-import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
-import { ArrowDownIcon } from 'lucide-react';
 import type { ComponentProps } from 'react';
-import { useCallback, useEffect, useRef } from 'react';
-import { StickToBottom, useStickToBottom, useStickToBottomContext } from 'use-stick-to-bottom';
+import { useEffect, useRef } from 'react';
+import { StickToBottom, useStickToBottom } from 'use-stick-to-bottom';
 
 export type ConversationProps = Omit<ComponentProps<typeof StickToBottom>, 'children'> & {
   children?: ComponentProps<typeof StickToBottom>['children'];
@@ -122,36 +120,5 @@ export const ConversationContent = ({
     >
       {children}
     </StickToBottom.Content>
-  );
-};
-
-export type ConversationScrollButtonProps = ComponentProps<typeof Button>;
-
-export const ConversationScrollButton = ({
-  className,
-  ...props
-}: ConversationScrollButtonProps) => {
-  const { isAtBottom, scrollToBottom } = useStickToBottomContext();
-
-  const handleScrollToBottom = useCallback(() => {
-    void scrollToBottom('smooth');
-  }, [scrollToBottom]);
-
-  return (
-    !isAtBottom && (
-      <Button
-        className={cn(
-          'theme-page-conversation-button-variant-1 absolute bottom-4 left-[50%] translate-x-[-50%]',
-          className,
-        )}
-        onClick={handleScrollToBottom}
-        size="icon"
-        type="button"
-        variant="secondary"
-        {...props}
-      >
-        <ArrowDownIcon className="size-4" />
-      </Button>
-    )
   );
 };

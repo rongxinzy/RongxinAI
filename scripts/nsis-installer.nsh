@@ -18,6 +18,7 @@
 ; zy-pages.nsh is still being processed.
 !ifndef BUILD_UNINSTALLER
 Var /GLOBAL preparedInstallRoot
+Var /GLOBAL detachedOldInstallDir
 !endif
 ; Used by customUnInstall in the uninstaller pass to mirror uninstaller.nsh's
 ; delete-app-data decision for the real userData directory. Uninstaller pass
@@ -218,6 +219,7 @@ Var /GLOBAL zyDeleteRealAppData
     CreateDirectory "$APPDATA\ZhiYuanAgent\installer-tmp"
     System::Call 'kernel32::SetCurrentDirectory(t "$APPDATA\ZhiYuanAgent\installer-tmp")'
     OldInstallDetachRetry_${TOKEN}:
+    StrCpy $detachedOldInstallDir ""
     ${If} ${FileExists} "$INSTDIR\*.*"
       System::Call 'kernel32::GetTickCount()i .r4'
       StrCpy $3 "$INSTDIR.old.$4"
@@ -228,7 +230,7 @@ Var /GLOBAL zyDeleteRealAppData
       ; (AV scanners, Explorer/indexer opening a just-written file).
       System::Call 'kernel32::MoveFileExW(w "$INSTDIR", w "$3", i 0) i .r0 ?e'
       Pop $R8
-      ${If} $R0 == 0
+      ${If} $0 == 0
         IntOp $R7 $R7 + 1
         ${If} $R7 < 10
           Sleep 500
@@ -251,8 +253,10 @@ Var /GLOBAL zyDeleteRealAppData
         FileClose $8
         ; Matches electron-builder's own cancel handling in CHECK_APP_RUNNING.
         ; Abort would only cancel the page leave in interactive installs.
+        SetErrorLevel 1
         Quit
       ${EndIf}
+      StrCpy $detachedOldInstallDir "$3"
       FileOpen $8 "$APPDATA\ZhiYuanAgent\old-install-path.txt" w
       ; Keep Unicode directory names exact on every Windows system codepage.
       FileWriteUTF16LE /BOM $8 "$3"
@@ -794,8 +798,54 @@ Var /GLOBAL zyDeleteRealAppData
         }\
       }"'
     Pop $0
+    ; If this run detached a previous installation, remove the half-installed
+    ; directory (without traversing any runtime junctions) and move the
+    ; detached backup back into place before aborting.
+    StrCpy $R5 "none"
+    ${If} $detachedOldInstallDir != ""
+      ${If} ${FileExists} "$detachedOldInstallDir\*.*"
+        CreateDirectory "$APPDATA\ZhiYuanAgent\installer-tmp"
+        SetOutPath "$APPDATA\ZhiYuanAgent\installer-tmp"
+        System::Call 'kernel32::SetEnvironmentVariableW(w "ZY_ROLLBACK_INSTDIR", w "$INSTDIR")'
+        nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -Command "\
+          $$d = $$env:ZY_ROLLBACK_INSTDIR;\
+          $$b = [string][char]92; $$lp = $$b + $$b + \"?\" + $$b; $$u = $$b + $$b;\
+          function lp([string]$$p) { if ($$p.StartsWith($$lp)) { return $$p }; if ($$p.StartsWith($$u)) { return $$lp + \"UNC\" + $$b + $$p.Substring(2) }; return $$lp + $$p };\
+          function rm([string]$$p) {\
+            $$l = lp $$p;\
+            if ([IO.Directory]::Exists($$l)) {\
+              if (([IO.File]::GetAttributes($$l) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.Directory]::Delete($$l); return };\
+              foreach ($$c in [IO.Directory]::GetFileSystemEntries($$l)) { rm $$c };\
+              [IO.Directory]::Delete($$l); return\
+            };\
+            if (-not [IO.File]::Exists($$l)) { return };\
+            if (([IO.File]::GetAttributes($$l) -band [IO.FileAttributes]::ReparsePoint) -ne 0) { [IO.File]::Delete($$l); return };\
+            if (([IO.File]::GetAttributes($$l) -band [IO.FileAttributes]::ReadOnly) -ne 0) { [IO.File]::SetAttributes($$l, [IO.FileAttributes]::Normal) };\
+            [IO.File]::Delete($$l)\
+          };\
+          if ($$d -and [IO.Directory]::Exists($$d)) { rm $$d }"'
+        Pop $0
+        System::Call 'kernel32::SetEnvironmentVariableW(w "ZY_ROLLBACK_INSTDIR", i 0)'
+        StrCpy $R7 0
+        RestoreDetachedInstallRetry:
+        System::Call 'kernel32::MoveFileExW(w "$detachedOldInstallDir", w "$INSTDIR", i 0) i .r0 ?e'
+        Pop $R8
+        ${If} $0 == 0
+          IntOp $R7 $R7 + 1
+          ${If} $R7 < 5
+            Sleep 300
+            Goto RestoreDetachedInstallRetry
+          ${EndIf}
+          StrCpy $R5 "failed(error=$R8)"
+        ${Else}
+          Delete "$APPDATA\ZhiYuanAgent\old-install-path.txt"
+          StrCpy $detachedOldInstallDir ""
+          StrCpy $R5 "restored"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
     !insertmacro OpenTimingLogForAppend $2
-    FileWrite $2 "phase=component-set-rollback reason=$R9$\r$\n"
+    FileWrite $2 "phase=component-set-rollback reason=$R9 restore=$R5$\r$\n"
     FileClose $2
     IfSilent OfflineComponentInstallFailedSilent 0
       MessageBox MB_OK|MB_ICONSTOP "$R9"

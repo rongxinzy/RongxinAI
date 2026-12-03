@@ -1,5 +1,5 @@
 import type { spawn } from 'node:child_process';
-import type { verifyMagpieBinary } from './integrity';
+import type { resolveMagpieBinaryForLaunch, verifyMagpieBinary } from './integrity';
 import type { parseMagpieCatalog } from './catalogReader';
 import type { MagpieGatewayPortStore } from './gatewayPort';
 
@@ -10,6 +10,7 @@ export interface MagpieManagerOptions {
   environment?: NodeJS.ProcessEnv;
   enterpriseForward?: () => { key: string; origin: string } | undefined;
   verify?: typeof verifyMagpieBinary;
+  resolveBinary?: typeof resolveMagpieBinaryForLaunch;
   spawn?: typeof spawn;
   fetch?: typeof fetch;
   port?: () => Promise<number>;

@@ -11,10 +11,14 @@ const workflowPath = '.github/workflows/build-inference-editions.yml';
 test('inference workflow expands connected actions before applying release contracts', () => {
   const expanded = readInferenceWorkflow(root);
   const accept = expanded.indexOf('name: Accept final Linux release packages');
-  const assemble = expanded.indexOf('name: Assemble Linux release payload');
-  const verify = expanded.indexOf('node scripts/ci/linux-release-acceptance.mjs verify');
-  const candidate = expanded.indexOf('node scripts/release/create-release-candidate.mjs', assemble);
-  assert.ok(accept > 0 && assemble > accept && verify > assemble && candidate > verify);
+  const evidence = expanded.indexOf('name: Upload Linux release acceptance evidence');
+  assert.ok(accept > 0 && evidence > accept);
+  assert.ok(!expanded.includes('name: Assemble Linux release payload'));
+  const macVerify = expanded.indexOf('name: Verify signed and notarized macOS release');
+  const macAssemble = expanded.indexOf('name: Assemble macOS release payload');
+  const desync = expanded.indexOf('build-desync-bundle.mjs', macAssemble);
+  const candidate = expanded.indexOf('create-release-candidate.mjs', desync);
+  assert.ok(macVerify > 0 && macAssemble > macVerify && desync > macAssemble && candidate > desync);
   assert.match(expanded, /linux-release-acceptance-.*github.run_attempt/);
   assert.match(expanded, /libfuse2t64/);
   assert.match(expanded, /steps.certum-signing.outputs.thumbprint/);

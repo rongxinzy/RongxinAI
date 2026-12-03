@@ -35,6 +35,11 @@ jobs:
         run: |
           pipx install 'awscli>=1.45.10,<2'
           npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
+      - uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
+          add-to-path: 'true'
       - name: Read manifests and release inventory
         id: inventory
         run: |
@@ -113,7 +118,7 @@ jobs:
           fi
 
           inventory_files=()
-          for prefix in releases/ generations/; do
+          for prefix in releases/ generations/ chunks/; do
             label="${prefix%/}"
             page=1
             continuation_token=''
@@ -139,27 +144,46 @@ jobs:
           done
           jq -s '{Contents: [.[].Contents[]?]}' "${inventory_files[@]}" \
             > manifest/r2-objects.json
-      - name: Read active beta manifest
-        id: beta
+      - name: Collect active desync chunks (Mark)
+        id: mark_chunks
         run: |
-          set +e
-          aws s3api head-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json \
-            > manifest/beta-pointer-head.json 2> manifest/beta-pointer-head.err
-          beta_status=$?
-          set -e
-          if [[ $beta_status -eq 0 ]]; then
-            aws s3api get-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json \
-              manifest/beta-pointer.json > /dev/null
-            generation="$(jq -er 'select(.schemaVersion == 1) | .generation | select(type == "string" and test("^[A-Za-z0-9._-]+$"))' manifest/beta-pointer.json)"
-            aws s3api get-object --bucket "$R2_BUCKET" \
-              --key "generations/${generation}/legacy/beta.json" manifest/beta.json > /dev/null
-            echo "generation=$generation" >> "$GITHUB_OUTPUT"
-          elif grep -Eq '404|Not Found|NoSuchKey' manifest/beta-pointer-head.err; then
-            echo 'generation=-' >> "$GITHUB_OUTPUT"
-          else
-            cat manifest/beta-pointer-head.err >&2
-            exit "$beta_status"
+          set -euo pipefail
+          active_chunks_file='-'
+          if command -v desync >/dev/null 2>&1; then
+            mkdir -p manifest/cleanup/indices
+            : > manifest/cleanup/active-chunks.txt
+            manifests_to_scan=(manifest/stable.json)
+            if [[ '${{ steps.inventory.outputs.previous }}' == 'true' ]]; then
+              manifests_to_scan+=(manifest/previous.json)
+            fi
+            if aws s3api head-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json >/dev/null 2>&1; then
+              aws s3api get-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json manifest/beta-pointer.json >/dev/null
+              beta_gen="$(jq -er '.generation' manifest/beta-pointer.json)"
+              aws s3api get-object --bucket "$R2_BUCKET" --key "generations/${beta_gen}/legacy/beta.json" manifest/beta.json >/dev/null
+              manifests_to_scan+=(manifest/beta.json)
+            fi
+            idx_num=0
+            for mfile in "${manifests_to_scan[@]}"; do
+              while IFS= read -r key; do
+                [[ -n "$key" ]] || continue
+                idx_num=$((idx_num + 1))
+                local_idx="manifest/cleanup/indices/idx-${idx_num}.caidx"
+                aws s3api get-object --bucket "$R2_BUCKET" --key "$key" "$local_idx" >/dev/null
+                desync list-chunks "$local_idx" >> manifest/cleanup/active-chunks.txt
+              done < <(node -e "
+                const fs = require('node:fs');
+                const col = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
+                for (const env of col.manifests || []) {
+                  const p = JSON.parse(Buffer.from(env.payload, 'base64url').toString('utf8'));
+                  const u = p?.artifact?.desync?.indexUrl;
+                  if (u) console.log(decodeURIComponent(new URL(u).pathname.slice(1)));
+                }
+              " "$mfile")
+            done
+            sort -u -o manifest/cleanup/active-chunks.txt manifest/cleanup/active-chunks.txt
+            active_chunks_file='manifest/cleanup/active-chunks.txt'
           fi
+          echo "active_chunks_file=$active_chunks_file" >> "$GITHUB_OUTPUT"
       - name: Plan expired object cleanup
         run: |
           previous_path='-'
@@ -167,10 +191,6 @@ jobs:
           if [[ '${{ steps.inventory.outputs.previous }}' == 'true' ]]; then
             previous_path='manifest/previous.json'
             previous_head_path='manifest/previous-head.json'
-          fi
-          beta_path='-'
-          if [[ '${{ steps.beta.outputs.generation }}' != '-' ]]; then
-            beta_path='manifest/beta.json'
           fi
           node scripts/release/plan-r2-cleanup.mjs \
             manifest/stable.json \
@@ -180,8 +200,7 @@ jobs:
             '${{ steps.inventory.outputs.previous_generation }}' \
             manifest/r2-objects.json \
             manifest/cleanup \
-            "$beta_path" \
-            '${{ steps.beta.outputs.generation }}'
+            '${{ steps.mark_chunks.outputs.active_chunks_file }}'
       - name: Delete expired unreferenced objects
         run: |
           for batch in manifest/cleanup/delete-*.json; do

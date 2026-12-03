@@ -35,8 +35,6 @@ const ELECTRON_MEMBERS = [
   'artifacts',
   'cowork',
   'workbenchTask',
-  'todo',
-  'codingAgent',
   'dialog',
   'project',
   'shell',

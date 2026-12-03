@@ -14,7 +14,7 @@ import { showAppError } from '../../services/appToast';
 import { coworkQueueService } from '../../services/coworkQueue';
 import { i18nService } from '../../services/i18n';
 
-export interface PendingMessageQueueActions {
+interface PendingMessageQueueActions {
   update(
     sessionId: string,
     itemId: string,

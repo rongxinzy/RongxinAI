@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: 'Platform stage: win32, darwin, or linux'
+        description: 'Platform stage: win32 or darwin'
         required: true
         type: string
       version:
@@ -75,6 +75,12 @@ jobs:
             echo 'AWS_DEFAULT_REGION=auto'
             echo "AWS_ENDPOINT_URL_S3=https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
           } >> "$GITHUB_ENV"
+      - name: Prepare desync for chunk verification
+        uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
+          add-to-path: 'true'
       - name: Publish beta channel for platform stage
         shell: bash
         run: |

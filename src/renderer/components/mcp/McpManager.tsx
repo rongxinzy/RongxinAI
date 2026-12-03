@@ -5,7 +5,6 @@
  */
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import { FluidTabs } from '@shared/components/ui/fluid-tabs';
-import { LoaderCircle } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -24,6 +23,7 @@ import ImportMcpDialog from './ImportMcpDialog';
 import { McpCustomTab } from './mcpManager/McpCustomTab';
 import { McpInstalledTab } from './mcpManager/McpInstalledTab';
 import { McpMarketplaceTab } from './mcpManager/McpMarketplaceTab';
+import { McpStatusStrip } from './mcpManager/McpStatusStrip';
 import {
   BAIDU_NETDISK_MCP_REGISTRY_ID,
   GITHUB_MCP_REGISTRY_ID,
@@ -432,17 +432,9 @@ const McpManager: React.FC<McpManagerProps> = ({
 
   return (
     <div className="relative flex h-full min-h-0 flex-col gap-4">
-      {/* Sync overlay — blocks ALL interaction (including sidebar) while MCP bridge is refreshing */}
-      {bridgeSyncing && (
-        <div className="pointer-events-none absolute top-2 right-2 z-10 flex items-center gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted-foreground shadow-sm">
-          <LoaderCircle className="size-3.5 animate-spin" />
-          <span>{i18nService.t('mcpBridgeSyncing') || 'Syncing MCP tools...'}</span>
-        </div>
-      )}
-
       {actionError && <ErrorMessage message={actionError} onClose={() => setActionError('')} />}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <McpManagerToolbar
           activeTab={activeTab}
           installedCount={servers.length}
@@ -456,6 +448,8 @@ const McpManager: React.FC<McpManagerProps> = ({
           onConfigureCloud={() => openCreateForm('sse')}
           onImportConfig={() => setIsImportDialogOpen(true)}
         />
+
+        <McpStatusStrip servers={servers} bridgeSyncing={bridgeSyncing} />
 
         {activeTab === McpTabValue.Marketplace && (
           <FluidTabs
@@ -486,6 +480,8 @@ const McpManager: React.FC<McpManagerProps> = ({
               getInstalledDescription={getInstalledDescription}
               getRegistryEntryForServer={getRegistryEntryForServer}
               onUseMcp={handleUseMcp}
+              onToggleEnabled={handleToggleEnabled}
+              onOpenEditForm={handleOpenEditForm}
               onRequestDelete={handleRequestDelete}
               onOpenMarketplace={() => setActiveTab(McpTabValue.Marketplace)}
             />

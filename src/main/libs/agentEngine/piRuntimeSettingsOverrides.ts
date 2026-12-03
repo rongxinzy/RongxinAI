@@ -19,13 +19,14 @@ export function createPiSettingsManager(
   pi: PiModules,
   cwd: string,
   getSessionManager?: () => unknown,
+  options?: { isLocalModel?: boolean },
 ): PiSettingsManager | null {
   if (!pi.SettingsManager) return null;
   // Cowork owns its runtime configuration. Loading Pi's user/project settings here can
   // trigger package installation or third-party extensions that differ between machines.
   const settingsManager =
     pi.SettingsManager.inMemory?.() ?? pi.SettingsManager.create(cwd, pi.getAgentDir());
-  applyPiEmbeddedHttpIdleTimeout(settingsManager);
+  applyPiEmbeddedHttpIdleTimeout(settingsManager, { isLocal: options?.isLocalModel });
   applyPiPlatformToolOverrides(settingsManager);
   installPiCompactionSettingsGuard(settingsManager, getSessionManager);
   return settingsManager;

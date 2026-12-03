@@ -36,6 +36,18 @@ export interface ModelPoolRequestContext {
 }
 
 const MAGPIE_THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+
+export function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+  if (!baseUrl) return false;
+  try {
+    const rawHost = new URL(baseUrl).hostname.toLowerCase();
+    const normalized = rawHost.replace(/^\[|\]$/g, '');
+    return LOOPBACK_HOSTS.has(rawHost) || LOOPBACK_HOSTS.has(normalized);
+  } catch {
+    return false;
+  }
+}
 
 function buildMagpiePiModel(
   selected: MagpieModel,
@@ -130,6 +142,7 @@ export async function resolvePiModel(
     const resolution = await magpieService.resolve(modelRef, routeOptions);
     const { isCurrentGateway } = resolution;
     const localGpu = resolution.gatewayModel.owned_by === LOCAL_GPU_MAGPIE_PROVIDER_ID;
+    const isLocalModel = localGpu || isLoopbackBaseUrl(resolution.provider?.baseUrl);
 
     const {
       model: customModel,
@@ -160,6 +173,7 @@ export async function resolvePiModel(
           ? pi.anthropicMessagesApi()
           : pi.openAICompletionsApi(),
       pi.createAssistantMessageEventStream,
+      { isLocalModel },
     );
     modelRuntime.registerNativeProvider(
       pi.createProvider({
@@ -224,6 +238,7 @@ export async function resolvePiModel(
     return {
       model: customModel,
       isCurrentModelRoute: resolution.isCurrentRoute,
+      isLocalModel,
       modelRuntime,
       maxOutputTokens: maxTokens,
       providerName: ProviderName.Magpie,

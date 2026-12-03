@@ -120,11 +120,22 @@ $deleteTree = {
 . $deleteTree
 
 if ($backup -and (Test-Path -LiteralPath $backup -PathType Container)) {
-  # Slow disks must not block setup. An inherited variable carries one literal
-  # path; no path text is interpolated into executable code or split on lines.
+  # Slow disks must not block setup. Inherited variables carry literal paths;
+  # no path text is interpolated into executable code or split on lines.
+  # Only remove the marker file inside the worker after $backup is actually
+  # gone so a failed/interrupted deletion never orphans *.old.* on disk.
   $previousTarget = $env:ZY_CLEANUP_TARGET
+  $previousMarkerFile = $env:ZY_CLEANUP_MARKER_FILE
+  $previousMarkerContent = $env:ZY_CLEANUP_MARKER_CONTENT
   try {
     $env:ZY_CLEANUP_TARGET = $backup
+    if ($null -ne $ownedMarker) {
+      $env:ZY_CLEANUP_MARKER_FILE = $OldInstallPathFile
+      $env:ZY_CLEANUP_MARKER_CONTENT = $ownedMarker
+    } else {
+      $env:ZY_CLEANUP_MARKER_FILE = $null
+      $env:ZY_CLEANUP_MARKER_CONTENT = $null
+    }
     $cleanupScript = $deleteTree.ToString() + @'
 
 $ErrorActionPreference = 'Stop'
@@ -134,15 +145,35 @@ for ($directory = [IO.DirectoryInfo]::new($target); $null -ne $directory; $direc
     throw 'Previous installation became a directory link; preserving it'
   }
 }
-if (Test-Path -LiteralPath $target -PathType Container) { Remove-TreeWithoutFollowingLinks $target }
+if (Test-Path -LiteralPath $target -PathType Container) {
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    try {
+      Remove-TreeWithoutFollowingLinks $target
+      if (-not (Test-Path -LiteralPath $target)) { break }
+    } catch {
+      if ($attempt -eq 2) { throw }
+      Start-Sleep -Seconds 2
+    }
+  }
+}
+if (-not (Test-Path -LiteralPath $target)) {
+  $markerFile = $env:ZY_CLEANUP_MARKER_FILE
+  $markerExpected = $env:ZY_CLEANUP_MARKER_CONTENT
+  if ($markerFile -and $null -ne $markerExpected -and
+      (Test-Path -LiteralPath $markerFile) -and
+      (Get-Content -LiteralPath $markerFile -Raw) -ceq $markerExpected) {
+    Remove-Item -LiteralPath $markerFile -Force
+  }
+}
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($cleanupScript))
     Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-EncodedCommand', $encoded | Out-Null
   } finally {
     $env:ZY_CLEANUP_TARGET = $previousTarget
+    $env:ZY_CLEANUP_MARKER_FILE = $previousMarkerFile
+    $env:ZY_CLEANUP_MARKER_CONTENT = $previousMarkerContent
   }
-}
-if ($null -ne $ownedMarker -and (Test-Path -LiteralPath $OldInstallPathFile) -and
+} elseif ($null -ne $ownedMarker -and (Test-Path -LiteralPath $OldInstallPathFile) -and
     (Get-Content -LiteralPath $OldInstallPathFile -Raw) -ceq $ownedMarker) {
   Remove-Item -LiteralPath $OldInstallPathFile -Force
 }

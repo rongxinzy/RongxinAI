@@ -9,8 +9,7 @@ import {
 } from './inference-edition-targets.mjs';
 
 function toCandidateEnumName(platform, arch, variant) {
-  const platformPart =
-    platform === 'win32' ? 'Windows' : platform === 'darwin' ? 'Mac' : 'Linux';
+  const platformPart = platform === 'win32' ? 'Windows' : 'Mac';
   const archPart = arch === 'arm64' ? 'Arm64' : 'X64';
   const variantPart = variant
     .split('-')
@@ -29,12 +28,7 @@ for (const releaseTarget of listRequiredReleaseTargets()) {
   const [platform, arch, variant] = releaseTarget.split(':');
   const candidateTarget = candidateTargetFromReleaseTarget(releaseTarget);
   CandidateTarget[toCandidateEnumName(platform, arch, variant)] = candidateTarget;
-  REQUIRED_KINDS.set(
-    candidateTarget,
-    platform === 'linux'
-      ? ['installer', 'updater', 'metadata']
-      : ['installer', 'updater', 'blockmap', 'metadata'],
-  );
+  REQUIRED_KINDS.set(candidateTarget, ['installer', 'desync-index']);
 }
 
 function validateReleaseVersion(value) {
@@ -169,6 +163,26 @@ export async function createCandidateManifest({
   for (const spec of specs) {
     const { filePath, platform, arch, variant, target, kind } = parseSpec(spec);
     const { size, sha256, sha512 } = await describeFile(filePath);
+    let unpackedSize;
+    if (kind === 'desync-index') {
+      let metadata;
+      try {
+        metadata = JSON.parse(await fsp.readFile(`${filePath}.json`, 'utf8'));
+      } catch {
+        throw new Error(`Missing or invalid desync metadata for ${filePath}`);
+      }
+      if (
+        metadata.format !== 'caidx' ||
+        metadata.indexFilename !== path.basename(filePath) ||
+        metadata.indexSize !== size ||
+        metadata.indexSha256 !== sha256 ||
+        !Number.isSafeInteger(metadata.unpackedSize) ||
+        metadata.unpackedSize <= 0
+      ) {
+        throw new Error(`Desync metadata does not match ${filePath}`);
+      }
+      unpackedSize = metadata.unpackedSize;
+    }
     const filename = path.basename(filePath);
     validateFilename(filename);
     const relativePath = `payload/${target}/${filename}`;
@@ -178,7 +192,18 @@ export async function createCandidateManifest({
       await fsp.copyFile(filePath, path.join(outputDirectory, relativePath));
       copiedTargets.add(relativePath);
     }
-    artifacts.push({ platform, arch, variant, kind, filename, relativePath, size, sha256, sha512 });
+    artifacts.push({
+      platform,
+      arch,
+      variant,
+      kind,
+      filename,
+      relativePath,
+      size,
+      sha256,
+      sha512,
+      ...(unpackedSize === undefined ? {} : { unpackedSize }),
+    });
   }
 
   const manifest = {
@@ -235,6 +260,12 @@ export async function verifyCandidateManifests({
         path.posix.basename(artifact.relativePath) !== artifact.filename
       ) {
         throw new Error(`Candidate filename does not match its path: ${artifact.relativePath}`);
+      }
+      if (
+        artifact.kind === 'desync-index' &&
+        (!Number.isSafeInteger(artifact.unpackedSize) || artifact.unpackedSize <= 0)
+      ) {
+        throw new Error(`Desync index is missing its real unpacked size: ${target}`);
       }
       if (
         !Number.isSafeInteger(artifact.size) ||

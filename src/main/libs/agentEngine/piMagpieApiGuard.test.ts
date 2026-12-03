@@ -13,6 +13,7 @@ import {
   normalizeContextOverflowErrorMessage,
   wrapMagpieNativeApi,
 } from './piMagpieApiGuard';
+import * as httpIdleTimeout from './piHttpIdleTimeout';
 
 function makeContext(text: string): TranscriptContext {
   return normalizeContext({ messages: [{ role: 'user', content: text, timestamp: 0 }] });
@@ -301,4 +302,51 @@ test('wrapMagpieNativeApi enforces valid anthropic-messages thinking.budget_toke
   expect(tinyWindowResult.errorMessage).toContain('2048');
   expect(isContextOverflow(tinyWindowResult, 2048)).toBe(false);
   expect(captureFetch).toHaveBeenCalledTimes(callCountBeforeStaticChecks);
+});
+
+test('wrapMagpieNativeApi attaches scoped local idle fetch only for local models when no custom fetch is given', async () => {
+  const localFetchSpy = vi.fn(async () => new Response('ok', { status: 200 }));
+  const getLocalFetchSpy = vi
+    .spyOn(httpIdleTimeout, 'getLocalHttpIdleFetch')
+    .mockReturnValue(localFetchSpy as unknown as typeof fetch);
+  const originalGlobalFetch = globalThis.fetch;
+  const globalFetchMock = vi.fn(async () => new Response('ok', { status: 200 }));
+  globalThis.fetch = globalFetchMock as unknown as typeof fetch;
+
+  try {
+    const innerStream = vi.fn((_m, _ctx, opts) => {
+      const s = createAssistantMessageEventStream();
+      void (async () => {
+        await opts!.fetch!('http://127.0.0.1/chat');
+        s.end(makeAssistantError('done'));
+      })();
+      return s;
+    });
+
+    const localWrapped = wrapMagpieNativeApi(
+      { stream: innerStream, streamSimple: innerStream },
+      createAssistantMessageEventStream,
+      { isLocalModel: true },
+    );
+    await localWrapped.stream(makeModel(32768), makeContext('Hi')).result();
+    expect(getLocalFetchSpy).toHaveBeenCalledOnce();
+    expect(localFetchSpy).toHaveBeenCalledOnce();
+    expect(globalFetchMock).not.toHaveBeenCalled();
+
+    getLocalFetchSpy.mockClear();
+    localFetchSpy.mockClear();
+
+    const cloudWrapped = wrapMagpieNativeApi(
+      { stream: innerStream, streamSimple: innerStream },
+      createAssistantMessageEventStream,
+      { isLocalModel: false },
+    );
+    await cloudWrapped.stream(makeModel(32768), makeContext('Hi')).result();
+    expect(getLocalFetchSpy).not.toHaveBeenCalled();
+    expect(localFetchSpy).not.toHaveBeenCalled();
+    expect(globalFetchMock).toHaveBeenCalledOnce();
+  } finally {
+    globalThis.fetch = originalGlobalFetch;
+    getLocalFetchSpy.mockRestore();
+  }
 });

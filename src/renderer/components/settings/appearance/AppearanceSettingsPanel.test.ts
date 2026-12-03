@@ -49,7 +49,7 @@ test('shows one preview per theme and keeps mode controls separate from theme se
   const previews = view.container.querySelectorAll<HTMLElement>('[data-theme-preview]');
   expect(previews).toHaveLength(themePresentations.length);
   expect(previews[0].style.getPropertyValue('--zy-background')).toBe('');
-  expect(previews[0].style.getPropertyValue('--main-background-color')).toBe('#F4F5F7');
+  expect(previews[0].style.getPropertyValue('--main-background-color')).toBe('#F2F2F3');
   expect(screen.getByRole('button', { name: /Zenith/i })).toHaveAttribute('aria-pressed', 'true');
   // With only one theme, changing theme is not possible - test mode switching instead
   await userEvent.setup().click(screen.getByRole('tab', { name: 'dark' }));

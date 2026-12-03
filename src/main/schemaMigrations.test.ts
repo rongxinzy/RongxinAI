@@ -8,9 +8,7 @@ import { DB_FILENAME } from './appConstants';
 import { applyCoreSchema } from './coreSchema';
 import { SqliteStore } from './sqliteStore';
 import { SCHEMA_MIGRATIONS_TABLE } from './sqliteMigrations';
-import { initializeCodingAgentSchema } from './codingAgent/schema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
-import { initializeTodoSchema } from './todo/schema';
 import { MemoryRepository } from './memory/repository';
 
 vi.mock('electron', () => ({
@@ -62,9 +60,6 @@ test('fresh database: schema initializes, versions recorded, migrations do not r
   const store = await SqliteStore.create(userDataPath);
   const db = store.getDatabase();
 
-  for (const scope of ['coding-agent', 'todo']) {
-    expect(scopeRow(db, scope)?.version).toBe(1);
-  }
   expect(scopeRow(db, 'workbench-task')?.version).toBe(2);
   expect(scopeRow(db, 'core')?.version).toBe(3);
   expect(columnNames(db, 'cowork_sessions').has('pi_history_key')).toBe(true);
@@ -192,121 +187,6 @@ test('legacy cowork database: columns added, sequence backfilled, version record
   reopenedStore.close();
 });
 
-test('legacy coding agent database: columns added, data repaired, version recorded', () => {
-  const db = new Database(':memory:');
-  try {
-    db.exec(`
-      CREATE TABLE coding_rooms (
-        id TEXT PRIMARY KEY, workspace_root TEXT NOT NULL UNIQUE,
-        active_mission_id TEXT, active_lane_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE coding_workspace_sources (
-        id TEXT PRIMARY KEY, room_id TEXT NOT NULL, path TEXT NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL, UNIQUE(room_id, path)
-      );
-      CREATE TABLE coding_missions (
-        id TEXT PRIMARY KEY, room_id TEXT NOT NULL, title TEXT NOT NULL, goal TEXT NOT NULL,
-        status TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE coding_agent_profiles (
-        id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL,
-        driver_kind TEXT NOT NULL, status TEXT NOT NULL, capabilities_json TEXT NOT NULL,
-        command TEXT, args_json TEXT NOT NULL, is_builtin INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE coding_agent_lanes (
-        id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, profile_id TEXT NOT NULL, execution_root TEXT NOT NULL DEFAULT '',
-        local_session_id TEXT NOT NULL, remote_session_id TEXT, status TEXT NOT NULL,
-        draft TEXT NOT NULL DEFAULT '', scroll_position INTEGER NOT NULL DEFAULT 0,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE coding_assignments (
-        id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, lane_id TEXT NOT NULL,
-        title TEXT NOT NULL, instructions TEXT NOT NULL, status TEXT NOT NULL,
-        workbench_task_id TEXT, workbench_run_id TEXT,
-        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-      );
-      CREATE TABLE coding_events (
-        id TEXT PRIMARY KEY, lane_id TEXT NOT NULL, sequence INTEGER NOT NULL, kind TEXT NOT NULL,
-        payload_json TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(lane_id, sequence)
-      );
-      CREATE TABLE coding_elicitations (
-        id TEXT PRIMARY KEY, lane_id TEXT NOT NULL, question TEXT NOT NULL, status TEXT NOT NULL,
-        created_at INTEGER NOT NULL, answer TEXT, cancel_reason TEXT
-      );
-      CREATE TABLE coding_workspace_leases (room_id TEXT PRIMARY KEY, lane_id TEXT, acquired_at INTEGER);
-      CREATE TABLE coding_source_writer_leases (
-        room_id TEXT NOT NULL, source_root TEXT NOT NULL, lane_id TEXT, acquired_at INTEGER,
-        PRIMARY KEY(room_id, source_root)
-      );
-      CREATE TABLE coding_handoffs (
-        id TEXT PRIMARY KEY, mission_id TEXT NOT NULL, source_lane_id TEXT NOT NULL,
-        target_lane_id TEXT NOT NULL, content_json TEXT NOT NULL, created_at INTEGER NOT NULL
-      );
-    `);
-    const now = Date.now();
-    db.prepare(
-      `INSERT INTO coding_rooms (id, workspace_root, active_mission_id, active_lane_id, created_at, updated_at)
-       VALUES ('room-1', '/repo/coding', NULL, NULL, ?, ?)`,
-    ).run(now, now);
-    db.prepare(
-      `INSERT INTO coding_missions (id, room_id, title, goal, status, created_at, updated_at)
-       VALUES ('mission-1', 'room-1', 'Mission', 'Goal', 'active', ?, ?)`,
-    ).run(now, now);
-    db.prepare(
-      `INSERT INTO coding_agent_lanes (id, mission_id, profile_id, execution_root, local_session_id, status, created_at, updated_at)
-       VALUES ('lane-1', 'mission-1', 'profile-1', '/repo/coding', 'session-1', 'idle', ?, ?)`,
-    ).run(now, now);
-
-    initializeCodingAgentSchema(db);
-
-    const roomColumns = columnNames(db, 'coding_rooms');
-    expect(roomColumns.has('name')).toBe(true);
-    expect(roomColumns.has('default_profile_id')).toBe(true);
-    const laneColumns = columnNames(db, 'coding_agent_lanes');
-    for (const column of [
-      'model_override',
-      'source_root',
-      'config_options_json',
-      'available_commands_json',
-      'pending_recovery_prompt',
-      'pending_recovery_context',
-    ]) {
-      expect(laneColumns.has(column)).toBe(true);
-    }
-    expect(columnNames(db, 'coding_missions').has('git_baseline')).toBe(true);
-    expect(columnNames(db, 'coding_agent_profiles').has('auth_methods_json')).toBe(true);
-    expect(columnNames(db, 'coding_agent_profiles').has('environment_json')).toBe(true);
-    expect(columnNames(db, 'coding_assignments').has('workflow_stage')).toBe(true);
-    expect(columnNames(db, 'coding_assignments').has('previous_assignment_id')).toBe(true);
-
-    // Legacy data repair: names backfilled, primary source inserted, source_root derived.
-    const room = db.prepare('SELECT name FROM coding_rooms WHERE id = ?').get('room-1') as {
-      name: string;
-    };
-    expect(room.name).toBe('/repo/coding');
-    const primarySource = db
-      .prepare(
-        'SELECT path, is_primary FROM coding_workspace_sources WHERE room_id = ? AND is_primary = 1',
-      )
-      .get('room-1') as { path: string; is_primary: number };
-    expect(primarySource).toEqual({ path: '/repo/coding', is_primary: 1 });
-    const lane = db
-      .prepare('SELECT source_root FROM coding_agent_lanes WHERE id = ?')
-      .get('lane-1') as { source_root: string };
-    expect(lane.source_root).toBe('/repo/coding');
-
-    expect(scopeRow(db, 'coding-agent')?.version).toBe(1);
-    const versionRow = scopeRow(db, 'coding-agent');
-
-    // Re-running the initializer does not re-run the reconcile.
-    initializeCodingAgentSchema(db);
-    expect(scopeRow(db, 'coding-agent')).toEqual(versionRow);
-  } finally {
-    db.close();
-  }
-});
-
 test('legacy workbench task database: run columns added and version recorded', () => {
   const db = new Database(':memory:');
   try {
@@ -423,19 +303,6 @@ test('memory repository records its scope version and does not re-run reconcile'
 
     new MemoryRepository(db);
     expect(scopeRow(db, 'memory')).toEqual(versionRow);
-  } finally {
-    db.close();
-  }
-});
-
-test('todo scope records its version on fresh databases', () => {
-  const db = new Database(':memory:');
-  try {
-    initializeTodoSchema(db);
-    expect(scopeRow(db, 'todo')?.version).toBe(1);
-    const versionRow = scopeRow(db, 'todo');
-    initializeTodoSchema(db);
-    expect(scopeRow(db, 'todo')).toEqual(versionRow);
   } finally {
     db.close();
   }

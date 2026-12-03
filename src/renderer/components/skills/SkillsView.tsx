@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React from 'react';
 
 import { i18nService } from '../../services/i18n';
 import PageHeader from '../PageHeader';
@@ -23,26 +23,23 @@ const SkillsView: React.FC<SkillsViewProps> = ({
   updateBadge,
   readOnly,
 }) => {
-  const detailContainerRef = useRef<HTMLDivElement>(null);
   return (
-    <div data-page-canvas className="flex-1 flex flex-col bg-background h-full">
+    <div data-page-canvas className="flex h-full flex-1 flex-col bg-background">
       <PageHeader
         title={i18nService.t('skills')}
+        divider
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={onToggleSidebar}
         onNewChat={onNewChat}
         updateBadge={updateBadge}
       />
 
-      <div ref={detailContainerRef} className="relative min-h-0 flex-1 overflow-hidden">
-        <div className="mx-auto flex h-full w-full max-w-4xl flex-col px-4 py-4 sm:px-6">
-          <SkillsManager
-            readOnly={readOnly}
-            onCreateByChat={onCreateSkillByChat}
-            onTrySkill={onTrySkill}
-            detailContainerRef={detailContainerRef}
-          />
-        </div>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <SkillsManager
+          readOnly={readOnly}
+          onCreateByChat={onCreateSkillByChat}
+          onTrySkill={onTrySkill}
+        />
       </div>
     </div>
   );

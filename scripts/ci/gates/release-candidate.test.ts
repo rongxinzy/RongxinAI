@@ -91,9 +91,9 @@ test('attestation rejects includePackaging=false and skipped packaging', () => {
       dispatchRef: 'refs/heads/main',
       workflowHeadSha: shaB,
       sourceCommit: shaA,
-      packagingResults: { 'linux-install': 'skipped', 'windows-install': 'success' },
+      packagingResults: { 'windows-install': 'skipped' },
     }),
-  ).toThrow(/linux-install/);
+  ).toThrow(/windows-install/);
   const attestation = buildReleaseCandidateAttestation({
     repository: 'owner/repo',
     workflowRunId: 1,
@@ -101,7 +101,7 @@ test('attestation rejects includePackaging=false and skipped packaging', () => {
     dispatchRef: 'refs/heads/main',
     workflowHeadSha: shaB,
     sourceCommit: shaA,
-    packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+    packagingResults: { 'windows-install': 'success' },
   });
   const parsed = JSON.parse(JSON.stringify({ ...attestation, includePackaging: false }));
   expect(() =>
@@ -117,7 +117,7 @@ test('attestation binds sourceCommit not workflow head_sha (dispatch ref mismatc
     dispatchRef: 'refs/heads/main',
     workflowHeadSha: shaB,
     sourceCommit: shaA,
-    packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+    packagingResults: { 'windows-install': 'success' },
   });
   expect(attestation.workflowHeadSha).toBe(shaB);
   expect(attestation.sourceCommit).toBe(shaA);
@@ -139,7 +139,7 @@ test('wrong source-ref attestation does not satisfy a different tagged SHA', () 
     dispatchRef: 'refs/heads/main',
     workflowHeadSha: shaA,
     sourceCommit: shaA,
-    packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+    packagingResults: { 'windows-install': 'success' },
   });
   expect(() =>
     parseReleaseCandidateAttestation(attestation, { repository: 'owner/repo', sourceCommit: shaB }),

@@ -5,7 +5,6 @@ import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { persistAppWindowState } from './windowManagement';
 import type { MagpieRuntime } from './magpieRuntime';
 import type { LocalInferenceRuntime } from './localInferenceRuntime';
-import { stopTodoReminders } from '../todo/ipc';
 import {
   clearActiveRunSleepBlockers,
   closeStore,
@@ -25,7 +24,6 @@ import { settleWithin } from '../libs/startupGate';
 import { OWNED_PROCESS_STOP_TIMEOUT_MS } from '../libs/ownedProcessStop';
 import { drainCcConnectIngress, stopCcConnectProcesses } from './ccConnectRuntime';
 import { interruptCompanionChat } from './companionTasks';
-import type { CodingRoomRuntime } from './codingRoomRuntime';
 import { shutdownMcpBridge } from './mcpBootstrap';
 import { shutdownMcpOAuthRefreshes } from './mcpOAuthHeaders';
 import { drainSessionDirectoryRemovals } from '../removeSessionDirectory';
@@ -92,7 +90,6 @@ const runAppCleanup = async (
   shutdownMcpAuthorizations: () => Promise<void>,
   magpie: MagpieCleanup,
   localInference: Pick<LocalInferenceRuntime, 'stop'>,
-  stopCodingRoom: CodingRoomRuntime['stop'],
   startup: Promise<void>,
 ): Promise<boolean> => {
   console.log('[AppLifecycle] App cleanup started.');
@@ -108,7 +105,6 @@ const runAppCleanup = async (
   let magpieAdmission: Promise<boolean> | undefined;
   let inferenceShutdown: ReturnType<LocalInferenceRuntime['stop']>;
   let backupShutdown: ReturnType<typeof shutdownSqliteBackup>;
-  let codingRoomShutdown: ReturnType<CodingRoomRuntime['stop']>;
   let sessionShutdown: ReturnType<typeof shutdownSessionRuntime>;
   // Start admission stops in order, then drain the returned promises concurrently.
   const steps: CleanupStep[] = [
@@ -201,7 +197,6 @@ const runAppCleanup = async (
     { name: 'skillScripts', independentOfStore: true, run: shutdownManagedSkillScripts },
     { name: 'sessionDirectories', independentOfStore: true, run: drainSessionDirectoryRemovals },
     { name: 'preventSleep', independentOfStore: true, run: clearActiveRunSleepBlockers },
-    { name: 'todoReminders', run: stopTodoReminders },
     { name: 'memoryPromotions', run: () => pendingPromotions },
     {
       name: 'managedModelTransport',
@@ -248,15 +243,6 @@ const runAppCleanup = async (
         await stopEngram();
       },
     },
-    {
-      name: 'codingRoomTurns',
-      run: () => (codingRoomShutdown = stopCodingRoom())?.drained,
-    },
-    {
-      name: 'codingRoomProbes',
-      independentOfStore: true,
-      run: () => codingRoomShutdown?.probesStopped,
-    },
   ];
 
   let timer: NodeJS.Timeout | undefined;
@@ -296,7 +282,6 @@ export const registerAppLifecycleHandlers = (
   shutdownMcpAuthorizations: () => Promise<void>,
   magpie: MagpieCleanup,
   localInference: Pick<LocalInferenceRuntime, 'stop'>,
-  stopCodingRoom: CodingRoomRuntime['stop'],
   startup: Promise<void>,
 ): void => {
   const startupSettled = startup.catch(error => {
@@ -315,7 +300,6 @@ export const registerAppLifecycleHandlers = (
         shutdownMcpAuthorizations,
         magpie,
         localInference,
-        stopCodingRoom,
         startupSettled,
       );
       // Close in the same turn as exit, once tracked database users have settled.

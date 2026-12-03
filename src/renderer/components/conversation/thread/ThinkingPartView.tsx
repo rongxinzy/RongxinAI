@@ -54,7 +54,7 @@ export const ThinkingPartView: React.FC<ThinkingPartViewProps> = React.memo(({ p
           if (streaming) {
             return (
               <span className="inline-flex items-center gap-2">
-                <Shimmer as="span" duration={1.5}>
+                <Shimmer as="span" duration={1.8}>
                   {i18nService.t('codingAgentReasoningActive')}
                 </Shimmer>
                 {liveSeconds > 0 ? (

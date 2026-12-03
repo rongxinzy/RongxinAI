@@ -235,13 +235,6 @@ jobs:
     with:
       source-ref: ${{ needs.source.outputs.commit }}
 
-  linux-install:
-    needs: source
-    if: inputs.include-packaging
-    uses: ./.github/workflows/linux-install-pr.yml
-    with:
-      source-ref: ${{ needs.source.outputs.commit }}
-
   windows-install:
     needs: source
     if: inputs.include-packaging
@@ -251,7 +244,7 @@ jobs:
 
   preflight-gate:
     if: always()
-    needs: [source, quality, enterprise, channel-runtime, python-runtime-linux, browser-preview, memory-leak, linux-install, windows-install]
+    needs: [source, quality, enterprise, channel-runtime, python-runtime-linux, browser-preview, memory-leak, windows-install]
     runs-on: ubuntu-latest
     permissions:
       contents: read

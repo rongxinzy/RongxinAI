@@ -1,38 +1,15 @@
 import { Button } from '@shared/components/ui/button';
 import { Input } from '@shared/components/ui/input';
 import { cn } from '@shared/lib/utils';
-import {
-  Box,
-  File,
-  FileCode,
-  FileQuestion,
-  FileSpreadsheet,
-  FileText,
-  Globe,
-  Image,
-  Network,
-  Palette,
-} from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 
 import { i18nService } from '@/services/i18n';
 import type { Artifact, ArtifactType } from '@/types/artifact';
 import { CoworkArtifactSource } from '../../../shared/cowork/artifacts';
 
-const t = (key: string) => i18nService.t(key);
+import { getArtifactTypeMeta } from './artifactTypeMeta';
 
-const TYPE_ICONS: Record<ArtifactType, React.ComponentType<{ className?: string }>> = {
-  html: Globe,
-  svg: Palette,
-  image: Image,
-  mermaid: Network,
-  code: FileCode,
-  markdown: FileText,
-  text: File,
-  document: FileSpreadsheet,
-  model: Box,
-  unsupported: FileQuestion,
-};
+const t = (key: string) => i18nService.t(key);
 
 const TYPE_ORDER: Record<ArtifactType, number> = {
   html: 0,
@@ -45,19 +22,6 @@ const TYPE_ORDER: Record<ArtifactType, number> = {
   markdown: 5,
   text: 6,
   code: 7,
-};
-
-const TYPE_LABEL_KEYS: Record<ArtifactType, string> = {
-  html: 'artifactTypeHtml',
-  svg: 'artifactTypeSvg',
-  image: 'artifactTypeImage',
-  mermaid: 'artifactTypeMermaid',
-  document: 'artifactTypeDocument',
-  model: 'artifactTypeModel',
-  unsupported: 'artifactTypeUnsupported',
-  markdown: 'artifactTypeMarkdown',
-  text: 'artifactTypeText',
-  code: 'artifactCode',
 };
 
 function getShortPath(filePath: string): string {
@@ -129,58 +93,53 @@ const FileDirectoryView: React.FC<FileDirectoryViewProps> = ({
           sortedAndFiltered.map((artifact, idx) => {
             const showGroupHeader =
               !compact && (idx === 0 || artifact.type !== sortedAndFiltered[idx - 1].type);
+            const typeMeta = getArtifactTypeMeta(artifact.type);
+            const IconComponent = typeMeta.icon;
             return (
               <React.Fragment key={artifact.id}>
                 {showGroupHeader && (
-                  <div className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                    {t(TYPE_LABEL_KEYS[artifact.type] || 'artifactCode')}
+                  <div className="px-3 pt-2 pb-1 text-xs font-medium text-muted-foreground">
+                    {t(typeMeta.labelKey)}
                   </div>
                 )}
-                {(() => {
-                  const IconComponent = TYPE_ICONS[artifact.type] || File;
-                  return (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => onSelect(artifact.id)}
-                      className={cn(
-                        'theme-surface-file-row h-auto w-full justify-start gap-2 px-3 py-2 text-left font-normal',
-                        artifact.id === selectedId
-                          ? 'theme-surface-file-selected'
-                          : 'theme-surface-file-idle',
-                      )}
-                    >
-                      {!compact && (
-                        <IconComponent
-                          className="size-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm">
-                          {artifact.fileName || artifact.title}
-                        </div>
-                        {!compact && artifact.filePath && (
-                          <div className="truncate text-xs text-muted-foreground">
-                            {getShortPath(artifact.filePath)}
-                          </div>
-                        )}
-                        {!compact &&
-                          !artifact.filePath &&
-                          artifact.source === CoworkArtifactSource.CodeBlock && (
-                            <div className="text-xs text-muted-foreground">
-                              {t('artifactResponseFragment')}
-                            </div>
-                          )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => onSelect(artifact.id)}
+                  className={cn(
+                    'theme-surface-file-row h-auto w-full justify-start gap-2 px-3 py-2 text-left font-normal',
+                    artifact.id === selectedId
+                      ? 'theme-surface-file-selected'
+                      : 'theme-surface-file-idle',
+                  )}
+                >
+                  {!compact && (
+                    <IconComponent
+                      className="size-4 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm">{artifact.fileName || artifact.title}</div>
+                    {!compact && artifact.filePath && (
+                      <div className="truncate text-xs text-muted-foreground">
+                        {getShortPath(artifact.filePath)}
                       </div>
-                      {!compact && (
-                        <span className="shrink-0 text-xs uppercase text-muted-foreground">
-                          {artifact.type}
-                        </span>
+                    )}
+                    {!compact &&
+                      !artifact.filePath &&
+                      artifact.source === CoworkArtifactSource.CodeBlock && (
+                        <div className="text-xs text-muted-foreground">
+                          {t('artifactResponseFragment')}
+                        </div>
                       )}
-                    </Button>
-                  );
-                })()}
+                  </div>
+                  {!compact && (
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {t(typeMeta.labelKey)}
+                    </span>
+                  )}
+                </Button>
               </React.Fragment>
             );
           })

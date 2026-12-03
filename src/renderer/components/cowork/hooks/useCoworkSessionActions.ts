@@ -15,8 +15,8 @@ import { coworkQueueService } from '../../../services/coworkQueue';
 import { i18nService } from '../../../services/i18n';
 import { normalizeError } from '../../../services/errorNormalization';
 import { showAppToast } from '../../../services/toastNotification';
-import { store, type RootState } from '../../../store';
-import { addMessage, addSession, clearCurrentSession } from '../../../store/slices/coworkSlice';
+import type { RootState } from '../../../store';
+import { addMessage, addSession } from '../../../store/slices/coworkSlice';
 import { clearSelection } from '../../../store/slices/quickActionSlice';
 import { WorkMode } from '../../../store/workMode/constants';
 import type {
@@ -26,10 +26,7 @@ import type {
   CoworkFileAttachment,
 } from '../../../types/cowork';
 import { toAgentModelRef } from '../../../utils/agentModelRef';
-import {
-  isChatSkillShortcutSelection,
-  resolveChatSkillShortcutPermissionMode,
-} from '../../chat/constants';
+import { runStageViewTransition } from '../../conversation/stageViewTransition';
 import type { SettingsOpenOptions } from '../../settings/types';
 import type { useAgentSelectedModel } from '../agentModelSelection';
 
@@ -157,9 +154,8 @@ export function useCoworkSessionActions({
       // Capture active skill IDs before clearing them
       const sessionSkillIds = [...activeSkillIds];
 
-      // Chat sessions stay tagged as chat sessions while every turn executes
-      // through the Pi agent runtime.
-      const isChatAgentExecution = workMode === WorkMode.Chat;
+      // Unified session execution: Pi natively decides per turn whether to
+      // answer directly or invoke tools, with no upfront Work/Chat split.
 
       const tempSession: CoworkSession = {
         id: tempSessionId,
@@ -204,11 +200,18 @@ export function useCoworkSessionActions({
       // Keep the temporary session in the list while the backend creates its
       // persistent Pi session, so attachments and the initial prompt remain
       // visible if startup takes time or fails.
-      dispatch(addSession(tempSession));
-      // Clear quick action selection after starting session
-      dispatch(clearSelection());
+      const commitTempSession = () => {
+        dispatch(addSession(tempSession));
+        // Clear quick action selection after starting session
+        dispatch(clearSelection());
+      };
+      if (!currentSession) {
+        await runStageViewTransition(commitTempSession);
+      } else {
+        commitTempSession();
+      }
 
-      // Engine path: Work and Chat sessions. The engine loads skills natively via
+      // Engine path: unified sessions. The engine loads skills natively via
       // skills.load.extraDirs, so skip the auto-routing prompt to avoid
       // injecting Claude SDK tool-calling instructions that confuse non-Claude
       // models (e.g. kimi-k2.5 falls back to text-based tool calls, producing
@@ -217,37 +220,13 @@ export function useCoworkSessionActions({
         currentAgent?.source === CoworkSessionExpertSource.Package ||
         currentAgent?.source === CoworkSessionExpertSource.Member;
       const agentSystemPrompt = isExpertAgent ? undefined : currentAgent?.systemPrompt?.trim();
-      // Chat uses Pi's agent kernel without inheriting the complete Work
-      // system prompt. Explicitly selected skills still travel as the prompt
-      // fragment assembled below.
-      const baseSystemPrompt = isChatAgentExecution
-        ? ''
-        : agentSystemPrompt || config.systemPrompt || '';
-      // Skills are capabilities of the session, not text of the prompt: Pi
-      // renders them into the system prompt from their directories, so nothing
-      // from a skill is merged into the session prompt here.
-      const sessionSystemPrompt = baseSystemPrompt;
-
-      // Chat hides the folder selector, so the engine relies on
-      // the configured default working directory. Bail out early with a toast
-      // when no working directory is available at all.
-      if (isChatAgentExecution && !currentWorkspacePath) {
-        showAppToast(i18nService.t('chatAgentWorkingDirectoryRequired'));
-        dispatch(clearCurrentSession());
-        return;
-      }
+      const sessionSystemPrompt = agentSystemPrompt || config.systemPrompt || '';
 
       // Start the actual session immediately with fallback title
       const sessionModelOverride = currentAgentSelectedModel
         ? toAgentModelRef(currentAgentSelectedModel)
         : '';
-      const shouldAutoAllowChatSkill =
-        workMode === WorkMode.Chat &&
-        isChatAgentExecution &&
-        isChatSkillShortcutSelection(sessionSkillIds);
-      const sessionPermissionMode = shouldAutoAllowChatSkill
-        ? resolveChatSkillShortcutPermissionMode(sessionSkillIds, config.permissionMode)
-        : config.permissionMode;
+      const sessionPermissionMode = config.permissionMode;
       console.log('[CoworkView] creating session:', {
         modelId: currentAgentSelectedModel?.id,
         providerKey: currentAgentSelectedModel?.providerKey,
@@ -267,9 +246,8 @@ export function useCoworkSessionActions({
           // An empty base prompt must stay undefined so main can fall back to the
           // agent's/default system prompt instead of composing from ''.
           systemPrompt: sessionSystemPrompt || undefined,
-          // Chat stays tagged as a chat session so it remains in the Chat
-          // sidebar list; Work sessions keep the default work mode.
-          mode: isChatAgentExecution ? CoworkSessionMode.Chat : CoworkSessionMode.Work,
+          // Unified session mode: Pi natively handles both direct answers and tool execution.
+          mode: CoworkSessionMode.Work,
           activeSkillIds: sessionSkillIds,
           workspaceId: currentWorkspaceId || undefined,
           agentId: currentAgentId,
@@ -303,14 +281,6 @@ export function useCoworkSessionActions({
       }
 
       if (startedSession) {
-        if (shouldAutoAllowChatSkill) {
-          await coworkService.updateConfig({
-            permissionModeBySession: {
-              ...(store.getState().cowork.config.permissionModeBySession ?? {}),
-              [startedSession.id]: CoworkPermissionMode.AllowAll,
-            },
-          });
-        }
         clearUnmanagedWorkingDirectory();
       }
 

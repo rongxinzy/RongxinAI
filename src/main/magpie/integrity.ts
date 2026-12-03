@@ -15,6 +15,139 @@ export interface VerifyMagpieBinaryOptions {
   verifySignature?: (file: string, platform: NodeJS.Platform, signal: AbortSignal) => Promise<void>;
 }
 
+type MagpieVerifyFailureStage =
+  | 'platform'
+  | 'manifest'
+  | 'binary-missing'
+  | 'size'
+  | 'hash-error'
+  | 'sha256'
+  | 'pe-signature'
+  | 'os-signature';
+
+export interface MagpieVerifyDiagnostics {
+  stage: MagpieVerifyFailureStage;
+  binaryPath?: string;
+  manifestPath?: string;
+  expectedSha256?: string;
+  actualSha256?: string;
+  expectedSizeBytes?: number;
+  actualSizeBytes?: number;
+  mtimeIso?: string;
+  manifestVersion?: string;
+  manifestCommit?: string;
+  manifestBuildSha256?: string;
+  error: string;
+  degradedLaunch: boolean;
+}
+
+export class MagpieVerificationError extends Error {
+  readonly diagnostics: MagpieVerifyDiagnostics;
+
+  constructor(
+    message: string,
+    diagnostics: MagpieVerifyDiagnostics,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'MagpieVerificationError';
+    this.diagnostics = diagnostics;
+  }
+}
+
+export interface MagpieBinaryResolution {
+  binaryPath: string;
+  verified: boolean;
+  diagnostics?: MagpieVerifyDiagnostics;
+}
+
+function compactDiagnostics(diagnostics: MagpieVerifyDiagnostics): MagpieVerifyDiagnostics {
+  const result: MagpieVerifyDiagnostics = {
+    stage: diagnostics.stage,
+    error: diagnostics.error,
+    degradedLaunch: diagnostics.degradedLaunch,
+  };
+  if (diagnostics.binaryPath !== undefined) result.binaryPath = diagnostics.binaryPath;
+  if (diagnostics.manifestPath !== undefined) result.manifestPath = diagnostics.manifestPath;
+  if (diagnostics.expectedSha256 !== undefined) result.expectedSha256 = diagnostics.expectedSha256;
+  if (diagnostics.actualSha256 !== undefined) result.actualSha256 = diagnostics.actualSha256;
+  if (diagnostics.expectedSizeBytes !== undefined)
+    result.expectedSizeBytes = diagnostics.expectedSizeBytes;
+  if (diagnostics.actualSizeBytes !== undefined)
+    result.actualSizeBytes = diagnostics.actualSizeBytes;
+  if (diagnostics.mtimeIso !== undefined) result.mtimeIso = diagnostics.mtimeIso;
+  if (diagnostics.manifestVersion !== undefined)
+    result.manifestVersion = diagnostics.manifestVersion;
+  if (diagnostics.manifestCommit !== undefined) result.manifestCommit = diagnostics.manifestCommit;
+  if (diagnostics.manifestBuildSha256 !== undefined)
+    result.manifestBuildSha256 = diagnostics.manifestBuildSha256;
+  return result;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+interface RegularFileFound {
+  ok: true;
+  size: number;
+  mtimeIso: string;
+}
+
+interface RegularFileMissing {
+  ok: false;
+  error: string;
+  cause?: unknown;
+}
+
+async function inspectRegularFile(file: string): Promise<RegularFileFound | RegularFileMissing> {
+  try {
+    const stat = await fs.stat(file);
+    if (!stat.isFile()) {
+      return { ok: false, error: 'Model service binary is not a regular file' };
+    }
+    return { ok: true, size: stat.size, mtimeIso: stat.mtime.toISOString() };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error), cause: error };
+  }
+}
+
+function isRegularFileFound(info: RegularFileFound | RegularFileMissing): info is RegularFileFound {
+  return info.ok;
+}
+
+async function statRegularFile(file: string): Promise<{ size: number; mtimeIso: string } | null> {
+  const info = await inspectRegularFile(file);
+  return info.ok ? { size: info.size, mtimeIso: info.mtimeIso } : null;
+}
+
+function resolveMagpieBinaryPaths(root: string): {
+  dir: string;
+  manifestPath: string;
+  binaryPath: string;
+  binaryName: string;
+} {
+  const target = `${process.platform}-${process.arch}`;
+  if (!/^(linux|darwin|win32)-(x64|arm64)$/.test(target)) {
+    throw new MagpieVerificationError(
+      'Unsupported model service platform',
+      compactDiagnostics({
+        stage: 'platform',
+        error: `Unsupported model service platform: ${target}`,
+        degradedLaunch: false,
+      }),
+    );
+  }
+  const dir = path.join(root, target);
+  const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
+  return {
+    dir,
+    manifestPath: path.join(dir, 'manifest.json'),
+    binaryPath: path.join(dir, binaryName),
+    binaryName,
+  };
+}
+
 const WINDOWS_SECURITY_DIR_OFFSET_PE32 = 128;
 const WINDOWS_SECURITY_DIR_OFFSET_PE32_PLUS = 144;
 
@@ -123,7 +256,6 @@ async function defaultVerifyOsSignature(
     return;
   }
   if (platform === 'win32') {
-    await assertPeHasAuthenticodeSignature(file);
     await new Promise<void>((resolve, reject) => {
       execFile(
         'powershell.exe',
@@ -186,38 +318,97 @@ export async function verifyMagpieBinary(
   hasher = hashMagpieBinary,
   options?: VerifyMagpieBinaryOptions,
 ): Promise<string> {
-  const target = `${process.platform}-${process.arch}`;
-  if (!/^(linux|darwin|win32)-(x64|arm64)$/.test(target))
-    throw new Error('Unsupported model service platform');
-  const dir = path.join(root, target);
-  const manifestFile = path.join(dir, 'manifest.json');
-  if ((await fs.stat(manifestFile)).size > 16_384)
-    throw new Error('Invalid model service manifest size');
-  const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8')) as Record<string, unknown>;
-  const name = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-  const source = manifest.source as Record<string, unknown> | undefined;
+  const { manifestPath, binaryPath, binaryName } = resolveMagpieBinaryPaths(root);
+
+  const fail = async (
+    stage: MagpieVerifyFailureStage,
+    message: string,
+    extra: Partial<MagpieVerifyDiagnostics> = {},
+    cause?: unknown,
+  ): Promise<never> => {
+    let actualSizeBytes = extra.actualSizeBytes;
+    let mtimeIso = extra.mtimeIso;
+    if (actualSizeBytes === undefined && mtimeIso === undefined && stage !== 'binary-missing') {
+      const stat = await statRegularFile(binaryPath);
+      if (stat) {
+        actualSizeBytes = stat.size;
+        mtimeIso = stat.mtimeIso;
+      }
+    }
+    throw new MagpieVerificationError(
+      message,
+      compactDiagnostics({
+        stage,
+        binaryPath,
+        manifestPath,
+        ...extra,
+        actualSizeBytes,
+        mtimeIso,
+        error: message,
+        degradedLaunch: false,
+      }),
+      cause !== undefined ? { cause } : undefined,
+    );
+  };
+
+  let manifestRaw: string;
+  try {
+    const manifestStat = await fs.stat(manifestPath);
+    if (manifestStat.size > 16_384) {
+      await fail('manifest', 'Invalid model service manifest size');
+    }
+    manifestRaw = await fs.readFile(manifestPath, 'utf8');
+  } catch (error) {
+    if (error instanceof MagpieVerificationError) throw error;
+    await fail('manifest', errorMessage(error), {}, error);
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(manifestRaw!);
+  } catch (error) {
+    await fail('manifest', errorMessage(error), {}, error);
+  }
+
+  const manifest = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  const source =
+    manifest.source && typeof manifest.source === 'object'
+      ? (manifest.source as Record<string, unknown>)
+      : undefined;
+  const manifestMeta: Partial<MagpieVerifyDiagnostics> = {
+    manifestVersion: typeof manifest.version === 'string' ? manifest.version : undefined,
+    manifestCommit: typeof source?.commit === 'string' ? source.commit : undefined,
+    expectedSha256: typeof manifest.sha256 === 'string' ? manifest.sha256 : undefined,
+    expectedSizeBytes: typeof manifest.sizeBytes === 'number' ? manifest.sizeBytes : undefined,
+    manifestBuildSha256:
+      typeof manifest.buildSha256 === 'string' ? manifest.buildSha256 : undefined,
+  };
+
   if (
     manifest.schemaVersion !== 1 ||
     manifest.platform !== process.platform ||
     manifest.arch !== process.arch ||
-    manifest.binary !== name ||
+    manifest.binary !== binaryName ||
     source?.commit !== MAGPIE_COMMIT ||
     source?.patchSha256 !== MAGPIE_PATCH_SHA256 ||
     source?.treeSha256 !== MAGPIE_PATCHED_SOURCE_SHA256 ||
     manifest.version !== MAGPIE_VERSION ||
     typeof manifest.sha256 !== 'string' ||
     !/^[a-f0-9]{64}$/.test(manifest.sha256)
-  )
-    throw new Error('Invalid model service manifest');
+  ) {
+    await fail('manifest', 'Invalid model service manifest', manifestMeta);
+  }
+
   if (manifest.sizeBytes !== undefined) {
     if (
       typeof manifest.sizeBytes !== 'number' ||
       !Number.isSafeInteger(manifest.sizeBytes) ||
       manifest.sizeBytes <= 0
     ) {
-      throw new Error('Invalid model service manifest sizeBytes');
+      await fail('manifest', 'Invalid model service manifest sizeBytes', manifestMeta);
     }
   }
+
   const signing = manifest.signing as Record<string, unknown> | undefined;
   if (signing !== undefined) {
     const format = expectedSigningFormat(process.platform);
@@ -231,29 +422,119 @@ export async function verifyMagpieBinary(
       !/^[a-f0-9]{64}$/.test(manifest.buildSha256) ||
       manifest.buildSha256 === manifest.sha256
     ) {
-      throw new Error('Invalid model service signing seal');
+      await fail('manifest', 'Invalid model service signing seal', manifestMeta);
     }
   }
-  const file = path.join(dir, name);
-  if (manifest.sizeBytes !== undefined && hasher === hashMagpieBinary) {
-    if ((await fs.stat(file)).size !== manifest.sizeBytes) {
-      throw new Error('Model service binary size check failed');
+
+  const fileInfo = await inspectRegularFile(binaryPath);
+  const fileMeta: Partial<MagpieVerifyDiagnostics> = isRegularFileFound(fileInfo)
+    ? { ...manifestMeta, actualSizeBytes: fileInfo.size, mtimeIso: fileInfo.mtimeIso }
+    : manifestMeta;
+
+  if (hasher === hashMagpieBinary) {
+    if (!isRegularFileFound(fileInfo)) {
+      await fail('binary-missing', fileInfo.error, manifestMeta, fileInfo.cause);
+    }
+    if (
+      manifest.sizeBytes !== undefined &&
+      isRegularFileFound(fileInfo) &&
+      fileInfo.size !== manifest.sizeBytes
+    ) {
+      await fail('size', 'Model service binary size check failed', fileMeta);
     }
   }
-  if ((await hasher(file, signal)) !== manifest.sha256)
-    throw new Error('Model service binary integrity check failed');
+
+  let actualSha256: string;
+  try {
+    actualSha256 = await hasher(binaryPath, signal);
+  } catch (error) {
+    if (signal.aborted) throw error;
+    await fail('hash-error', errorMessage(error), fileMeta, error);
+  }
+
+  if (actualSha256! !== manifest.sha256) {
+    await fail('sha256', 'Model service binary integrity check failed', {
+      ...fileMeta,
+      actualSha256: actualSha256!,
+    });
+  }
 
   if (signing !== undefined) {
-    const cacheKey = `${process.platform}:${file}:${manifest.sha256}`;
+    const cacheKey = `${process.platform}:${binaryPath}:${manifest.sha256}`;
     if (!verifiedSignedDigests.has(cacheKey)) {
       if (options?.verifySignature) {
-        await options.verifySignature(file, process.platform, signal);
+        try {
+          await options.verifySignature(binaryPath, process.platform, signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          await fail(
+            'os-signature',
+            errorMessage(error),
+            { ...fileMeta, actualSha256: actualSha256! },
+            error,
+          );
+        }
         verifiedSignedDigests.add(cacheKey);
       } else if (hasher === hashMagpieBinary) {
-        await defaultVerifyOsSignature(file, process.platform, signal);
+        if (process.platform === 'win32') {
+          try {
+            await assertPeHasAuthenticodeSignature(binaryPath);
+          } catch (error) {
+            if (signal.aborted) throw error;
+            await fail(
+              'pe-signature',
+              errorMessage(error),
+              { ...fileMeta, actualSha256: actualSha256! },
+              error,
+            );
+          }
+        }
+        try {
+          await defaultVerifyOsSignature(binaryPath, process.platform, signal);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          await fail(
+            'os-signature',
+            errorMessage(error),
+            { ...fileMeta, actualSha256: actualSha256! },
+            error,
+          );
+        }
         verifiedSignedDigests.add(cacheKey);
       }
     }
   }
-  return file;
+
+  return binaryPath;
+}
+
+export async function resolveMagpieBinaryForLaunch(
+  root: string,
+  signal: AbortSignal,
+  hasher = hashMagpieBinary,
+  options?: VerifyMagpieBinaryOptions,
+): Promise<MagpieBinaryResolution> {
+  try {
+    const binaryPath = await verifyMagpieBinary(root, signal, hasher, options);
+    return { binaryPath, verified: true };
+  } catch (error) {
+    if (signal.aborted) throw error;
+    // Only degrade on OS signature verification failures (e.g. cold PowerShell /
+    // Authenticode chain timeout) after manifest, size, sha256, and PE checks passed.
+    if (
+      error instanceof MagpieVerificationError &&
+      error.diagnostics.stage === 'os-signature' &&
+      error.diagnostics.binaryPath
+    ) {
+      return {
+        binaryPath: error.diagnostics.binaryPath,
+        verified: false,
+        diagnostics: compactDiagnostics({
+          ...error.diagnostics,
+          degradedLaunch: true,
+        }),
+      };
+    }
+    throw error;
+  }
 }

@@ -30,6 +30,8 @@ import { isLocalProviderName, ModelCapabilityStatus } from '../../../shared/prov
 import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import { t } from '../../i18n';
 import { resolveProjectMemoryContextForPiPrompt } from '../../memory/piRuntimeProjectMemoryPrompt';
+import { getPythonRuntimeService } from '../../pythonRuntime/host';
+import type { PythonRuntimeService } from '../../pythonRuntime/service';
 import { applyApplicationRuntimeEnv } from '../coworkUtil';
 import { PiAgentEventType } from './piStreamConstants';
 import { resolvePiSkillRoots } from './piSkillRoots';
@@ -331,6 +333,7 @@ export async function startPiRuntimeSession(
       pi,
       workspaceRoot,
       () => sessionOptions.sessionManager,
+      { isLocalModel: resolvedModel.isLocalModel },
     );
     const codemodeEnabled =
       options.codemode === true && !resourceState.chatMode && confirmationMode !== 'text';
@@ -376,6 +379,7 @@ export async function startPiRuntimeSession(
             resourceState,
             resolvedModel,
             workspaceRoot,
+            shellPath: settingsManager?.getShellPath?.(),
             workbenchRunId,
             expertIds,
             abortSignal: abortController.signal,
@@ -454,6 +458,7 @@ export async function startPiRuntimeSession(
       piSession: session,
       abortController,
       model: sessionModel,
+      isLocalModel: resolvedModel.isLocalModel,
       modelRuntime: resolvedModel.modelRuntime,
       isCurrentModelRoute: resolvedModel.isCurrentModelRoute,
       revalidateModelScope: resolvedModel.revalidateModelScope,
@@ -568,10 +573,12 @@ export async function startPiRuntimeSession(
         .registerSession(sessionId, active.workspaceRoot)
         .catch(error => console.warn('[SessionResume] registration failed:', error));
     }
+    prewarmWorkspacePythonIfEligible(workspaceRoot, resourceState);
     agentResourceDiagnostics.startPiTurn(
       sessionId,
       host.activeSessions.size,
       [...host.activeSessions.values()].filter(session => session.isRunning).length,
+      { turnKind: 'launch' },
     );
     host.initializingSessions.delete(sessionId);
     // A live Pi session replaces the lightweight IM retention marker.
@@ -626,10 +633,20 @@ export async function startPiRuntimeSession(
     // A stopped turn can immediately restart from the first queued follow-up.
     // Its eventual abort rejection must not delete that replacement session.
     if (ownsActiveSession) {
+      activeSession.isRunning = false;
       activeSession.artifactRecorder?.dispose();
       host.stopNativeSession(sessionId, activeSession);
       host.memoryInjectionDedup.reset(sessionId);
       host.activeSessions.delete(sessionId);
+      agentResourceDiagnostics.finishPiTurn(
+        sessionId,
+        host.activeSessions.size,
+        [...host.activeSessions.values()].filter(session => session.isRunning).length,
+        {
+          failed: true,
+          reason: cancelled ? 'aborted' : error instanceof Error ? error.message : String(error),
+        },
+      );
     }
     // The stop path already reported cancellation. This promise can finish
     // after a replacement starts under the same session ID.
@@ -664,4 +681,35 @@ function createArtifactRecorderForSession(
   const ledger = host.getArtifactLedger();
   if (!ledger) return null;
   return new ArtifactRecorder({ sessionId, workspaceRoot, ledger });
+}
+
+/** Fire-and-forget workspace Python venv pre-warm for real Work sessions so
+ * cold venv creation overlaps with initial LLM thinking time. */
+export function prewarmWorkspacePythonIfEligible(
+  workspaceRoot: string,
+  resourceState: Pick<PiResourceState, 'chatMode' | 'fileToolsEnabled'>,
+  options?: {
+    env?: NodeJS.ProcessEnv;
+    getService?: () => Pick<PythonRuntimeService, 'prepare'> &
+      Partial<Pick<PythonRuntimeService, 'hasPreinstalledRuntime'>>;
+  },
+): void {
+  if (resourceState.chatMode || !resourceState.fileToolsEnabled || !workspaceRoot) return;
+  const env = options?.env ?? process.env;
+  if (env.VITEST || env.NODE_ENV === 'test') return;
+  try {
+    const service = (options?.getService ?? getPythonRuntimeService)();
+    if (service.hasPreinstalledRuntime && !service.hasPreinstalledRuntime()) return;
+    void service.prepare({ workspace: workspaceRoot }).catch(error => {
+      console.debug(
+        `[PiRuntime] background workspace Python pre-warm failed for ${workspaceRoot}:`,
+        error,
+      );
+    });
+  } catch (error) {
+    console.debug(
+      `[PiRuntime] background workspace Python pre-warm skipped for ${workspaceRoot}:`,
+      error,
+    );
+  }
 }

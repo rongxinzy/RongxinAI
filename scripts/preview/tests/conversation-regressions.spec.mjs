@@ -405,9 +405,7 @@ test('virtualizes 1200 turns, jumps via navigator, and avoids pull-back during s
     .locator('.cowork-conversation-scroll')
     .evaluate(scroller => scroller.scrollTop);
 
-  await expect(
-    page.locator('[data-testid="conversation-scroll-bottom"], button[aria-label]').last(),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Scroll to bottom', exact: true })).toBeVisible();
 
   for (let step = 1; step <= 4; step += 1) {
     await page.evaluate(async step => {

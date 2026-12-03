@@ -12,15 +12,23 @@ Set-StrictMode -Version Latest
 $installRoot = [IO.Path]::GetFullPath($InstallDir).TrimEnd([char]0x5c)
 $installPrefix = $installRoot + [char]0x5c
 $runtimePrefix = [IO.Path]::GetFullPath($RuntimeRoot).TrimEnd([char]0x5c) + [char]0x5c
-# Some processes report no ExecutablePath (protected/zoned); fall back to the
-# names of the executables that ship inside the install directory.
-$exeNames = @()
+# Some processes report no ExecutablePath (protected/zoned/elevated); fall back
+# to the top-level executables shipped in the install root plus app-specific
+# nested sidecars (never generic tool names like python.exe).
+$bundledSidecarExeNames = @(
+  'magpie.exe',
+  'engram.exe',
+  'job-runner.exe',
+  'cc-connect-sidecar.exe'
+)
+$topLevelExeNames = @()
 try {
-  $exeNames = @(Get-ChildItem -LiteralPath $installRoot -Filter '*.exe' -ErrorAction SilentlyContinue |
+  $topLevelExeNames = @(Get-ChildItem -LiteralPath $installRoot -Filter '*.exe' -ErrorAction SilentlyContinue |
     ForEach-Object { $_.Name })
 } catch {
-  $exeNames = @()
+  $topLevelExeNames = @()
 }
+$exeNames = @($topLevelExeNames + $bundledSidecarExeNames | Select-Object -Unique)
 function Get-InstallProcesses([bool]$IncludeRuntime) {
   return @(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {
     if ($_.ProcessId -eq $SelfPid) { return $false }

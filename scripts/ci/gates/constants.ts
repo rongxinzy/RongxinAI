@@ -17,5 +17,5 @@ export const PreflightJob = {
   Memory: 'memory-leak',
 } as const;
 
-export const PackagingJob = { Linux: 'linux-install', Windows: 'windows-install' } as const;
+export const PackagingJob = { Windows: 'windows-install' } as const;
 export const TestShardCount = 2;

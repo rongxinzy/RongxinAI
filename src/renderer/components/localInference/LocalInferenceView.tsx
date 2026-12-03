@@ -3,9 +3,9 @@ import { Tabs } from '@shared/components/ui/tabs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
-  LlamaCppModel,
-  LlamaCppRunningModel,
-  LlamaCppStatusSnapshot,
+  LlamaCppModel as OllamaModel,
+  LlamaCppRunningModel as OllamaRunningModel,
+  LlamaCppStatusSnapshot as OllamaStatusSnapshot,
 } from '../../../shared/llamacpp';
 import { withMarketplaceScore } from '../../../shared/marketplace/scoring';
 import { i18nService } from '../../services/i18n';
@@ -63,12 +63,13 @@ interface LocalInferenceViewProps {
   isVisible?: boolean;
   onToggleSidebar?: () => void;
   onNewChat?: () => void;
+  onOpenModelSettings?: () => void;
   updateBadge?: React.ReactNode;
 }
 
 const LOCAL_INFERENCE_TAB_ORDER: LocalInferenceTab[] = ['models', 'marketplace'];
 
-let cachedStatus: LlamaCppStatusSnapshot | null = null;
+let cachedStatus: OllamaStatusSnapshot | null = null;
 
 const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   refreshRequestId,
@@ -76,6 +77,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   isVisible = true,
   onToggleSidebar,
   onNewChat,
+  onOpenModelSettings: _onOpenModelSettings,
   updateBadge,
 }) => {
   const restoredSessionRef = useRef<LocalInferenceSessionState | null>(null);
@@ -88,13 +90,13 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   );
   const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
   const [tabDirection, setTabDirection] = useState(1);
-  const [status, setStatus] = useState<LlamaCppStatusSnapshot | null>(cachedStatus);
-  const [localModels, setLocalModels] = useState<LlamaCppModel[]>([]);
-  const [runningModels, setRunningModels] = useState<LlamaCppRunningModel[]>([]);
+  const [status, setStatus] = useState<OllamaStatusSnapshot | null>(cachedStatus);
+  const [localModels, setLocalModels] = useState<OllamaModel[]>([]);
+  const [runningModels, setRunningModels] = useState<OllamaRunningModel[]>([]);
   const [modelsDir, setModelsDir] = useState('');
   const [librarySettingsOpen, setLibrarySettingsOpen] = useState(false);
   const [draftModelsDir, setDraftModelsDir] = useState('');
-  const [inspectorModel, setInspectorModel] = useState<LlamaCppModel | null>(null);
+  const [inspectorModel, setInspectorModel] = useState<OllamaModel | null>(null);
   const [inspectorInitialTab, setInspectorInitialTab] = useState<ModelInspectorTab>(
     ModelInspectorTab.Overview,
   );
@@ -112,7 +114,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     () =>
       new Map(
         localModels
-          .filter((model): model is LlamaCppModel & { path: string } => Boolean(model.path))
+          .filter((model): model is OllamaModel & { path: string } => Boolean(model.path))
           .map(model => [model.path, model.name]),
       ),
     [localModels],
@@ -261,7 +263,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     return filtered;
   }, [marketplaceHardware, marketplaceModels, marketplaceSearchParams]);
 
-  const handleRestartStatus = useCallback((nextStatus: LlamaCppStatusSnapshot) => {
+  const handleRestartStatus = useCallback((nextStatus: OllamaStatusSnapshot) => {
     cachedStatus = nextStatus;
     setStatus(nextStatus);
   }, []);
@@ -377,7 +379,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
         }
       }),
       window.electron.llamacpp.onInstallProgress(progress => {
-        const name = progress.modelId || progress.modelName;
+        const name = progress.modelName ?? progress.modelId ?? '';
         if (!name) return;
         if (!isInstallTerminalPhase(progress.phase)) {
           clearInstallProgressDismissTimer(name);
@@ -442,13 +444,13 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
         setModelsDir(nextModelsDir);
         setDraftModelsDir(nextModelsDir);
         await refreshLocalModels();
-        await refreshRunningModels();
+        setRunningModels([]);
         const params = buildMarketplaceSearchParams({ query: marketplaceQueryRef.current });
         if (marketplaceHasSearchedRef.current && params) {
           await searchMarketplace(params);
         }
         showToast(
-          isRunning && nextModelsDir !== modelsDir
+          isRunning
             ? i18nService.t('localInferenceLibrarySavedRestarted')
             : i18nService.t('localInferenceLibrarySaved'),
           LocalInferenceToastKind.Success,
@@ -461,9 +463,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
       isRunning,
       marketplaceHasSearchedRef,
       marketplaceQueryRef,
-      modelsDir,
       refreshLocalModels,
-      refreshRunningModels,
       runAction,
       searchMarketplace,
       showToast,
@@ -575,6 +575,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   localModels={localModels}
                   runningModels={runningModels}
                   modelPreferences={modelPreferences}
+                  status={status}
+                  hardwareSummary={marketplaceHardware}
+                  hardwareSummaryReady={marketplaceHardwareChecked}
                   onLoadModel={handleLoadModel}
                   onCancelModelLoad={handleCancelModelLoad}
                   onUnload={handleUnload}
@@ -588,6 +591,13 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                     setInspectorModel(model);
                     setInspectorInitialTab(ModelInspectorTab.Logs);
                   }}
+                  onOpenLibrarySettings={() => {
+                    setDraftModelsDir(modelsDir);
+                    setLibrarySettingsOpen(true);
+                  }}
+                  onOpenMemorySettings={openMemorySettings}
+                  onOpenRuntimeSettings={() => setRuntimeSettingsOpen(true)}
+                  showRegisteredModelsTitle={false}
                 />
               </LayeredTabsContent>
               <LayeredTabsContent

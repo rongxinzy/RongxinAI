@@ -87,15 +87,15 @@ export const WorkingIndicator: React.FC<WorkingIndicatorProps> = ({
         <Spinner
           aria-hidden="true"
           role="presentation"
-          className="theme-conversation-icon shrink-0"
+          className="theme-conversation-icon shrink-0 motion-reduce:animate-none"
         />
       ) : null}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Shimmer duration={1.5} className="theme-conversation-status">
+        <Shimmer duration={1.8} className="theme-conversation-status">
           {resolvedStatus}
         </Shimmer>
         {detailLabel ? (
-          <span className="max-w-xs truncate theme-conversation-meta">{detailLabel}</span>
+          <span className="max-w-xs truncate font-mono theme-conversation-meta">{detailLabel}</span>
         ) : null}
         {showElapsed ? (
           <span className="theme-conversation-meta tabular-nums">

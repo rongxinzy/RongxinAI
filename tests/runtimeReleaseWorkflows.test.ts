@@ -201,7 +201,7 @@ test('installer-related pull requests build and exercise the Windows installer',
   assert.doesNotMatch(smoke, /phase=defender-exclusion/);
   assert.match(smoke, /'uninstall'/);
   assert.match(smoke, /function Invoke-Checked/);
-  assert.match(smoke, /verify-packaged-acp-resources\.mjs/);
+  assert.doesNotMatch(smoke, /verify-packaged-acp-resources\.mjs/);
 
   const sizeSmoke = readFileSync(
     path.join(root, 'scripts', 'ci', 'windows-installer-size-smoke.ps1'),
@@ -226,7 +226,7 @@ test('tag release publishes beta and archives build metadata for promotion', () 
   assert.match(workflow, /uses: \.\/\.github\/workflows\/build-inference-editions\.yml/);
   assert.match(workflow, /uses: \.\/\.github\/workflows\/build-windows-release\.yml/);
   assert.doesNotMatch(workflow, /build-kylin-release\.yml/);
-  assert.match(workflow, /needs: \[prepare-release, build-windows, build-macos, build-linux\]/);
+  assert.match(workflow, /needs: \[prepare-release, build-windows, build-macos\]/);
   const kylinWorkflow = readFileSync(
     path.join(root, '.github', 'workflows', 'package-kylin-v11.yml'),
     'utf8',
@@ -248,14 +248,15 @@ test('tag release publishes beta and archives build metadata for promotion', () 
   assert.match(workflow, /prerelease: true/);
 });
 
-test('published update smoke reads the electron feed of the channel it verifies', () => {
+test('published update smoke verifies the desync index and channel manifest', () => {
   const script = readFileSync(
     path.join(root, 'scripts', 'release', 'verify-published-update.mjs'),
     'utf8',
   );
 
-  assert.match(script, /v2\/electron\/\$\{channel\}\//);
-  assert.doesNotMatch(script, /v2\/electron\/stable\//);
+  assert.match(script, /endpoint\.searchParams\.set\('channel', channel\)/);
+  assert.match(script, /desync\.indexUrl/);
+  assert.doesNotMatch(script, /v2\/electron\//);
 });
 
 test('stable promotion rechannels beta without rebuilding installers', () => {

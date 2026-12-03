@@ -20,7 +20,6 @@ import { LlamaCppIpcChannel } from '../../shared/llamacpp/constants';
 import { appSystemApi } from './appSystem';
 import { artifactsApi } from './artifacts';
 import { automationApi } from './automation';
-import { codingAgentApi } from './codingAgent';
 import { companionApi, companionNavigationApi } from './companion';
 import { coworkApi } from './cowork';
 import { imApi } from './im';
@@ -171,7 +170,6 @@ describe('split api fragments', () => {
 
   test('fragment surfaces keep their top-level sections', () => {
     expect(Object.keys(skillsAndMcpApi).sort()).toEqual(['marketplace', 'mcp', 'skills']);
-    expect(Object.keys(codingAgentApi)).toEqual(['codingAgent']);
     expect(Object.keys(imApi)).toEqual(['im']);
     expect(Object.keys(memoryApi)).toEqual(['memory']);
     expect(Object.keys(artifactsApi)).toEqual(['artifacts']);
@@ -206,7 +204,6 @@ describe('preload entry', () => {
       'auth',
       'autoLaunch',
       'checkApiConfig',
-      'codingAgent',
       'companion',
       'contextMenu',
       'cowork',
@@ -234,7 +231,6 @@ describe('preload entry', () => {
       'shell',
       'skills',
       'store',
-      'todo',
       'window',
       'workbenchTask',
     ]);

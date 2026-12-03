@@ -18,11 +18,9 @@ function resourceSources(config: { extraResources?: Array<{ from?: string }> }):
 test('each desktop target keeps the private document and Python toolchain resources', () => {
   const config = JSON.parse(readFileSync(path.join(root, 'electron-builder.json'), 'utf8')) as {
     mac: { extraResources?: Array<{ from?: string }> };
-    linux: { extraResources?: Array<{ from?: string }> };
     win: { extraResources?: Array<{ from?: string }> };
   };
   const mac = resourceSources(config.mac);
-  const linux = resourceSources(config.linux);
 
   assert.deepEqual(
     ['resources/uv-mac', 'resources/python-mac', 'resources/skill-python'].every(source =>
@@ -30,21 +28,13 @@ test('each desktop target keeps the private document and Python toolchain resour
     ),
     true,
   );
+
+  const mcpResource = config.mac.extraResources?.find(resource => resource.from === 'MCPs');
+  assert.ok(mcpResource);
   assert.deepEqual(
-    ['resources/uv-linux', 'resources/python-linux', 'resources/skill-python'].every(source =>
-      linux.includes(source),
-    ),
+    (mcpResource as { filter?: string[] }).filter?.includes('!feishu/runtime/**'),
     true,
   );
-
-  for (const target of [config.mac, config.linux]) {
-    const mcpResource = target.extraResources?.find(resource => resource.from === 'MCPs');
-    assert.ok(mcpResource);
-    assert.deepEqual(
-      (mcpResource as { filter?: string[] }).filter?.includes('!feishu/runtime/**'),
-      true,
-    );
-  }
 
   // Windows puts large resources in independently reusable component archives.
   const windowsResourcePack = readFileSync(
@@ -78,6 +68,7 @@ test('unpacks npm for connector installation without a system Node.js runtime', 
   };
 
   assert.ok(config.asarUnpack?.includes('node_modules/npm/**'));
+  assert.ok(!config.asarUnpack?.includes('node_modules/node-pty/**'));
 });
 
 test('does not package ModelScope token files or source maps', () => {
@@ -120,33 +111,10 @@ test('does not package ModelScope token files or source maps', () => {
     path.join(root, 'scripts', 'packaging', 'verify-packaged-runtimes.cjs'),
     'utf8',
   );
-  assert.match(runtimeVerify, /verifyPackagedNodePty\(context\)/);
+  assert.doesNotMatch(runtimeVerify, /verifyPackagedNodePty|node-pty/);
 
   const packageJson = readFileSync(path.join(root, 'package.json'), 'utf8');
   assert.doesNotMatch(packageJson, /prepare:modelscope-tokens &&/);
-});
-
-test('unpacks ACP adapters without bundling external agent binaries', () => {
-  const config = JSON.parse(readFileSync(path.join(root, 'electron-builder.json'), 'utf8')) as {
-    files?: string[];
-    asarUnpack?: string[];
-  };
-
-  assert.ok(config.asarUnpack?.includes('node_modules/@agentclientprotocol/codex-acp/**'));
-  assert.ok(config.asarUnpack?.includes('node_modules/@agentclientprotocol/claude-agent-acp/**'));
-  assert.ok(config.asarUnpack?.includes('node_modules/@anthropic-ai/claude-agent-sdk/**'));
-  assert.ok(config.asarUnpack?.includes('node_modules/zod/**'));
-  assert.ok(!config.asarUnpack?.includes('node_modules/@anthropic-ai/**'));
-  assert.ok(!config.asarUnpack?.includes('node_modules/@agentclientprotocol/**'));
-  assert.ok(!config.asarUnpack?.includes('node_modules/@openai/**'));
-  assert.ok(config.files?.includes('!node_modules/zod/src/**'));
-
-  for (const platform of ['darwin', 'linux', 'win32']) {
-    assert.ok(
-      config.files?.includes(`!node_modules/@anthropic-ai/claude-agent-sdk-${platform}-*/**`),
-    );
-    assert.ok(config.files?.includes(`!node_modules/@openai/codex-${platform}-*/**`));
-  }
 });
 
 test('macOS Launchpad uses icon.icns instead of an asset-catalog icon name', () => {
@@ -165,32 +133,14 @@ test('macOS Launchpad uses icon.icns instead of an asset-catalog icon name', () 
   assert.doesNotMatch(fixScript, /plutil -insert CFBundleIconName/);
 });
 
-test('stable release metadata does not inherit the build prerelease channel', () => {
-  const config = JSON.parse(readFileSync(path.join(root, 'electron-builder.json'), 'utf8')) as {
-    detectUpdateChannel?: boolean;
-    linux?: { publish?: Array<{ url?: string }> };
-    mac?: { publish?: Array<{ url?: string }> };
-    win?: { publish?: Array<{ url?: string }> };
-  };
-
+test('publish verification uses release candidate layout and desync manifests', () => {
   assert.deepEqual(prerelease('2026.8.6-build.1'), ['build', 1]);
-  assert.equal(config.detectUpdateChannel, false);
-  for (const target of [config.win, config.mac, config.linux]) {
-    assert.match(target?.publish?.[0]?.url || '', /\/v2\/electron\/stable\//);
-  }
-});
-
-test('publish verification uses portable jq flags and preserves updater filenames per target', () => {
   const publishScript = readFileSync(
     path.join(root, 'scripts', 'release', 'publish-platform-beta-release.sh'),
     'utf8',
   );
-  assert.match(publishScript, /jq -s -r/);
-  assert.doesNotMatch(publishScript, /jq -rsr/);
-  assert.match(publishScript, /manifest\/electron\/\$\{target_file\}\/\$\{filename\}/);
-  assert.match(publishScript, /print-electron-updater-verify-specs\.mjs/);
-  assert.match(publishScript, /verify-electron-updater-generation\.mjs/);
   assert.match(publishScript, /print-release-candidate-layout\.mjs/);
+  assert.doesNotMatch(publishScript, /verify-electron-updater-generation\.mjs/);
 });
 
 test('release supply-chain gates track every checked-in npm lockfile', () => {

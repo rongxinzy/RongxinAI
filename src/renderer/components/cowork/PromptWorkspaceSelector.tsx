@@ -27,7 +27,7 @@ export function PromptWorkspaceSelector({
       <PromptSelectorButton
         label={label}
         title={label}
-        icon={<Folder className="size-4" />}
+        icon={<Folder className="size-4" strokeWidth={1.75} />}
         compact={compact}
         disabled={disabled}
         aria-invalid={warning || undefined}

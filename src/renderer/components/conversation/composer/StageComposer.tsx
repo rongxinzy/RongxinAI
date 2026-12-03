@@ -1,17 +1,16 @@
 import type { RefObject } from 'react';
 import { useSelector } from 'react-redux';
 
-import { CoworkSessionMode, type CoworkPermissionMode } from '../../../../shared/cowork/constants';
+import type { CoworkPermissionMode } from '../../../../shared/cowork/constants';
 import { i18nService } from '../../../services/i18n';
 import type { RootState } from '../../../store';
 import {
   selectCurrentSession,
-  selectIsStreaming,
   selectIsSessionCompacting,
+  selectIsStreaming,
   selectLoadingSessionId,
   selectRemoteManaged,
 } from '../../../store/selectors/coworkSelectors';
-import { selectWorkMode } from '../../../store/selectors/workModeSelectors';
 import PendingMessageQueue from '../../cowork/PendingMessageQueue';
 import type { CoworkPromptInputProps, CoworkPromptInputRef } from '../../cowork/promptInput/types';
 import { ConversationComposer } from './ConversationComposer';
@@ -45,7 +44,6 @@ export function StageComposer({
     selectIsSessionCompacting(state, displayedSessionId),
   );
   const remoteManaged = useSelector(selectRemoteManaged);
-  const workMode = useSelector(selectWorkMode);
   const switching = Boolean(
     displayedSessionId &&
     loadingSessionId === displayedSessionId &&
@@ -58,7 +56,7 @@ export function StageComposer({
         onSubmit: onContinue,
         sessionId: displayedSessionId,
         topAccessory:
-          !switching && workMode === CoworkSessionMode.Work && currentSession ? (
+          !switching && currentSession ? (
             <PendingMessageQueue sessionId={currentSession.id} isStreaming={isStreaming} />
           ) : null,
         isStreaming: !switching && isStreaming,
@@ -69,9 +67,7 @@ export function StageComposer({
             ? 'coworkRunCompacting'
             : managed
               ? 'coworkRemoteManagedPlaceholder'
-              : workMode === CoworkSessionMode.Chat
-                ? 'chatPlaceholder'
-                : 'coworkContinuePlaceholder',
+              : 'coworkContinuePlaceholder',
         ),
         remoteManaged: managed,
         showFolderSelector: false,

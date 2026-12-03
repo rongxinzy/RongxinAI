@@ -89,6 +89,7 @@ export default function AboutSettingsPanel({
 
   const progress = update.progress;
   const isDownloading = update.status === AppUpdateStatus.Downloading;
+  const isPaused = update.status === AppUpdateStatus.Paused;
   const failureStage = update.failureStage;
   const failureLabel =
     failureStage === AppUpdateFailureStage.Download
@@ -182,7 +183,7 @@ export default function AboutSettingsPanel({
                       : i18nService.t('updatePreviousInstallPending')}
                 </div>
               ) : null}
-              {isDownloading ? (
+              {isDownloading || isPaused ? (
                 <>
                   <Progress
                     value={
@@ -193,20 +194,40 @@ export default function AboutSettingsPanel({
                   />
                   <div className="flex justify-between text-xs text-muted-foreground">
                     <span>
-                      {progress
-                        ? progress.percent !== undefined && progress.total
-                          ? `${formatBytes(progress.received)} / ${formatBytes(progress.total)}`
-                          : formatBytes(progress.received)
-                        : i18nService.t('updateDownloading')}
+                      {isPaused
+                        ? i18nService.t('updatePaused')
+                        : progress
+                          ? progress.percent !== undefined && progress.total
+                            ? `${formatBytes(progress.received)} / ${formatBytes(progress.total)}`
+                            : formatBytes(progress.received)
+                          : i18nService.t('updateDownloading')}
                     </span>
                     <span>
                       {progress?.percent !== undefined
                         ? `${Math.round(progress.percent * 100)}%`
                         : ''}
-                      {progress?.speed ? ` · ${formatBytes(progress.speed)}/s` : ''}
+                      {isDownloading && progress?.speed
+                        ? ` · ${formatBytes(progress.speed)}/s`
+                        : ''}
                     </span>
                   </div>
                   <div className="flex gap-2">
+                    {isPaused ? (
+                      <Button
+                        size="sm"
+                        onClick={() => void window.electron.appUpdate.resumeDownload()}
+                      >
+                        {i18nService.t('updateDownloadResume')}
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void window.electron.appUpdate.pauseDownload()}
+                      >
+                        {i18nService.t('updateDownloadPause')}
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"

@@ -8,6 +8,8 @@ import {
   resolveReleasePlatforms,
 } from './inference-edition-targets.mjs';
 
+const DEFAULT_CHUNK_STORE = 'https://downloads.rongxzyai.com/chunks/';
+
 const [outputPath, releaseVersion, commitSha, ...specs] = process.argv.slice(2);
 if (!outputPath || !releaseVersion || !commitSha || specs.length === 0) {
   throw new Error(
@@ -30,14 +32,14 @@ const privateKey = crypto.createPrivateKey({
 });
 
 async function localArtifact(spec) {
-  const [file, platform, arch, variant] = spec.split(':');
+  const [file, platform, arch, variant, kind = 'installer'] = spec.split(':');
   if (!file || !platform || !arch || !variant) {
     throw new Error(`Invalid artifact spec: ${spec}`);
   }
 
   const content = await fs.readFile(file);
   const extension = path.extname(file).toLowerCase();
-  const format = resolveReleaseArtifactFormat(platform, variant);
+  const format = resolveReleaseArtifactFormat(platform, variant, kind);
   if (extension !== format.extension || content.length === 0) {
     throw new Error(`Invalid ${platform} artifact: ${file}`);
   }
@@ -47,10 +49,12 @@ async function localArtifact(spec) {
     platform,
     arch,
     variant,
+    kind,
     filename,
     size: content.length,
     sha256: crypto.createHash('sha256').update(content).digest('hex'),
     sha512: crypto.createHash('sha512').update(content).digest('base64'),
+    unpackedSize: content.length,
   };
 }
 
@@ -65,12 +69,20 @@ async function metadataArtifacts(metadataPath) {
     throw new Error(`Invalid uploaded artifact metadata: ${metadataPath}`);
   }
   return metadata.artifacts.map(artifact => {
-    const { platform, arch, variant, kind = 'installer', filename, key, size, sha256, sha512 } = artifact ?? {};
+    const {
+      platform,
+      arch,
+      variant,
+      kind = 'installer',
+      filename,
+      key,
+      size,
+      sha256,
+      sha512,
+      unpackedSize,
+    } = artifact ?? {};
     const format = resolveReleaseArtifactFormat(platform, variant, kind);
-    const expectedKey =
-      kind === 'metadata'
-        ? `generations/${releaseVersion}/electron/${platform}-${arch}-${variant}/${filename}`
-        : `releases/${releaseVersion}/${platform}-${arch}-${variant}/${filename}`;
+    const expectedKey = `releases/${releaseVersion}/${platform}-${arch}-${variant}/${filename}`;
     if (
       typeof arch !== 'string' ||
       typeof filename !== 'string' ||
@@ -86,7 +98,21 @@ async function metadataArtifacts(metadataPath) {
     ) {
       throw new Error(`Invalid uploaded artifact metadata entry: ${metadataPath}`);
     }
-    return { platform, arch, variant, kind, filename, size, sha256, sha512 };
+    if (kind === 'desync-index' && (!Number.isSafeInteger(unpackedSize) || unpackedSize <= 0)) {
+      throw new Error(`Missing real unpackedSize for desync index: ${key}`);
+    }
+    return {
+      platform,
+      arch,
+      variant,
+      kind,
+      filename,
+      size,
+      sha256,
+      sha512,
+      unpackedSize:
+        Number.isSafeInteger(unpackedSize) && unpackedSize > 0 ? unpackedSize : size,
+    };
   });
 }
 
@@ -120,15 +146,18 @@ if (missingTargets.length > 0 || unexpectedTargets.length > 0) {
 const manifests = installerArtifacts.map(({ platform, arch, variant, filename, size, sha256, sha512 }) => {
   const format = resolveReleaseArtifactFormat(platform, variant);
   const target = `${platform}:${arch}:${variant}`;
-  const updaterArtifacts = artifacts.filter(
+  const desyncIndices = artifacts.filter(
     artifact =>
       `${artifact.platform}:${artifact.arch}:${artifact.variant}` === target &&
-      artifact.kind === 'updater',
+      artifact.kind === 'desync-index',
   );
-  if (metadataPaths.length > 0 && updaterArtifacts.length !== 1) {
-    throw new Error(`Release target ${target} must contain exactly one updater artifact`);
+  if (desyncIndices.length !== 1) {
+    throw new Error(`Release target ${target} must contain exactly one desync-index (.caidx) artifact`);
   }
-  const updaterArtifact = updaterArtifacts[0] ?? { filename, size, sha512 };
+  const desyncIndex = desyncIndices[0];
+  if (!Number.isSafeInteger(desyncIndex.unpackedSize) || desyncIndex.unpackedSize <= 0) {
+    throw new Error(`Release target ${target} must contain real desync unpackedSize`);
+  }
   const releaseChannel = process.env.UPDATE_RELEASE_CHANNEL === 'beta' ? 'beta' : 'stable';
   const payload = {
     channel: releaseChannel,
@@ -147,16 +176,15 @@ const manifests = installerArtifacts.map(({ platform, arch, variant, filename, s
       url: `https://downloads.rongxzyai.com/releases/${releaseVersion}/${platform}-${arch}-${variant}/${filename}`,
       size,
       sha256,
-      // Existing clients validate these legacy fields. New clients use the
-      // nested updater object, which is a ZIP on macOS and therefore differs
-      // from the legacy DMG installer.
       sha512,
       contentType: format.contentType,
-      updater: {
-        filename: updaterArtifact.filename,
-        url: `https://downloads.rongxzyai.com/releases/${releaseVersion}/${platform}-${arch}-${variant}/${updaterArtifact.filename}`,
-        size: updaterArtifact.size,
-        sha512: updaterArtifact.sha512,
+      desync: {
+        format: 'caidx',
+        indexUrl: `https://downloads.rongxzyai.com/releases/${releaseVersion}/${platform}-${arch}-${variant}/${desyncIndex.filename}`,
+        indexSize: desyncIndex.size,
+        indexSha256: desyncIndex.sha256,
+        chunkStores: [DEFAULT_CHUNK_STORE],
+        unpackedSize: desyncIndex.unpackedSize,
       },
     },
     source: {

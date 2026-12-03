@@ -9,8 +9,8 @@ const version = '2026.10.19-build.12';
 const commit = 'a'.repeat(40);
 const runId = '123';
 const editions = ['lite', 'cuda'];
-const kinds = ['installer', 'updater', 'blockmap', 'metadata'];
-const filenames = ['installer.exe', 'Setup.exe', 'Setup.exe.blockmap', 'latest.yml'];
+const kinds = ['installer', 'desync-index'];
+const filenames = ['installer.exe', 'app.caidx'];
 
 function webSetupBytes() {
   const bytes = Buffer.alloc(560);
@@ -41,7 +41,7 @@ function fixture(platform = 'win32') {
     : ['x64', 'arm64'].map(arch => ({ arch, edition: 'cpu' }));
   const artifactNames = platform === 'win32'
     ? filenames
-    : ['installer.dmg', 'updater.zip', 'updater.zip.blockmap', 'latest-mac.yml'];
+    : ['installer.dmg', 'app.caidx'];
   for (const { arch, edition } of targets) {
     const target = `${platform}-${arch}-${edition}`;
     const bundle = path.join(candidateRoot, target);
@@ -53,6 +53,7 @@ function fixture(platform = 'win32') {
       writeFileSync(path.join(bundle, relativePath), bytes);
       return {
         platform, arch, variant: edition, kind, filename, relativePath,
+        ...(kind === 'desync-index' ? { unpackedSize: 50_000 } : {}),
         size: bytes.length,
         sha256: createHash('sha256').update(bytes).digest('hex'),
         sha512: createHash('sha512').update(bytes).digest('base64'),
@@ -84,7 +85,7 @@ test('publishes each Windows WebView2 installer and excludes NSIS automatic upda
   } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
 
-test('retains macOS DMG installers and ZIP update archives for both architectures', () => {
+test('retains macOS DMG installers for both architectures and excludes desync indices', () => {
   const f = fixture('darwin');
   try {
     const result = f.run();
@@ -92,9 +93,7 @@ test('retains macOS DMG installers and ZIP update archives for both architecture
     expect(result.status).toBe(0);
     expect(readdirSync(f.destination).sort()).toEqual([
       'darwin-arm64-cpu-installer.dmg',
-      'darwin-arm64-cpu-updater.zip',
       'darwin-x64-cpu-installer.dmg',
-      'darwin-x64-cpu-updater.zip',
     ]);
   } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
@@ -122,7 +121,7 @@ test('rejects a renamed native executable even when its candidate hashes match',
 test('rejects a corrupted candidate before staging any release assets', () => {
   const f = fixture();
   try {
-    writeFileSync(path.join(f.candidateRoot, 'win32-x64-cuda/payload/win32-x64-cuda/Setup.exe'), 'wrong edition');
+    writeFileSync(path.join(f.candidateRoot, 'win32-x64-cuda/payload/win32-x64-cuda/app.caidx'), 'wrong edition');
     const result = f.run();
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain('bytes do not match');

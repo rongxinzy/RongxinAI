@@ -18,15 +18,6 @@ import { initializeActivitySchema } from '../activity/schema';
 import { initializeScheduledTaskSchema } from '../../scheduledTask/schema';
 import { CompanionRequestState } from '../../shared/companion/constants';
 import {
-  CodingAgentProfileId,
-  CodingElicitationStatus,
-  CodingEventKind,
-  CodingLaneStatus,
-  CodingMissionStatus,
-} from '../../shared/codingAgent';
-import { CodingRoomRepository } from '../codingAgent/codingRoomRepository';
-import { initializeCodingAgentSchema } from '../codingAgent/schema';
-import {
   WorkbenchApprovalDecision,
   WorkbenchApprovalDecisionSource,
   WorkbenchApprovalEffectStatus,
@@ -55,15 +46,6 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     initializeCompanionSchema(db);
     initializeScheduledTaskSchema(db);
     initializeActivitySchema(db);
-    initializeCodingAgentSchema(db);
-    const coding = new CodingRoomRepository(db);
-    const room = coding.getOrCreateRoom(root);
-    const mission = coding.createMission(room.id, 'Interrupted coding');
-    const lane = coding.createLane(mission.id, CodingAgentProfileId.Builtin, root);
-    coding.updateLaneStatus(lane.id, CodingLaneStatus.WaitingElicitation);
-    coding.updateMissionStatus(mission.id, CodingMissionStatus.WaitingElicitation);
-    coding.createElicitation(lane.id, 'Which part should change?');
-    coding.acquireWriterLease(room.id, root, lane.id);
     db.prepare(`INSERT INTO companion_chat_turns (pet_id, request_id, state, input)
       VALUES ('pet', 'unfinished', ?, 'Wait for this reply')`).run(CompanionRequestState.Accepted);
     const before = new WorkbenchTaskService(db);
@@ -152,17 +134,9 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     const workbench = new WorkbenchTaskService(db);
     const reopenedCron = new SqliteScheduledTaskStore(db);
     const reopenedActivity = new ActivityService(db);
-    const reopenedCoding = new CodingRoomRepository(db);
     const messages = new CoworkMessageStore(db);
     const recover = () =>
-      recoverInterruptedWork(
-        db,
-        workbench,
-        reopenedCron,
-        reopenedActivity,
-        reopenedCoding,
-        messages,
-      );
+      recoverInterruptedWork(db, workbench, reopenedCron, reopenedActivity, undefined, messages);
     const toolResults = () =>
       messages
         .readSessionMessages('work', null)
@@ -211,32 +185,12 @@ test('reopening the database recovers Work, companion runs and replies, and exte
       WHEN OLD.id = '${interruptedCron.id}'
       BEGIN SELECT RAISE(ABORT, 'unexpected Cron snapshot write'); END;`);
 
-    db.exec(`CREATE TRIGGER fixture_block_lane_event BEFORE INSERT ON coding_events
-      WHEN NEW.kind = '${CodingEventKind.Elicitation}'
-      BEGIN SELECT RAISE(ABORT, 'fixture Coding event failure'); END;`);
-    expect(recover).toThrow('fixture Coding event failure');
-    expect(workbench.getDetail(work.task.id)?.runs[0].status).toBe(
-      WorkbenchExecutionStatus.Running,
-    );
-    expect(reply()).toEqual({ state: CompanionRequestState.Accepted });
-    expect(cronRun()).toEqual(interruptedCron);
-    expect(reopenedCoding.listLanes([mission.id])[0].status).toBe(
-      CodingLaneStatus.WaitingElicitation,
-    );
-    expect(reopenedCoding.listElicitations([lane.id])[0].status).toBe(
-      CodingElicitationStatus.Pending,
-    );
-    expect(reopenedCoding.getWriterLease(room.id, root)).toBe(lane.id);
-    expect(reopenedCoding.listEvents([lane.id])).toEqual([]);
-    db.exec('DROP TRIGGER fixture_block_lane_event');
-
     expect(recover()).toEqual({
       runs: 3,
       companionReplies: 1,
       scheduledRuns: 1,
       activityRuns: 0,
       prunedActivity: 1,
-      codingLanes: 1,
     });
     const recoveredCron = cronRun();
     expect(recoveredCron).toMatchObject({
@@ -300,19 +254,8 @@ test('reopening the database recovers Work, companion runs and replies, and exte
       scheduledRuns: 0,
       activityRuns: 0,
       prunedActivity: 0,
-      codingLanes: 0,
     });
     expect(toolResults()).toHaveLength(2);
-    expect(reopenedCoding.listLanes([mission.id])[0].status).toBe(CodingLaneStatus.Idle);
-    expect(reopenedCoding.listMissions(room.id)[0].status).toBe(CodingMissionStatus.NeedsReview);
-    expect(reopenedCoding.listElicitations([lane.id])[0].status).toBe(
-      CodingElicitationStatus.Cancelled,
-    );
-    expect(reopenedCoding.getWriterLease(room.id, root)).toBeNull();
-    expect(reopenedCoding.listEvents([lane.id]).map(event => event.kind)).toEqual([
-      CodingEventKind.TurnCancelled,
-      CodingEventKind.Elicitation,
-    ]);
     expect(cronRun()).toEqual(recoveredCron);
     expect(reopenedCron.get(schedule.id)?.state.consecutiveErrors).toBe(1);
     expect(workbench.getDetail(work.task.id)).toEqual(interrupted);

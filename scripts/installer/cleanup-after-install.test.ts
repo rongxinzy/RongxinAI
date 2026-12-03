@@ -109,6 +109,18 @@ describe('post-install cleanup ownership contract', () => {
     expect(source).toContain(
       '(Get-Content -LiteralPath $OldInstallPathFile -Raw) -ceq $ownedMarker',
     );
+    // Marker removal for an existing backup must happen inside the background
+    // worker only after $target is actually gone, never eagerly before deletion.
+    const workerStart = source.indexOf('$cleanupScript =');
+    const workerEnd = source.indexOf('Start-Process', workerStart);
+    const workerBlock = source.slice(workerStart, workerEnd);
+    expect(workerBlock).toContain('Remove-TreeWithoutFollowingLinks $target');
+    expect(workerBlock).toContain('-not (Test-Path -LiteralPath $target)');
+    expect(workerBlock).toContain('Remove-Item -LiteralPath $markerFile -Force');
+    expect(workerBlock.indexOf('Remove-TreeWithoutFollowingLinks $target')).toBeLessThan(
+      workerBlock.indexOf('Remove-Item -LiteralPath $markerFile -Force'),
+    );
+    expect(source).toContain('} elseif ($null -ne $ownedMarker');
   });
 });
 
@@ -130,10 +142,10 @@ describe.skipIf(process.platform !== 'win32')('post-install cleanup on Windows',
     const result = runCleanup(data, { backup });
     expect(result.status, result.stderr || result.stdout).toBe(0);
     await expectRemoved(backup);
+    await expectRemoved(data.markerPath);
     for (const sentinel of preserved) {
       expect(fs.readFileSync(sentinel, 'utf8')).toBe('user-owned data');
     }
-    expect(fs.existsSync(data.markerPath)).toBe(false);
   });
 
   test('uses only the recorded NSIS tick path when no explicit mode is supplied', async () => {
@@ -145,8 +157,8 @@ describe.skipIf(process.platform !== 'win32')('post-install cleanup on Windows',
     const result = runCleanup(data, { legacy: true });
     expect(result.status, result.stderr || result.stdout).toBe(0);
     await expectRemoved(backup);
+    await expectRemoved(data.markerPath);
     expect(fs.readFileSync(preserved, 'utf8')).toBe('user-owned data');
-    expect(fs.existsSync(data.markerPath)).toBe(false);
   });
 
   test('reads NSIS UTF-16 BOM markers without losing Chinese installation paths', async () => {
@@ -160,8 +172,8 @@ describe.skipIf(process.platform !== 'win32')('post-install cleanup on Windows',
     const result = runCleanup(data, { legacy: true });
     expect(result.status, result.stderr || result.stdout).toBe(0);
     await expectRemoved(backup);
+    await expectRemoved(data.markerPath);
     expect(fs.readFileSync(preserved, 'utf8')).toBe('user-owned data');
-    expect(fs.existsSync(data.markerPath)).toBe(false);
   });
 
   test('recognizes normalized marker spellings as the same exact backup', async () => {
@@ -174,7 +186,7 @@ describe.skipIf(process.platform !== 'win32')('post-install cleanup on Windows',
     const result = runCleanup(data, { backup });
     expect(result.status, result.stderr || result.stdout).toBe(0);
     await expectRemoved(backup);
-    expect(fs.existsSync(data.markerPath)).toBe(false);
+    await expectRemoved(data.markerPath);
   });
 
   test('preserves a marker naming a different valid transaction backup', async () => {

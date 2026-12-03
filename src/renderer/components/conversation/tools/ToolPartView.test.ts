@@ -87,3 +87,44 @@ test('renders python_execute code as a Python code block instead of raw escaped 
   expect(view.container.textContent).not.toContain('"timeoutMs"');
   expect(view.container.textContent).toContain('ENOENT: job-runner.exe missing');
 });
+
+test('renders compact key-value params for simple tool inputs and duration when settled', () => {
+  const part: ToolTurnPart = {
+    kind: 'tool',
+    id: 'tool-read-ok',
+    toolCallId: 'call-read-ok',
+    toolName: 'read',
+    category: 'file-read',
+    readOnly: true,
+    phase: 'output-available',
+    isError: false,
+    input: { path: 'src/app.ts', offset: 10, limit: 20 },
+    output: 'export const app = true;',
+    startedAt: 1_000,
+    updatedAt: 2_350,
+  };
+
+  const view = render(createElement(ToolPartView, { part, nested: true, forceExpand: true }));
+  expect(view.container.querySelector('dl.theme-conversation-tool-params')).not.toBeNull();
+  expect(view.container.textContent).toContain('1.4s');
+  expect(view.container.textContent).toContain('src/app.ts:10-29');
+});
+
+test('suppresses redundant completed status badge on nested settled rows without duration', () => {
+  const part: ToolTurnPart = {
+    kind: 'tool',
+    id: 'tool-nested-settled',
+    toolCallId: 'call-nested-settled',
+    toolName: 'read',
+    category: 'file-read',
+    readOnly: true,
+    phase: 'output-available',
+    isError: false,
+    input: { path: 'DESIGN.md' },
+    output: '# Design',
+  };
+
+  render(createElement(ToolPartView, { part, nested: true }));
+  const trigger = screen.getByRole('button');
+  expect(trigger.className).toContain('[&_.theme-chat-tool-status]:hidden');
+});

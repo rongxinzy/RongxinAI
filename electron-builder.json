@@ -86,9 +86,7 @@
     "!node_modules/@openai/codex-win32-*/**",
     "!node_modules/zod/src/**",
     "!node_modules/better-sqlite3/src/**",
-    "!node_modules/better-sqlite3/deps/**",
-    "!node_modules/node-pty/src/**",
-    "!node_modules/node-pty/deps/**"
+    "!node_modules/better-sqlite3/deps/**"
   ],
   "extraResources": [
     {
@@ -118,17 +116,8 @@
       "to": "ocr"
     },
     {
-      "from": "resources/acp/registry.json",
-      "to": "acp/registry.json"
-    },
-    {
       "from": "resources/magpie/upstream.json",
       "to": "magpie/upstream.json"
-    },
-    {
-      "from": "vendor/engram-runtime/current",
-      "to": "memory",
-      "filter": ["engram", "engram.exe", "runtime-build-info.json", "LICENSE"]
     }
   ],
   "protocols": [
@@ -138,13 +127,7 @@
     }
   ],
   "mac": {
-    "target": ["dmg", "zip"],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/darwin/arm64/default"
-      }
-    ],
+    "target": ["dmg"],
     "icon": "build/icons/mac/icon.icns",
     "category": "public.app-category.productivity",
     "hardenedRuntime": true,
@@ -213,6 +196,16 @@
         "filter": ["**/*"]
       },
       {
+        "from": "resources/updater/darwin-${arch}",
+        "to": "updater",
+        "filter": ["desync", "zhiyuan-update-helper"]
+      },
+      {
+        "from": "vendor/engram-runtime/current",
+        "to": "memory",
+        "filter": ["engram", "runtime-build-info.json", "LICENSE"]
+      },
+      {
         "from": "vendor/channel-runtime/current",
         "to": "channel-runtime",
         "filter": [
@@ -249,12 +242,6 @@
   "win": {
     "signExts": ["!engram.exe", "!magpie.exe"],
     "target": ["nsis"],
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/win32/x64/lite"
-      }
-    ],
     "icon": "build/icons/win/icon.ico",
     "requestedExecutionLevel": "asInvoker",
     "extraResources": [
@@ -265,110 +252,16 @@
       {
         "from": "resources/python-runtime/job-runner.exe",
         "to": "python-runtime/job-runner.exe"
-      }
-    ]
-  },
-  "deb": {
-    "compression": "gz",
-    "fpm": [
-      "--before-install=scripts/linux-before-install.sh",
-      "--depends=libasound2t64 | libasound2"
-    ]
-  },
-  "linux": {
-    "target": ["AppImage", "deb"],
-    "syncDesktopName": true,
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://updates.rongxzyai.com/v2/electron/stable/linux/x64/appimage"
-      }
-    ],
-    "icon": "build/icons/png",
-    "category": "Utility",
-    "artifactName": "${productName}-${version}-${arch}.${ext}",
-    "extraResources": [
-      {
-        "from": "MCPs",
-        "to": "MCPs",
-        "filter": ["**/*", "!feishu/runtime/**"]
       },
       {
-        "from": "resources/uv-linux",
-        "to": "uv-linux",
-        "filter": ["**/*"]
+        "from": "resources/updater/win32-x64",
+        "to": "updater",
+        "filter": ["desync.exe", "zhiyuan-update-helper.exe"]
       },
       {
-        "from": "resources/python-linux",
-        "to": "python-linux",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "resources/skill-python",
-        "to": "skill-python",
-        "filter": ["**/*"]
-      },
-      {
-        "from": "SKILLs",
-        "to": "SKILLs",
-        "filter": [
-          "**/*",
-          "!**/.env",
-          "!**/.env.*",
-          "!**/.venv",
-          "!**/.venv/**",
-          "!**/*.map",
-          "!**/*.d.ts",
-          "!**/*.d.cts",
-          "!**/*.d.mts",
-          "!**/README.md",
-          "!**/README",
-          "!**/readme.md",
-          "!**/CHANGELOG.md",
-          "!**/CHANGELOG",
-          "!**/HISTORY.md",
-          "!**/LICENSE",
-          "!**/LICENSE.md",
-          "!**/LICENSE.txt",
-          "!**/.eslintrc*",
-          "!**/.prettierrc*",
-          "!**/tsconfig.json",
-          "!**/tsconfig.*.json",
-          "!**/*.test.*",
-          "!**/*.spec.*",
-          "!**/tests/**",
-          "!**/test/**",
-          "!**/__tests__/**"
-        ]
-      },
-      {
-        "from": "vendor/channel-runtime/current",
-        "to": "channel-runtime",
-        "filter": [
-          "**/*",
-          "!**/*.map",
-          "!**/*.d.ts",
-          "!**/*.d.cts",
-          "!**/*.d.mts",
-          "!**/README.md",
-          "!**/README",
-          "!**/readme.md",
-          "!**/CHANGELOG.md",
-          "!**/CHANGELOG",
-          "!**/HISTORY.md",
-          "!**/LICENSE",
-          "!**/LICENSE.md",
-          "!**/LICENSE.txt",
-          "!**/.eslintrc*",
-          "!**/.prettierrc*",
-          "!**/tsconfig.json",
-          "!**/tsconfig.*.json",
-          "!**/*.test.*",
-          "!**/*.spec.*",
-          "!**/tests/**",
-          "!**/test/**",
-          "!**/__tests__/**"
-        ]
+        "from": "vendor/engram-runtime/current",
+        "to": "memory",
+        "filter": ["engram.exe", "runtime-build-info.json", "LICENSE"]
       }
     ]
   },
@@ -382,19 +275,13 @@
   },
   "electronVersion": "44.9.3",
   "electronLanguages": ["en-US", "zh-CN", "zh-TW", "ja", "ko", "fr", "es", "es-419"],
-  "electronUpdaterCompatibility": ">=6.0.0",
-  "detectUpdateChannel": false,
-  "generateUpdatesFilesForAllChannels": false,
   "asarUnpack": [
-    "node_modules/@agentclientprotocol/codex-acp/**",
-    "node_modules/@agentclientprotocol/claude-agent-acp/**",
     "node_modules/@anthropic-ai/claude-agent-sdk/**",
     "node_modules/zod/**",
     "node_modules/@img/**",
     "node_modules/better-sqlite3/**",
     "node_modules/koffi/**",
     "node_modules/@koromix/koffi-*/**",
-    "node_modules/node-pty/**",
     "node_modules/npm/**"
   ],
   "asar": true

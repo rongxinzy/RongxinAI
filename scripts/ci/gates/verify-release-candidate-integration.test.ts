@@ -32,7 +32,7 @@ function payload(runPartial: Record<string, unknown> = {}) {
     dispatchRef: 'refs/heads/main',
     workflowHeadSha: workflowHead,
     sourceCommit: sha,
-    packagingResults: { 'linux-install': 'success', 'windows-install': 'success' },
+    packagingResults: { 'windows-install': 'success' },
   });
   return {
     source: JSON.stringify(source),

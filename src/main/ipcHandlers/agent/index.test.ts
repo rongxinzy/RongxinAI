@@ -28,7 +28,6 @@ vi.mock('electron', () => ({
 let harness: ReturnType<typeof createCoworkStoreHarness>;
 let im: IMStore;
 let repository: MemoryRepository;
-const bumpCodingCommandCatalog = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -63,7 +62,6 @@ beforeEach(() => {
     getSkillManager: vi.fn(),
     deleteAgentWithSessions: id =>
       deleteCoworkSessions({ agentId: id }, () => manager.deleteAgent(id)),
-    bumpCodingCommandCatalog,
     resolveDefaultAgentModelRef: () => '',
   });
 });
@@ -91,7 +89,6 @@ test.each([AgentId.Main, 'missing-agent'])(
     expect(mocks.forgetCoworkSession).not.toHaveBeenCalled();
     expect(im.getSessionMappingByCoworkSessionId(session.id)).not.toBeNull();
     expect(repository.listPending()).toEqual([]);
-    expect(bumpCodingCommandCatalog).not.toHaveBeenCalled();
   },
 );
 
@@ -122,7 +119,6 @@ test('rolls back an agent delete when deleting its sessions fails and cleans up 
   expect(im.getSessionMappingByCoworkSessionId(session.id)).not.toBeNull();
   expect(repository.listPending()).toEqual([]);
   expect(mocks.forgetCoworkSession).not.toHaveBeenCalled();
-  expect(bumpCodingCommandCatalog).not.toHaveBeenCalled();
 
   harness.db.exec('DROP TRIGGER reject_agent_sessions');
   await expect(deleteAgent({}, agent.id)).resolves.toEqual({
@@ -135,5 +131,4 @@ test('rolls back an agent delete when deleting its sessions fails and cleans up 
   expect(mocks.forgetCoworkSession).toHaveBeenCalledExactlyOnceWith(session.id, historyKey);
   expect(im.getSessionMappingByCoworkSessionId(session.id)).toBeNull();
   expect(repository.listPending()).toMatchObject([{ payload: { sessionId: session.id } }]);
-  expect(bumpCodingCommandCatalog).toHaveBeenCalledTimes(1);
 });

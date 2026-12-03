@@ -30,7 +30,6 @@ import { registerCoworkQueueIpc } from './ipcHandlers/cowork/queue';
 import { registerCoreIpc } from './ipcHandlers/appSystem/core';
 import { registerManagedProvidersIpc } from './ipcHandlers/appSystem/managedProviders';
 import { registerAppUpdateIpc } from './ipcHandlers/appUpdate';
-import { createCodingRoomRuntime } from './appBootstrap/codingRoomRuntime';
 import { registerIntegrationsIpc } from './ipcHandlers/integrations';
 import { registerMcpIpc } from './ipcHandlers/mcp';
 import { registerProjectIpc } from './ipcHandlers/project';
@@ -85,6 +84,7 @@ import { registerImInstanceIpc } from './ipcHandlers/im/instance';
 import { registerAppLifecycleHandlers } from './appBootstrap/appLifecycle';
 import { initApp } from './appBootstrap/initApp';
 import { AppQuitOrigin, recordAppQuitOrigin } from './appQuitOrigin';
+import { checkWindowsUpdateInstallInProgress } from './libs/appUpdateInstallGuard';
 
 // App identity and privileged schemes must be configured before app ready.
 applyAppIdentity();
@@ -93,10 +93,26 @@ bootstrapProcess();
 // Chromium renderer switches (software rendering, logging, cache).
 configureRendererSwitches();
 
-// 确保应用程序只有一个实例
-const gotTheLock = app.requestSingleInstanceLock();
+// On Windows, exit early if a silent auto-update installer helper is currently
+// running so a user-triggered launch cannot race NSIS / component activation.
+const updateInstallGuard =
+  process.platform === 'win32' ? checkWindowsUpdateInstallInProgress() : null;
 
-if (!gotTheLock) {
+if (updateInstallGuard && updateInstallGuard.inProgress === false) {
+  if (updateInstallGuard.reason !== 'missing') {
+    console.info(
+      `[Main] Ignored Windows update install guard (${updateInstallGuard.reason}, cleanedUp=${updateInstallGuard.cleanedUp}); continuing startup.`,
+    );
+  }
+}
+
+// 确保应用程序只有一个实例
+if (updateInstallGuard?.inProgress) {
+  console.warn(
+    `[Main] Windows update installation is still in progress (helperPid=${updateInstallGuard.marker.helperPid}); exiting so installer can complete and relaunch.`,
+  );
+  app.exit(0);
+} else if (!app.requestSingleInstanceLock()) {
   // Second instance: focus the first instance or, on Linux, ask before
   // taking over a stale older-version instance, then exit.
   handleSecondInstanceExit();
@@ -111,7 +127,6 @@ if (!gotTheLock) {
   registerCommunityAuthBootstrap();
   registerCoreIpc({ getStore });
   const localInference = createLocalInferenceRuntime(getStore);
-  const codingRoom = createCodingRoomRuntime();
   const magpie = setupMagpieRuntime(localInference.readModelBindings);
   registerManagedProvidersIpc({
     isMagpieRunning: magpie.isRunning,
@@ -134,7 +149,6 @@ if (!gotTheLock) {
     getStore,
     onConfigurationChanged: () => {
       markPiMcpConfigurationChanged();
-      codingRoom.bumpCommandCatalog();
     },
   });
   registerWorkspaceIpc(workspaceId =>
@@ -166,7 +180,6 @@ if (!gotTheLock) {
     getSkillManager,
     deleteAgentWithSessions: agentId =>
       deleteCoworkSessions({ agentId }, () => getAgentManager().deleteAgent(agentId)),
-    bumpCodingCommandCatalog: codingRoom.bumpCommandCatalog,
     resolveDefaultAgentModelRef,
   });
   registerScheduledTaskIpc({
@@ -199,14 +212,8 @@ if (!gotTheLock) {
     getAppUpdateCoordinator,
     hasRunningSessions: hasRunningPiSessions,
   });
-  const startup = initApp(magpie, localInference, codingRoom);
-  registerAppLifecycleHandlers(
-    shutdownMcpAuthorizations,
-    magpie,
-    localInference,
-    codingRoom.stop,
-    startup,
-  );
+  const startup = initApp(magpie, localInference);
+  registerAppLifecycleHandlers(shutdownMcpAuthorizations, magpie, localInference, startup);
 
   // 当所有窗口关闭时退出应用
   app.on('window-all-closed', () => {

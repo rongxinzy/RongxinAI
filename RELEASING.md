@@ -6,7 +6,7 @@ Daily PR/push CI runs lint, parallel `build:tsc`, and unit tests (`bun run test:
 
 Local unit runs preserve the existing native addons, reuse separately cached Node ABI output, and restore the original files on completion. Switching back to Electron does not force another rebuild just because tests ran.
 
-Before tagging, run **Release preflight** (`release-preflight.yml`) with **`source-ref` set to the candidate commit** (not only the dispatch branch). Default `include-packaging=true` builds and installs unsigned Windows/Linux packages; the preflight gate uploads a **`release-candidate-attestation`** artifact binding `sourceCommit`, packaging results, and workflow metadata. The workflow run's `head_sha` is the **dispatch ref** revision (for example `main`); it is not proof of which commit was tested—see `scripts/ci/gates/README.md`.
+Before tagging, run **Release preflight** (`release-preflight.yml`) with **`source-ref` set to the candidate commit** (not only the dispatch branch). Default `include-packaging=true` builds and installs an unsigned Windows package; the preflight gate uploads a **`release-candidate-attestation`** artifact binding `sourceCommit`, packaging results, and workflow metadata. The workflow run's `head_sha` is the **dispatch ref** revision (for example `main`); it is not proof of which commit was tested—see `scripts/ci/gates/README.md`.
 
 **Tag pushes cannot bypass this:** `release.yml` verifies the latest successful `ci-gate` on the tagged SHA, validates the newest matching attestation (`include-packaging=true`, install jobs successful), then runs Ubuntu `build:tsc` before platform builds. Preflight with `include-packaging=false` does not publish an attestation and cannot release. Raw tag pushes are still possible; enforcement is in `release.yml`.
 
@@ -30,15 +30,14 @@ Beta users opt in under **Settings → About → Beta update channel**.
 
 ### Edition matrix
 
-`release.yml` uses `build-windows-release.yml` for Windows and `build-inference-editions.yml` for Linux/macOS (6 edition/architecture targets, kept in sync with `scripts/release/inference-edition-targets.mjs`). The signed beta manifest must contain all of these targets:
+`release.yml` uses `build-windows-release.yml` for Windows and `build-inference-editions.yml` for macOS (4 edition/architecture targets, kept in sync with `scripts/release/inference-edition-targets.mjs`). The signed beta manifest must contain all of these targets:
 
 | Platform | Editions | Release build |
 | --- | --- | --- |
 | Windows x64 | `lite`, `cuda` | Build lite once with `dist:win:signed`, then assemble/sign CUDA with `scripts/release/windows/assemble-windows-edition.cjs cuda` (`windows-2022`, CUDA 12.4.1) |
-| Linux x64 | `cuda` (deb + AppImage) | `dist:linux` with `ZHIYUAN_UPDATE_VARIANT=cuda`; CUDA runtime is compiled/staged first in Docker (CUDA 12.4 / Ubuntu 22.04) |
 | macOS arm64, x64 | `cpu` | `dist:mac:<arch>` with `ZHIYUAN_UPDATE_VARIANT=cpu` |
 
-Windows publishes `lite` and `cuda`; Linux publishes `cuda` only (the update gateway never registered the `deb-lite`/`appimage-lite` variants, and Linux lite was dropped rather than expanding gateway config); standalone CPU editions are no longer built or required by release CI. `lite` has no bundled local inference runtime. macOS keeps the `cpu` variant identifier with Metal acceleration. `cuda` bundles an RTX 40 (sm_89) / CUDA 12.4 llama-server, its CUDA libraries, and a CPU fallback. CPU runtime preparation remains required for the CUDA fallback. Every platform build verifies the pinned Magpie gateway (`magpie:build` + `magpie:verify`) before packaging.
+Windows publishes `lite` and `cuda`; standard Linux releases are retired and are not included in preflight installation or tag builds. Kylin V11 remains a separate manual package. Standalone CPU editions are no longer built or required by release CI. `lite` has no bundled local inference runtime. macOS keeps the `cpu` variant identifier with Metal acceleration. `cuda` bundles an RTX 40 (sm_89) / CUDA 12.4 llama-server, its CUDA libraries, and a CPU fallback. CPU runtime preparation remains required for the CUDA fallback. Every platform build verifies the pinned Magpie gateway (`magpie:build` + `magpie:verify`) before packaging.
 
 **Full platform rehearsal:** `build-platforms.yml` is manual-only and runs the full six-leg unsigned matrix. It never starts on PRs or a schedule. Windows CUDA output uses the same exact source/toolchain cache as signed releases; run this rehearsal on `main` before tagging to warm the cache for subsequent tags. A cache hit still verifies every file hash, DLL closure and CPU fallback startup. Changes to the pinned runtime, compiler image or build inputs invalidate the cache. Tag **`release.yml`** remains the authoritative signed build.
 

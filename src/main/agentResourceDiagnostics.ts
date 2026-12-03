@@ -20,7 +20,17 @@ type AcpTurnStats = {
 };
 
 type PiTurnStats = {
+  startedAt: number;
   peakToolResultBytes: number;
+};
+
+export type PiTurnStartOptions = {
+  turnKind?: 'launch' | 'continue';
+};
+
+export type PiTurnFinishOptions = {
+  failed?: boolean;
+  reason?: string;
 };
 
 export type AgentResourceDiagnosticSnapshot = {
@@ -191,11 +201,23 @@ export class AgentResourceDiagnostics {
     this.acpTurns.delete(sessionId);
   }
 
-  startPiTurn(sessionId: string, activeSessions: number, runningSessions: number): void {
-    this.piTurns.set(sessionId, { peakToolResultBytes: 0 });
+  startPiTurn(
+    sessionId: string,
+    activeSessions: number,
+    runningSessions: number,
+    options?: PiTurnStartOptions,
+  ): void {
+    this.piTurns.set(sessionId, { startedAt: Date.now(), peakToolResultBytes: 0 });
     this.activePiSessions = activeSessions;
     this.runningPiSessions = runningSessions;
-    this.write(AgentResourceDiagnosticTrigger.PiTurnStarted, { sessionId });
+    this.write(AgentResourceDiagnosticTrigger.PiTurnStarted, {
+      sessionId,
+      ...(options?.turnKind ? { turnKind: options.turnKind } : {}),
+    });
+  }
+
+  hasPiTurn(sessionId: string): boolean {
+    return this.piTurns.has(sessionId);
   }
 
   recordPiToolResult(sessionId: string, bytes: number): void {
@@ -205,16 +227,28 @@ export class AgentResourceDiagnostics {
     this.peakToolResultBytes = Math.max(this.peakToolResultBytes, bytes);
   }
 
-  finishPiTurn(sessionId: string, activeSessions: number, runningSessions: number): void {
+  finishPiTurn(
+    sessionId: string,
+    activeSessions: number,
+    runningSessions: number,
+    options?: PiTurnFinishOptions,
+  ): void {
     const stats = this.piTurns.get(sessionId);
     if (!stats) return;
+    const durationMs = Math.max(0, Date.now() - stats.startedAt);
     this.activePiSessions = activeSessions;
     this.runningPiSessions = runningSessions;
-    this.write(AgentResourceDiagnosticTrigger.PiTurnFinished, {
-      sessionId,
-      peakToolResultBytes: stats.peakToolResultBytes,
-    });
-    this.piTurns.delete(sessionId);
+    try {
+      this.write(AgentResourceDiagnosticTrigger.PiTurnFinished, {
+        sessionId,
+        durationMs,
+        peakToolResultBytes: stats.peakToolResultBytes,
+        ...(options?.failed !== undefined ? { failed: options.failed } : {}),
+        ...(options?.reason ? { reason: options.reason } : {}),
+      });
+    } finally {
+      this.piTurns.delete(sessionId);
+    }
   }
 
   recordPiHistoryRestored(

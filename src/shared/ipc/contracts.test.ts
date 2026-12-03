@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
 import { artifactsContract } from './artifactsContract';
-import { codingAgentContract } from './codingAgentContract';
 import { hardwareContract } from './hardwareContract';
 import { imContract, imInstanceContract } from './imContract';
 import { mcpContract } from './mcpContract';
@@ -279,7 +278,6 @@ describe('contract/channel consistency', () => {
     const { skillsContractChannels } = await import('./skillsContract.channels');
     const { mcpContractChannels } = await import('./mcpContract.channels');
     const { marketplaceContractChannels } = await import('../marketplace/contract.channels');
-    const { codingAgentContractChannels } = await import('./codingAgentContract.channels');
     const { imContractChannels, imInstanceContractChannels } =
       await import('./imContract.channels');
     const { scheduledTasksContractChannels, activityContractChannels } =
@@ -291,7 +289,6 @@ describe('contract/channel consistency', () => {
       [skillsContractChannels, skillsContract],
       [mcpContractChannels, mcpContract],
       [marketplaceContractChannels, marketplaceContract],
-      [codingAgentContractChannels, codingAgentContract],
       [imContractChannels, imContract],
       [imInstanceContractChannels, imInstanceContract],
       [scheduledTasksContractChannels, scheduledTasksContract],

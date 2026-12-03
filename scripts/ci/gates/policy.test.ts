@@ -21,6 +21,36 @@ const workflow = (name: string) =>
 const resultsFor = (names: string[]) =>
   Object.fromEntries(names.map(name => [name, { result: JobResult.Success as string }]));
 
+test('updater provisioning handles Windows drive paths and empty optional arguments', () => {
+  const prepare = readFileSync('scripts/prepare-updater-runtime.mjs', 'utf8');
+  const action = readFileSync('.github/actions/prepare-updater-runtime/action.yml', 'utf8');
+  expect(prepare).toContain("spawnSync('unzip'");
+  expect(prepare).not.toContain("isZip && process.platform === 'linux'");
+  expect(prepare).toContain("process.platform === 'win32' ? ['--force-local'] : []");
+  expect(action).toContain('${extra_args[@]+"${extra_args[@]}"}');
+});
+
+test('release candidates carry desync indices and upload verified chunk stores', () => {
+  for (const file of [
+    '.github/actions/freeze-windows-candidate/action.yml',
+    '.github/actions/assemble-inference-candidate/action.yml',
+  ]) {
+    const action = readFileSync(file, 'utf8');
+    expect(action, file).toContain('scripts/release/build-desync-bundle.mjs');
+    expect(action, file).toContain('"${index}.json"');
+    expect(action, file).not.toContain('normalize-electron-updater-metadata.mjs');
+  }
+  for (const file of [
+    '.github/workflows/release.yml',
+    'scripts/release/publish-platform-beta-release.sh',
+  ]) {
+    expect(readFileSync(file, 'utf8'), file).toContain('upload-desync-chunks.mjs');
+  }
+  expect(readFileSync('scripts/release/upload-desync-chunks.mjs', 'utf8')).toContain(
+    'collectDesyncChunks(chunkStoreDir, indexPath)',
+  );
+});
+
 test('workflow dependency installs do not hardlink packages into the Bun cache', () => {
   const files = [
     ...readdirSync('.github/workflows')
@@ -124,13 +154,14 @@ test('release preflight gates every retained heavy check and binds one source co
   expect(quality).toContain('bun run test:bundle-budget');
 });
 
-test('release preflight does not forward secrets to unsigned Linux packaging', () => {
+test('release preflight excludes retired Linux packaging and forwards no signing secrets', () => {
   const preflight = workflow('release-preflight.yml');
-  const linux = preflight.jobs['linux-install'];
-  expect(linux).not.toHaveProperty('secrets');
-  expect(linux.uses).toBe('./.github/workflows/linux-install-pr.yml');
-  expect(linux.if).toBe('inputs.include-packaging');
-  expect(linux.with?.['source-ref']).toBe('${{ needs.source.outputs.commit }}');
+  expect(preflight.jobs).not.toHaveProperty('linux-install');
+  const windows = preflight.jobs['windows-install'];
+  expect(windows).not.toHaveProperty('secrets');
+  expect(windows.uses).toBe('./.github/workflows/windows-installer-pr.yml');
+  expect(windows.if).toBe('inputs.include-packaging');
+  expect(windows.with?.['source-ref']).toBe('${{ needs.source.outputs.commit }}');
   const callable = preflight.on.workflow_call as {
     secrets?: { MODELSCOPE_TOKENS?: { required?: boolean } };
   };
@@ -172,7 +203,7 @@ test('release builds platforms in parallel and publication waits for all platfor
   const candidateVerify =
     release.jobs['verify-release-candidate'].steps?.map(step => step.run ?? '').join('\n') ?? '';
   expect(candidateVerify).toContain('verify-release-candidate-readiness.mjs');
-  for (const platform of ['windows', 'macos', 'linux']) {
+  for (const platform of ['windows', 'macos']) {
     expect(release.jobs[`build-${platform}`].needs).toEqual(
       expect.arrayContaining(['prepare-release', ...releaseJobs]),
     );

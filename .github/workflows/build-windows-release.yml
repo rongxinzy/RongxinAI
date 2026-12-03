@@ -96,6 +96,10 @@ jobs:
       - uses: ./.github/actions/prepare-magpie-runtime
         with:
           target: win32-x64
+      - uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: win32-x64
+          add-to-path: 'true'
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.0.x'

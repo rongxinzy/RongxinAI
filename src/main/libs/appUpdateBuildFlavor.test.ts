@@ -3,15 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { InferenceEdition } from '../../shared/inferenceEdition';
-import { AppUpdateReleaseChannel } from './appUpdateManifest';
-import { electronUpdaterFeedOptions } from './appUpdateChannelPreference';
 import { listRequiredReleaseTargets } from '../../../scripts/release/inference-edition-targets.mjs';
 
 const packaged = vi.hoisted(() => ({ root: '' }));
 vi.mock('electron', () => ({
   app: { getAppPath: () => packaged.root, isPackaged: true },
 }));
-import { isElectronUpdaterEnabled, resolveBuildVariant } from './appUpdateBuildFlavor';
+import { isDesyncAutoUpdateEnabled, resolveBuildVariant } from './appUpdateBuildFlavor';
 
 const originalPlatform = process.platform;
 afterEach(() => {
@@ -22,27 +20,18 @@ afterEach(() => {
 });
 
 test.each(listRequiredReleaseTargets())('matches the published target %s', target => {
-  const [platform, arch, variant] = target.split(':');
+  const [platform, , variant] = target.split(':');
   Object.defineProperty(process, 'platform', { configurable: true, value: platform });
-  vi.stubEnv('APPIMAGE', variant.startsWith('appimage-') ? '/opt/ZhiYuan.AppImage' : '');
   packaged.root = fs.mkdtempSync(path.join(os.tmpdir(), 'update-flavor-'));
-  const edition = platform === 'linux' ? variant.split('-')[1] : variant;
   fs.writeFileSync(
     path.join(packaged.root, 'package.json'),
-    JSON.stringify({ zhiyuanUpdateVariant: edition, zhiyuanMacAutoUpdateEnabled: true }),
+    JSON.stringify({ zhiyuanUpdateVariant: variant, zhiyuanMacAutoUpdateEnabled: true }),
   );
   expect(resolveBuildVariant()).toBe(variant);
-  expect(isElectronUpdaterEnabled(platform)).toBe(true);
-  expect(
-    electronUpdaterFeedOptions(AppUpdateReleaseChannel.Stable, { platform, arch, variant }),
-  ).toEqual({
-    provider: 'generic',
-    url: `https://updates.rongxzyai.com/v2/electron/stable/${platform}/${arch}/${variant}/`,
-    useMultipleRangeRequest: false,
-  });
+  expect(isDesyncAutoUpdateEnabled(platform)).toBe(true);
 });
 
-test('keeps unsigned macOS builds on manual updates and rejects an unregistered Linux edition', () => {
+test('keeps unsigned macOS builds on manual updates and disables Linux auto-updates', () => {
   packaged.root = fs.mkdtempSync(path.join(os.tmpdir(), 'update-flavor-'));
   fs.writeFileSync(
     path.join(packaged.root, 'package.json'),
@@ -50,7 +39,6 @@ test('keeps unsigned macOS builds on manual updates and rejects an unregistered 
       zhiyuanUpdateVariant: InferenceEdition.Lite,
     }),
   );
-  expect(isElectronUpdaterEnabled('darwin')).toBe(false);
-  Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
-  expect(() => resolveBuildVariant()).toThrow('packaged CUDA edition');
+  expect(isDesyncAutoUpdateEnabled('darwin')).toBe(false);
+  expect(isDesyncAutoUpdateEnabled('linux')).toBe(false);
 });

@@ -17,6 +17,7 @@ import {
   CoworkSessionStatus,
 } from '../../shared/cowork/constants';
 import { CoworkSessionExpertSource } from '../../shared/cowork/sessionExperts';
+import { getDefaultConversationWorkspacePath } from '../defaultConversationWorkspace';
 import {
   createCoworkStoreHarness,
   insertMessageRow,
@@ -160,6 +161,70 @@ test('listSessions filters by mode without mixing work and chat history', () => 
       .listSessions(10, 0, undefined, work.workspaceId, CoworkSessionMode.Work)
       .sessions.map(s => s.id),
   ).toEqual([work.id]);
+});
+
+test('listSessions and countSessions return both work and legacy chat sessions when mode is omitted', () => {
+  const { store } = harness;
+  const work = store.createSession('work', '/tmp/workspace-unified');
+  const chat = store.createSession(
+    'legacy chat',
+    '/tmp/workspace-unified',
+    '',
+    'local',
+    [],
+    'main',
+    '',
+    CoworkSessionMode.Chat,
+  );
+
+  expect(work.workspaceId).toBe(chat.workspaceId);
+  expect(
+    store.listSessions(10, 0, undefined, work.workspaceId).sessions.map(session => session.id),
+  ).toEqual(expect.arrayContaining([work.id, chat.id]));
+});
+
+test('legacy chat sessions with empty or null workspace_id appear under the default conversation workspace', () => {
+  const { db, store } = harness;
+  const defaultWorkspace = store.workspaces.ensureWorkspace(getDefaultConversationWorkspacePath());
+  const projectWorkspace = store.workspaces.ensureWorkspace('/tmp/project-workspace');
+  const workInDefault = store.createSession(
+    'work in default',
+    defaultWorkspace.path,
+    '',
+    'local',
+    [],
+    'main',
+    '',
+    CoworkSessionMode.Work,
+    undefined,
+    defaultWorkspace.id,
+  );
+
+  db.prepare(
+    `INSERT INTO cowork_sessions
+       (id, title, status, mode, pinned, pin_order, cwd, system_prompt, execution_mode, active_skill_ids, workspace_id, agent_id, created_at, updated_at)
+     VALUES (?, ?, 'idle', 'chat', 0, NULL, '', '', 'local', '[]', NULL, 'main', 100, 100)`,
+  ).run('legacy-chat-null-ws', 'Legacy Chat Null WS');
+  db.prepare(
+    `INSERT INTO cowork_sessions
+       (id, title, status, mode, pinned, pin_order, cwd, system_prompt, execution_mode, active_skill_ids, workspace_id, agent_id, created_at, updated_at)
+     VALUES (?, ?, 'idle', 'chat', 0, NULL, '', '', 'local', '[]', '', 'main', 200, 200)`,
+  ).run('legacy-chat-empty-ws', 'Legacy Chat Empty WS');
+
+  const defaultSessions = store.listSessions(10, 0, undefined, defaultWorkspace.id).sessions;
+  expect(defaultSessions).toHaveLength(3);
+  expect(defaultSessions.map(session => session.id)).toEqual(
+    expect.arrayContaining([workInDefault.id, 'legacy-chat-null-ws', 'legacy-chat-empty-ws']),
+  );
+  for (const session of defaultSessions) {
+    expect(session.workspaceId).toBe(defaultWorkspace.id);
+  }
+
+  expect(store.listSessions(10, 0, undefined, projectWorkspace.id).sessions).toEqual([]);
+
+  const loadedNullWs = store.getSession('legacy-chat-null-ws');
+  expect(loadedNullWs?.mode).toBe(CoworkSessionMode.Chat);
+  expect(loadedNullWs?.workspaceId).toBe(defaultWorkspace.id);
 });
 
 test('session expert snapshots persist independently from workspace and agent state', () => {

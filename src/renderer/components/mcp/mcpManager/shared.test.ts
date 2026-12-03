@@ -9,9 +9,11 @@ import type { McpRegistryEntry, McpServerConfig } from '../../../types/mcp';
 import { McpTab, MCP_PAGE_SIZE } from '../constants';
 import {
   computeMcpPagination,
+  formatTransportLabel,
   getRegistryIconImageClassName,
   getStdioCommandSummary,
   getTransportSummary,
+  summarizeMcpTransports,
 } from './shared';
 
 const makeServer = (overrides: Partial<McpServerConfig> = {}): McpServerConfig => ({
@@ -164,5 +166,41 @@ describe('computeMcpPagination', () => {
     });
     expect(result.totalPages).toBe(2);
     expect(result.paginatedMarketplace).toHaveLength(MCP_PAGE_SIZE);
+  });
+});
+
+describe('formatTransportLabel', () => {
+  it('formats transport labels for Patchbay badges', () => {
+    expect(formatTransportLabel('stdio')).toBe('stdio');
+    expect(formatTransportLabel('sse')).toBe('SSE');
+    expect(formatTransportLabel('http')).toBe('HTTP');
+  });
+});
+
+describe('summarizeMcpTransports', () => {
+  it('counts enabled servers and transport types', () => {
+    const servers = [
+      makeServer({ id: 'a', enabled: true, transportType: 'stdio' }),
+      makeServer({ id: 'b', enabled: false, transportType: 'stdio' }),
+      makeServer({ id: 'c', enabled: true, transportType: 'sse' }),
+      makeServer({ id: 'd', enabled: true, transportType: 'http' }),
+    ];
+    expect(summarizeMcpTransports(servers)).toEqual({
+      enabled: 3,
+      total: 4,
+      stdio: 2,
+      sse: 1,
+      http: 1,
+    });
+  });
+
+  it('returns zeroes for an empty list', () => {
+    expect(summarizeMcpTransports([])).toEqual({
+      enabled: 0,
+      total: 0,
+      stdio: 0,
+      sse: 0,
+      http: 0,
+    });
   });
 });

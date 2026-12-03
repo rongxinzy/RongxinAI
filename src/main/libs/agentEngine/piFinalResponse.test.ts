@@ -52,3 +52,23 @@ test.each(['', '   '])('thinking with only %j text cannot be a successful final 
   expect(isPiFinalResponse(message)).toBe(true);
   expect(invalidatesPiFinalResponse(message)).toBe(false);
 });
+
+test.each([
+  { label: 'empty array', content: [] },
+  { label: 'undefined content', content: undefined },
+  {
+    label: 'whitespace-only text block',
+    content: [{ type: PiContentBlockType.Text, text: '  \n\t' }],
+  },
+  { label: 'empty string content', content: ' \n\t ' },
+])(
+  'stop response with $label and no thinking block is not final and invalidates completion',
+  ({ content }) => {
+    const message = {
+      stopReason: PiAssistantStopReason.Stop,
+      content,
+    };
+    expect(isPiFinalResponse(message)).toBe(false);
+    expect(invalidatesPiFinalResponse(message)).toBe(true);
+  },
+);

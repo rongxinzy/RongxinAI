@@ -181,20 +181,21 @@ test('renders runs, events, approvals, and artifacts as a single timeline', () =
     }),
   );
 
-  // Both chapters render their attempt labels; the first stays collapsed.
+  // Both run acts render in the cue rail.
+  const cueRail = screen.getByRole('complementary', { name: 'Act and cue rail' });
   expect(
-    screen.getByText(i18nService.t('workbenchTaskRunAttempt').replace('{attempt}', '1')),
+    within(cueRail).getByText(i18nService.t('workbenchTaskRunAttempt').replace('{attempt}', '1')),
   ).toBeTruthy();
   expect(
-    screen.getByText(i18nService.t('workbenchTaskRunAttempt').replace('{attempt}', '2')),
+    within(cueRail).getByText(i18nService.t('workbenchTaskRunAttempt').replace('{attempt}', '2')),
   ).toBeTruthy();
 
-  // The active run chapter is expanded: events, the read cluster, the read-only
-  // approval record, and the artifact row are all visible without interactive controls.
-  expect(screen.getByText(i18nService.t('workbenchTaskEventRunStarted'))).toBeTruthy();
-  expect(screen.getByText('×3')).toBeTruthy();
+  // Events, the read cluster, the read-only approval record, and the artifact row
+  // are all visible in the cue rail without interactive approve/deny controls.
+  expect(within(cueRail).getByText(i18nService.t('workbenchTaskEventRunStarted'))).toBeTruthy();
+  expect(within(cueRail).getByText('×3')).toBeTruthy();
   expect(screen.queryByRole('button', { name: i18nService.t('workbenchTaskApprove') })).toBeNull();
   expect(screen.queryByRole('button', { name: i18nService.t('workbenchTaskDeny') })).toBeNull();
-  expect(screen.getByText(i18nService.t('workbenchTaskDecisionPending'))).toBeTruthy();
-  expect(screen.getByText('output/report.txt')).toBeTruthy();
+  expect(within(cueRail).getByText(i18nService.t('workbenchTaskDecisionPending'))).toBeTruthy();
+  expect(within(cueRail).getByText('output/report.txt')).toBeTruthy();
 });

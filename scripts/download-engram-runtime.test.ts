@@ -71,6 +71,10 @@ const targetId = 'win-x64';
 const executableName = 'engram.exe';
 const archiveContent = 'verified archive';
 const checksum = crypto.createHash('sha256').update(archiveContent).digest('hex');
+const oldRuntimeContent = 'old runtime';
+const oldRuntimeSha256 = crypto.createHash('sha256').update(oldRuntimeContent).digest('hex');
+const newRuntimeContent = 'new runtime';
+const newRuntimeSha256 = crypto.createHash('sha256').update(newRuntimeContent).digest('hex');
 
 describe('Engram runtime downloader', () => {
   let rootDir: string;
@@ -123,18 +127,19 @@ describe('Engram runtime downloader', () => {
     };
   }
 
-  test('replaces an executable whose build metadata is missing', async () => {
+  test('replaces an executable whose build metadata is missing and records binarySha256', async () => {
     writeCachedRuntime();
 
     await ensureMemoryRuntime(rootDir, targetId, options());
 
     expect(fs.readFileSync(path.join(targetDirectory(), executableName), 'utf8')).toBe(
-      'new runtime',
+      newRuntimeContent,
     );
     const buildInfo = JSON.parse(
       fs.readFileSync(path.join(targetDirectory(), 'runtime-build-info.json'), 'utf8'),
     );
     expect(buildInfo.repo).toBe(config.repo);
+    expect(buildInfo.binarySha256).toBe(newRuntimeSha256);
   });
 
   test('replaces a cache created from a different repository', async () => {
@@ -165,13 +170,14 @@ describe('Engram runtime downloader', () => {
     );
   });
 
-  test('reuses a cache only when all provenance fields match', async () => {
+  test('reuses a cache only when all provenance fields and binarySha256 match', async () => {
     writeCachedRuntime({
       target: targetId,
       version: config.version,
       repo: config.repo,
       assetName: config.runtimeAssets[targetId],
       checksum,
+      binarySha256: oldRuntimeSha256,
     });
     let downloadCount = 0;
     const validOptions = options();
@@ -187,7 +193,52 @@ describe('Engram runtime downloader', () => {
         path.join(rootDir, 'vendor', 'engram-runtime', 'current', executableName),
         'utf8',
       ),
-    ).toBe('old runtime');
+    ).toBe(oldRuntimeContent);
+  });
+
+  test('replaces a cache whose build info is missing binarySha256', async () => {
+    writeCachedRuntime({
+      target: targetId,
+      version: config.version,
+      repo: config.repo,
+      assetName: config.runtimeAssets[targetId],
+      checksum,
+    });
+
+    await ensureMemoryRuntime(rootDir, targetId, options());
+
+    expect(fs.readFileSync(path.join(targetDirectory(), executableName), 'utf8')).toBe(
+      newRuntimeContent,
+    );
+    const buildInfo = JSON.parse(
+      fs.readFileSync(path.join(targetDirectory(), 'runtime-build-info.json'), 'utf8'),
+    );
+    expect(buildInfo.binarySha256).toBe(newRuntimeSha256);
+  });
+
+  test('replaces a cache whose cached executable does not match binarySha256', async () => {
+    writeCachedRuntime({
+      target: targetId,
+      version: config.version,
+      repo: config.repo,
+      assetName: config.runtimeAssets[targetId],
+      checksum,
+      binarySha256: oldRuntimeSha256,
+    });
+    // Corrupt cached executable in place (same byte length, different content).
+    fs.writeFileSync(path.join(targetDirectory(), executableName), 'bad runtime');
+
+    await ensureMemoryRuntime(rootDir, targetId, options());
+
+    expect(fs.readFileSync(path.join(targetDirectory(), executableName), 'utf8')).toBe(
+      newRuntimeContent,
+    );
+    expect(
+      fs.readFileSync(
+        path.join(rootDir, 'vendor', 'engram-runtime', 'current', executableName),
+        'utf8',
+      ),
+    ).toBe(newRuntimeContent);
   });
 
   test('leaves an already matching current copy untouched', async () => {
@@ -197,6 +248,7 @@ describe('Engram runtime downloader', () => {
       repo: config.repo,
       assetName: config.runtimeAssets[targetId],
       checksum,
+      binarySha256: oldRuntimeSha256,
     });
     const currentDirectory = path.join(rootDir, 'vendor', 'engram-runtime', 'current');
     fs.cpSync(targetDirectory(), currentDirectory, { recursive: true });
@@ -206,6 +258,29 @@ describe('Engram runtime downloader', () => {
     await ensureMemoryRuntime(rootDir, targetId, options());
 
     expect(fs.readFileSync(markerPath, 'utf8')).toBe('kept');
+  });
+
+  test('replaces current copy when binary has the same size but different sha256', async () => {
+    writeCachedRuntime({
+      target: targetId,
+      version: config.version,
+      repo: config.repo,
+      assetName: config.runtimeAssets[targetId],
+      checksum,
+      binarySha256: oldRuntimeSha256,
+    });
+    const currentDirectory = path.join(rootDir, 'vendor', 'engram-runtime', 'current');
+    fs.cpSync(targetDirectory(), currentDirectory, { recursive: true });
+    // Overwrite current executable with same-length corrupted bytes.
+    const corruptedSameSize = 'Xld runtime';
+    expect(Buffer.byteLength(corruptedSameSize)).toBe(Buffer.byteLength(oldRuntimeContent));
+    fs.writeFileSync(path.join(currentDirectory, executableName), corruptedSameSize);
+
+    await ensureMemoryRuntime(rootDir, targetId, options());
+
+    expect(fs.readFileSync(path.join(currentDirectory, executableName), 'utf8')).toBe(
+      oldRuntimeContent,
+    );
   });
 
   test('clears runtime directories left behind by an interrupted run', async () => {

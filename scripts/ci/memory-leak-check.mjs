@@ -101,12 +101,12 @@ const dismissBlockingDialog = async page => {
 };
 
 const runCycles = async page => {
-  const activity = page.getByTestId('sidebar-view-activity');
+  const scheduledTasks = page.getByTestId('sidebar-view-scheduledTasks');
   const cowork = page.getByTestId('sidebar-new-conversation');
   for (let index = 0; index < CYCLE_COUNT; index += 1) {
     await dismissBlockingDialog(page);
-    await activity.click();
-    await page.locator('[data-active-view="activity"]').waitFor({ state: 'visible' });
+    await scheduledTasks.click();
+    await page.locator('[data-active-view="scheduledTasks"]').waitFor({ state: 'visible' });
     await cowork.click();
     await page.locator('[data-active-view="cowork"]').waitFor({ state: 'visible' });
     await delay(SAMPLE_DELAY_MS);

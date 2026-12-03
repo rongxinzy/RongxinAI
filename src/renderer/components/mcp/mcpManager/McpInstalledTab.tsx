@@ -1,10 +1,15 @@
 /**
- * Installed-servers tab of the MCP manager.
- *
- * Extracted verbatim from McpManager.tsx (issue #1069); only the handler
- * references were lifted into props.
+ * Installed-servers tab of the MCP manager — Patchbay Matrix layout.
+ * Full-width hairline bus rows with inline Switch, quick actions, and
+ * expandable detail/config bay.
  */
 import { Button } from '@shared/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@shared/components/ui/dropdown-menu';
 import {
   Empty,
   EmptyContent,
@@ -13,23 +18,21 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@shared/components/ui/empty';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@shared/components/ui/dropdown-menu';
-import { Cable, LoaderCircle, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Switch } from '@shared/components/ui/switch';
+import { cn } from '@shared/lib/utils';
+import { Cable, ChevronDown, LoaderCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import type { McpRegistryEntry, McpServerConfig } from '../../../types/mcp';
 import { ListPagination } from '../../common/ListPagination';
-import ClampedText from './ClampedText';
+import { McpBusDetailBay } from './McpBusDetailBay';
 import McpIcon from './McpIcon';
 import {
   TRANSPORT_BADGE_CLASS_NAME,
+  formatTransportLabel,
   getRegistryIconImageClassName,
-  getStdioCommandSummary,
+  getTransportSummary,
 } from './shared';
 
 interface McpInstalledTabProps {
@@ -43,6 +46,8 @@ interface McpInstalledTabProps {
   getInstalledDescription: (server: McpServerConfig) => string;
   getRegistryEntryForServer: (server: McpServerConfig) => McpRegistryEntry | undefined;
   onUseMcp: (server: McpServerConfig) => void;
+  onToggleEnabled: (serverId: string) => void;
+  onOpenEditForm: (server: McpServerConfig) => void;
   onRequestDelete: (server: McpServerConfig) => void;
   onOpenMarketplace: () => void;
 }
@@ -58,140 +63,170 @@ export function McpInstalledTab({
   getInstalledDescription,
   getRegistryEntryForServer,
   onUseMcp,
+  onToggleEnabled,
+  onOpenEditForm,
   onRequestDelete,
   onOpenMarketplace,
 }: McpInstalledTabProps) {
+  const [expandedServerId, setExpandedServerId] = useState<string | null>(null);
+
+  const handleToggleExpand = (serverId: string) => {
+    setExpandedServerId(prev => (prev === serverId ? null : serverId));
+  };
+
   return (
     <div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {filteredInstalled.length === 0 ? (
-          <div className="col-span-full">
-            <Empty className="min-h-60">
-              <EmptyMedia variant="icon">
-                <Cable className="size-5" />
-              </EmptyMedia>
-              <EmptyHeader>
-                <EmptyTitle>{i18nService.t('mcpNoInstalledServers')}</EmptyTitle>
-                <EmptyDescription>{i18nService.t('mcpNoInstalledDescription')}</EmptyDescription>
-              </EmptyHeader>
-              <EmptyContent>
-                <Button type="button" variant="outline" onClick={onOpenMarketplace}>
-                  {i18nService.t('mcpMarketplace')}
-                </Button>
-              </EmptyContent>
-            </Empty>
-          </div>
-        ) : (
-          paginatedInstalled.map(server => {
+      {filteredInstalled.length === 0 ? (
+        <Empty className="min-h-60">
+          <EmptyMedia variant="icon">
+            <Cable className="size-4" strokeWidth={1.75} />
+          </EmptyMedia>
+          <EmptyHeader>
+            <EmptyTitle>{i18nService.t('mcpNoInstalledServers')}</EmptyTitle>
+            <EmptyDescription>{i18nService.t('mcpNoInstalledDescription')}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button type="button" variant="outline" onClick={onOpenMarketplace}>
+              {i18nService.t('mcpMarketplace')}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <div className="overflow-hidden rounded-xl border border-border bg-background divide-y divide-border">
+          {paginatedInstalled.map(server => {
             const registryEntry = getRegistryEntryForServer(server);
             const installedDescription = getInstalledDescription(server);
+            const endpointSummary = getTransportSummary(server);
             const isDeletingServer = deletingServerId === server.id;
+            const isExpanded = expandedServerId === server.id;
+
             return (
-              <div
-                key={server.id}
-                className="group flex min-h-20 items-center gap-3 rounded-xl border border-border bg-card px-4 py-3 transition-colors hover:bg-muted"
-              >
-                <McpIcon
-                  iconSrc={getIconForServer(server)}
-                  fallbackLabel={server.name}
-                  category={registryEntry?.category}
-                  imageClassName={getRegistryIconImageClassName(registryEntry?.id)}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-sm font-medium text-foreground">
-                      {server.name}
-                    </span>
+              <div key={server.id} data-expanded={isExpanded ? 'true' : 'false'}>
+                <div className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-accent">
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() => handleToggleExpand(server.id)}
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     <span
-                      className={`hidden shrink-0 rounded-md px-1.5 py-0.5 text-xs font-medium sm:inline-flex ${TRANSPORT_BADGE_CLASS_NAME}`}
-                    >
-                      {server.transportType}
-                    </span>
-                  </div>
-                  <ClampedText
-                    text={installedDescription}
-                    className="mt-1 line-clamp-1 text-xs text-muted-foreground"
-                  />
-                </div>
-                {isDeletingServer ? (
-                  <div
-                    className="flex size-8 shrink-0 items-center justify-center"
-                    aria-label={i18nService.t('mcpUninstall')}
-                  >
-                    <LoaderCircle className="size-4 animate-spin text-muted-foreground" />
-                  </div>
-                ) : (
-                  <div className="flex shrink-0 items-center gap-1.5 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100">
-                    <Button
-                      type="button"
+                      className={cn(
+                        'size-1.5 shrink-0 rounded-full',
+                        server.enabled ? 'bg-success' : 'bg-border',
+                      )}
+                      aria-hidden="true"
+                    />
+                    <McpIcon
                       size="sm"
-                      onClick={() => onUseMcp(server)}
-                      className="theme-page-mcp-manager-button-1"
-                    >
-                      {i18nService.t('mcpUse')}
-                    </Button>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="size-8"
-                            aria-label={i18nService.t('mcpMoreActions')}
-                          />
-                        }
-                      >
-                        <MoreHorizontal className="size-4" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={() => onRequestDelete(server)}
-                        >
-                          <Trash2 />
-                          {i18nService.t('mcpUninstall')}
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                )}
-                <div className="hidden">
-                  <span
-                    className={`shrink-0 rounded-md px-1.5 py-0.5 font-medium ${TRANSPORT_BADGE_CLASS_NAME}`}
-                  >
-                    {server.transportType}
-                  </span>
-                  {server.transportType === 'stdio' && server.command && (
-                    <>
-                      <span className="shrink-0">·</span>
-                      <span className="truncate min-w-0">
-                        {getStdioCommandSummary(server.command, server.args)}
+                      iconSrc={getIconForServer(server)}
+                      fallbackLabel={server.name}
+                      category={registryEntry?.category}
+                      imageClassName={getRegistryIconImageClassName(registryEntry?.id)}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-foreground">
+                        {server.name}
                       </span>
-                    </>
-                  )}
-                  {(server.transportType === 'sse' || server.transportType === 'http') &&
-                    server.url && (
+                      <span
+                        title={installedDescription}
+                        className="block truncate text-xs text-muted-foreground"
+                      >
+                        {installedDescription}
+                      </span>
+                    </div>
+                    <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
+                      <span className={TRANSPORT_BADGE_CLASS_NAME}>
+                        {formatTransportLabel(server.transportType)}
+                      </span>
+                      <span
+                        title={endpointSummary}
+                        className="min-w-0 truncate font-mono text-xs text-muted-foreground tabular-nums"
+                      >
+                        {endpointSummary || '—'}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={cn(
+                        'size-4 shrink-0 text-muted-foreground transition-transform',
+                        isExpanded && 'rotate-180',
+                      )}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Switch
+                      checked={server.enabled}
+                      onCheckedChange={() => onToggleEnabled(server.id)}
+                      aria-label={server.name}
+                    />
+                    {isDeletingServer ? (
+                      <div
+                        className="flex size-8 shrink-0 items-center justify-center"
+                        aria-label={i18nService.t('mcpUninstall')}
+                      >
+                        <LoaderCircle
+                          className="size-4 animate-spin text-muted-foreground"
+                          strokeWidth={1.75}
+                        />
+                      </div>
+                    ) : (
                       <>
-                        <span className="shrink-0">·</span>
-                        <span className="truncate min-w-0">{server.url}</span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => onUseMcp(server)}
+                        >
+                          {i18nService.t('mcpUse')}
+                        </Button>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={i18nService.t('mcpMoreActions')}
+                              />
+                            }
+                          >
+                            <MoreHorizontal className="size-4" strokeWidth={1.75} />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => onOpenEditForm(server)}>
+                              <Pencil className="size-4" strokeWidth={1.75} />
+                              {i18nService.t('editMcpServer')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              variant="destructive"
+                              onClick={() => onRequestDelete(server)}
+                            >
+                              <Trash2 className="size-4" strokeWidth={1.75} />
+                              {i18nService.t('mcpUninstall')}
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </>
                     )}
-                  {registryEntry?.requiredEnvKeys && registryEntry.requiredEnvKeys.length > 0 && (
-                    <>
-                      <span className="shrink-0">·</span>
-                      <span className="shrink-0 text-warning">
-                        {registryEntry.requiredEnvKeys.length} key
-                        {registryEntry.requiredEnvKeys.length > 1 ? 's' : ''}
-                      </span>
-                    </>
-                  )}
+                  </div>
                 </div>
+
+                {isExpanded ? (
+                  <McpBusDetailBay
+                    server={server}
+                    registryEntry={registryEntry}
+                    onEdit={onOpenEditForm}
+                    onDelete={onRequestDelete}
+                    onUse={onUseMcp}
+                  />
+                ) : null}
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
       <ListPagination
         page={currentPage}
         totalPages={totalPages}

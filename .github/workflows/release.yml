@@ -1,7 +1,7 @@
 name: Release (tag)
 
-# Tag-triggered release: platform-staged build and publish (Windows, macOS,
-# Linux). Builds are independent; one complete generation is published. Stable promotion is
+# Tag-triggered release: platform-staged build and publish (Windows, macOS).
+# Builds are independent; one complete generation is published. Stable promotion is
 # manual via promote.yml.
 
 on:
@@ -141,24 +141,8 @@ jobs:
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-  build-linux:
-    needs: [prepare-release, release-typecheck, verify-release-candidate]
-    uses: ./.github/workflows/build-inference-editions.yml
-    with:
-      source-ref: ${{ needs.prepare-release.outputs.commit }}
-      app-build-version: ${{ needs.prepare-release.outputs.version }}
-      mode: release
-      fail-fast: false
-      build-windows: false
-      build-macos: false
-      windows-release-staged: true
-    secrets:
-      UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
-      UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
-      MODELSCOPE_TOKENS: ${{ secrets.MODELSCOPE_TOKENS }}
-
   publish:
-    needs: [prepare-release, build-windows, build-macos, build-linux]
+    needs: [prepare-release, build-windows, build-macos]
     runs-on: ubuntu-latest
     environment: release
     concurrency:
@@ -214,6 +198,21 @@ jobs:
             uploaded-metadata \
             "${manifests[@]}" \
             --payload-roots "${roots[@]}"
+      - name: Prepare desync for chunk verification
+        uses: ./.github/actions/prepare-updater-runtime
+        with:
+          target: linux-x64
+          desync-only: 'true'
+          add-to-path: 'true'
+      - name: Verify and upload desync chunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS=$'\t' read -r bundle _manifest; do
+            node scripts/release/upload-desync-chunks.mjs \
+              "candidate/${bundle}/desync-chunks" \
+              "candidate/${bundle}/payload/${bundle}/${bundle}.caidx"
+          done < <(node scripts/release/print-release-candidate-layout.mjs)
       - name: Archive build metadata for stable promotion
         shell: bash
         run: |

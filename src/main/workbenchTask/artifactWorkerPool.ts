@@ -675,7 +675,7 @@ export const prepareCompanionImagesAsync = (
   signal?: AbortSignal,
 ): Promise<CompanionPreparedImage[]> => pool.prepareImages(sources, signal);
 
-export const inspectWorkspaceContentAsync = (
+const inspectWorkspaceContentAsync = (
   content: Uint8Array,
   signal?: AbortSignal,
 ): Promise<WorkspaceContentInspection> => {

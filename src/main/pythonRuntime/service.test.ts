@@ -1,4 +1,6 @@
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { PythonExecutionResult, PythonRunnerRequest } from '../../shared/pythonRuntime';
@@ -78,6 +80,8 @@ beforeEach(() => {
       workspace === '/alias-a' ? '/workspace-a' : workspace,
     );
   vi.spyOn(console, 'debug').mockImplementation(() => {});
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(async () => {
@@ -299,3 +303,176 @@ test.each(['cancel', 'shutdown'] as const)(
     expect(mocked.fork).not.toHaveBeenCalled();
   },
 );
+
+test('logs failures with console.warn and provisioning or slow operations with console.info', async () => {
+  const service = createService();
+
+  const failed = observe(service.execute({ workspace: '/workspace-fail', code: 'boom' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+  runners[0].fail('Python operation timed out.');
+  expect(await failed).toMatchObject({ ok: false });
+  expect(console.warn).toHaveBeenCalledWith(
+    expect.stringMatching(
+      /\[PythonRuntime\] execute failed after \d+ms \(waited \d+ms\): Python operation timed out\./,
+    ),
+  );
+
+  const prepared = observe(service.prepare({ workspace: '/workspace-prepare' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(2));
+  runners[1].complete();
+  expect(await prepared).toMatchObject({ ok: true });
+  expect(console.info).toHaveBeenCalledWith(
+    expect.stringMatching(/\[PythonRuntime\] prepare waited \d+ms and ran for \d+ms/),
+  );
+
+  vi.mocked(console.info).mockClear();
+  vi.mocked(console.debug).mockClear();
+  vi.useFakeTimers();
+  const slow = observe(service.execute({ workspace: '/workspace-slow', code: 'slow' }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(runners).toHaveLength(3);
+  await vi.advanceTimersByTimeAsync(5_500);
+  runners[2].complete();
+  expect(await slow).toMatchObject({ ok: true });
+  expect(console.info).toHaveBeenCalledWith(
+    expect.stringMatching(/\[PythonRuntime\] execute waited \d+ms and ran for 5500ms/),
+  );
+  expect(console.debug).not.toHaveBeenCalled();
+});
+
+test('drains buffered IPC result when exit(0) arrives before message while connected', async () => {
+  const service = createService();
+  const pending = observe(service.execute({ workspace: '/workspace-race', code: 'print(1)' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+
+  const runner = runners[0];
+  const expectedResult: PythonExecutionResult = {
+    stdout: 'race-ok\n',
+    stderr: '',
+    exitCode: 0,
+    truncated: false,
+    environmentId: 'env-race',
+    runtimeId: 'fixture-runtime',
+    pythonPath: '/managed/python',
+  };
+
+  // Simulate Windows libuv race: exit(0) fires while IPC channel is still connected.
+  runner.emit('exit', 0, null);
+  await Promise.resolve();
+  runner.emit('message', { success: true, result: expectedResult });
+  runner.connected = false;
+  runner.emit('disconnect');
+
+  expect(await pending).toEqual({ ok: true, value: expectedResult });
+});
+
+test('drains buffered IPC error when exit(0) arrives before error message while connected', async () => {
+  const service = createService();
+  const pending = observe(service.prepare({ workspace: '/workspace-race-err' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+
+  const runner = runners[0];
+  runner.emit('exit', 0, null);
+  await Promise.resolve();
+  runner.emit('message', { success: false, error: 'Real runner failure message' });
+  runner.connected = false;
+  runner.emit('close', 0, null);
+
+  expect(await pending).toMatchObject({
+    ok: false,
+    error: expect.objectContaining({ message: 'Real runner failure message' }),
+  });
+});
+
+test('rejects with exit diagnostics when connected exit has no IPC message and then disconnects', async () => {
+  const service = createService();
+  const pending = observe(service.execute({ workspace: '/workspace-crash', code: 'boom' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+
+  const runner = runners[0];
+  runner.stderr.emit('data', Buffer.from('fatal runner traceback'));
+  runner.emit('exit', 1, null);
+  runner.connected = false;
+  runner.emit('disconnect');
+
+  expect(await pending).toMatchObject({
+    ok: false,
+    error: expect.objectContaining({
+      message: 'Python Runner exited (1): fatal runner traceback',
+    }),
+  });
+});
+
+test('bounds wait with fallback timer if exit fires while connected without disconnect or close', async () => {
+  const service = createService();
+  const pending = observe(service.execute({ workspace: '/workspace-stuck', code: 'hang' }));
+  await vi.waitFor(() => expect(runners).toHaveLength(1));
+
+  vi.useFakeTimers();
+  const runner = runners[0];
+  runner.stderr.emit('data', Buffer.from('pipe held open'));
+  runner.emit('exit', 0, null);
+
+  let settled = false;
+  void pending.then(() => {
+    settled = true;
+  });
+
+  await vi.advanceTimersByTimeAsync(999);
+  expect(settled).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect(await pending).toMatchObject({
+    ok: false,
+    error: expect.objectContaining({
+      message: 'Python Runner exited (0): pipe held open',
+    }),
+  });
+});
+
+test('real Node child process delivers IPC response before settling on exit(0)', async () => {
+  const actualCp = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+  const actualFs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+  const tempDir = await actualFs.mkdtemp(join(tmpdir(), 'python-service-ipc-'));
+  const runnerScript = join(tempDir, 'mock-runner.cjs');
+  const workspaceDir = join(tempDir, 'ws');
+  await actualFs.mkdir(workspaceDir, { recursive: true });
+  await actualFs.writeFile(
+    runnerScript,
+    [
+      'process.on("message", msg => {',
+      '  if (msg && msg.cancel) return;',
+      '  const result = {',
+      '    stdout: "from-real-child\\n",',
+      '    stderr: "",',
+      '    exitCode: 0,',
+      '    truncated: false,',
+      '    environmentId: "real-env",',
+      '    runtimeId: "real-runtime",',
+      '    pythonPath: "/real/python",',
+      '  };',
+      '  process.send({ success: true, result }, () => process.disconnect());',
+      '});',
+    ].join('\n'),
+  );
+  mocked.realpath.mockImplementationOnce(async (p: string) => actualFs.realpath(p));
+  mocked.fork.mockImplementationOnce(((modulePath: string, args: string[], options: object) =>
+    actualCp.fork(modulePath, args, options)) as typeof actualCp.fork);
+
+  const service = new PythonRuntimeService({
+    storageRoot: join(tempDir, 'storage'),
+    runnerPath: runnerScript,
+  });
+  services.push(service);
+  try {
+    const prepared = await service.prepare({ workspace: workspaceDir });
+    expect(prepared).toEqual({
+      pythonPath: '/real/python',
+      environmentId: 'real-env',
+      runtimeId: 'real-runtime',
+    });
+  } finally {
+    await service.shutdown();
+    await actualFs.rm(tempDir, { recursive: true, force: true });
+  }
+});

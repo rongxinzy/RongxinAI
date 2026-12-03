@@ -16,7 +16,7 @@ const ExpandAgentTasksRow: React.FC<ExpandAgentTasksRowProps> = ({ isLoading, la
       variant="ghost"
       onClick={onClick}
       disabled={isLoading}
-      className="theme-page-expand-agent-tasks-row-button-1 sidebar-interactive-surface ml-[-6px] flex items-center justify-start text-left disabled:cursor-not-allowed"
+      className="theme-page-expand-agent-tasks-row-button-1 sidebar-interactive-surface flex w-full items-center justify-start text-left disabled:cursor-not-allowed"
     >
       {isLoading ? i18nService.t('loading') : label}
     </Button>

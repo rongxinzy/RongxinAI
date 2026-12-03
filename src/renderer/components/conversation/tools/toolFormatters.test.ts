@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest';
 
-import { extractFileDiffSpec, extractWebSources, getToolInputSummary } from './toolFormatters';
+import {
+  extractFileDiffSpec,
+  extractWebSources,
+  formatToolDuration,
+  getToolInputSummary,
+} from './toolFormatters';
 
 describe('toolFormatters', () => {
   test('extracts diff specs for edit and write tool calls', () => {
@@ -45,5 +50,26 @@ describe('toolFormatters', () => {
       'bun run test',
     );
     expect(getToolInputSummary('read', { path: 'src/index.ts' })).toBe('src/index.ts');
+    expect(getToolInputSummary('read', { path: 'src/index.ts', offset: 10, limit: 25 })).toBe(
+      'src/index.ts:10-34',
+    );
+    expect(getToolInputSummary('grep', { pattern: 'ToolGroupView', path: 'src/renderer' })).toBe(
+      'ToolGroupView · src/renderer',
+    );
+    expect(getToolInputSummary('python_install', { packages: ['pandas', 'numpy'] })).toBe(
+      'pandas, numpy',
+    );
+    const longPath =
+      '/Users/example/projects/very/deeply/nested/workspace/directory/structure/src/renderer/components/conversation/tools/ToolGroupView.tsx';
+    const truncated = getToolInputSummary('read', { path: longPath });
+    expect(truncated).toMatch(/^\.\.\..*ToolGroupView\.tsx$/);
+    expect(truncated!.length).toBeLessThanOrEqual(96);
+  });
+
+  test('formats tabular tool durations cleanly', () => {
+    expect(formatToolDuration(1000, 1050)).toBeNull();
+    expect(formatToolDuration(1000, 1420)).toBe('420ms');
+    expect(formatToolDuration(1000, 3450)).toBe('2.5s');
+    expect(formatToolDuration(0, 75_000)).toBe('1m 15s');
   });
 });

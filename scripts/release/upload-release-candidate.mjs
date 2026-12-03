@@ -11,13 +11,7 @@ import { verifyCandidateManifests } from './release-candidate-manifest.mjs';
 
 export function artifactFormat(platform, variant, kind) {
   const format = resolveReleaseArtifactFormat(platform, variant, kind);
-  const contentType =
-    kind === 'metadata'
-      ? 'application/x-yaml'
-      : kind === 'blockmap'
-        ? 'application/octet-stream'
-        : format.contentType;
-  return { extension: format.extension, contentType };
+  return { extension: format.extension, contentType: format.contentType };
 }
 
 function runAwsCommand(commandArgs, stdio = 'inherit') {
@@ -32,9 +26,7 @@ function sleep(milliseconds) {
 
 export function immutableKey(releaseVersion, artifact) {
   const target = `${artifact.platform}-${artifact.arch}-${artifact.variant}`;
-  return artifact.kind === 'metadata'
-    ? `generations/${releaseVersion}/electron/${target}/${artifact.filename}`
-    : `releases/${releaseVersion}/${target}/${artifact.filename}`;
+  return `releases/${releaseVersion}/${target}/${artifact.filename}`;
 }
 
 async function hashFile(filePath, algorithm, encoding) {
@@ -208,6 +200,7 @@ export async function uploadReleaseCandidate({
         filename: artifact.filename,
         key,
         size: artifact.size,
+        ...(artifact.kind === 'desync-index' ? { unpackedSize: artifact.unpackedSize } : {}),
         sha256: artifact.sha256,
         sha512: artifact.sha512,
       });

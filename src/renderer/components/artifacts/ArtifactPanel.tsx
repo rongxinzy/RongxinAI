@@ -1,22 +1,8 @@
 import { Button } from '@shared/components/ui/button';
-import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import { Skeleton } from '@shared/components/ui/skeleton';
 import { resolveArtifactPath } from '@shared/cowork/artifactPath';
-import {
-  ArrowLeft,
-  Copy,
-  Expand,
-  ExternalLink,
-  Files,
-  Filter,
-  Folder,
-  Globe,
-  Maximize2,
-  Minimize2,
-  RefreshCw,
-  Shrink,
-  X,
-} from 'lucide-react';
+import { cn } from '@shared/lib/utils';
+import { Filter, X } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
@@ -29,8 +15,8 @@ import {
   closePanel,
   MIN_PANEL_WIDTH,
   selectActiveTab,
-  selectArtifactLayoutMode,
   selectArtifact,
+  selectArtifactLayoutMode,
   selectPanelView,
   selectSessionSelectedArtifact,
   setActiveTab,
@@ -42,23 +28,21 @@ import {
   ArtifactPreviewMode,
   ArtifactRole,
   getArtifactPreviewMode,
+  PREVIEWABLE_ARTIFACT_TYPES,
   type Artifact,
-  type ArtifactType,
 } from '@/types/artifact';
-import { PREVIEWABLE_ARTIFACT_TYPES } from '@/types/artifact';
 
+import { toLocalFileUrl } from './artifactFileUrl';
+import { ArtifactPanelHeader } from './ArtifactPanelHeader';
+import ArtifactPanelResizeHandle from './ArtifactPanelResizeHandle';
+import { buildBrowserHtml, isDelimitedArtifact } from './artifactPreviewPolicy';
 import ArtifactRenderer from './ArtifactRenderer';
 import { ArtifactSourcePreview } from './ArtifactSourcePreview';
-import { buildBrowserHtml, isDelimitedArtifact } from './artifactPreviewPolicy';
-import { useArtifactPreviewContent } from './useArtifactPreviewContent';
-import { toLocalFileUrl } from './artifactFileUrl';
 import FileDirectoryView from './FileDirectoryView';
-import ArtifactPanelResizeHandle from './ArtifactPanelResizeHandle';
 import { HtmlPreviewFrame } from './HtmlPreviewFrame';
+import { useArtifactPreviewContent } from './useArtifactPreviewContent';
 
 const t = (key: string) => i18nService.t(key);
-
-const BROWSER_OPENABLE_TYPES = new Set<ArtifactType>(['html', 'svg', 'mermaid']);
 
 interface ArtifactPanelProps {
   sessionId: string | null;
@@ -91,9 +75,11 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   const selectedArtifactId = useSelector((state: RootState) => state.artifact.selectedArtifactId);
   const [showFileList, setShowFileList] = useState(false);
   const [showIntermediateArtifacts, setShowIntermediateArtifacts] = useState(false);
+  const [copied, setCopied] = useState(false);
   const fileListRef = useRef<HTMLDivElement>(null);
   const toggleBtnRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const isMac = window.electron.platform === 'darwin';
   const isTopLevelPanel = layoutMode === ArtifactLayoutMode.Workspace || isFullscreen;
@@ -101,6 +87,9 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   const hasDeliverableArtifacts = artifacts.some(
     artifact => artifact.role === ArtifactRole.Deliverable,
   );
+  const hasIntermediateArtifacts =
+    hasDeliverableArtifacts &&
+    artifacts.some(artifact => artifact.role !== ArtifactRole.Deliverable);
   const visibleArtifacts = artifacts.filter(
     artifact =>
       showIntermediateArtifacts ||
@@ -126,21 +115,40 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   const { loadingArtifactId, artifactLoadError, imageRevision, handleRefresh } =
     useArtifactPreviewContent({ artifact: selectedArtifact, cwd, isCodeView, panelView });
 
-  const intermediateToggle = (
+  const intermediateToggle = hasIntermediateArtifacts ? (
     <Button
       variant="ghost"
       size="icon"
       onClick={() => setShowIntermediateArtifacts(value => !value)}
-      className={` theme-page-artifact-panel-button-variant-2 ${
-        showIntermediateArtifacts ? 'theme-page-artifact-panel-button-variant-1' : ''
-      }`}
+      aria-pressed={showIntermediateArtifacts}
+      className={cn(
+        'theme-action-icon-muted',
+        showIntermediateArtifacts && 'bg-sidebar-accent text-foreground',
+      )}
       title={t(showIntermediateArtifacts ? 'artifactHideIntermediate' : 'artifactShowIntermediate')}
       aria-label={t(
         showIntermediateArtifacts ? 'artifactHideIntermediate' : 'artifactShowIntermediate',
       )}
     >
-      <Filter className="h-3.5 w-3.5" />
+      <Filter className="size-4" />
     </Button>
+  ) : null;
+
+  useEffect(() => {
+    setCopied(false);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [selectedArtifact?.id]);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    [],
   );
 
   useEffect(() => {
@@ -217,6 +225,7 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
       showAppToast(t('artifactFullscreenUnavailable'));
     }
   }, [dispatch]);
+
   const handleSelectArtifact = useCallback(
     (id: string) => {
       dispatch(selectArtifact(id));
@@ -226,10 +235,17 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   );
 
   const handleCopy = useCallback(async () => {
-    if (selectedArtifact) {
-      await navigator.clipboard.writeText(selectedArtifact.content);
-      showAppToast(t('messageCopied'));
+    if (!selectedArtifact?.content) return;
+    await navigator.clipboard.writeText(selectedArtifact.content);
+    showAppToast(t('messageCopied'));
+    setCopied(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
     }
+    copyTimerRef.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimerRef.current = null;
+    }, 1500);
   }, [selectedArtifact]);
 
   const handleRevealInFolder = useCallback(() => {
@@ -280,27 +296,28 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
         ref={panelRef}
         data-artifact-panel=""
         style={{
-          width: layoutMode === ArtifactLayoutMode.Workspace || isFullscreen ? '100%' : undefined,
-          height: layoutMode === ArtifactLayoutMode.Workspace || isFullscreen ? '100vh' : undefined,
-          maxWidth:
-            layoutMode === ArtifactLayoutMode.Workspace || isFullscreen ? 'none' : undefined,
+          width: isTopLevelPanel ? '100%' : undefined,
+          height: isTopLevelPanel ? '100vh' : undefined,
+          maxWidth: isTopLevelPanel ? 'none' : undefined,
         }}
-        className={`non-draggable bg-background flex flex-col h-full overflow-hidden ${
-          layoutMode === ArtifactLayoutMode.Workspace || isFullscreen
+        className={cn(
+          'non-draggable bg-background flex flex-col h-full overflow-hidden',
+          isTopLevelPanel
             ? 'fixed inset-0 z-200 w-screen border-0'
-            : 'relative min-w-0 flex-1 border-l border-border-subtle'
-        }`}
+            : 'relative min-w-0 flex-1 border-l border-border',
+        )}
       >
         {/* Floating file list overlay */}
         {showFileList && (
           <div
             ref={fileListRef}
-            className="absolute top-10 right-2 z-20 w-[240px] max-h-[60%] bg-background border border-border rounded-lg shadow-lg flex flex-col overflow-hidden"
+            className="absolute top-12 right-3 z-20 w-[260px] max-h-[60%] bg-popover border border-border rounded-xl shadow-lg flex flex-col overflow-hidden"
           >
-            <div className="h-9 flex items-center px-3 border-b border-border shrink-0">
+            <div className="h-10 flex items-center justify-between gap-2 px-3 border-b border-border shrink-0">
               <span className="text-xs font-medium text-muted-foreground">
                 {t('artifactFileList')}
               </span>
+              {intermediateToggle}
             </div>
             <FileDirectoryView
               artifacts={previewableArtifacts}
@@ -313,167 +330,29 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
 
         {selectedArtifact && panelView === ArtifactPanelView.Preview ? (
           <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-            {/* Header: file list toggle + filename + type + actions */}
-            <div
-              className={`h-12 flex items-center gap-2 border-b border-border shrink-0 ${
-                isMac && isTopLevelPanel ? 'pl-20 pr-3' : 'px-3'
-              }`}
-            >
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => dispatch(setPanelView(ArtifactPanelView.Files))}
-                className="theme-action-icon-muted"
-                title={t('back')}
-                aria-label={t('back')}
-              >
-                <ArrowLeft />
-              </Button>
-              <span className="text-sm font-medium truncate">
-                {selectedArtifact.fileName || selectedArtifact.title}
-              </span>
-              <span className="flex-1" />
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => void handleToggleWorkspace()}
-                className="theme-action-icon-muted"
-                title={t(
-                  layoutMode === ArtifactLayoutMode.Workspace
-                    ? 'artifactExitFullWindow'
-                    : 'artifactEnterFullWindow',
-                )}
-                aria-label={t(
-                  layoutMode === ArtifactLayoutMode.Workspace
-                    ? 'artifactExitFullWindow'
-                    : 'artifactEnterFullWindow',
-                )}
-              >
-                {layoutMode === ArtifactLayoutMode.Workspace ? (
-                  <Shrink className="h-3.5 w-3.5" />
-                ) : (
-                  <Expand className="h-3.5 w-3.5" />
-                )}
-              </Button>
-              {selectedArtifact.filePath && selectedArtifact.type !== 'unsupported' && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleRefresh}
-                  className="theme-action-icon-muted"
-                  title={t('artifactRefresh')}
-                  aria-label={t('artifactRefresh')}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {isCodeView && selectedArtifact.type !== 'unsupported' && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleCopy}
-                  className="theme-action-icon-muted"
-                  title={t('artifactCopyCode')}
-                  aria-label={t('artifactCopyCode')}
-                >
-                  <Copy className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {hasLocalFilePreview && BROWSER_OPENABLE_TYPES.has(selectedArtifact.type) && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleOpenInBrowser}
-                  className="theme-action-icon-muted"
-                  title={t('artifactOpenInBrowser')}
-                  aria-label={t('artifactOpenInBrowser')}
-                >
-                  <Globe className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {hasLocalFilePreview && !BROWSER_OPENABLE_TYPES.has(selectedArtifact.type) && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleOpenWithApp}
-                  className="theme-action-icon-muted"
-                  title={t('artifactOpenWithApp')}
-                  aria-label={t('artifactOpenWithApp')}
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {selectedArtifact.filePath && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleRevealInFolder}
-                  className="theme-action-icon-muted"
-                  title={t('artifactOpenFolder')}
-                  aria-label={t('artifactOpenFolder')}
-                >
-                  <Folder className="h-3.5 w-3.5" />
-                </Button>
-              )}
-              {document.fullscreenEnabled && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => void handleToggleFullscreen()}
-                  className="theme-action-icon-muted"
-                  title={t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
-                  aria-label={t(
-                    isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen',
-                  )}
-                >
-                  {isFullscreen ? (
-                    <Minimize2 className="h-3.5 w-3.5" />
-                  ) : (
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  )}
-                </Button>
-              )}
-              {intermediateToggle}
-              <Button
-                ref={toggleBtnRef}
-                variant="ghost"
-                size="icon"
-                onClick={() => setShowFileList(v => !v)}
-                className={` theme-page-artifact-panel-button-variant-5 ${
-                  showFileList
-                    ? 'theme-page-artifact-panel-button-variant-3'
-                    : 'theme-page-artifact-panel-button-variant-4'
-                }`}
-                title={t('artifactFileList')}
-                aria-label={t('artifactFileList')}
-              >
-                <Files className="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleClose}
-                className="theme-action-icon-muted"
-                title={t('close')}
-                aria-label={t('close')}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-
-            {availableTabs.length > 1 ? (
-              <div className="flex shrink-0 border-b border-border px-2 py-1.5">
-                <FluidTabs<ArtifactActiveTab>
-                  aria-label={t('artifactViewMode')}
-                  value={displayedTab}
-                  onValueChange={value => dispatch(setActiveTab(value))}
-                  items={availableTabs.map(value => ({
-                    value,
-                    label: t(value === 'preview' ? 'artifactPreview' : 'artifactCode'),
-                  }))}
-                />
-              </div>
-            ) : null}
+            <ArtifactPanelHeader
+              artifact={selectedArtifact}
+              availableTabs={availableTabs}
+              displayedTab={displayedTab}
+              hasLocalFilePreview={hasLocalFilePreview}
+              layoutMode={layoutMode}
+              isFullscreen={isFullscreen}
+              isMacTopLevel={isMac && isTopLevelPanel}
+              showFileList={showFileList}
+              copied={copied}
+              toggleBtnRef={toggleBtnRef}
+              onBackToFiles={() => dispatch(setPanelView(ArtifactPanelView.Files))}
+              onChangeTab={value => dispatch(setActiveTab(value))}
+              onToggleWorkspace={() => void handleToggleWorkspace()}
+              onRefresh={handleRefresh}
+              onCopy={() => void handleCopy()}
+              onOpenInBrowser={handleOpenInBrowser}
+              onOpenWithApp={handleOpenWithApp}
+              onRevealInFolder={handleRevealInFolder}
+              onToggleFullscreen={() => void handleToggleFullscreen()}
+              onToggleFileList={() => setShowFileList(v => !v)}
+              onClose={handleClose}
+            />
 
             {/* Render area */}
             <div
@@ -513,13 +392,12 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
           /* No artifact selected: show full-width file list */
           <div className="flex-1 flex flex-col h-full overflow-hidden">
             <div
-              className={`h-12 flex items-center border-b border-border shrink-0 ${
-                isMac && isTopLevelPanel ? 'pl-20 pr-3' : 'px-3'
-              }`}
+              className={cn(
+                'h-12 flex items-center gap-2 border-b border-border bg-background shrink-0',
+                isMac && isTopLevelPanel ? 'pl-20 pr-3' : 'px-3',
+              )}
             >
-              <span className="text-xs font-medium text-muted-foreground">
-                {t('artifactFiles')}
-              </span>
+              <span className="text-sm font-medium text-foreground">{t('artifactFiles')}</span>
               <span className="flex-1" />
               {intermediateToggle}
               <Button
@@ -530,7 +408,7 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
                 title={t('close')}
                 aria-label={t('close')}
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="size-4" />
               </Button>
             </div>
             <FileDirectoryView

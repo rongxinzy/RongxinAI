@@ -1,5 +1,6 @@
+import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
-import { Separator } from '@shared/components/ui/separator';
+import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -8,37 +9,90 @@ import {
 } from '@shared/components/ui/dropdown-menu';
 import {
   Empty,
-  EmptyDescription,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from '@shared/components/ui/empty';
 import { Spinner } from '@shared/components/ui/spinner';
-import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import { cn } from '@shared/lib/utils';
-import { ArrowRight, Box, Ellipsis, PanelRightOpen, ScrollText, Trash2 } from 'lucide-react';
-import { type DragEvent, memo, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Box,
+  Clock3,
+  Ellipsis,
+  PanelRightOpen,
+  ScrollText,
+  Trash2,
+} from 'lucide-react';
+import {
+  type ComponentType,
+  type DragEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import type {
   LlamaCppModel,
   LlamaCppModelPreference,
   LlamaCppModelPreferences,
   LlamaCppRunningModel,
+  LlamaCppStatusSnapshot,
 } from '../../../../shared/llamacpp';
+import type { MarketplaceHardwareProfile } from '../../../../shared/marketplace/scoring';
+import { ProviderName } from '../../../../shared/providers';
 import { i18nService } from '../../../services/i18n';
+import { ListPagination } from '../../common/ListPagination';
+import {
+  AnthropicIcon,
+  DeepSeekIcon,
+  GeminiIcon,
+  MiniMaxIcon,
+  MoonshotIcon,
+  OpenAIIcon,
+  QianfanIcon,
+  QwenIcon,
+  StepfunIcon,
+  VolcengineIcon,
+  XiaomiIcon,
+  ZhipuIcon,
+} from '../../icons/providers';
+import { HardwareTelemetryStrip } from '../components/HardwareTelemetryStrip';
 import {
   readLocalModelOrder,
   reconcileLocalModelOrder,
   reorderLocalModelOrder,
   writeLocalModelOrder,
 } from '../utils/modelOrder';
-import { ListPagination } from '../../common/ListPagination';
+import { type LocalModelProvider, resolveLocalModelProvider } from '../utils/modelProvider';
 import { formatBytes, formatDate } from '../utils/progress';
 
-const MODELS_PER_PAGE = 16;
+const modelProviderIconMap = {
+  [ProviderName.Anthropic]: AnthropicIcon,
+  [ProviderName.DeepSeek]: DeepSeekIcon,
+  [ProviderName.Gemini]: GeminiIcon,
+  [ProviderName.Minimax]: MiniMaxIcon,
+  [ProviderName.Moonshot]: MoonshotIcon,
+  [ProviderName.OpenAI]: OpenAIIcon,
+  [ProviderName.Qianfan]: QianfanIcon,
+  [ProviderName.Qwen]: QwenIcon,
+  [ProviderName.StepFun]: StepfunIcon,
+  [ProviderName.Volcengine]: VolcengineIcon,
+  [ProviderName.Xiaomi]: XiaomiIcon,
+  [ProviderName.Zhipu]: ZhipuIcon,
+} satisfies Record<LocalModelProvider, ComponentType<{ className?: string }>>;
 
-function preventModelCardDragOver(event: DragEvent<HTMLDivElement>) {
+const MODEL_PAGE_SIZE = 16;
+const MODEL_PAGE_SIZE_WITH_LOG = 8;
+
+const rackGridColumnsClass =
+  'grid grid-cols-[minmax(180px,2fr)_88px_84px_minmax(128px,auto)] md:grid-cols-[minmax(200px,2fr)_72px_92px_84px_72px_minmax(136px,auto)] items-center gap-3 px-3';
+
+function preventRowDragOver(event: DragEvent<HTMLDivElement>) {
   event.preventDefault();
 }
 
@@ -58,6 +112,9 @@ type ModelsPanelProps = {
   localModels: LlamaCppModel[];
   runningModels: LlamaCppRunningModel[];
   modelPreferences: LlamaCppModelPreferences;
+  status?: LlamaCppStatusSnapshot | null;
+  hardwareSummary?: MarketplaceHardwareProfile;
+  hardwareSummaryReady?: boolean;
   onLoadModel: (model: LlamaCppModel) => void;
   onCancelModelLoad: (modelName: string) => void;
   onUnload: (modelName: string) => void;
@@ -65,13 +122,24 @@ type ModelsPanelProps = {
   onOpenInspector?: (model: LlamaCppModel) => void;
   onOpenMarketplace?: () => void;
   onOpenLaunchLog?: (model: LlamaCppModel) => void;
+  onOpenLibrarySettings?: () => void;
+  onOpenMemorySettings?: () => void;
+  onOpenRuntimeSettings?: () => void;
   renderLoadButton?: (
     model: LlamaCppModel,
     props: { disabled: boolean; onClick: () => void },
   ) => React.ReactNode;
+  showRegisteredModelsTitle?: boolean;
+  logPanelVisible?: boolean;
+  logPanelModelName?: string | null;
 };
 
-type ModelCardProps = {
+type ModelRackEntry = {
+  model: LlamaCppModel;
+  runningModel?: LlamaCppRunningModel;
+};
+
+type ModelRackRowProps = {
   model: LlamaCppModel;
   runningModel?: LlamaCppRunningModel;
   preference?: LlamaCppModelPreference;
@@ -79,12 +147,12 @@ type ModelCardProps = {
   loadingModel: boolean;
   cancellingModelLoad: boolean;
   unloading: boolean;
+  dragging: boolean;
   onLoadModel: (model: LlamaCppModel) => void;
   onCancelModelLoad: (modelName: string) => void;
   onOpenInspector: (model: LlamaCppModel) => void;
   onUnload: (modelName: string) => void;
   onDelete: (model: LlamaCppModel) => void;
-  dragging: boolean;
   onDragStart: (event: DragEvent<HTMLDivElement>, modelName: string) => void;
   onDragOver: (event: DragEvent<HTMLDivElement>) => void;
   onDrop: (event: DragEvent<HTMLDivElement>, modelName: string) => void;
@@ -96,11 +164,6 @@ type ModelCardProps = {
   onOpenLaunchLog: (model: LlamaCppModel) => void;
 };
 
-type ModelCardEntry = {
-  model: LlamaCppModel;
-  runningModel?: LlamaCppRunningModel;
-};
-
 export function ModelsPanel({
   loading,
   loadingModelName,
@@ -109,6 +172,9 @@ export function ModelsPanel({
   localModels,
   runningModels,
   modelPreferences,
+  status,
+  hardwareSummary,
+  hardwareSummaryReady,
   onLoadModel,
   onCancelModelLoad,
   onUnload,
@@ -116,12 +182,19 @@ export function ModelsPanel({
   onOpenInspector,
   onOpenMarketplace,
   onOpenLaunchLog,
+  onOpenLibrarySettings,
+  onOpenMemorySettings,
+  onOpenRuntimeSettings,
   renderLoadButton,
+  showRegisteredModelsTitle = true,
+  logPanelVisible = false,
+  logPanelModelName = null,
 }: ModelsPanelProps) {
   const [pendingDeleteModel, setPendingDeleteModel] = useState<LlamaCppModel | null>(null);
   const [modelOrder, setModelOrder] = useState<string[]>(readLocalModelOrder);
   const [draggedModelName, setDraggedModelName] = useState<string | null>(null);
   const [modelPage, setModelPage] = useState(1);
+
   const availableModels = useMemo(
     () => mergeVisibleModels(localModels, runningModels),
     [localModels, runningModels],
@@ -134,21 +207,35 @@ export function ModelsPanel({
     () => reconcileLocalModelOrder(availableModelNames, modelOrder),
     [availableModelNames, modelOrder],
   );
-  const modelCards = useMemo<ModelCardEntry[]>(() => {
+  const rackEntries = useMemo<ModelRackEntry[]>(() => {
     const modelsByName = new Map(availableModels.map(model => [model.name, model]));
-    return orderedModelNames
-      .flatMap(name => {
-        const model = modelsByName.get(name);
-        return model ? [{ model, runningModel: findRunningModel(runningModels, model.name) }] : [];
-      })
-      .sort((a, b) => Number(Boolean(b.runningModel)) - Number(Boolean(a.runningModel)));
+    return orderedModelNames.flatMap(name => {
+      const model = modelsByName.get(name);
+      return model ? [{ model, runningModel: findRunningModel(runningModels, model.name) }] : [];
+    });
   }, [availableModels, orderedModelNames, runningModels]);
-  const totalModelPages = Math.max(1, Math.ceil(modelCards.length / MODELS_PER_PAGE));
-  const currentModelPage = Math.min(modelPage, totalModelPages);
-  const visibleModelCards = modelCards.slice(
-    (currentModelPage - 1) * MODELS_PER_PAGE,
-    currentModelPage * MODELS_PER_PAGE,
+
+  const activeEntries = useMemo(
+    () =>
+      rackEntries.filter((entry): entry is Required<ModelRackEntry> => Boolean(entry.runningModel)),
+    [rackEntries],
   );
+
+  const modelsPerPage = logPanelVisible ? MODEL_PAGE_SIZE_WITH_LOG : MODEL_PAGE_SIZE;
+  const totalModelPages = Math.max(1, Math.ceil(rackEntries.length / modelsPerPage));
+  const currentModelPage = Math.min(modelPage, totalModelPages);
+  const visibleRackEntries = rackEntries.slice(
+    (currentModelPage - 1) * modelsPerPage,
+    currentModelPage * modelsPerPage,
+  );
+
+  useEffect(() => {
+    if (!logPanelModelName) return;
+    const anchorIndex = rackEntries.findIndex(({ model }) => model.name === logPanelModelName);
+    if (anchorIndex >= 0) {
+      setModelPage(Math.floor(anchorIndex / modelsPerPage) + 1);
+    }
+  }, [logPanelModelName, modelsPerPage, rackEntries]);
 
   useEffect(() => {
     if (modelPage > totalModelPages) setModelPage(totalModelPages);
@@ -177,25 +264,20 @@ export function ModelsPanel({
   const pendingDeleteBusy =
     loading || (!!pendingDeleteModel && unloadingModelName === pendingDeleteModel.name);
 
-  const handleCancelDelete = () => {
-    setPendingDeleteModel(null);
-  };
-
   const handleConfirmDelete = () => {
     if (!pendingDeleteModel || pendingDeleteRunningModel) return;
-
     const modelName = pendingDeleteModel.name;
     setPendingDeleteModel(null);
     onDelete(modelName);
   };
 
-  const handleCardDragStart = useCallback((event: DragEvent<HTMLDivElement>, modelName: string) => {
+  const handleRowDragStart = useCallback((event: DragEvent<HTMLDivElement>, modelName: string) => {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', modelName);
     setDraggedModelName(modelName);
   }, []);
 
-  const handleCardDrop = useCallback(
+  const handleRowDrop = useCallback(
     (event: DragEvent<HTMLDivElement>, targetModelName: string) => {
       event.preventDefault();
       const sourceModelName = event.dataTransfer.getData('text/plain') || draggedModelName;
@@ -216,90 +298,253 @@ export function ModelsPanel({
     [availableModelNames, draggedModelName],
   );
 
-  const handleCardDragEnd = useCallback(() => {
+  const handleRowDragEnd = useCallback(() => {
     setDraggedModelName(null);
   }, []);
 
+  const openInspector = onOpenInspector ?? noopOpenInspector;
+  const openLaunchLog = onOpenLaunchLog ?? noopOpenLaunchLog;
+
   return (
-    <div className="flex flex-col gap-6">
-      <section className="flex flex-col gap-3">
-        {modelCards.length > 0 ? (
-          <>
-            {[true, false].map(isRunning => {
-              const rows = visibleModelCards.filter(
-                entry => Boolean(entry.runningModel) === isRunning,
-              );
-              if (!rows.length) return null;
-              return (
-                <section className="@container mb-3" key={String(isRunning)}>
-                  <h2 className="theme-heading mb-2">
-                    {i18nService.t(
-                      isRunning ? 'localInferenceStatus_running' : 'localInferenceStatus_installed',
-                    )}
-                  </h2>
-                  {rows.map(({ model, runningModel }) => (
-                    <ModelCard
+    <div className="flex flex-col gap-5">
+      <HardwareTelemetryStrip
+        status={status}
+        hardwareSummary={hardwareSummary}
+        hardwareSummaryReady={hardwareSummaryReady}
+        runningModels={runningModels}
+        onOpenLibrarySettings={onOpenLibrarySettings}
+        onOpenMemorySettings={onOpenMemorySettings}
+        onOpenRuntimeSettings={onOpenRuntimeSettings}
+      />
+
+      {rackEntries.length > 0 ? (
+        <>
+          <section
+            aria-label={i18nService.t('localInferenceStatus_running')}
+            className="flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span>{i18nService.t('localInferenceStatus_running')}</span>
+                <span className="font-mono tabular-nums">({activeEntries.length})</span>
+              </span>
+            </div>
+            <div
+              data-local-inference-active-slots="true"
+              className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+            >
+              {activeEntries.length > 0 ? (
+                activeEntries.map(({ model, runningModel }) => {
+                  const displayName = getModelDisplayName(model.name);
+                  const quantization = model.details?.quantization_level?.trim();
+                  const contextValue = getPreferredContext(
+                    model,
+                    runningModel,
+                    modelPreferences[model.name],
+                  );
+                  const footprintBytes =
+                    runningModel.size_vram && runningModel.size_vram > 0
+                      ? runningModel.size_vram
+                      : model.size;
+                  const unloading = unloadingModelName === model.name;
+                  const buttonsDisabled = loading || unloading;
+
+                  return (
+                    <div
                       key={model.name}
-                      model={model}
-                      runningModel={runningModel}
-                      preference={modelPreferences[model.name]}
-                      loading={loading}
-                      loadingModel={loadingModelName === model.name}
-                      cancellingModelLoad={cancellingModelLoad}
-                      unloading={unloadingModelName === model.name}
-                      onLoadModel={onLoadModel}
-                      onCancelModelLoad={onCancelModelLoad}
-                      onOpenInspector={onOpenInspector ?? noopOpenInspector}
-                      onUnload={onUnload}
-                      onDelete={setPendingDeleteModel}
-                      dragging={draggedModelName === model.name}
-                      onDragStart={handleCardDragStart}
-                      onDragOver={preventModelCardDragOver}
-                      onDrop={handleCardDrop}
-                      onDragEnd={handleCardDragEnd}
-                      renderLoadButton={renderLoadButton}
-                      onOpenLaunchLog={onOpenLaunchLog ?? noopOpenLaunchLog}
-                    />
-                  ))}
-                </section>
-              );
-            })}
+                      className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <span
+                          aria-hidden="true"
+                          className="size-1.5 shrink-0 rounded-full bg-primary"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-foreground">
+                              {displayName}
+                            </span>
+                            {quantization ? (
+                              <Badge variant="outline" className="font-mono text-xs font-normal">
+                                {quantization}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs font-mono tabular-nums text-muted-foreground">
+                            {footprintBytes ? <span>{formatBytes(footprintBytes)}</span> : null}
+                            {footprintBytes && contextValue ? (
+                              <span aria-hidden="true">·</span>
+                            ) : null}
+                            {contextValue ? (
+                              <span>
+                                {formatContextValue(contextValue)}{' '}
+                                {i18nService.t('localInferenceContextShort')}
+                              </span>
+                            ) : null}
+                            {model.details?.parameter_size ? (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>{model.details.parameter_size}</span>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={buttonsDisabled}
+                          onClick={() => openInspector(model)}
+                        >
+                          <PanelRightOpen
+                            className="size-4"
+                            strokeWidth={1.75}
+                            aria-hidden="true"
+                          />
+                          <span>{i18nService.t('localInferenceOpenInspector')}</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={buttonsDisabled}
+                          data-local-inference-unload-button="true"
+                          onClick={() => onUnload(model.name)}
+                        >
+                          {unloading ? (
+                            <Spinner
+                              className="size-3.5"
+                              aria-label={i18nService.t('localInferenceModelClosing')}
+                            />
+                          ) : null}
+                          <span>
+                            {i18nService.t(unloading ? 'localInferenceModelClosing' : 'close')}
+                          </span>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="px-4 py-3 text-xs text-muted-foreground">
+                  {i18nService.t('localInferenceEmptyChat')}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="flex flex-col gap-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+              {showRegisteredModelsTitle ? (
+                <h2 className="text-xs font-semibold text-muted-foreground">
+                  {i18nService.t('localInferenceRegisteredModels')}{' '}
+                  <span className="font-mono tabular-nums">({rackEntries.length})</span>
+                </h2>
+              ) : (
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{i18nService.t('localInferenceRegisteredModels')}</span>
+                  <span className="font-mono tabular-nums">({rackEntries.length})</span>
+                </span>
+              )}
+            </div>
+
+            <div
+              role="table"
+              aria-label={i18nService.t('localInferenceRegisteredModels')}
+              data-local-inference-model-rack="true"
+              className="overflow-hidden rounded-xl border border-border bg-background"
+            >
+              <div
+                role="row"
+                className={cn(
+                  rackGridColumnsClass,
+                  'border-b border-border bg-surface py-2 text-xs font-medium text-muted-foreground',
+                )}
+              >
+                <div role="columnheader">{i18nService.t('localInferenceModel')}</div>
+                <div role="columnheader" className="hidden text-right md:block">
+                  {i18nService.t('localInferenceInspectorOverview')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('localInferenceQuantization')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('localInferenceSize')}
+                </div>
+                <div role="columnheader" className="hidden text-right md:block">
+                  {i18nService.t('localInferenceContextShort')}
+                </div>
+                <div role="columnheader" className="text-right">
+                  {i18nService.t('managedMemoryColumnActions')}
+                </div>
+              </div>
+
+              <div role="rowgroup" className="divide-y divide-border">
+                {visibleRackEntries.map(({ model, runningModel }) => (
+                  <ModelRackRow
+                    key={model.name}
+                    model={model}
+                    runningModel={runningModel}
+                    preference={modelPreferences[model.name]}
+                    loading={loading}
+                    loadingModel={loadingModelName === model.name}
+                    cancellingModelLoad={cancellingModelLoad}
+                    unloading={unloadingModelName === model.name}
+                    dragging={draggedModelName === model.name}
+                    onLoadModel={onLoadModel}
+                    onCancelModelLoad={onCancelModelLoad}
+                    onOpenInspector={openInspector}
+                    onUnload={onUnload}
+                    onDelete={setPendingDeleteModel}
+                    onDragStart={handleRowDragStart}
+                    onDragOver={preventRowDragOver}
+                    onDrop={handleRowDrop}
+                    onDragEnd={handleRowDragEnd}
+                    renderLoadButton={renderLoadButton}
+                    onOpenLaunchLog={openLaunchLog}
+                  />
+                ))}
+              </div>
+            </div>
+
             <ListPagination
               page={currentModelPage}
               totalPages={totalModelPages}
               onPageChange={setModelPage}
               className="pt-1"
             />
-          </>
-        ) : (
-          <Empty className="theme-scene-model-empty mx-auto min-h-80 w-full max-w-[800px]">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <Box className="size-5" />
-              </EmptyMedia>
-              <EmptyTitle className="theme-scene-model-empty-title">
-                {i18nService.t('localInferenceLocalModelsEmptyTitle')}
-              </EmptyTitle>
-              <EmptyDescription>
-                {i18nService.t('localInferenceLocalModelsEmptyDescription')}
-              </EmptyDescription>
-            </EmptyHeader>
-            {onOpenMarketplace ? (
-              <EmptyContent>
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="min-w-28"
-                  onClick={onOpenMarketplace}
-                >
-                  {i18nService.t('localInferenceLocalModelsEmptyAction')}
-                  <ArrowRight data-icon="inline-end" />
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        )}
-      </section>
+          </section>
+        </>
+      ) : (
+        <Empty className="theme-scene-model-empty mx-auto min-h-80 w-full max-w-[800px]">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Box className="size-5" strokeWidth={1.75} />
+            </EmptyMedia>
+            <EmptyTitle className="theme-scene-model-empty-title">
+              {i18nService.t('localInferenceLocalModelsEmptyTitle')}
+            </EmptyTitle>
+            <EmptyDescription>
+              {i18nService.t('localInferenceLocalModelsEmptyDescription')}
+            </EmptyDescription>
+          </EmptyHeader>
+          {onOpenMarketplace ? (
+            <EmptyContent>
+              <Button
+                type="button"
+                variant="outline"
+                className="min-w-28"
+                onClick={onOpenMarketplace}
+              >
+                {i18nService.t('localInferenceLocalModelsEmptyAction')}
+                <ArrowRight data-icon="inline-end" className="size-4" strokeWidth={1.75} />
+              </Button>
+            </EmptyContent>
+          ) : null}
+        </Empty>
+      )}
 
       {pendingDeleteModel ? (
         <DestructiveConfirmDialog
@@ -309,7 +554,7 @@ export function ModelsPanel({
           cancelLabel={i18nService.t('cancel')}
           confirmLabel={i18nService.t('delete')}
           confirmDisabled={pendingDeleteBusy || Boolean(pendingDeleteRunningModel)}
-          onCancel={handleCancelDelete}
+          onCancel={() => setPendingDeleteModel(null)}
           onConfirm={handleConfirmDelete}
         />
       ) : null}
@@ -317,7 +562,7 @@ export function ModelsPanel({
   );
 }
 
-const ModelCard = memo(function ModelCard({
+const ModelRackRow = memo(function ModelRackRow({
   model,
   runningModel,
   preference,
@@ -325,175 +570,231 @@ const ModelCard = memo(function ModelCard({
   loadingModel,
   cancellingModelLoad,
   unloading,
+  dragging,
   onLoadModel,
   onCancelModelLoad,
   onOpenInspector,
   onUnload,
   onDelete,
-  dragging,
   onDragStart,
   onDragOver,
   onDrop,
   onDragEnd,
   renderLoadButton,
   onOpenLaunchLog,
-}: ModelCardProps) {
+}: ModelRackRowProps) {
   const isRunning = Boolean(runningModel);
   const buttonsDisabled = loading || unloading;
   const displayName = getModelDisplayName(model.name);
+  const provider = resolveLocalModelProvider(model);
+  const ProviderIcon = provider ? modelProviderIconMap[provider] : Box;
   const quantization = model.details?.quantization_level?.trim();
+  const parameterSize = model.details?.parameter_size?.trim();
   const contextValue = getPreferredContext(model, runningModel, preference);
-  const modifiedDate = model.modified_at ? formatModelCardDate(model.modified_at) : null;
+  const modifiedDate = model.modified_at ? formatModelDate(model.modified_at) : null;
   const handleLoadModel = () => onLoadModel(model);
-  const metadata = [
-    formatModelFormatTag(model.details?.format),
-    contextValue
-      ? `${formatContextValue(contextValue)} ${i18nService.t('localInferenceContextShort')}`
-      : null,
-    modifiedDate,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+
   return (
     <div
+      role="row"
       data-local-inference-model-card-frame="true"
       draggable={!loadingModel && !unloading}
       onDragStart={event => onDragStart(event, model.name)}
       onDragOver={onDragOver}
       onDrop={event => onDrop(event, model.name)}
       onDragEnd={onDragEnd}
-      className={cn('cursor-grab active:cursor-grabbing', dragging && 'opacity-50')}
+      className={cn(
+        rackGridColumnsClass,
+        'relative min-h-14 py-2.5 transition-colors duration-150 hover:bg-accent',
+        dragging && 'opacity-50',
+      )}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-4 @min-[38rem]:grid-cols-[minmax(0,1fr)_7rem_6rem_auto]">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            {isRunning && <span aria-hidden="true" className="theme-shell-status-dot shrink-0" />}
-            <span className="theme-heading truncate" title={displayName}>
-              {displayName}
-            </span>
-          </div>
-          {metadata && (
-            <div className="theme-control-caption-muted mt-1 truncate" title={metadata}>
-              {metadata}
-            </div>
-          )}
-        </div>
-        <div className="theme-control-caption-muted hidden @min-[38rem]:block">
-          {quantization || '—'}
-        </div>
-        <div className="theme-control-caption-muted hidden tabular-nums @min-[38rem]:block">
-          {model.size ? formatBytes(model.size) : '—'}
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-1">
-          {loadingModel || unloading ? (
-            <>
-              <Button variant="ghost" size="sm" disabled>
-                <Spinner />
-                {i18nService.t(
-                  unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
-                )}
-              </Button>
-              {loadingModel && (
-                <>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={i18nService.t('localInferenceModelLaunchLogAction')}
-                    onClick={() => onOpenLaunchLog(model)}
-                  >
-                    <ScrollText />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={cancellingModelLoad}
-                    data-local-inference-cancel-load-button="true"
-                    onClick={() => onCancelModelLoad(model.name)}
-                  >
-                    {i18nService.t(
-                      cancellingModelLoad
-                        ? 'localInferenceModelCancelling'
-                        : 'localInferenceCancelModelLoad',
-                    )}
-                  </Button>
-                </>
+      {loadingModel || unloading ? (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-end gap-2 bg-background/95 px-3">
+          <Button
+            type="button"
+            disabled
+            size="sm"
+            variant={unloading ? 'destructive' : 'secondary'}
+            data-local-inference-unload-button={unloading ? 'true' : undefined}
+          >
+            <Spinner
+              aria-label={i18nService.t(
+                unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
               )}
-            </>
-          ) : isRunning ? (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={buttonsDisabled}
-              data-local-inference-model-action-button="true"
-
-              onClick={() => onUnload(model.name)}
-            >
-              {i18nService.t('stop')}
-            </Button>
-          ) : renderLoadButton ? (
-            renderLoadButton(model, { disabled: buttonsDisabled, onClick: handleLoadModel })
-          ) : (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={buttonsDisabled}
-              data-local-inference-model-action-button="true"
-              onClick={handleLoadModel}
-            >
-              {i18nService.t('start')}
-            </Button>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="theme-control-muted"
-                  disabled={buttonsDisabled}
-                  aria-label={i18nService.t('coworkSessionActions')}
-                  title={i18nService.t('coworkSessionActions')}
-                  data-local-inference-model-actions-button="true"
-                >
-                  <Ellipsis className="size-5" />
-                </Button>
-              }
+              data-icon="inline-start"
+              className="[animation-duration:2s]"
             />
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onClick={() => onOpenInspector(model)}>
-                <PanelRightOpen className="size-4" />
-                {i18nService.t('localInferenceOpenInspector')}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                data-local-inference-delete-button="true"
-                onClick={() => onDelete(model)}
-              >
-                <Trash2 className="size-4" />
-                {i18nService.t('delete')}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            <span>
+              {i18nService.t(
+                unloading ? 'localInferenceModelClosing' : 'localInferenceModelLoading',
+              )}
+            </span>
+          </Button>
+          {loadingModel ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="pointer-events-auto"
+              onClick={() => onOpenLaunchLog(model)}
+            >
+              <ScrollText data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceModelLaunchLogAction')}
+            </Button>
+          ) : null}
+          {loadingModel ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              className="pointer-events-auto"
+              disabled={cancellingModelLoad}
+              data-local-inference-cancel-load-button="true"
+              onClick={() => onCancelModelLoad(model.name)}
+            >
+              {i18nService.t(
+                cancellingModelLoad
+                  ? 'localInferenceModelCancelling'
+                  : 'localInferenceCancelModelLoad',
+              )}
+            </Button>
+          ) : null}
         </div>
-        <div className="theme-control-caption-muted col-span-full @min-[38rem]:hidden">
-          {[quantization, model.size ? formatBytes(model.size) : null].filter(Boolean).join(' · ')}
+      ) : null}
+
+      <div role="cell" className="flex min-w-0 items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'size-1.5 shrink-0 rounded-full',
+            isRunning ? 'bg-primary' : 'bg-muted-foreground/30',
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md bg-accent text-foreground"
+        >
+          <ProviderIcon className="size-4" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <button
+            type="button"
+            className="block max-w-full truncate text-left text-sm font-medium text-foreground hover:underline focus-visible:outline-none focus-visible:underline"
+            onClick={() => onOpenInspector(model)}
+          >
+            {displayName}
+          </button>
+          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+            {provider ? <span className="truncate">{provider}</span> : null}
+            {provider && modifiedDate ? <span aria-hidden="true">·</span> : null}
+            {modifiedDate ? (
+              <span className="inline-flex shrink-0 items-center gap-1 font-mono tabular-nums">
+                <Clock3 aria-hidden="true" className="size-3 shrink-0" strokeWidth={1.75} />
+                <span>{modifiedDate}</span>
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
-      <Separator />
+
+      <div
+        role="cell"
+        className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground md:block"
+      >
+        {parameterSize || '—'}
+      </div>
+
+      <div role="cell" className="text-right font-mono text-xs tabular-nums">
+        {quantization ? (
+          <Badge variant="outline" className="font-mono text-xs font-normal">
+            {quantization}
+          </Badge>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        )}
+      </div>
+
+      <div role="cell" className="text-right font-mono text-xs tabular-nums text-muted-foreground">
+        {model.size ? formatBytes(model.size) : '—'}
+      </div>
+
+      <div
+        role="cell"
+        className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground md:block"
+      >
+        {contextValue ? formatContextValue(contextValue) : '—'}
+      </div>
+
+      <div role="cell" className="flex items-center justify-end gap-1">
+        {loadingModel ? null : isRunning ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-w-16"
+            disabled={buttonsDisabled}
+            data-local-inference-model-action-button="true"
+            data-local-inference-unload-button="true"
+            onClick={() => onUnload(model.name)}
+          >
+            {i18nService.t('close')}
+          </Button>
+        ) : renderLoadButton ? (
+          renderLoadButton(model, { disabled: buttonsDisabled, onClick: handleLoadModel })
+        ) : (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            className="min-w-16"
+            disabled={buttonsDisabled}
+            data-local-inference-model-action-button="true"
+            onClick={handleLoadModel}
+          >
+            {i18nService.t('start')}
+          </Button>
+        )}
+
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={buttonsDisabled}
+                aria-label={i18nService.t('coworkSessionActions')}
+                title={i18nService.t('coworkSessionActions')}
+                data-local-inference-model-actions-button="true"
+              >
+                <Ellipsis className="size-4" strokeWidth={1.75} />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="min-w-44">
+            <DropdownMenuItem onClick={() => onOpenInspector(model)}>
+              <PanelRightOpen className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceOpenInspector')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => onOpenLaunchLog(model)}>
+              <ScrollText className="size-4" strokeWidth={1.75} />
+              {i18nService.t('localInferenceModelLaunchLogs')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              variant="destructive"
+              data-local-inference-delete-button="true"
+              onClick={() => onDelete(model)}
+            >
+              <Trash2 className="size-4" strokeWidth={1.75} />
+              {i18nService.t('delete')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     </div>
   );
 });
-
-function formatModelFormatTag(value?: string): string | null {
-  const normalized = formatModelTagValue(value);
-  return normalized ? normalized.toUpperCase() : null;
-}
-
-function formatModelTagValue(value?: string): string | null {
-  const normalized = value?.trim();
-  return normalized || null;
-}
 
 function getModelDisplayName(name: string): string {
   return name
@@ -565,7 +866,7 @@ function formatContextValue(value: number): string {
   return String(value);
 }
 
-function formatModelCardDate(value: string): string {
+function formatModelDate(value: string): string {
   const isoDateMatch = value.match(/^\d{4}-\d{2}-\d{2}/);
   if (isoDateMatch) return isoDateMatch[0];
 

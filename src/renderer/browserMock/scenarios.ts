@@ -34,9 +34,6 @@ export function createScenarioOverrides(
         mcp: {
           list: () => Promise.resolve({ success: true, servers: [] }),
         },
-        todo: {
-          list: () => Promise.resolve({ success: true, items: [] }),
-        },
         activity: {
           list: () => Promise.resolve({ success: true, runs: [] }),
         },

@@ -58,7 +58,6 @@ scan(resolve(root, 'src/shared/components'));
 // cursor, pointer-events, positioning and other interaction/layout rules local.
 const recipePrimitives = [
   'button',
-  'button-group',
   'input',
   'textarea',
   'input-group',
@@ -81,7 +80,6 @@ const recipePrimitives = [
   'radio-group',
   'toggle',
   'toggle-group',
-  'table',
   'alert',
   'skeleton',
   'separator',

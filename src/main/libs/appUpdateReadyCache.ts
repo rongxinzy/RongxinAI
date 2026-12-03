@@ -1,19 +1,18 @@
 /**
- * Reads the ready-update cache written after a verified Windows download.
+ * Reads the ready-update cache written after a verified desync directory extraction.
  *
- * macOS and Linux let electron-updater manage their own installer cache, which
- * is not a stable API to reconstruct after a restart, so only Windows restores
- * a ready state from disk.
+ * Works identically on Windows and macOS because both platforms stage the
+ * unpacked application directory under `<userData>/update-staging/<version>/app`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { gt } from 'semver';
 
 import type { AppUpdateInfo } from '../../shared/appUpdate/constants';
-import { isElectronUpdaterEnabled } from './appUpdateBuildFlavor';
+import { isDesyncAutoUpdateEnabled } from './appUpdateBuildFlavor';
 import {
   type AppUpdateReleaseChannel,
-  isSha512,
+  isSha256Hex,
   toUpdateInfo,
   type UpdateTarget,
 } from './appUpdateManifest';
@@ -21,15 +20,16 @@ import { verifyAndDecodeUpdateManifest } from './appUpdateSignedManifest';
 
 export type ReadyUpdateCache = {
   envelope: unknown;
-  filePath: string;
-  sha512: string;
+  stagingDir: string;
+  indexPath: string;
+  indexSha256: string;
 };
 
 export type RestoredReadyUpdate = ReadyUpdateCache & {
   info: AppUpdateInfo;
 };
 
-/** Returns null for anything that is not a complete, newer, on-disk update. */
+/** Returns null for anything that is not a complete, newer, on-disk staged update. */
 export function readReadyUpdateCache(options: {
   cached: unknown;
   target: UpdateTarget | null;
@@ -41,8 +41,9 @@ export function readReadyUpdateCache(options: {
     if (
       !ready ||
       typeof ready !== 'object' ||
-      typeof ready.filePath !== 'string' ||
-      !isSha512(ready.sha512) ||
+      typeof ready.stagingDir !== 'string' ||
+      typeof ready.indexPath !== 'string' ||
+      !isSha256Hex(ready.indexSha256) ||
       !ready.envelope ||
       typeof ready.envelope !== 'object' ||
       !options.target
@@ -52,16 +53,30 @@ export function readReadyUpdateCache(options: {
     const info = toUpdateInfo(
       verifyAndDecodeUpdateManifest(ready.envelope),
       options.target,
-      isElectronUpdaterEnabled(options.target.platform),
+      isDesyncAutoUpdateEnabled(options.target.platform),
       options.channel,
     );
-    if (ready.sha512 !== info.expectedUpdaterSha512) return null;
-    const resolvedFile = path.resolve(ready.filePath);
-    if (path.basename(resolvedFile) !== info.expectedUpdaterFileName) return null;
-    const stat = fs.statSync(resolvedFile);
-    if (!stat.isFile() || stat.size === 0) return null;
+    if (info.manualDownloadOnly) return null;
+    if (ready.indexSha256 !== info.desync.indexSha256) return null;
+    const resolvedStaging = path.resolve(ready.stagingDir);
+    const resolvedIndex = path.resolve(ready.indexPath);
+    const stagingStat = fs.statSync(resolvedStaging);
+    const indexStat = fs.statSync(resolvedIndex);
+    if (
+      !stagingStat.isDirectory() ||
+      !indexStat.isFile() ||
+      indexStat.size !== info.desync.indexSize
+    ) {
+      return null;
+    }
     if (!gt(info.latestVersion, options.currentVersion)) return null;
-    return { envelope: ready.envelope, filePath: resolvedFile, sha512: ready.sha512, info };
+    return {
+      envelope: ready.envelope,
+      stagingDir: resolvedStaging,
+      indexPath: resolvedIndex,
+      indexSha256: ready.indexSha256,
+      info,
+    };
   } catch {
     return null;
   }

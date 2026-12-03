@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
 import type { MarketplaceModel } from '../../../../shared/marketplace';
+import type { MarketplaceHardwareProfile } from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
 import {
   getMarketplaceRecommendedQuantization,
@@ -16,12 +17,16 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
   model,
   loading,
   isDownloadActive,
+  isInstalled,
+  hardwareSummary,
   onInstall,
   onOpenDownload,
 }: {
   model: MarketplaceModel;
   loading: boolean;
   isDownloadActive: boolean;
+  isInstalled?: boolean;
+  hardwareSummary?: MarketplaceHardwareProfile;
   onInstall: (model: MarketplaceModel) => Promise<void>;
   onOpenDownload: () => void;
 }) {
@@ -57,6 +62,8 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
       details={details}
       variants={variants}
       selectedVariant={selectedVariant}
+      hardwareSummary={hardwareSummary}
+      isInstalled={isInstalled ?? model.installed}
       onSelectVariant={setSelectedVariantId}
       loading={loading}
       installable={installable}

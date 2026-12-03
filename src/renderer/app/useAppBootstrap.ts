@@ -72,7 +72,6 @@ export function useAppBootstrap(): AppBootstrapState {
         await waitWithTimeout(configService.init(), initTimeoutMs, 'configService.init');
         mark('configService.init done');
 
-        const config = configService.getConfig();
         themeService.initialize();
         mark('themeService done');
 
@@ -87,7 +86,7 @@ export function useAppBootstrap(): AppBootstrapState {
         setManagedProviderPolicy(providerPolicy);
         mark('enterprise/i18n init done');
 
-        dispatch(setWorkMode(config.workMode ?? WorkMode.Work));
+        dispatch(setWorkMode(WorkMode.Work));
 
         // Warm up default workbench state alongside model resolution while the welcome screen is visible.
         await Promise.all([
