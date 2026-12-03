@@ -207,3 +207,35 @@ test('subagent custom tool bubbles child events to host toolActivityTracker and 
     }),
   );
 });
+
+test('registers web_search tool in Work mode when chatMode is false', async () => {
+  const host = {
+    activeSessions: new Map(),
+    getProjectMemoryService: () => null,
+    getConversationHistoryService: () => null,
+    getScheduledTaskService: () => null,
+    getStore: () => null,
+    getPiAgentsDir: () => '/tmp',
+    emit: vi.fn(),
+  };
+  const { customTools } = await buildPiSessionCustomTools(host as never, {
+    pi: {} as never,
+    sessionId: 'work-session',
+    options: { sessionMode: CoworkSessionMode.Work },
+    resourceState: {
+      chatMode: false,
+      fileToolsEnabled: false,
+      unattended: false,
+      skillIds: [],
+      skillRoots: {},
+    } as never,
+    resolvedModel: {} as never,
+    workspaceRoot: '/work',
+    workbenchRunId: null,
+    expertIds: [],
+    abortSignal: new AbortController().signal,
+    recordActivation: vi.fn(),
+  });
+
+  expect(customTools.some(tool => tool.name === 'web_search')).toBe(true);
+});
