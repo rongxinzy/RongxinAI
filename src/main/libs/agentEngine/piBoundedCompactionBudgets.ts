@@ -1,6 +1,7 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai';
-import type { CompactionSettings, SessionProjection } from '@earendil-works/pi-coding-agent';
+import type { SessionProjection } from '@earendil-works/pi-coding-agent';
 import {
+  CUT_POINT_ROLES,
   DEFAULT_KEEP_RECENT_TOKENS,
   DEFAULT_RESERVE_TOKENS,
   ESTIMATED_IMAGE_CHARS,
@@ -184,13 +185,44 @@ function calibrateKeepRecentTokens(
       const tokenScale = effectivePressure / estimatedNonSystemDiv4;
       keepRecentTokens = Math.max(1, Math.floor(keepRecentTokens / tokenScale));
     }
-    if (
-      (effectivePressure > contextWindow - reserveTokens || hasOverflowed) &&
-      estimatedNonSystemDiv4 > 0 &&
-      estimatedNonSystemDiv4 <= keepRecentTokens
-    ) {
-      // Never let keepRecentTokens suppress a required compaction when history is small in chars/4.
-      keepRecentTokens = 0;
+    if (effectivePressure > contextWindow - reserveTokens || hasOverflowed) {
+      // Never let keepRecentTokens suppress a required compaction:
+      // 1) when total history is small in chars/4, or
+      // 2) when messages strictly after the first post-compaction cut point total
+      //    <= keepRecentTokens (e.g. a long script at boundaryStart would absorb the
+      //    remaining budget during backward scan and leave zero summarizable prefix).
+      const prevCompactionIndex = projection.entries.findIndex(
+        entry => entry.sourceEntry.type === 'compaction' && entry.messages.length > 0,
+      );
+      const boundaryStart = prevCompactionIndex >= 0 ? prevCompactionIndex + 1 : 0;
+      const activeEntries = projection.entries.slice(boundaryStart);
+      const cutPoints: number[] = [];
+      for (let i = 0; i < activeEntries.length; i++) {
+        const entry = activeEntries[i]!;
+        if (
+          entry.sourceEntry.type !== 'compaction' &&
+          entry.messages.some(message =>
+            CUT_POINT_ROLES.has((message as { role?: string }).role ?? ''),
+          )
+        ) {
+          cutPoints.push(i);
+        }
+      }
+      let tokensAfterFirstCutPoint = 0;
+      if (cutPoints.length >= 2) {
+        for (let i = cutPoints[0]! + 1; i < activeEntries.length; i++) {
+          for (const message of activeEntries[i]!.messages) {
+            if ((message as { role?: unknown }).role === 'system') continue;
+            tokensAfterFirstCutPoint += estimateMessageTokenMetrics(message).div4Tokens;
+          }
+        }
+      }
+      if (
+        (estimatedNonSystemDiv4 > 0 && estimatedNonSystemDiv4 <= keepRecentTokens) ||
+        (cutPoints.length >= 2 && tokensAfterFirstCutPoint <= keepRecentTokens)
+      ) {
+        keepRecentTokens = 0;
+      }
     }
   }
 

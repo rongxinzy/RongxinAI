@@ -348,3 +348,80 @@ test('compactPiSessionIfOversizedBeforePrompt skips fresh or single-turn session
   });
   expect(oversizedCompact).toHaveBeenCalledTimes(1);
 });
+
+test('installPiCompactionSettingsGuard lowers keepRecentTokens to 0 when a post-compaction long script sits at boundaryStart', async () => {
+  const manager = SessionManager.inMemory(process.cwd());
+  installPiSessionManagerGuards(manager);
+  const firstUserId = manager.appendMessage({
+    role: 'user',
+    content: 'Reconcile 60 Excel sheets and write the final report.',
+    timestamp: 1,
+  });
+  // First compaction summarizes earlier turns and keeps a long reconciliation script at boundaryStart.
+  const longScriptId = manager.appendMessage(
+    makeAssistantMessage('running reconciliation script', {
+      timestamp: 2,
+      content: [
+        {
+          type: 'toolCall',
+          id: 'py-reconcile',
+          name: 'python_execute',
+          arguments: { code: 'print("reconcile_sheet_row")\n'.repeat(3_500) },
+        },
+      ],
+      stopReason: 'toolUse',
+    }),
+  );
+  manager.appendMessage({
+    role: 'toolResult',
+    toolCallId: 'py-reconcile',
+    toolName: 'python_execute',
+    content: [{ type: 'text', text: '60 sheets reconciled: matched=60, diff=0' }],
+    isError: false,
+    timestamp: 3,
+  });
+  manager.appendCompaction(
+    'Previous summary: '.repeat(800),
+    longScriptId,
+    246_000,
+    undefined,
+    false,
+  );
+  expect(firstUserId).toBeTruthy();
+
+  // Subsequent turn after first compaction is small in chars/4, while provider usage exceeds threshold again.
+  manager.appendMessage(
+    makeAssistantMessage('Verified all 60 sheets. Preparing the final report next.', {
+      timestamp: Date.now() + 10,
+      usage: {
+        input: 248_000,
+        output: 300,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 248_300,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+    }),
+  );
+
+  const settings = SettingsManager.inMemory();
+  installPiCompactionSettingsGuard(settings, () => manager);
+  const model256k = makeModel(262_144, 8_192);
+  const resolved = settings.getCompactionSettings(model256k);
+
+  // Total estimatedNonSystemDiv4 exceeds default keepRecentTokens (20,000), yet tokens strictly
+  // after boundaryStart are tiny. Calibrating keepRecentTokens down to 0 lets Pi cut at the
+  // latest assistant turn and summarize the long script instead of silently skipping compaction.
+  expect(resolved.keepRecentTokens).toBe(0);
+
+  const compact = vi.fn(async () => ({}));
+  await compactPiSessionIfOversizedBeforePrompt({
+    session: { compact },
+    sessionManager: manager,
+    settingsManager: settings,
+    model: model256k as unknown as Record<string, unknown>,
+    promptText: 'Write the final report.',
+    active: {},
+  });
+  expect(compact).toHaveBeenCalledTimes(1);
+});

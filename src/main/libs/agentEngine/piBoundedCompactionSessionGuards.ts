@@ -3,20 +3,13 @@
  * safeguards implemented inside the host runtime on top of unpatched Pi 1.5.2.
  */
 
-import type {
-  AssistantMessage,
-  Model,
-  RetryPolicy,
-  TranscriptContext,
-  Usage,
-} from '@earendil-works/pi-ai';
+import type { AssistantMessage, Usage } from '@earendil-works/pi-ai';
 import type {
   CompactionSettings,
   SessionBeforeCompactEvent,
   SessionEntry,
   SessionProjection,
 } from '@earendil-works/pi-coding-agent';
-import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 
 export type CompactionPreparation = SessionBeforeCompactEvent['preparation'];
 type OverflowDetector = (message: AssistantMessage, contextWindow?: number) => boolean;

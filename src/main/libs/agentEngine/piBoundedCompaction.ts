@@ -10,7 +10,7 @@ import type {
   TranscriptContext,
   Usage,
 } from '@earendil-works/pi-ai';
-import type { CompactionSettings, SessionEntry } from '@earendil-works/pi-coding-agent';
+import type { CompactionSettings } from '@earendil-works/pi-coding-agent';
 import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 import {
   CUT_POINT_ROLES,
