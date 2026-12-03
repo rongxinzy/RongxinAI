@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 
 import { CoworkSessionSource } from '../../../shared/cowork/constants';
 import { coworkService } from '../../services/cowork';
@@ -12,6 +12,7 @@ import {
   selectStreamingSessionIds,
   selectUnreadSessionIds,
 } from '../../store/selectors/coworkSelectors';
+import { consumeSidebarWorkspaceExpansions } from '../../store/slices/workspaceSlice';
 import { WorkMode, type WorkMode as WorkModeType } from '../../store/workMode/constants';
 import type { CoworkSessionSummary } from '../../types/cowork';
 import { isScratchWorkspacePath } from '../../utils/path';
@@ -68,7 +69,11 @@ export const useWorkspaceSidebarState = (
   searchQuery = '',
   searchCorpus: CoworkSessionSummary[] = [],
 ) => {
+  const dispatch = useDispatch();
   const workspaces = useSelector((state: RootState) => state.workspace.workspaces);
+  const pendingExpansionIds = useSelector(
+    (state: RootState) => state.workspace.pendingSidebarExpansionIds,
+  );
   const currentSessionId = useSelector(selectCurrentSessionId);
   const sessions = useSelector(selectCoworkSessions);
   const streamingSessionIds = useSelector(selectStreamingSessionIds);
@@ -123,13 +128,19 @@ export const useWorkspaceSidebarState = (
   const autoExpandInitializedRef = useRef(false);
 
   useEffect(() => {
+    if (!preferencesHydrated) return;
+    if (pendingExpansionIds.length) {
+      autoExpandInitializedRef.current = true;
+      setExpandedIds(current => {
+        const newIds = pendingExpansionIds.filter(id => !current.includes(id));
+        return newIds.length ? [...current, ...newIds] : current;
+      });
+      dispatch(consumeSidebarWorkspaceExpansions(pendingExpansionIds));
+      return;
+    }
+
     // Auto-expand the first workspace on initial mount only.
-    // After the user has manually collapsed all workspaces, do NOT
-    // re-expand — doing so causes a flicker / re-expand animation
-    // because toggleExpanded removes the last ID first, then this
-    // effect immediately re-adds it.
     if (
-      !preferencesHydrated ||
       hasStoredPreferenceRef.current ||
       expandedIds.length ||
       !workspaces.length ||
@@ -139,7 +150,7 @@ export const useWorkspaceSidebarState = (
     }
     autoExpandInitializedRef.current = true;
     setExpandedIds([workspaces[0].id]);
-  }, [expandedIds.length, preferencesHydrated, workspaces]);
+  }, [dispatch, expandedIds.length, pendingExpansionIds, preferencesHydrated, workspaces]);
 
   useEffect(() => {
     if (!preferencesHydrated) return;
