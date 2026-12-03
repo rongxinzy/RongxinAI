@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ScheduledTaskAvailabilityGuidance } from '../../../scheduledTask/enginePrompt';
+import { PiExecutionDisciplineSystemPrompt } from './piExecutionDiscipline';
 import { PiPythonEnvSystemPrompt } from './piPythonEnvGuidelines';
 import { PiUnattendedSystemPrompt } from './piUnattendedPolicy';
 import {
@@ -28,9 +29,11 @@ describe('piSystemPromptContributions', () => {
     for (const name of ['session_summary', 'AskUserQuestion', 'python_execute', 'read_document']) {
       expect(child).not.toContain(name);
     }
-    expect(
-      collectPiSystemPromptContributions({ ...FULL_CONTEXT, chatMode: true }).join('\n'),
-    ).not.toContain('session_summary');
+    const chatPrompt = collectPiSystemPromptContributions({ ...FULL_CONTEXT, chatMode: true }).join(
+      '\n',
+    );
+    expect(chatPrompt).not.toContain('session_summary');
+    expect(chatPrompt).not.toContain(PiExecutionDisciplineSystemPrompt);
   });
   it('has unique ids', () => {
     const ids = PiSystemPromptContributions.map(contribution => contribution.id);
@@ -59,11 +62,13 @@ describe('piSystemPromptContributions', () => {
     );
     expect(PiSystemPromptContributions.map(c => c.id)).toEqual([
       'unattended-execution',
+      'execution-discipline',
       'python-runtime',
       'scheduled-task-availability',
     ]);
     for (const policy of [
       PiUnattendedSystemPrompt,
+      PiExecutionDisciplineSystemPrompt,
       PiPythonEnvSystemPrompt,
       ScheduledTaskAvailabilityGuidance,
     ]) {
@@ -84,7 +89,9 @@ describe('piSystemPromptContributions', () => {
     const full = collectPiSystemPromptContributions(FULL_CONTEXT);
     const text = collectPiSystemPromptContributions(TEXT_CONTEXT);
     expect(full).toContain(PiPythonEnvSystemPrompt);
+    expect(full).toContain(PiExecutionDisciplineSystemPrompt);
     expect(text).not.toContain(PiPythonEnvSystemPrompt);
+    expect(text).not.toContain(PiExecutionDisciplineSystemPrompt);
     expect(text.some(prompt => prompt.includes('## Large File Writes'))).toBe(false);
     // Tool-agnostic policies stay present in both modes.
     expect(text).toContain(ScheduledTaskAvailabilityGuidance);
