@@ -10,6 +10,7 @@
  * tests read exclusively from this registry.
  */
 import { ScheduledTaskAvailabilityGuidance } from '../../../scheduledTask/enginePrompt';
+import { PiExecutionDisciplineSystemPrompt } from './piExecutionDiscipline';
 import { PiUnattendedSystemPrompt } from './piUnattendedPolicy';
 import { PiPythonEnvSystemPrompt } from './piPythonEnvGuidelines';
 
@@ -43,6 +44,12 @@ export const PiSystemPromptContributions: ReadonlyArray<PiSystemPromptContributi
     id: 'unattended-execution',
     enabled: context => context.unattended === true,
     prompt: PiUnattendedSystemPrompt,
+  },
+  {
+    id: 'execution-discipline',
+    requiresFileTools: true,
+    enabled: context => context.chatMode !== true,
+    prompt: PiExecutionDisciplineSystemPrompt,
   },
   {
     id: 'python-runtime',
