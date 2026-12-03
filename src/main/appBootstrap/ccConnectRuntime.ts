@@ -364,6 +364,7 @@ const reconcileCcConnectChannelSidecarsNow = async (): Promise<void> => {
       channelRuntime.stopping = channelShutdown.signal.aborted;
     }
   }
+  if (accounts.length === 0) return;
   await startCcConnectRuntime(accounts, signature);
 };
 
