@@ -200,6 +200,7 @@ export async function uploadReleaseCandidate({
         filename: artifact.filename,
         key,
         size: artifact.size,
+        ...(artifact.kind === 'desync-index' ? { unpackedSize: artifact.unpackedSize } : {}),
         sha256: artifact.sha256,
         sha512: artifact.sha512,
       });

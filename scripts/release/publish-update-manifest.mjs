@@ -98,6 +98,9 @@ async function metadataArtifacts(metadataPath) {
     ) {
       throw new Error(`Invalid uploaded artifact metadata entry: ${metadataPath}`);
     }
+    if (kind === 'desync-index' && (!Number.isSafeInteger(unpackedSize) || unpackedSize <= 0)) {
+      throw new Error(`Missing real unpackedSize for desync index: ${key}`);
+    }
     return {
       platform,
       arch,
@@ -152,6 +155,9 @@ const manifests = installerArtifacts.map(({ platform, arch, variant, filename, s
     throw new Error(`Release target ${target} must contain exactly one desync-index (.caidx) artifact`);
   }
   const desyncIndex = desyncIndices[0];
+  if (!Number.isSafeInteger(desyncIndex.unpackedSize) || desyncIndex.unpackedSize <= 0) {
+    throw new Error(`Release target ${target} must contain real desync unpackedSize`);
+  }
   const releaseChannel = process.env.UPDATE_RELEASE_CHANNEL === 'beta' ? 'beta' : 'stable';
   const payload = {
     channel: releaseChannel,

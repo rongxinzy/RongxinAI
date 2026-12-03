@@ -35,7 +35,7 @@ runs:
           "$EDITION" "$VERSION" "$SOURCE_COMMIT" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "${installers[0]}" "$out_dir"
         index="release/win32-x64-${EDITION}.caidx"
         node scripts/release/build-desync-bundle.mjs \
-          release/win-unpacked "$index" "${out_dir}/desync-chunks"
+          release/win-unpacked "$index" "${out_dir}/desync-chunks" "${index}.json"
         node scripts/release/create-release-candidate.mjs \
           "$VERSION" "$SOURCE_COMMIT" "$GITHUB_RUN_ID" "$out_dir" "candidate-win32-x64-${EDITION}.json" \
           "${installers[0]}:win32:x64:${EDITION}:installer" \

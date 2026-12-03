@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -49,6 +50,18 @@ describe('release candidate manifest', () => {
     const output = await temporaryDirectory();
     const installer = await writeArtifact(source, 'ZhiYuan-Setup.exe', 'candidate bytes');
     const desyncIndex = await writeArtifact(source, 'app.caidx', 'caidx bytes');
+    const indexBytes = Buffer.from('caidx bytes');
+    await writeArtifact(
+      source,
+      'app.caidx.json',
+      JSON.stringify({
+        format: 'caidx',
+        indexFilename: 'app.caidx',
+        indexSize: indexBytes.length,
+        indexSha256: crypto.createHash('sha256').update(indexBytes).digest('hex'),
+        unpackedSize: 4096,
+      }),
+    );
 
     const manifest = await createCandidateManifest({
       releaseVersion: VERSION,
@@ -69,11 +82,29 @@ describe('release candidate manifest', () => {
       candidateRunId: RUN_ID,
     });
     expect(manifest.artifacts).toHaveLength(2);
+    expect(manifest.artifacts[1]).toMatchObject({ unpackedSize: 4096 });
     expect(new Set(manifest.artifacts.map(artifact => artifact.relativePath)).size).toBe(2);
     expect(manifest.artifacts.every(artifact => /^[0-9a-f]{64}$/.test(artifact.sha256))).toBe(true);
     expect(await fs.readFile(path.join(output, 'payload', CandidateTarget.WindowsX64Lite, 'ZhiYuan-Setup.exe'), 'utf8')).toBe(
       'candidate bytes',
     );
+  });
+
+  test('rejects a desync index without bound unpacked-size metadata', async () => {
+    const source = await temporaryDirectory();
+    const output = await temporaryDirectory();
+    const desyncIndex = await writeArtifact(source, 'app.caidx', 'caidx bytes');
+
+    await expect(
+      createCandidateManifest({
+        releaseVersion: VERSION,
+        sourceCommit: COMMIT,
+        candidateRunId: RUN_ID,
+        outputDirectory: output,
+        manifestName: 'candidate-win32-x64-lite.json',
+        specs: [spec(desyncIndex, CandidateTarget.WindowsX64Lite, 'desync-index')],
+      }),
+    ).rejects.toThrow('Missing or invalid desync metadata');
   });
 
   test('accepts only a complete multi-architecture candidate', async () => {
@@ -95,6 +126,7 @@ describe('release candidate manifest', () => {
           arch,
           variant,
           kind,
+          ...(kind === 'desync-index' ? { unpackedSize: 50_000 } : {}),
           filename: `${target}-${kind}.bin`,
           relativePath: `payload/${target}/${target}-${kind}.bin`,
           size: 1,
