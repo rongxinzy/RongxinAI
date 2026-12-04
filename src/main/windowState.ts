@@ -19,7 +19,7 @@ export const MIN_APP_WINDOW_HEIGHT = 540;
 export const DEFAULT_APP_ZOOM_FACTOR = 1;
 export const MIN_APP_ZOOM_FACTOR = 0.8;
 export const MAX_APP_ZOOM_FACTOR = 1.3;
-export const APP_ZOOM_STEP = 0.1;
+const APP_ZOOM_STEP = 0.1;
 
 const DEFAULT_WINDOW_SCREEN_MARGIN = 24;
 

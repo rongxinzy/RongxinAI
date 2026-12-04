@@ -23,6 +23,9 @@ interface MockWindow {
   webContents: {
     setWindowOpenHandler: ReturnType<typeof vi.fn>;
     isLoadingMainFrame: ReturnType<typeof vi.fn>;
+    setVisualZoomLevelLimits: ReturnType<typeof vi.fn>;
+    getZoomFactor: ReturnType<typeof vi.fn>;
+    setZoomFactor: ReturnType<typeof vi.fn>;
     on: (event: string, cb: Listener) => void;
     once: (event: string, cb: Listener) => void;
   };
@@ -72,6 +75,9 @@ vi.mock('electron', () => {
     readonly webContents = {
       setWindowOpenHandler: vi.fn(),
       isLoadingMainFrame: vi.fn(() => false),
+      setVisualZoomLevelLimits: vi.fn(() => Promise.resolve()),
+      getZoomFactor: vi.fn(() => 1),
+      setZoomFactor: vi.fn(),
       on: (event: string, cb: Listener) => {
         addListener(this.webContentsListeners, event, cb);
       },
@@ -195,8 +201,32 @@ describe('createMainWindow', () => {
     expect(String(window.loadFile.mock.calls[0][0]).replaceAll('\\', '/')).toContain(
       'dist/index.html',
     );
-    expect(window.setMinimumSize).toHaveBeenCalledWith(1024, 740);
+    expect(window.setMinimumSize).toHaveBeenCalledWith(640, 540);
     window.emitWebContents('did-finish-load');
+    expect(window.webContents.setVisualZoomLevelLimits).toHaveBeenCalledWith(1, 1);
+  });
+
+  test('applies and persists global zoom shortcuts on Ctrl/Cmd -, +, 0', () => {
+    createMainWindow();
+    const window = currentWindow();
+    const preventDefault = vi.fn();
+    window.emitWebContents(
+      'before-input-event',
+      { preventDefault },
+      {
+        type: 'keyDown',
+        key: '-',
+        code: 'Minus',
+        control: true,
+        meta: false,
+        alt: false,
+        shift: false,
+      },
+    );
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(window.webContents.setZoomFactor).toHaveBeenCalledWith(0.9);
+    expect(mocks.schedulePersistAppWindowState).toHaveBeenCalledTimes(1);
   });
 
   test('reuses the existing window instead of creating a second one', () => {
