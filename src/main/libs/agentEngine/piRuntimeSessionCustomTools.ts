@@ -176,7 +176,7 @@ export async function buildPiSessionCustomTools(
     );
   }
   if (!resourceState.chatMode && resourceState.fileToolsEnabled) {
-    const artifactLedger = host.getArtifactLedger();
+    const artifactLedger = host.getArtifactLedger?.() ?? null;
     if (artifactLedger && workspaceRoot) {
       customTools.push(
         buildPiArtifactStageTool({

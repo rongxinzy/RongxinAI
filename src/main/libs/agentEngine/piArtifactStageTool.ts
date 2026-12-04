@@ -21,17 +21,17 @@ import { resolveWorkspaceFile } from './workspaceFile';
 
 export const PiArtifactStageToolName = 'artifact_stage';
 
-export const PiArtifactStagePromptGuidelines: readonly string[] = [
+const PiArtifactStagePromptGuidelines: readonly string[] = [
   'Optional `artifact_stage` controls user-facing deliverables in the right-hand stage. Only `add` or `present` final deliverables (not intermediate scripts, temp files, or JSON specs); use `remove` to drop mistaken entries without deleting files on disk, and `collapse` to fold the panel.',
 ];
 
-export const PiArtifactStageAnnotations: ToolAnnotations = {
+const PiArtifactStageAnnotations: ToolAnnotations = {
   readOnlyHint: true,
   openWorldHint: false,
   idempotentHint: true,
 };
 
-export const PiArtifactStageParameters = Type.Object({
+const PiArtifactStageParameters = Type.Object({
   action: Type.Union(
     [
       Type.Literal(ArtifactStageAction.Present),
@@ -61,7 +61,7 @@ export const PiArtifactStageParameters = Type.Object({
   ),
 });
 
-export type PiArtifactStageInput = Static<typeof PiArtifactStageParameters>;
+type PiArtifactStageInput = Static<typeof PiArtifactStageParameters>;
 
 export interface PiArtifactStageToolOptions {
   sessionId: string;
