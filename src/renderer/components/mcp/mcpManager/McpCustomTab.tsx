@@ -67,11 +67,11 @@ export function McpCustomTab({
           </EmptyHeader>
           <EmptyContent>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button type="button" size="sm" onClick={onOpenCreateForm}>
+              <Button type="button" size="default" onClick={onOpenCreateForm}>
                 <Plus className="size-4" strokeWidth={1.75} />
                 {i18nService.t('addMcpServer')}
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={onImportConfig}>
+              <Button type="button" variant="outline" size="default" onClick={onImportConfig}>
                 <Upload className="size-4" strokeWidth={1.75} />
                 {i18nService.t('mcpImportConfig')}
               </Button>

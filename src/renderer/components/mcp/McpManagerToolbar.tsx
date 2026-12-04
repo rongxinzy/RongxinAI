@@ -92,9 +92,8 @@ export function McpManagerToolbar({
             <Button
               type="button"
               variant="default"
-              size="sm"
+              size="default"
               onClick={onConfigureLocal}
-              className="gap-1.5"
             >
               <Terminal className="size-4" strokeWidth={1.75} />
               {i18nService.t('configureLocalMcp')}
@@ -105,9 +104,8 @@ export function McpManagerToolbar({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="default"
               onClick={onConfigureCloud}
-              className="gap-1.5"
             >
               <Cloud className="size-4" strokeWidth={1.75} />
               {i18nService.t('configureCloudMcp')}
@@ -118,9 +116,8 @@ export function McpManagerToolbar({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              size="default"
               onClick={onImportConfig}
-              className="gap-1.5"
             >
               <FileUp className="size-4" strokeWidth={1.75} />
               {i18nService.t('importMcpConfigJson')}

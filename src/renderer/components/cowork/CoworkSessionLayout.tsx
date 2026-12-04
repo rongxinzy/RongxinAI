@@ -23,7 +23,6 @@ const WorkbenchTaskTrajectory = React.lazy(() =>
 interface CoworkSessionLayoutProps {
   mode?: 'home' | 'session';
   divider?: boolean;
-  homeActions?: React.ReactNode;
   title: string;
   sessionId?: string;
   isSessionSwitching: boolean;
@@ -49,7 +48,6 @@ const panelTransitionClassName = cn(
 export function CoworkSessionLayout({
   mode = 'session',
   divider,
-  homeActions,
   title,
   sessionId,
   isSessionSwitching,
@@ -82,11 +80,12 @@ export function CoworkSessionLayout({
       onValueChange={value => {
         if (!isHome && isCoworkSessionView(value)) setActiveView(value);
       }}
-      className="h-full min-h-0 flex-1 gap-0 overflow-hidden bg-background"
+      className="relative h-full min-h-0 flex-1 gap-0 overflow-hidden bg-background"
     >
       {/* 2026/09/18 lixiang  产物侧栏展开/收起还原到页头（窗口控件左侧） */}
       <PageHeader
         divider={divider ?? !isHome}
+        overlay={isHome}
         title={!isHome && isSessionSwitching ? undefined : title}
         leftContent={
           !isHome && isSessionSwitching ? <CoworkSessionTitleLoadingSkeleton /> : undefined
@@ -96,9 +95,7 @@ export function CoworkSessionLayout({
         onNewChat={onNewChat}
         updateBadge={updateBadge}
         actions={
-          isHome ? (
-            homeActions
-          ) : (
+          isHome ? undefined : (
             <div className="flex items-center gap-1.5">
               {runIndicator}
               <Button

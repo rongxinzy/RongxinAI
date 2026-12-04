@@ -142,7 +142,7 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
             <FolderUp className="size-4" strokeWidth={1.75} />
           </Button>
 
-          <Button type="button" variant="outline" size="sm" onClick={onCreate} className="gap-1.5">
+          <Button type="button" variant="outline" size="default" onClick={onCreate}>
             <Plus className="size-4" strokeWidth={1.75} />
             {i18nService.t('createExpert')}
           </Button>
@@ -192,10 +192,10 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
             {activeFilter === 'custom' && !searchQuery.trim() && (
               <Button
                 type="button"
-                size="sm"
+                size="default"
                 variant="outline"
                 onClick={onCreate}
-                className="mt-1 gap-1.5"
+                className="mt-1"
               >
                 <Plus className="size-4" strokeWidth={1.75} />
                 {i18nService.t('createExpert')}

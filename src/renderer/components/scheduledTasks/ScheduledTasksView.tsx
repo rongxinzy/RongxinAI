@@ -257,22 +257,20 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
           <Button
             type="button"
             variant="outline"
-            size="xs"
+            size="default"
             aria-pressed={templateShelfOpen}
             onClick={() => setTemplateShelfOpen(open => !open)}
-            className="gap-1.5"
           >
-            <Layers className="size-3.5" strokeWidth={1.75} />
+            <Layers className="size-4" strokeWidth={1.75} />
             <span>{i18nService.t('taskTemplateSectionTitle')}</span>
           </Button>
           <Button
             type="button"
-            size="xs"
+            size="default"
             onClick={() => openCreateModal()}
-            className="gap-1.5"
             aria-label={i18nService.t('scheduledTasksNewTask')}
           >
-            <Plus className="size-3.5" strokeWidth={1.75} />
+            <Plus className="size-4" strokeWidth={1.75} />
             <span>{i18nService.t('scheduledTasksNewTask')}</span>
           </Button>
         </div>

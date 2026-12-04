@@ -32,7 +32,6 @@ import { isScratchWorkspacePath } from '../../utils/path';
 import { resolveSessionDisplayTitle } from '../../utils/sessionTitle';
 import { CoworkSessionLayout } from '../cowork/CoworkSessionLayout';
 import { CoworkConversationLoadingSkeleton } from '../cowork/CoworkSessionLoadingState';
-import SecurityStatusIndicator from '../cowork/SecurityStatusIndicator';
 import { useAgentSelectedModel } from '../cowork/agentModelSelection';
 import { CoworkRunStatus } from '../cowork/components/CoworkRunStatus';
 import { useCoworkSessionActions } from '../cowork/hooks/useCoworkSessionActions';
@@ -410,7 +409,6 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     <CoworkSessionLayout
       mode={isHome ? 'home' : 'session'}
       divider={!isHome}
-      homeActions={<SecurityStatusIndicator permissionMode={config.permissionMode} />}
       title={isHome ? i18nService.t('newTaskTitle') : sessionTitle}
       sessionId={currentSession?.id}
       isSessionSwitching={isWaitingSession}
@@ -437,7 +435,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           data-page-canvas
           className={cn(
             'relative flex h-full min-w-0 flex-1 flex-col bg-background focus:outline-none',
-            isHome ? 'overflow-y-auto pb-12' : 'overflow-hidden',
+            isHome ? 'overflow-y-auto pt-12 pb-12' : 'overflow-hidden',
             isTranscriptHidden && 'hidden',
           )}
           aria-hidden={isTranscriptHidden || undefined}

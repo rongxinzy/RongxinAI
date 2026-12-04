@@ -316,7 +316,7 @@ export const WinterAtmosphereLayer: React.FC = () => {
       <button
         type="button"
         onClick={toggle}
-        className="theme-home-snow-toggle absolute top-3 right-4 z-10 inline-flex items-center"
+        className="theme-home-snow-toggle absolute top-14 right-4 z-10 inline-flex items-center"
       >
         <span>{i18nService.t(enabled ? 'winterHideSnow' : 'winterShowSnow')}</span>
         {enabled ? (

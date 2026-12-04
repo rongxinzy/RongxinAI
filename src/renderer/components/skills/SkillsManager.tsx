@@ -481,7 +481,7 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({ readOnly, onCreateByChat,
                   <EmptyContent>
                     <Button
                       type="button"
-                      size="sm"
+                      size="default"
                       variant="outline"
                       onClick={() => setActiveTab(SkillTab.Marketplace)}
                     >
@@ -492,7 +492,7 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({ readOnly, onCreateByChat,
                   <EmptyContent>
                     <Button
                       type="button"
-                      size="sm"
+                      size="default"
                       variant="outline"
                       onClick={handleClearInstalledFilters}
                     >

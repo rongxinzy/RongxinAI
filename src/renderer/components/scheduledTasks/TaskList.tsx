@@ -386,7 +386,7 @@ const TaskList: React.FC<TaskListProps> = ({
                   </EmptyHeader>
                   <EmptyContent className="mb-8 flex-row flex-wrap justify-center gap-2">
                     {onCreateTask && (
-                      <Button type="button" size="sm" onClick={onCreateTask} className="gap-1.5">
+                      <Button type="button" size="default" onClick={onCreateTask}>
                         <Plus className="size-4" strokeWidth={1.75} />
                         <span>{i18nService.t('scheduledTasksNewTask')}</span>
                       </Button>
@@ -395,9 +395,8 @@ const TaskList: React.FC<TaskListProps> = ({
                       <Button
                         type="button"
                         variant="outline"
-                        size="sm"
+                        size="default"
                         onClick={onCreateByChat}
-                        className="gap-1.5"
                       >
                         <MessageCirclePlus className="size-4" strokeWidth={1.75} />
                         <span>{i18nService.t('scheduledTasksCreateByChat')}</span>
