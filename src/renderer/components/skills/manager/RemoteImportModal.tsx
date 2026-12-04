@@ -35,7 +35,7 @@ export const RemoteImportModal: React.FC<RemoteImportModalProps> = ({
     <Modal
       onClose={onClose}
       overlayClassName="theme-skill-modal-backdrop fixed inset-0 z-50 flex items-center justify-center"
-      className="theme-skill-import-modal w-full sm:max-w-md p-6"
+      className="theme-skill-import-modal w-full sm:max-w-lg p-6"
     >
       <div className="flex items-start justify-between">
         <div className="text-lg font-semibold text-foreground">

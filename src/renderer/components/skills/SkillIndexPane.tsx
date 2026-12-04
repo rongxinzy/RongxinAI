@@ -169,7 +169,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
       aria-label={i18nService.t('skills')}
       className="flex min-h-0 flex-col border-b border-border md:border-b-0 md:border-r"
     >
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 py-2.5">
+      <div className="flex shrink-0 flex-col gap-2 px-3 pt-3 pb-1.5">
         <InputGroup>
           <InputGroupAddon>
             <Search className="size-4" strokeWidth={1.75} />

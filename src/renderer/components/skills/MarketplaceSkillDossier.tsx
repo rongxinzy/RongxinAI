@@ -73,8 +73,8 @@ export function MarketplaceSkillDossier({
   const sourceSummary = [skill.source?.from, skill.source?.author].filter(Boolean).join(' · ');
 
   return (
-    <article className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8" aria-label={skill.name}>
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+    <article className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 lg:px-8" aria-label={skill.name}>
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Avatar className="size-10 shrink-0 rounded-lg bg-sidebar-accent text-foreground">
             {skill.iconUrl && (
@@ -122,7 +122,7 @@ export function MarketplaceSkillDossier({
       </header>
 
       {isInstalling && (
-        <div className="border-b border-border py-3">
+        <div>
           <Progress
             value={installProgress}
             aria-label={`${i18nService.t('skillInstalling')} ${installProgress}%`}
@@ -131,7 +131,7 @@ export function MarketplaceSkillDossier({
         </div>
       )}
 
-      <dl className="grid grid-cols-1 gap-4 border-b border-border py-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">{i18nService.t('skillDetailVersion')}</dt>
           <dd className="mt-0.5 truncate font-mono text-sm font-medium text-foreground">
@@ -166,7 +166,7 @@ export function MarketplaceSkillDossier({
       </dl>
 
       {description && (
-        <section className="flex flex-col gap-2 border-b border-border py-5">
+        <section className="flex flex-col gap-2">
           <div className="text-xs font-semibold text-muted-foreground">
             {i18nService.t('skillMetadataDescription')}
           </div>
@@ -176,7 +176,7 @@ export function MarketplaceSkillDossier({
         </section>
       )}
 
-      <section className="min-w-0 py-5">
+      <section className="min-w-0">
         <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted-foreground">
           <span>{i18nService.t('skillGuideTitle')}</span>
         </div>

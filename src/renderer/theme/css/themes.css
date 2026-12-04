@@ -2007,11 +2007,9 @@
 :where(:root, [data-theme]) :where(.theme-dialog-footer) {
   border-bottom-left-radius: var(--zy-style-radius-xl);
   border-bottom-right-radius: var(--zy-style-radius-xl);
-  border-top-width: 1px;
-  border-style: solid;
-  border-top-color: var(--zy-border);
-  background-color: var(--zy-surface);
-  padding: 1rem 1.5rem;
+  border-top-width: 0px;
+  background-color: transparent;
+  padding: 0.5rem 1.5rem 1.5rem;
 }
 :where(:root, [data-theme]) :where(.theme-dialog-footer-seamless) {
   background-color: transparent;
@@ -2247,10 +2245,10 @@
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-sheet-header) {
-  padding: 1rem;
+  padding: 1.5rem 1.5rem 1rem;
 }
 :where(:root, [data-theme]) :where(.theme-sheet-footer) {
-  padding: 1rem;
+  padding: 1rem 1.5rem 1.5rem;
 }
 :where(:root, [data-theme]) :where(.theme-tooltip-content) {
   border-radius: var(--zy-style-radius-md);

@@ -87,7 +87,7 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
   return (
     <section
       aria-label={i18nService.t('taskTemplateSectionTitle')}
-      className="shrink-0 border-b border-border bg-surface px-4 py-3"
+      className="shrink-0 bg-muted/30 px-5 py-3.5"
     >
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">

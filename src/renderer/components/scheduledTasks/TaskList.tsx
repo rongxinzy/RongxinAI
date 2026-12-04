@@ -180,7 +180,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
       data-selected={isSelected ? 'true' : undefined}
       data-paused={!task.enabled ? 'true' : undefined}
       className={cn(
-        'group flex items-center gap-3 border-b border-border px-4 py-3 transition-colors hover:bg-accent',
+        'group flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-accent',
         isSelected && 'bg-sidebar-accent hover:bg-sidebar-accent',
       )}
     >
@@ -334,7 +334,7 @@ const TaskList: React.FC<TaskListProps> = ({
       aria-label={i18nService.t('scheduledTasksTabTasks')}
       className="flex min-h-0 flex-col overflow-hidden border-b border-border lg:border-r lg:border-b-0"
     >
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-border bg-background px-4">
+      <div className="flex shrink-0 items-center justify-between gap-2 bg-background px-5 pt-3 pb-1.5">
         <span className="text-xs font-semibold text-muted-foreground tabular-nums">
           {i18nService.t('scheduledTasksTabTasks')} ({tasks.length})
         </span>
@@ -464,7 +464,7 @@ const TaskList: React.FC<TaskListProps> = ({
                 )}
               </div>
             ) : (
-              <div>
+              <div className="flex flex-col gap-1 px-3 py-1.5">
                 {tasks.map(task => (
                   <TaskListItem
                     key={task.id}

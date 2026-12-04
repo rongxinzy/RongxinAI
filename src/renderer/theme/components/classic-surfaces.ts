@@ -113,11 +113,9 @@ function classicSurfaces(): SurfaceAppearances {
     'dialog-footer': recipe({
       base: {
         ...lower,
-        'border-top-width': '1px',
-        'border-style': 'solid',
-        'border-top-color': 'var(--zy-border)',
-        'background-color': 'var(--zy-surface)',
-        padding: '1rem 1.5rem',
+        'border-top-width': '0px',
+        'background-color': 'transparent',
+        padding: '0.5rem 1.5rem 1.5rem',
       },
     }),
     'dialog-footer-seamless': recipe({

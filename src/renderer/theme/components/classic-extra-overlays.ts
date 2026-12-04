@@ -79,8 +79,8 @@ function classicExtraOverlays(): ExtraAppearances {
     }),
     'sheet-title': recipe({ base: title }),
     'sheet-description': recipe({ base: { ...small, color: 'var(--muted-foreground)' } }),
-    'sheet-header': recipe({ base: { padding: '1rem' } }),
-    'sheet-footer': recipe({ base: { padding: '1rem' } }),
+    'sheet-header': recipe({ base: { padding: '1.5rem 1.5rem 1rem' } }),
+    'sheet-footer': recipe({ base: { padding: '1rem 1.5rem 1.5rem' } }),
     'tooltip-content': recipe({
       base: {
         'border-radius': 'var(--zy-style-radius-md)',

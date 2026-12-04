@@ -209,7 +209,7 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
       {/* Top single-row Dispatch Pulse Strip */}
       <div
         role="status"
-        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border bg-background px-4 py-1.5 text-xs text-muted-foreground"
+        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 bg-background px-5 py-2.5 text-xs text-muted-foreground"
       >
         <span
           aria-hidden="true"
