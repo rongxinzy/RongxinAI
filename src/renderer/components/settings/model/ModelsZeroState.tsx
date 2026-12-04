@@ -27,7 +27,7 @@ export function ModelsZeroState({
   showLocalModelsOption = true,
 }: ModelsZeroStateProps) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 py-6">
+    <div className="flex w-full flex-col gap-8 py-6">
       <div className="space-y-2 text-center">
         <h2 className="text-xl font-semibold tracking-tight text-foreground">
           {i18nService.t('modelsZeroTitle')}
@@ -37,7 +37,7 @@ export function ModelsZeroState({
 
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+          <h3 className="text-xs font-medium text-muted-foreground">
             {i18nService.t('modelsZeroPopularTitle')}
           </h3>
           <Button
@@ -58,7 +58,7 @@ export function ModelsZeroState({
               key={preset.key}
               type="button"
               onClick={() => onSelectPreset(preset)}
-              className="group flex items-center gap-3 rounded-lg border border-border bg-card p-3.5 text-left transition-colors hover:border-foreground/25 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="group flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <ProviderAvatar name={preset.name} providerKey={preset.key} size="lg" />
               <div className="min-w-0 flex-1">
@@ -75,12 +75,12 @@ export function ModelsZeroState({
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <h3 className="text-xs font-medium text-muted-foreground">
           {i18nService.t('modelsZeroOtherOptions')}
         </h3>
-        <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {showLocalModelsOption && onOpenLocalModels && (
-            <div className="flex items-center justify-between gap-4 px-4 py-3">
+            <div className="flex items-center justify-between gap-4 p-4">
               <div className="flex min-w-0 items-center gap-3">
                 <ProviderAvatar providerKey="llamacpp" size="md" />
                 <div className="min-w-0">
@@ -104,7 +104,7 @@ export function ModelsZeroState({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <ProviderAvatar providerKey="subscription" size="md" />
               <div className="min-w-0">
@@ -128,7 +128,7 @@ export function ModelsZeroState({
             </Button>
           </div>
 
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div className="flex items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <ProviderAvatar providerKey="organization" size="md" />
               <div className="min-w-0">

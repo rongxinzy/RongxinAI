@@ -50,6 +50,7 @@ import { resolveInitialSelectedExpertIds } from '../../cowork/resolveInitialSele
 import { SessionStatsLine } from '../../cowork/SessionStatsLine';
 import { useCoworkSlashMenu } from '../../cowork/useCoworkSlashMenu';
 import { usePromptSubmissionLock } from '../../cowork/usePromptSubmissionLock';
+import { ComposerFrostOverlay } from '../atmosphere/ComposerFrostOverlay';
 import { ComposerToolbar } from './ComposerToolbar';
 import { TiptapPromptEditor, type TiptapPromptEditorHandle } from './TiptapPromptEditor';
 
@@ -369,6 +370,8 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
               variant="ghost"
               size="icon-xs"
               className="ml-auto shrink-0"
+              aria-label={i18nService.t('close')}
+              title={i18nService.t('close')}
               onClick={() => setImageVisionHint(false)}
             >
               <X className="theme-conversation-icon" />
@@ -398,13 +401,14 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
           onDrop={handleDrop}
           onSubmit={handleSubmit}
         >
+          <ComposerFrostOverlay />
           {isDraggingFiles && (
             <div className="theme-conversation-drop pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
               {i18nService.t('coworkDropFileHint')}
             </div>
           )}
           {attachments.length > 0 && (
-            <PromptInputHeader className="max-h-[136px] items-start gap-2 overflow-y-auto px-2.5 pt-2">
+            <PromptInputHeader className="relative z-[1] max-h-[136px] items-start gap-2 overflow-y-auto px-2.5 pt-2">
               <CoworkInlineAttachments
                 attachments={attachments}
                 className="max-w-full"
@@ -412,7 +416,7 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
               />
             </PromptInputHeader>
           )}
-          <PromptInputBody className="flex w-full min-w-0 flex-col pt-2.5 pr-px pb-0">
+          <PromptInputBody className="relative z-[1] flex w-full min-w-0 flex-col pt-2.5 pr-px pb-0">
             <TiptapPromptEditor
               ref={editorRef}
               value={value}

@@ -87,7 +87,7 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
   return (
     <section
       aria-label={i18nService.t('taskTemplateSectionTitle')}
-      className="shrink-0 border-b border-border bg-surface px-4 py-3"
+      className="shrink-0 bg-muted/30 px-5 py-3.5"
     >
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -100,7 +100,7 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={onCustom} className="gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={onCustom} className="gap-1.5">
             <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
             <span>{i18nService.t('taskTemplateCustomName')}</span>
           </Button>
@@ -131,7 +131,7 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
                 promptText: i18nService.t(tpl.promptTextKey as Parameters<typeof i18nService.t>[0]),
               })
             }
-            className="group flex flex-col gap-2 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-border-input hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-border-input hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="flex items-center gap-2">
               <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface text-muted-foreground group-hover:text-foreground">
@@ -150,14 +150,16 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
               {i18nService.t(tpl.descKey as Parameters<typeof i18nService.t>[0])}
             </p>
 
-            <div className="mt-auto flex items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
-              <span className="inline-flex min-w-0 items-center gap-1 truncate">
+            <div className="mt-auto flex items-center gap-2 pt-1 text-xs text-muted-foreground">
+              <span
+                className="inline-flex min-w-0 items-center gap-1 truncate"
+                title={tpl.schedule.expr}
+              >
                 <CalendarClock className="size-3.5 shrink-0" strokeWidth={1.75} />
                 <span className="truncate">
                   {i18nService.t(tpl.scheduleLabelKey as Parameters<typeof i18nService.t>[0])}
                 </span>
               </span>
-              <span className="shrink-0 font-mono tabular-nums">{tpl.schedule.expr}</span>
             </div>
           </button>
         ))}

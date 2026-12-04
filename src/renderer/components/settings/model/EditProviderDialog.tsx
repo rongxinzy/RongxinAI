@@ -249,7 +249,9 @@ export function EditProviderDialog({
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label={showKey ? 'Hide key' : 'Show key'}
+                aria-label={
+                  showKey ? i18nService.t('providerHideKey') : i18nService.t('providerShowKey')
+                }
                 onClick={() => setShowKey(v => !v)}
               >
                 {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -276,7 +278,7 @@ export function EditProviderDialog({
 
           {testPassed && (
             <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
-              <CheckCircle2 className="size-4 shrink-0 text-primary" />
+              <CheckCircle2 className="size-4 shrink-0 text-success" />
               <span>{i18nService.t('magpieTestSuccess')}</span>
             </div>
           )}
@@ -300,6 +302,7 @@ export function EditProviderDialog({
               <Button
                 type="button"
                 variant="outline"
+                aria-label={i18nService.t('providerAddCustomModel')}
                 disabled={!newModelInput.trim()}
                 onClick={addModel}
               >
@@ -390,7 +393,7 @@ export function EditProviderDialog({
 
           <details className="group rounded-lg border border-border px-3 py-2 text-sm">
             <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground select-none hover:text-foreground">
-              <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+              <ChevronDown className="size-4 transition-transform motion-reduce:transition-none group-open:rotate-180" />
               <span>{i18nService.t('providerEditMoreOptions')}</span>
             </summary>
             <div className="mt-3 space-y-3 border-t border-border pt-3">

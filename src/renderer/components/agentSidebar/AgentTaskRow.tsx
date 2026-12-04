@@ -4,6 +4,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import { Input } from '@shared/components/ui/input';
@@ -235,26 +236,28 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
                   </Button>
                 }
               ></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-[124px]">
+              <DropdownMenuContent align="end" className="min-w-[168px]">
                 {showBatchOption && (
                   <DropdownMenuItem onClick={() => onEnterBatchMode()}>
-                    <ListChecks className="size-4" strokeWidth={1.75} />{' '}
+                    <ListChecks className="size-[15px]" strokeWidth={1.65} />{' '}
                     {i18nService.t('batchOperations')}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={() => setIsRenaming(true)}>
-                  <Pencil className="size-4" strokeWidth={1.75} />{' '}
+                  <Pencil className="size-[15px]" strokeWidth={1.65} />{' '}
                   {i18nService.t('renameConversation')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void onTogglePin(!task.pinned)}>
-                  <Pin className="size-4" strokeWidth={1.75} /> {pinLabel}
+                  <Pin className="size-[15px]" strokeWidth={1.65} /> {pinLabel}
                 </DropdownMenuItem>
                 <DropdownMenuItem className="hidden" onClick={() => void onShare?.()}>
-                  <Share className="size-4" strokeWidth={1.75} />{' '}
+                  <Share className="size-[15px]" strokeWidth={1.65} />{' '}
                   {i18nService.t('coworkShareSession')}
                 </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={() => setShowConfirmDelete(true)}>
-                  <Trash2 className="size-4" strokeWidth={1.75} /> {i18nService.t('deleteSession')}
+                  <Trash2 className="size-[15px]" strokeWidth={1.65} />{' '}
+                  {i18nService.t('deleteSession')}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -268,7 +271,6 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
         description={i18nService.t('deleteTaskConfirmMessage')}
         cancelLabel={i18nService.t('cancel')}
         confirmLabel={i18nService.t('deleteSession')}
-        confirmVariant="outline"
         onCancel={() => setShowConfirmDelete(false)}
         onConfirm={() => {
           setShowConfirmDelete(false);

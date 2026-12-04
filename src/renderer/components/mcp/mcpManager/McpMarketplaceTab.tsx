@@ -1,6 +1,7 @@
 /**
  * Marketplace tab of the MCP manager — full-width directory rows.
  */
+import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import {
   Empty,
@@ -10,19 +11,14 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@shared/components/ui/empty';
-import { Cable, LoaderCircle, X } from 'lucide-react';
+import { Spinner } from '@shared/components/ui/spinner';
+import { Cable, X } from 'lucide-react';
 
 import { i18nService } from '../../../services/i18n';
 import type { McpRegistryEntry } from '../../../types/mcp';
 import { ListPagination } from '../../common/ListPagination';
 import McpIcon from './McpIcon';
-import {
-  MCP_ICON_BY_ID,
-  TRANSPORT_BADGE_CLASS_NAME,
-  formatTransportLabel,
-  getRegistryIconImageClassName,
-  getStdioCommandSummary,
-} from './shared';
+import { MCP_ICON_BY_ID, getRegistryIconImageClassName } from './shared';
 
 interface McpMarketplaceTabProps {
   filteredMarketplace: McpRegistryEntry[];
@@ -76,10 +72,6 @@ export function McpMarketplaceTab({
         <div className="overflow-hidden rounded-xl border border-border bg-background divide-y divide-border">
           {paginatedMarketplace.map(entry => {
             const description = getRegistryEntryDescription(entry);
-            const endpointSummary =
-              entry.transportType === 'stdio'
-                ? getStdioCommandSummary(entry.command, entry.defaultArgs)
-                : entry.url || '';
             const isPendingAuth = pendingOfficialAuthorizationRegistryId === entry.id;
             const isInstalling = installingRegistryId === entry.id;
             const isInstalled = installedRegistryIds.has(entry.id);
@@ -104,8 +96,9 @@ export function McpMarketplaceTab({
                     </span>
                     {entry.requiredEnvKeys && entry.requiredEnvKeys.length > 0 ? (
                       <span className="shrink-0 text-xs text-warning tabular-nums">
-                        {entry.requiredEnvKeys.length} key
-                        {entry.requiredEnvKeys.length > 1 ? 's' : ''}
+                        {i18nService
+                          .t('mcpEnvKeysCount')
+                          .replace('{count}', String(entry.requiredEnvKeys.length))}
                       </span>
                     ) : null}
                   </div>
@@ -117,18 +110,6 @@ export function McpMarketplaceTab({
                   </span>
                 </div>
 
-                <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
-                  <span className={TRANSPORT_BADGE_CLASS_NAME}>
-                    {formatTransportLabel(entry.transportType)}
-                  </span>
-                  <span
-                    title={endpointSummary}
-                    className="min-w-0 truncate font-mono text-xs text-muted-foreground tabular-nums"
-                  >
-                    {endpointSummary || '—'}
-                  </span>
-                </div>
-
                 <div className="flex shrink-0 items-center gap-1.5">
                   {isPendingAuth ? (
                     <div className="flex items-center gap-1">
@@ -136,10 +117,7 @@ export function McpMarketplaceTab({
                         className="flex size-7 items-center justify-center"
                         aria-label={i18nService.t('mcpWaitingForAuthorization')}
                       >
-                        <LoaderCircle
-                          className="size-4 animate-spin text-muted-foreground"
-                          strokeWidth={1.75}
-                        />
+                        <Spinner className="size-4 text-muted-foreground" />
                       </div>
                       <Button
                         type="button"
@@ -157,15 +135,10 @@ export function McpMarketplaceTab({
                       className="flex size-7 items-center justify-center"
                       aria-label={i18nService.t('mcpInstall')}
                     >
-                      <LoaderCircle
-                        className="size-4 animate-spin text-muted-foreground"
-                        strokeWidth={1.75}
-                      />
+                      <Spinner className="size-4 text-muted-foreground" />
                     </div>
                   ) : isInstalled ? (
-                    <span className="inline-flex h-7 items-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted-foreground">
-                      {i18nService.t('mcpInstalled')}
-                    </span>
+                    <Badge variant="secondary">{i18nService.t('mcpInstalled')}</Badge>
                   ) : (
                     <Button
                       type="button"

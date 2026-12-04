@@ -186,7 +186,7 @@ const PdfPageCanvas: React.FC<{
   return (
     <canvas
       ref={canvasRef}
-      className="mx-auto block bg-white shadow-md rounded-sm"
+      className="mx-auto block rounded-sm border border-border bg-card shadow-sm"
       style={{ minHeight: height || 200 }}
     />
   );

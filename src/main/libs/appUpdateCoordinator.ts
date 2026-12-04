@@ -376,13 +376,11 @@ export class AppUpdateCoordinator {
   private async performInstallReadyUpdate(): Promise<AppUpdateInstallResult> {
     const { info, readyFileHash, readyFilePath } = this.state;
     const indexPath = this.readyIndexPath;
-    if (
-      this.state.status !== AppUpdateStatus.Ready ||
-      !info ||
-      !readyFileHash ||
-      !readyFilePath ||
-      !indexPath
-    ) {
+    const canInstall =
+      this.state.status === AppUpdateStatus.Ready ||
+      (this.state.status === AppUpdateStatus.Error &&
+        this.state.failureStage === AppUpdateFailureStage.Install);
+    if (!canInstall || !info || !readyFileHash || !readyFilePath || !indexPath) {
       return { success: false, state: this.getState(), error: 'No verified update is ready' };
     }
 
@@ -392,6 +390,7 @@ export class AppUpdateCoordinator {
       status: AppUpdateStatus.Installing,
       progress: null,
       errorMessage: null,
+      failureStage: null,
     });
 
     try {
@@ -493,7 +492,11 @@ export class AppUpdateCoordinator {
       ) {
         this.currentSignedEnvelope = update.envelope;
         this.readyIndexPath = previousIndexPath;
-        return { success: true, state: this.setState(previousReady), updateFound: true };
+        return {
+          success: true,
+          state: this.setState({ ...previousReady, lastCheckedAt: Date.now() }),
+          updateFound: true,
+        };
       }
 
       this.setState({
@@ -506,10 +509,19 @@ export class AppUpdateCoordinator {
       this.startBackgroundDownload(update, source);
       return { success: true, state: this.getState(), updateFound: true };
     } catch (error) {
-      console.warn(
-        '[AppUpdate] update check failed:',
-        error instanceof Error ? error.message : 'unknown',
-      );
+      const message = error instanceof Error ? error.message : 'Update check failed';
+      console.warn('[AppUpdate] update check failed:', message);
+      if (source === AppUpdateSource.Auto) {
+        this.currentSignedEnvelope = previousEnvelope;
+        this.readyIndexPath = previousIndexPath;
+        const restoredState = this.setState(previousReady ?? previousState);
+        return {
+          success: false,
+          state: restoredState,
+          updateFound: false,
+          error: message,
+        };
+      }
       if (previousReady) {
         this.currentSignedEnvelope = previousEnvelope;
         this.readyIndexPath = previousIndexPath;
@@ -520,7 +532,7 @@ export class AppUpdateCoordinator {
           status: AppUpdateStatus.Error,
           source,
           lastCheckedAt: previousState.lastCheckedAt,
-          errorMessage: error instanceof Error ? error.message : 'Update check failed',
+          errorMessage: message,
           failureStage: AppUpdateFailureStage.Check,
         },
       );
@@ -528,7 +540,7 @@ export class AppUpdateCoordinator {
         success: false,
         state,
         updateFound: false,
-        error: error instanceof Error ? error.message : 'Update check failed',
+        error: message,
       };
     }
   }
@@ -595,13 +607,6 @@ export class AppUpdateCoordinator {
         };
         this.readyIndexPath = result.indexPath;
         this.pendingReadyUpdate = { ...readyUpdate, info, source };
-        this.setState({
-          ...initialState(),
-          status: AppUpdateStatus.Checking,
-          source,
-          info,
-          lastCheckedAt: this.state.lastCheckedAt,
-        });
         supersedingUpdate = await this.recheckPendingReadyUpdate();
       })
       .catch(error => {
@@ -649,7 +654,7 @@ export class AppUpdateCoordinator {
     if (!pending) return null;
     this.setState({
       ...initialState(),
-      status: AppUpdateStatus.Checking,
+      status: AppUpdateStatus.Verifying,
       source: pending.source,
       info: pending.info,
       lastCheckedAt: this.state.lastCheckedAt,
@@ -806,7 +811,7 @@ export class AppUpdateCoordinator {
     this.pendingReadyUpdate = { ...restored, source: AppUpdateSource.Auto };
     this.state = {
       ...initialState(),
-      status: AppUpdateStatus.Checking,
+      status: AppUpdateStatus.Verifying,
       source: AppUpdateSource.Auto,
       info: restored.info,
     };

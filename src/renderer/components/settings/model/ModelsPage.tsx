@@ -37,7 +37,7 @@ import { ScenarioModelsSection } from './ScenarioModelsSection';
 import { useMagpiePreferences } from './useMagpiePreferences';
 
 export interface ModelsPageProps {
-  onNavigateTab?: (tab: 'advanced' | 'usage') => void;
+  onNavigateTab?: (tab: 'general') => void;
   onOpenLocalModels?: () => void;
   showLocalModelsEntry?: boolean;
 }
@@ -95,13 +95,7 @@ export function ModelsPage({
   }, [refreshAll]);
 
   const pickerItems = useMemo(() => availableModels.map(toModelPickerItem), [availableModels]);
-  const pickerLabels = useMemo(
-    () =>
-      getModelPickerLabels({
-        manageAction: onNavigateTab ? i18nService.t('modelsPickerManageAction') : undefined,
-      }),
-    [onNavigateTab],
-  );
+  const pickerLabels = useMemo(() => getModelPickerLabels(), []);
   const recentIds = useMemo(() => getRecentModelIds(), []);
 
   const personalProviders = useMemo(() => providers.filter(p => !p.isHostManaged), [providers]);
@@ -233,9 +227,7 @@ export function ModelsPage({
     } else if (action === 'reenter_key' || action === 'manual_models') {
       setEditingProvider(provider);
     } else if (action === 'open_network') {
-      onNavigateTab?.('advanced');
-    } else if (action === 'open_usage') {
-      onNavigateTab?.('usage');
+      onNavigateTab?.('general');
     } else if (action === 'retry') {
       await handleTestProviderRow(provider);
     }
@@ -296,7 +288,7 @@ export function ModelsPage({
   return (
     <div className="space-y-8">
       {(isStarting || startError) && !running && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-4 text-sm">
           <div className="flex items-center gap-2.5 text-muted-foreground">
             {isStarting && <Loader2 className="size-4 animate-spin" />}
             <span>
@@ -344,14 +336,14 @@ export function ModelsPage({
         <>
           <section className="space-y-4">
             <div>
-              <h3 className="text-base font-medium text-foreground">
+              <h2 className="text-base font-semibold text-foreground">
                 {i18nService.t('modelsDefaultSectionTitle')}
-              </h3>
+              </h2>
               <p className="mt-0.5 text-sm text-muted-foreground">
                 {i18nService.t('modelsDefaultSectionDesc')}
               </p>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border bg-card px-4 py-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card p-4">
               <div className="min-w-0">
                 <div className="text-sm font-medium text-foreground">
                   {i18nService.t('modelsDefaultModelLabel')}
@@ -365,13 +357,12 @@ export function ModelsPage({
                 selectedId={defaultSelectedModel?.id || null}
                 recentIds={recentIds}
                 align="end"
-                triggerClassName="w-72"
+                triggerClassName="w-52"
                 labels={pickerLabels}
                 onSelect={item => {
                   recordRecentModelId(item.id);
                   void selectMagpieDefaultModel(item.id);
                 }}
-                onManageModels={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
               />
             </div>
           </section>
@@ -421,8 +412,7 @@ export function ModelsPage({
         onOpenChange={setWizardOpen}
         initialPreset={wizardPreset}
         onSave={handleSaveNewProvider}
-        onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
-        onOpenUsageSettings={onNavigateTab ? () => onNavigateTab('usage') : undefined}
+        onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('general') : undefined}
       />
 
       {editingProvider && (
@@ -433,8 +423,7 @@ export function ModelsPage({
           }}
           provider={editingProvider}
           onSave={handleSaveEditedProvider}
-          onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
-          onOpenUsageSettings={onNavigateTab ? () => onNavigateTab('usage') : undefined}
+          onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('general') : undefined}
         />
       )}
 

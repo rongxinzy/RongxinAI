@@ -1,19 +1,18 @@
 import type { InferenceEdition } from '../../../shared/inferenceEdition';
 
-type CanonicalTabType =
-  | 'general'
+type CanonicalTabType = 'general' | 'models' | 'memory' | 'companion' | 'channels' | 'about';
+
+type LegacyTabType =
+  | 'model'
+  | 'aisphere'
+  | 'coworkMemory'
+  | 'im'
+  | 'email'
   | 'appearance'
-  | 'companion'
   | 'shortcuts'
-  | 'memory'
-  | 'models'
   | 'usage'
   | 'privacy'
-  | 'channels'
-  | 'advanced'
-  | 'about';
-
-type LegacyTabType = 'model' | 'aisphere' | 'coworkMemory' | 'im' | 'email';
+  | 'advanced';
 
 export type TabType = CanonicalTabType;
 export type EnterpriseTabType = `extension:${string}`;
@@ -38,7 +37,6 @@ export interface SettingsEnterpriseConfig {
 }
 
 export interface SettingsPageProps extends SettingsOpenOptions {
-  onClose: () => void;
   onAskAi: (prompt: string) => void;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;

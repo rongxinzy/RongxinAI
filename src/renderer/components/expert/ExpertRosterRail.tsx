@@ -44,7 +44,6 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
   onImportPackage,
 }) => {
   const rowRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-  const isZh = i18nService.getLanguage() === 'zh';
 
   const filterTabs = [
     { value: 'all', label: i18nService.t('expertFilterAll') },
@@ -94,17 +93,19 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
   const renderCapabilityLabel = (item: ExpertRosterItem): string => {
     const totalCaps = item.skillCount + item.mcpCount;
     if (totalCaps > 0) {
-      return isZh ? `${totalCaps} 能力` : `${totalCaps} caps`;
+      return i18nService.t('expertCapabilityCount').replace('{count}', String(totalCaps));
     }
     if (item.kind === 'preset') {
       if (item.installedAgent) {
         return i18nService.t('expertInstalled');
       }
       if (item.preset.workflow.length > 0) {
-        return isZh ? `${item.preset.workflow.length} 步` : `${item.preset.workflow.length} steps`;
+        return i18nService
+          .t('expertWorkflowStepCount')
+          .replace('{count}', String(item.preset.workflow.length));
       }
     }
-    return isZh ? '0 能力' : '0 caps';
+    return i18nService.t('expertCapabilityCount').replace('{count}', '0');
   };
 
   return (
@@ -126,14 +127,14 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
               onChange={event => onSearchChange(event.target.value)}
               placeholder={i18nService.t('expertSearchPlaceholder')}
               aria-label={i18nService.t('expertSearchPlaceholder')}
-              className="h-8 pl-8 text-sm"
+              className="h-9 pl-8 text-sm"
             />
           </div>
 
           <Button
             type="button"
             variant="outline"
-            size="icon-sm"
+            size="icon"
             onClick={onImportPackage}
             title={i18nService.t('importExpertPackage')}
             aria-label={i18nService.t('importExpertPackage')}
@@ -141,7 +142,7 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
             <FolderUp className="size-4" strokeWidth={1.75} />
           </Button>
 
-          <Button type="button" variant="outline" size="sm" onClick={onCreate} className="gap-1.5">
+          <Button type="button" variant="outline" size="default" onClick={onCreate}>
             <Plus className="size-4" strokeWidth={1.75} />
             {i18nService.t('createExpert')}
           </Button>
@@ -191,10 +192,10 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
             {activeFilter === 'custom' && !searchQuery.trim() && (
               <Button
                 type="button"
-                size="sm"
+                size="default"
                 variant="outline"
                 onClick={onCreate}
-                className="mt-1 gap-1.5"
+                className="mt-1"
               >
                 <Plus className="size-4" strokeWidth={1.75} />
                 {i18nService.t('createExpert')}

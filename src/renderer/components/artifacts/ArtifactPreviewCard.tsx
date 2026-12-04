@@ -115,7 +115,7 @@ const ArtifactPreviewCard: React.FC<ArtifactPreviewCardProps> = ({
       <Attachment
         data-active={isSelected ? 'true' : undefined}
         className={cn(
-          'h-auto min-h-12 max-w-full gap-2 rounded-xl border px-2.5 py-2 transition-colors duration-120',
+          'h-auto min-h-13 max-w-full gap-2.5 rounded-xl border px-3 py-2 transition-colors duration-120',
           isSelected
             ? 'bg-sidebar-accent border-input text-foreground'
             : 'bg-card border-border hover:bg-accent hover:border-input',
@@ -141,8 +141,10 @@ const ArtifactPreviewCard: React.FC<ArtifactPreviewCardProps> = ({
           <span
             aria-hidden="true"
             className={cn(
-              'flex size-8 shrink-0 items-center justify-center rounded-lg border border-border transition-colors duration-120',
-              isSelected ? 'bg-background text-foreground' : 'bg-muted text-muted-foreground',
+              'flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-120',
+              isSelected
+                ? 'bg-background/80 text-foreground'
+                : 'bg-accent/60 text-muted-foreground',
             )}
           >
             {busy ? <Spinner aria-label={t('artifactOpen')} /> : <TypeIcon className="size-4" />}

@@ -74,7 +74,7 @@ export function McpOfficialConnectDialog({
   return (
     <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
       <DialogContent
-        className="theme-control-sizing-4 gap-0 overflow-hidden sm:max-w-md"
+        className="theme-control-sizing-4 gap-0 overflow-hidden sm:max-w-lg"
         showCloseButton
       >
         {entry && (

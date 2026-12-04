@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem('zy-quiet-winter-scheme');
+      if (saved === 'light' || saved === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch {}
+  </script>
+  <title>知远智能体 · 冬日静谧（Quiet Winter）视觉北极星原型</title>
+  <!-- 仅用于原型演示；产品代码使用 lucide-react -->
+  <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+  <link rel="stylesheet" href="./tokens.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- 顶部演示控制条：自由切换明暗与冬日氛围强度 -->
+  <div class="stage-bar" role="toolbar" aria-label="原型氛围控制">
+    <span class="tag"><span class="spark"></span>Quiet Winter 北极星原型</span>
+    <span class="sep"></span>
+    <button data-scheme="light" aria-pressed="false">初雪晨窗 (浅色)</button>
+    <button data-scheme="dark" aria-pressed="false">冬夜暖灯 (深色)</button>
+    <button data-scheme="system" aria-pressed="true">跟随系统</button>
+    <span class="sep"></span>
+    <button data-atmo="snow" aria-pressed="true">初雪 + 霜边</button>
+    <button data-atmo="frost-only" aria-pressed="false">仅保留霜边</button>
+    <button data-atmo="clean" aria-pressed="false">纯净常态</button>
+  </div>
+
+  <main class="stage">
+    <div class="app">
+      <!-- 侧栏 -->
+      <aside class="sidebar" aria-label="侧栏">
+        <div class="sb-head">
+          <div class="brand"><span class="brand-mark">知</span>知远</div>
+          <button class="icon-btn" aria-label="收起侧栏" title="收起侧栏"><i data-lucide="panel-left"></i></button>
+        </div>
+
+        <div class="seg" role="tablist" aria-label="模式">
+          <button role="tab" aria-selected="true">工作</button>
+          <button role="tab" aria-selected="false">对话</button>
+        </div>
+
+        <div class="sb-group">
+          <button class="row btn-new" id="btn-new-task"><i data-lucide="square-pen"></i><span class="label">新建任务</span><span class="kbd">⌘N</span></button>
+          <button class="row"><i data-lucide="search"></i><span class="label">搜索任务</span><span class="kbd">⌘K</span></button>
+        </div>
+
+        <nav class="sb-group" aria-label="功能">
+          <button class="row" data-nav aria-current="page"><i data-lucide="code-xml"></i><span class="label">编程</span></button>
+          <button class="row" data-nav><i data-lucide="list-checks"></i><span class="label">待办</span></button>
+          <button class="row" data-nav><i data-lucide="alarm-clock"></i><span class="label">自动化</span></button>
+          <button class="row" data-nav><i data-lucide="activity"></i><span class="label">活动</span></button>
+          <button class="row" data-nav><i data-lucide="users"></i><span class="label">专家</span></button>
+        </nav>
+
+        <div class="sb-scroll">
+          <div class="sb-group">
+            <div class="sb-label"><span>项目</span></div>
+            <button class="row"><i data-lucide="chevron-down"></i><span class="label">默认工作区</span></button>
+            <div class="time-label">今天</div>
+            <button class="row thread" data-nav><span class="label">整理年度复盘与冬日发布清单</span><span class="running" role="img" aria-label="运行中"></span></button>
+            <button class="row thread" data-nav><span class="label">重构主界面微光主题系统</span><span class="meta">18 分钟</span></button>
+            <div class="time-label">本周</div>
+            <button class="row thread" data-nav><span class="label">把产品评审录音整理为行动项</span><span class="meta">2 天</span></button>
+            <button class="row thread" data-nav><span class="label">分析 Q4 用户留存与活跃曲线</span><span class="meta">4 天</span></button>
+          </div>
+        </div>
+
+        <div class="sb-foot">
+          <button class="row account">
+            <span class="avatar"><i data-lucide="user-round"></i></span>
+            <span class="stack"><span class="t1">登录</span><span class="t2">同步任务与设置</span></span>
+            <i data-lucide="settings"></i>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 主画布 -->
+      <section class="main" id="main-surface" data-atmosphere="snow" data-mode="home" data-snow-paused="false">
+        <div class="atmosphere-glow" aria-hidden="true"></div>
+        <canvas id="snow-canvas" aria-hidden="true"></canvas>
+
+        <header class="topbar">
+          <span class="title" id="topbar-title">新任务</span>
+        </header>
+
+        <!-- 礼貌的悬浮开关（WCAG 2.2.2：为持续动画提供可见控制） -->
+        <button type="button" class="snow-pill" id="toggle-snow-pill">
+          <span id="snow-pill-text">隐藏飘雪</span>
+          <span id="snow-pill-icon-slot" aria-hidden="true" style="display:inline-flex"></span>
+        </button>
+
+        <div class="stage-scroll">
+          <div class="home-wrap">
+            <button type="button" class="season-note" id="season-note-btn">
+              <span id="season-note-text">十二月 · 窗外有初雪，室内好安静</span>
+            </button>
+
+            <div class="hero">
+              <h1 id="greet">冬日午后好，今天想一起完成什么？</h1>
+            </div>
+
+            <!-- 对话演示流（发送消息后平滑出现） -->
+            <div class="chat-stream" id="chat-stream" aria-live="polite"></div>
+
+            <!-- 焦点锚点：双层冰霜微雕输入岛 -->
+            <div class="composer-halo">
+              <form class="composer" id="composer-form">
+                <canvas id="frost-canvas" aria-hidden="true"></canvas>
+                <div class="composer-inner">
+                  <textarea
+                    id="prompt"
+                    rows="2"
+                    placeholder="描述一个任务，输入 @ 提及文件，或 / 呼出快捷指令"
+                    aria-label="任务描述"
+                  ></textarea>
+                  <div class="toolbar">
+                    <button type="button" class="chip icon-only" aria-label="添加附件"><i data-lucide="plus"></i></button>
+                    <button type="button" class="chip"><i data-lucide="folder"></i>默认工作区<i data-lucide="chevron-down" class="caret"></i></button>
+                    <button type="button" class="chip"><i data-lucide="shield-check"></i>敏感操作需确认<i data-lucide="chevron-down" class="caret"></i></button>
+                    <span class="spacer"></span>
+                    <button type="button" class="chip model-chip">
+                      <span class="model-dot" aria-hidden="true"></span>
+                      <span>知远推理 · 均衡</span>
+                      <i data-lucide="chevron-down" class="caret"></i>
+                    </button>
+                    <button type="submit" class="send" id="send" aria-label="发送" disabled>
+                      <i data-lucide="arrow-up"></i>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- 快捷引导项 -->
+            <div class="quick">
+              <button class="pill" data-fill="帮我做一份冬日新品发布会的 10 页极简幻灯片大纲"><i data-lucide="presentation"></i>制作幻灯片</button>
+              <button class="pill" data-fill="读取本地销售 CSV，分析 Q4 趋势并生成清晰图表"><i data-lucide="chart-column"></i>分析数据</button>
+              <button class="pill" data-fill="设计一个带有初雪微光氛围的节日活动着陆页"><i data-lucide="globe"></i>搭建网站</button>
+              <button class="pill" data-fill="深度调研主流桌面 AI 客户端的微交互与材质工艺"><i data-lucide="telescope"></i>深度调研</button>
+              <button class="pill" data-fill="帮我起草一封温暖克制的年终致用户信"><i data-lucide="file-text"></i>撰写文档</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="footnote">知远可能会出错，请核对重要信息</div>
+      </section>
+    </div>
+  </main>
+
+  <script src="./winter.js"></script>
+</body>
+</html>

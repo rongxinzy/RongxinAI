@@ -3,22 +3,22 @@ import type { ThemeAppearance } from './types';
 import { quietStudioLightTokens } from './quiet-studio-v4';
 
 /**
- * Zenith Light - Premium Futuristic Design
+ * Zenith Light - Quiet Winter v5.0 (First Snow Morning)
  *
- * Philosophy: 清新 (fresh) · 轻盈 (light/airy) · 畅快 (smooth, fluid) · 科技感 (tech-forward)
- * Features: Glassmorphism, generous spacing, fluid motion, luminous gradients
+ * Crisp cool-aired daylight palette with editorial serif display contrast,
+ * subtle specular top edges, and calm neutral hierarchy.
  */
 export const zenithLight: ThemeAppearance = {
   meta: {
     id: 'zenith-light',
     name: 'Zenith Light',
-    description: 'Premium futuristic light theme with glassmorphism',
+    description: 'Quiet Winter light theme (First Snow Morning)',
     appearance: 'light',
   },
   background: {
     ...DEFAULT_BACKGROUND,
     kind: BackgroundKind.Color,
-    color: '#F2F2F3',
+    color: '#EEF2F7',
     opacity: 0,
   },
   tokens: {

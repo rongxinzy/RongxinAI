@@ -32,7 +32,6 @@ import { isScratchWorkspacePath } from '../../utils/path';
 import { resolveSessionDisplayTitle } from '../../utils/sessionTitle';
 import { CoworkSessionLayout } from '../cowork/CoworkSessionLayout';
 import { CoworkConversationLoadingSkeleton } from '../cowork/CoworkSessionLoadingState';
-import SecurityStatusIndicator from '../cowork/SecurityStatusIndicator';
 import { useAgentSelectedModel } from '../cowork/agentModelSelection';
 import { CoworkRunStatus } from '../cowork/components/CoworkRunStatus';
 import { useCoworkSessionActions } from '../cowork/hooks/useCoworkSessionActions';
@@ -44,6 +43,7 @@ import {
   shouldClearQuickActionSelection,
 } from '../quick-actions/quickActionSelection';
 import type { SettingsOpenOptions } from '../settings/types';
+import { WinterAtmosphereLayer } from './atmosphere/WinterAtmosphereLayer';
 import { StageComposer } from './composer/StageComposer';
 import { runStageViewTransition } from './stageViewTransition';
 
@@ -59,6 +59,17 @@ const SessionTranscriptStage = React.lazy(() =>
 const SessionArtifactSidePane = React.lazy(() =>
   loadSessionStage().then(module => ({ default: module.SessionArtifactSidePane })),
 );
+
+const WINTER_SEASON_NOTE_KEYS = [
+  'winterSeasonNote1',
+  'winterSeasonNote2',
+  'winterSeasonNote3',
+  'winterSeasonNote4',
+  'winterSeasonNote5',
+  'winterSeasonNote6',
+  'winterSeasonNote7',
+  'winterSeasonNote8',
+] as const;
 
 export interface ConversationStageProps {
   onRequestAppSettings?: (options?: SettingsOpenOptions) => void;
@@ -94,6 +105,32 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
 }) => {
   const dispatch = useDispatch();
   const [isInitialized, setIsInitialized] = useState(false);
+  const [seasonNoteIndex, setSeasonNoteIndex] = useState(() =>
+    Math.floor(Math.random() * WINTER_SEASON_NOTE_KEYS.length),
+  );
+  const [seasonNoteFading, setSeasonNoteFading] = useState(false);
+  const seasonNoteTimerRef = useRef<number | null>(null);
+  const wasHomeRef = useRef(true);
+
+  const cycleSeasonNote = () => {
+    if (seasonNoteTimerRef.current !== null) {
+      window.clearTimeout(seasonNoteTimerRef.current);
+    }
+    setSeasonNoteFading(true);
+    seasonNoteTimerRef.current = window.setTimeout(() => {
+      setSeasonNoteIndex(prev => (prev + 1) % WINTER_SEASON_NOTE_KEYS.length);
+      setSeasonNoteFading(false);
+      seasonNoteTimerRef.current = null;
+    }, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (seasonNoteTimerRef.current !== null) {
+        window.clearTimeout(seasonNoteTimerRef.current);
+      }
+    };
+  }, []);
   const promptInputRef = useRef<CoworkPromptInputRef>(null);
   const detailRootRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -351,6 +388,12 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     selectSessionArtifactLayoutMode(state, currentSession?.id),
   );
   const isHome = !displayedSessionId;
+  useEffect(() => {
+    if (isHome && !wasHomeRef.current) {
+      setSeasonNoteIndex(prev => (prev + 1) % WINTER_SEASON_NOTE_KEYS.length);
+    }
+    wasHomeRef.current = isHome;
+  }, [isHome]);
   const isWaitingSession =
     !isHome &&
     ((loadingSessionId === displayedSessionId && currentSession?.id !== displayedSessionId) ||
@@ -366,7 +409,6 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     <CoworkSessionLayout
       mode={isHome ? 'home' : 'session'}
       divider={!isHome}
-      homeActions={<SecurityStatusIndicator permissionMode={config.permissionMode} />}
       title={isHome ? i18nService.t('newTaskTitle') : sessionTitle}
       sessionId={currentSession?.id}
       isSessionSwitching={isWaitingSession}
@@ -393,22 +435,35 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           data-page-canvas
           className={cn(
             'relative flex h-full min-w-0 flex-1 flex-col bg-background focus:outline-none',
-            isHome ? 'overflow-y-auto pb-12' : 'overflow-hidden',
+            isHome ? 'overflow-y-auto pt-12 pb-12' : 'overflow-hidden',
             isTranscriptHidden && 'hidden',
           )}
           aria-hidden={isTranscriptHidden || undefined}
         >
+          {isHome ? <WinterAtmosphereLayer /> : null}
+
           {isHome ? (
-            <div className="w-full shrink-0">
-              <div aria-hidden className="min-h-[max(24px,calc(36vh-9.5rem))]" />
+            <div className="relative z-[2] w-full shrink-0">
+              <div aria-hidden className="min-h-[max(24px,calc(36vh-10rem))]" />
               <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center px-6 pb-8 pt-2">
                 <div className="flex flex-col items-center justify-center gap-3 text-center">
+                  <button
+                    type="button"
+                    onClick={cycleSeasonNote}
+                    className="theme-home-season-note mb-1 inline-flex cursor-pointer items-center"
+                  >
+                    <span
+                      className={cn(
+                        'transition-opacity duration-250 ease-out',
+                        seasonNoteFading ? 'opacity-0' : 'opacity-100',
+                      )}
+                    >
+                      {i18nService.t(WINTER_SEASON_NOTE_KEYS[seasonNoteIndex])}
+                    </span>
+                  </button>
                   <h1 className="theme-home-greeting max-w-2xl text-balance">
                     {i18nService.t(homeGreetingKey())}
                   </h1>
-                  <p className="theme-home-caption max-w-md px-2 text-pretty">
-                    {i18nService.t('coworkHomeSubtitle')}
-                  </p>
                 </div>
               </div>
             </div>
@@ -434,7 +489,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           {/* Single persistent StageComposer anchored at a stable React child index */}
           <div
             className={cn(
-              'stage-composer-shell shrink-0',
+              'stage-composer-shell relative z-[2] shrink-0',
               isHome
                 ? 'mx-auto w-full max-w-[calc(44rem+3rem)] px-6'
                 : 'mx-auto w-full max-w-[calc(46rem+2rem)] min-w-[320px] px-4',
@@ -463,7 +518,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           </div>
 
           {isHome ? (
-            <div className="mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8">
+            <div className="relative z-[2] mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8">
               {!selectedAction ? (
                 <QuickActionBar actions={quickActions} onActionSelect={handleActionSelect} />
               ) : (

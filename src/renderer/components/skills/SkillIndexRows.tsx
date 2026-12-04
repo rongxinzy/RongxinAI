@@ -94,7 +94,7 @@ export const InstalledSkillIndexRows: React.FC<InstalledSkillIndexRowsProps> = (
             <button
               type="button"
               onClick={() => onSelect(skill)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Avatar className="size-7 shrink-0 rounded-md bg-accent text-foreground">
                 {skill.iconUrl && (
@@ -109,7 +109,7 @@ export const InstalledSkillIndexRows: React.FC<InstalledSkillIndexRowsProps> = (
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium leading-[18px] text-foreground">
+                <div className="truncate text-sm font-medium leading-snug text-foreground">
                   {name}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">{subtitle}</div>
@@ -220,7 +220,7 @@ export const MarketplaceSkillIndexRows: React.FC<MarketplaceSkillIndexRowsProps>
             <button
               type="button"
               onClick={() => onSelect(skill)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Avatar className="size-7 shrink-0 rounded-md bg-accent text-foreground">
                 {skill.iconUrl && (
@@ -235,7 +235,7 @@ export const MarketplaceSkillIndexRows: React.FC<MarketplaceSkillIndexRowsProps>
                 </AvatarFallback>
               </Avatar>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium leading-[18px] text-foreground">
+                <div className="truncate text-sm font-medium leading-snug text-foreground">
                   {skill.name}
                 </div>
                 <div className="truncate text-xs text-muted-foreground">{subtitle}</div>

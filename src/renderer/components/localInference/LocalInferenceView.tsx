@@ -668,7 +668,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
       </Tabs>
 
       <Dialog open={runtimeSettingsOpen} onOpenChange={handleRuntimeSettingsOpenChange}>
-        <DialogContent className="w-[min(48rem,calc(100%-2rem))] max-h-[85vh] gap-4 overflow-y-auto sm:max-w-2xl">
+        <DialogContent className="max-h-[85vh] gap-4 overflow-y-auto sm:max-w-2xl">
           <DialogHeader className="theme-control-sizing-19 gap-1">
             <DialogTitle>{i18nService.t('localInferenceRuntimeSettings')}</DialogTitle>
           </DialogHeader>

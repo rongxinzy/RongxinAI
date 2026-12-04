@@ -144,25 +144,27 @@ const ActivityView: React.FC<ActivityViewProps> = ({
           {/* Feed / empty */}
           <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-stable">
             {!hasAnyRun || dayGroups.length === 0 ? (
-              <Empty className="min-h-[18rem] gap-2 px-6 py-20">
+              <Empty className="min-h-72 gap-2 px-6 py-20">
                 <EmptyHeader className="gap-1.5">
-                  <EmptyMedia className="mb-2 size-10 rounded-xl bg-surface-raised flex items-center justify-center text-muted-foreground overflow-clip border border-border/60">
-                    <Activity className="size-5" />
+                  <EmptyMedia variant="icon">
+                    <Activity className="size-5" strokeWidth={1.75} />
                   </EmptyMedia>
                   <EmptyTitle>
                     {i18nService.t(hasAnyRun ? 'activityFilterEmpty' : 'activityEmpty')}
                   </EmptyTitle>
-                  <EmptyDescription>{i18nService.t('activityHeroDesc')}</EmptyDescription>
+                  <EmptyDescription>
+                    {i18nService.t(isFilterEmpty ? 'activityFilterEmptyHint' : 'activityHeroDesc')}
+                  </EmptyDescription>
                 </EmptyHeader>
                 {isFilterEmpty ? (
                   <EmptyContent>
-                    <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    <Button type="button" variant="outline" onClick={clearFilters}>
                       {i18nService.t('activityFilterClear')}
                     </Button>
                   </EmptyContent>
                 ) : !hasAnyRun && onShowScheduledTasks ? (
                   <EmptyContent>
-                    <Button type="button" size="sm" onClick={onShowScheduledTasks}>
+                    <Button type="button" onClick={onShowScheduledTasks}>
                       {i18nService.t('activityEmptyAction')}
                     </Button>
                   </EmptyContent>

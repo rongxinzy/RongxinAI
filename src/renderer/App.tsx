@@ -341,10 +341,6 @@ const App: React.FC = () => {
     hasAskUserQuestions(pendingPermission),
   );
 
-  const handleLeaveSettings = useCallback(() => {
-    setMainView(MainView.Cowork);
-  }, []);
-
   const previousMainViewRef = useRef(mainView);
   useEffect(() => {
     const previousView = previousMainViewRef.current;
@@ -443,7 +439,6 @@ const App: React.FC = () => {
         titleBar={windowsStandaloneTitleBar}
         isSettingsOpen={initErrorSettingsOpen}
         onOpenSettings={() => setInitErrorSettingsOpen(true)}
-        onCloseSettings={() => setInitErrorSettingsOpen(false)}
         settingsOptions={settingsOptions}
         enterpriseConfig={enterpriseConfig}
         managedModelsOnly={managedModelsOnly}
@@ -486,7 +481,6 @@ const App: React.FC = () => {
             onToggleSidebar={handleToggleSidebar}
             onNewChat={handleNewChat}
             settingsOptions={settingsOptions}
-            onLeaveSettings={handleLeaveSettings}
             onRequestAppSettings={handleShowSettings}
             enterpriseConfig={enterpriseConfig}
             managedModelsOnly={managedModelsOnly}

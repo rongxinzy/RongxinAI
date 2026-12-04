@@ -2,44 +2,12 @@ import {
   MemoryDeliveryStatus,
   MemoryLifecycleStatus,
   MemoryScope,
-  MemorySummaryFormat,
   type ManagedMemoryRecord,
   parseMemoryTimestamp,
 } from '../../../../shared/memory';
-import {
-  ManagedMemoryScopeFilter,
-  ManagedMemoryStatusFilter,
-  ManagedMemoryView,
-  type ManagedMemoryScopeFilter as ManagedMemoryScopeFilterValue,
-  type ManagedMemoryStatusFilter as ManagedMemoryStatusFilterValue,
-  type ManagedMemoryView as ManagedMemoryViewValue,
-} from './constants';
+import type { ManagedMemoryTab } from './constants';
 
-export interface ManagedMemoryFilters {
-  view: ManagedMemoryViewValue;
-  scope: ManagedMemoryScopeFilterValue;
-  status: ManagedMemoryStatusFilterValue;
-  query: string;
-}
-
-export interface ManagedMemoryCounts {
-  longTerm: number;
-  session: number;
-}
-
-export function countManagedMemories(records: ManagedMemoryRecord[]): ManagedMemoryCounts {
-  return records.reduce<ManagedMemoryCounts>(
-    (counts, record) => {
-      if (record.scope === MemoryScope.Session) {
-        if (isCurrentSessionSummary(record)) counts.session += 1;
-      } else {
-        counts.longTerm += 1;
-      }
-      return counts;
-    },
-    { longTerm: 0, session: 0 },
-  );
-}
+const AUTO_TITLE_MAX_LENGTH = 48;
 
 export function collectMemorySourceSessionIds(records: ManagedMemoryRecord[]): string[] {
   const sessionIds = new Set<string>();
@@ -52,97 +20,68 @@ export function collectMemorySourceSessionIds(records: ManagedMemoryRecord[]): s
   return Array.from(sessionIds);
 }
 
-export function isLegacySessionSummaryAwaitingUpgrade(record: ManagedMemoryRecord): boolean {
-  return (
-    record.scope === MemoryScope.Session &&
-    record.status === MemoryLifecycleStatus.Active &&
-    record.summaryFormat === MemorySummaryFormat.Legacy
-  );
+export function countFailedSyncMemories(records: ManagedMemoryRecord[]): number {
+  return records.filter(record => record.deliveryStatus === MemoryDeliveryStatus.Failed).length;
 }
 
-export function filterAndSortManagedMemories(
-  records: ManagedMemoryRecord[],
-  filters: ManagedMemoryFilters,
-): ManagedMemoryRecord[] {
-  const normalizedQuery = filters.query.trim().toLocaleLowerCase();
+export function getPendingCandidateMemories(records: ManagedMemoryRecord[]): ManagedMemoryRecord[] {
   return records
-    .filter(record => matchesView(record, filters.view))
-    .filter(record => matchesScope(record, filters.scope, filters.view))
-    .filter(record => matchesStatus(record, filters.status))
-    .filter(record => matchesQuery(record, normalizedQuery))
-    .sort(compareManagedMemories);
+    .filter(
+      record =>
+        record.scope !== MemoryScope.Session && record.status === MemoryLifecycleStatus.NeedsReview,
+    )
+    .sort(compareByUpdatedDesc);
 }
 
-function matchesView(record: ManagedMemoryRecord, view: ManagedMemoryViewValue): boolean {
-  return view === ManagedMemoryView.Session
-    ? record.scope === MemoryScope.Session && isCurrentSessionSummary(record)
-    : record.scope !== MemoryScope.Session;
+export function getScopedActiveMemories(
+  records: ManagedMemoryRecord[],
+  scope: ManagedMemoryTab,
+  query: string,
+): ManagedMemoryRecord[] {
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  return records
+    .filter(
+      record =>
+        record.scope === scope &&
+        record.status === MemoryLifecycleStatus.Active &&
+        matchesQuery(record, normalizedQuery),
+    )
+    .sort(compareByUpdatedDesc);
 }
 
-/**
- * The session view is a read-only projection with no status filter, so it only
- * shows the current summary of each session; superseded generations stay in the
- * database for auditing but are not listed here.
- */
-function isCurrentSessionSummary(record: ManagedMemoryRecord): boolean {
-  return (
-    record.status === MemoryLifecycleStatus.Active ||
-    record.status === MemoryLifecycleStatus.NeedsReview
-  );
+export function deriveMemoryTitle(title: string, content: string): string {
+  const trimmedTitle = title.trim();
+  if (trimmedTitle) return trimmedTitle;
+  const firstLine =
+    content
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .find(Boolean) ?? content.trim();
+  const collapsed = firstLine.replace(/\s+/g, ' ');
+  if (collapsed.length <= AUTO_TITLE_MAX_LENGTH) return collapsed;
+  return `${collapsed.slice(0, AUTO_TITLE_MAX_LENGTH - 1).trimEnd()}…`;
 }
 
-function matchesScope(
-  record: ManagedMemoryRecord,
-  scope: ManagedMemoryScopeFilterValue,
-  view: ManagedMemoryViewValue,
-): boolean {
-  if (view === ManagedMemoryView.Session || scope === ManagedMemoryScopeFilter.All) return true;
-  return record.scope === scope;
-}
-
-function matchesStatus(
-  record: ManagedMemoryRecord,
-  status: ManagedMemoryStatusFilterValue,
-): boolean {
-  if (status === ManagedMemoryStatusFilter.All) return true;
-  if (status === ManagedMemoryStatusFilter.Inactive) {
-    return (
-      record.status !== MemoryLifecycleStatus.Active &&
-      record.status !== MemoryLifecycleStatus.NeedsReview
-    );
+export function hasDistinctMemoryTitle(record: ManagedMemoryRecord): boolean {
+  const title = record.title.trim();
+  const content = record.content.trim();
+  if (!title || !content) return false;
+  if (title === content) return false;
+  if (title.endsWith('…')) {
+    const prefix = title.slice(0, -1).trim();
+    if (prefix && content.replace(/\s+/g, ' ').startsWith(prefix)) return false;
   }
-  return record.status === status;
+  return true;
 }
 
 function matchesQuery(record: ManagedMemoryRecord, query: string): boolean {
   if (!query) return true;
-  return [
-    record.title,
-    record.content,
-    record.sessionId,
-    record.taskId,
-    record.runId,
-    record.artifactId,
-  ].some(value => value?.toLocaleLowerCase().includes(query));
+  return (
+    record.title.toLocaleLowerCase().includes(query) ||
+    record.content.toLocaleLowerCase().includes(query)
+  );
 }
 
-function compareManagedMemories(left: ManagedMemoryRecord, right: ManagedMemoryRecord): number {
-  const deliveryDifference = deliveryPriority(left) - deliveryPriority(right);
-  if (deliveryDifference !== 0) return deliveryDifference;
-  const lifecycleDifference = lifecyclePriority(left) - lifecyclePriority(right);
-  if (lifecycleDifference !== 0) return lifecycleDifference;
+function compareByUpdatedDesc(left: ManagedMemoryRecord, right: ManagedMemoryRecord): number {
   return parseMemoryTimestamp(right.updatedAt) - parseMemoryTimestamp(left.updatedAt);
-}
-
-function deliveryPriority(record: ManagedMemoryRecord): number {
-  return record.deliveryStatus === MemoryDeliveryStatus.Pending ||
-    record.deliveryStatus === MemoryDeliveryStatus.Failed
-    ? 0
-    : 1;
-}
-
-function lifecyclePriority(record: ManagedMemoryRecord): number {
-  if (record.status === MemoryLifecycleStatus.NeedsReview) return 0;
-  if (record.status === MemoryLifecycleStatus.Active) return 1;
-  return 2;
 }

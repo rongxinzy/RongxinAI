@@ -1,0 +1,715 @@
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--stage-backdrop);
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+textarea { font: inherit; color: inherit; background: none; border: 0; outline: 0; resize: none; }
+svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.7; flex: none; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius-md); }
+
+/* ============ 顶部演示控制条 ============ */
+.stage-bar {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface-elevated);
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow: 0 0 0 1px var(--border-strong), var(--specular-top), var(--shadow-float);
+}
+.stage-bar .tag {
+  padding: 0 10px 0 8px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.stage-bar .tag .spark {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent-warm);
+  box-shadow: 0 0 8px var(--accent-warm);
+}
+.stage-bar button {
+  padding: 4px 10px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.stage-bar button:hover { background: var(--surface-hover); color: var(--text-primary); }
+.stage-bar button[aria-pressed='true'] {
+  background: var(--surface-active);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.stage-bar .sep { width: 1px; height: 14px; margin: 0 2px; background: var(--border-strong); }
+
+/* ============ 桌面窗口舞台 ============ */
+.stage {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 58px 24px 24px;
+}
+.app {
+  width: min(1280px, 100%);
+  height: min(800px, calc(100vh - 82px));
+  min-height: 620px;
+  display: grid;
+  grid-template-columns: var(--size-sidebar) minmax(0, 1fr);
+  background: var(--surface-shell);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px var(--border-strong),
+    0 28px 70px -20px rgba(10, 20, 40, 0.28);
+}
+
+/* ============ 通用控件 ============ */
+.icon-btn {
+  width: var(--size-control-sm);
+  height: var(--size-control-sm);
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--text-muted);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.icon-btn:hover { background: var(--surface-hover); color: var(--text-primary); }
+
+.kbd {
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--text-muted);
+  opacity: 0.68;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.row:hover .kbd, .row:focus-visible .kbd { opacity: 1; }
+
+.row {
+  width: 100%;
+  height: var(--size-control);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.row:hover { background: var(--surface-hover); color: var(--text-primary); }
+.row[aria-current='page'] {
+  background: color-mix(in oklab, var(--surface-card) 74%, transparent);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+}
+.row svg.lucide { color: var(--text-muted); }
+.row:hover svg.lucide, .row[aria-current='page'] svg.lucide { color: var(--text-primary); }
+.row .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ============ 侧栏 ============ */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 8px 8px;
+}
+.sb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--size-control);
+  padding: 0 4px 0 10px;
+  margin-bottom: 12px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-primary);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--text-primary);
+  color: var(--surface-canvas);
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  position: relative;
+  box-shadow: var(--shadow-xs);
+}
+
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 2px;
+  margin-bottom: 12px;
+  background: var(--surface-active);
+  border-radius: var(--radius-lg);
+}
+.seg button {
+  height: var(--size-control-sm);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.seg button[aria-selected='true'] {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent-blue) 12%, var(--border-subtle)), var(--specular-top), var(--shadow-xs);
+}
+
+.sb-group { display: flex; flex-direction: column; gap: 2px; }
+.sb-group + .sb-group, .sb-scroll { margin-top: 16px; }
+
+.btn-new {
+  height: var(--size-control-lg);
+  margin-bottom: 4px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--accent-blue) 12%, var(--border-subtle)),
+    inset 0 1px 0 color-mix(in oklab, var(--accent-blue) 22%, transparent),
+    var(--shadow-xs);
+}
+.btn-new:hover {
+  background: var(--surface-card);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--accent-blue) 28%, var(--border-strong)),
+    var(--specular-top),
+    var(--shadow-sm);
+}
+.btn-new svg.lucide { color: var(--text-primary); }
+
+.sb-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+.sb-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  margin: 16px -8px 0;
+  padding: 0 8px;
+}
+.thread { padding-left: 34px; }
+.thread .meta { font-size: 12px; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.thread:hover .meta, .thread:focus-visible .meta { opacity: 1; }
+.thread .running {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent-blue);
+  box-shadow: 0 0 8px var(--accent-blue);
+}
+.time-label { padding: 8px 10px 4px 34px; font-size: 12px; color: var(--text-faint); }
+
+.sb-foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.account { height: 44px; gap: 10px; }
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-active);
+  color: var(--text-secondary);
+  flex: none;
+}
+.account .stack { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.account .t1 { color: var(--text-primary); font-weight: 500; line-height: 18px; }
+.account .t2 { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+
+/* ============ 主内容画布（带冬日空气光与飘雪层） ============ */
+.main {
+  position: relative;
+  margin: 8px 8px 8px 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-canvas);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+}
+
+/* 顶部的极微凉天光 + 中央极淡壁炉暖意 */
+.atmosphere-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--surface-canvas-top-glow), var(--surface-canvas-warm-glow);
+  transition: opacity 400ms var(--ease-out);
+  z-index: 0;
+}
+.main[data-atmosphere='clean'] .atmosphere-glow { opacity: 0.35; }
+
+/* 飘雪画布层（位于输入岛同层之上、pointer-events: none，使雪花可真实落在输入岛顶边并形成薄积雪） */
+#snow-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 1;
+  transition: opacity 500ms var(--ease-out);
+}
+.main[data-atmosphere='frost-only'] #snow-canvas,
+.main[data-atmosphere='clean'] #snow-canvas,
+.main[data-snow-paused='true'] #snow-canvas {
+  opacity: 0;
+}
+
+.topbar {
+  position: relative;
+  z-index: 4;
+  height: var(--size-header);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 18px;
+}
+.topbar .title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--radius-lg);
+  font-size: 12px;
+  color: var(--text-muted);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.status:hover { background: var(--surface-hover); color: var(--text-secondary); }
+.status .dot { width: 6px; height: 6px; border-radius: 999px; background: var(--status-ok); }
+
+/* 右上角「隐藏飘雪 ×」轻胶囊 —— 致敬截图里的礼貌交互 */
+.snow-pill {
+  position: absolute;
+  top: 54px;
+  right: 18px;
+  z-index: 6;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-sm);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-med) var(--ease-out);
+}
+.snow-pill:hover {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--border-strong), var(--specular-top), var(--shadow-float);
+}
+.snow-pill svg.lucide { width: 13px; height: 13px; color: var(--text-muted); }
+
+/* ============ 主舞台内容区 ============ */
+.stage-scroll {
+  position: relative;
+  z-index: 3;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 32px 24px;
+}
+
+/* 首页态居中 */
+.home-wrap {
+  width: 100%;
+  max-width: var(--size-composer);
+  margin: auto 0;
+  padding-bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.main[data-mode='chat'] .home-wrap {
+  margin: 0;
+  padding-bottom: 0;
+  height: 100%;
+  justify-content: space-between;
+}
+
+/* 顶部极轻的冬日节气题记（无卡片框感，纯文字 + 微光暖点） */
+.season-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 6px;
+  margin-bottom: 16px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.season-note:hover { color: var(--text-primary); }
+#season-note-text {
+  transition: opacity 220ms var(--ease-out);
+}
+#season-note-text.is-fading {
+  opacity: 0;
+}
+
+.hero {
+  text-align: center;
+  margin-bottom: 30px;
+}
+.hero h1 {
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 42px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+.hero p {
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--text-muted);
+}
+.main[data-mode='chat'] .season-note,
+.main[data-mode='chat'] .hero,
+.main[data-mode='chat'] .quick {
+  display: none;
+}
+
+/* ============ 对话演进切片（演示 Agent 工作态表现力） ============ */
+.chat-stream {
+  display: none;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 4px 24px;
+  flex-direction: column;
+  gap: 20px;
+}
+.main[data-mode='chat'] .chat-stream { display: flex; }
+
+.msg-user {
+  align-self: flex-end;
+  max-width: 78%;
+  padding: 11px 16px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--surface-active);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 22px;
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.msg-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 92%;
+}
+.agent-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  width: fit-content;
+  border-radius: 12px;
+  background: var(--surface-pill);
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ice-orb {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, var(--accent-ice) 45%, var(--accent-blue) 100%);
+  box-shadow: 0 0 10px rgba(101, 150, 246, 0.45);
+  flex: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ice-orb.pulsing {
+    animation: orbBreath 2.2s ease-in-out infinite;
+  }
+  @keyframes orbBreath {
+    0%, 100% { transform: scale(0.92); opacity: 0.85; }
+    50% { transform: scale(1.08); opacity: 1; }
+  }
+}
+.agent-body {
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 26px;
+}
+.agent-body p + p { margin-top: 10px; }
+.agent-card {
+  margin-top: 4px;
+  padding: 14px 16px;
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-card .meta-left { display: flex; align-items: center; gap: 10px; }
+.agent-card .badge-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-warm-soft);
+  color: var(--accent-warm);
+}
+.agent-card .c-title { color: var(--text-primary); font-weight: 500; font-size: 14px; }
+.agent-card .c-sub { color: var(--text-muted); font-size: 12px; }
+
+/* =====================================================================
+ * 核心视觉锚点：双层冰霜微雕输入岛（Frosted Edge Composer）
+ * ===================================================================== */
+.composer-halo {
+  width: 100%;
+  padding: 3px;
+  border-radius: calc(var(--radius-3xl) + 3px);
+  background: color-mix(in oklab, var(--accent-blue) 4%, var(--surface-canvas));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--accent-blue) 16%, var(--border-subtle)),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    var(--shadow-composer);
+  transition: box-shadow var(--dur-med) var(--ease-out), background-color var(--dur-med) var(--ease-out);
+}
+.composer-halo:focus-within {
+  background: color-mix(in oklab, var(--accent-blue) 5.5%, var(--surface-canvas));
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklab, var(--accent-blue) 36%, var(--border-subtle)),
+    var(--shadow-composer-focus);
+}
+.main[data-atmosphere='clean'] .composer-halo {
+  background: transparent;
+  padding: 0;
+  box-shadow: var(--shadow-composer);
+}
+
+.composer {
+  position: relative;
+  width: 100%;
+  padding: 16px 14px 12px 16px;
+  background: var(--surface-card);
+  border-radius: var(--radius-3xl);
+  overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--border-strong) 80%, var(--accent-blue) 20%);
+  border-top-color: color-mix(in oklab, var(--accent-blue) 42%, var(--border-strong));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--surface-canvas) 78%, var(--accent-ice) 22%);
+  transition: box-shadow var(--dur-med) var(--ease-out), border-color var(--dur-med) var(--ease-out);
+}
+
+/* 边缘冰晶霜花 Canvas（只结在四角与边缘，文字核心区绝对干净） */
+#frost-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  transition: opacity 450ms var(--ease-out);
+  /* 中心完全透明，只保留四周边缘与四角的冰晶 */
+  -webkit-mask-image: radial-gradient(
+    72% 76% at 50% 50%,
+    transparent 52%,
+    rgba(0, 0, 0, 0.35) 76%,
+    rgba(0, 0, 0, 1) 100%
+  );
+  mask-image: radial-gradient(
+    72% 76% at 50% 50%,
+    transparent 52%,
+    rgba(0, 0, 0, 0.35) 76%,
+    rgba(0, 0, 0, 1) 100%
+  );
+}
+.main[data-atmosphere='clean'] #frost-canvas,
+.main[data-snow-paused='true'] #frost-canvas {
+  opacity: 0;
+}
+
+.composer-inner {
+  position: relative;
+  z-index: 1;
+}
+.composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 180px;
+  padding: 0 2px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--text-primary);
+}
+.composer textarea::placeholder { color: var(--text-muted); }
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+}
+.toolbar .spacer { flex: 1; }
+
+.chip {
+  height: var(--size-control);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  font-size: 13px;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.chip:hover { background: var(--surface-hover); color: var(--text-primary); }
+.chip svg.lucide { width: 15px; height: 15px; color: var(--text-muted); }
+.chip .caret { width: 13px; height: 13px; opacity: 0.7; }
+.chip.icon-only { width: var(--size-control); padding: 0; justify-content: center; }
+
+.model-chip .model-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--accent-ice), var(--accent-warm));
+}
+
+.send {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  display: grid;
+  place-items: center;
+  margin-left: 4px;
+  background: var(--surface-active);
+  color: var(--text-faint);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-spring);
+}
+.send:disabled { cursor: not-allowed; }
+.send:not(:disabled) {
+  background: var(--send-ready-bg);
+  color: var(--send-ready-fg);
+  cursor: pointer;
+  box-shadow: var(--shadow-xs);
+}
+.send:not(:disabled):hover { background: var(--send-ready-hover); }
+@media (prefers-reduced-motion: no-preference) {
+  .send:not(:disabled):active { transform: scale(0.94); }
+}
+.send svg.lucide { stroke-width: 2.2; }
+
+/* ============ 快捷引导胶囊 ============ */
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+  max-width: var(--size-composer);
+}
+.pill {
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: 11px;
+  background: var(--surface-pill);
+  color: var(--text-secondary);
+  font-size: 13px;
+  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.pill:hover {
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: 0 0 0 1px var(--surface-composer-shell-border), var(--specular-top), var(--shadow-sm);
+}
+.pill svg.lucide { width: 15px; height: 15px; color: var(--text-muted); transition: color var(--dur-fast) var(--ease-out); }
+.pill:hover svg.lucide { color: var(--accent-blue); }
+
+.footnote {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  padding: 6px 0 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+@media (max-width: 900px) {
+  .app { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .main { margin: 8px; }
+}

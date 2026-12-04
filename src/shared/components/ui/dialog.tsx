@@ -110,7 +110,7 @@ function DialogFooter({
       className={cn(
         surface === DialogFooterSurface.Seamless
           ? 'theme-dialog-footer-seamless'
-          : 'theme-dialog-footer -mx-4 -mb-4',
+          : 'theme-dialog-footer -mx-6 -mb-6',
         'flex flex-col-reverse gap-2 sm:flex-row sm:justify-end',
         className,
       )}

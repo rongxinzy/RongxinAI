@@ -293,20 +293,15 @@ export const AttachmentRemove = ({
       className={cn(
         variant === 'grid' && [
           'theme-page-attachments-button-variant-1 absolute top-2 right-2',
-          'theme-page-attachments-button-variant-2 backdrop-blur-sm',
+          'theme-page-attachments-button-variant-2',
           'theme-page-attachments-button-variant-3',
           'theme-page-attachments-button-variant-4',
-          '[&>svg]:size-3',
         ],
         variant === 'inline' && [
           'theme-page-attachments-button-variant-5',
           'theme-page-attachments-button-variant-6',
-          '[&>svg]:size-2.5',
         ],
-        variant === 'list' && [
-          'theme-page-attachments-button-variant-7 shrink-0',
-          '[&>svg]:size-4',
-        ],
+        variant === 'list' && ['theme-page-attachments-button-variant-7 shrink-0'],
         className,
       )}
       onClick={handleClick}

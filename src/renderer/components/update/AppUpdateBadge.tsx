@@ -1,5 +1,6 @@
 import { Button } from '@shared/components/ui/button';
-import { ArrowUpCircle, Download } from 'lucide-react';
+import { cn } from '@shared/lib/utils';
+import { AlertCircle, ArrowUpCircle, Download } from 'lucide-react';
 import React from 'react';
 
 import {
@@ -15,6 +16,7 @@ interface AppUpdateBadgeProps {
 }
 
 const AppUpdateBadge: React.FC<AppUpdateBadgeProps> = ({ latestVersion, status, onClick }) => {
+  const isError = status === AppUpdateStatus.Error;
   const label =
     status === AppUpdateStatus.Ready
       ? i18nService.t('updateReadyPill')
@@ -29,20 +31,24 @@ const AppUpdateBadge: React.FC<AppUpdateBadgeProps> = ({ latestVersion, status, 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="secondary"
       onClick={onClick}
-      className="theme-page-app-update-badge-button-1 non-draggable flex w-full items-center justify-start"
+      className="non-draggable flex w-full items-center justify-start"
       title={`${label} ${latestVersion}`}
       aria-label={`${label} ${latestVersion}`}
     >
-      {status === AppUpdateStatus.Error ||
-      status === AppUpdateStatus.Available ||
-      status === AppUpdateStatus.Downloading ? (
-        <Download className="h-4 w-4 shrink-0" />
+      {isError ? (
+        <AlertCircle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+      ) : status === AppUpdateStatus.Available || status === AppUpdateStatus.Downloading ? (
+        <Download className="size-4 shrink-0" aria-hidden="true" />
       ) : (
-        <ArrowUpCircle className="h-4 w-4 shrink-0" />
+        <ArrowUpCircle className="size-4 shrink-0" aria-hidden="true" />
       )}
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      <span
+        className={cn('size-1.5 shrink-0 rounded-full', isError ? 'bg-destructive' : 'bg-primary')}
+        aria-hidden="true"
+      />
     </Button>
   );
 };

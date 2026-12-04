@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import { Ellipsis, ListChecks, Pencil, Pin, Trash2 } from 'lucide-react';
@@ -41,6 +42,7 @@ const statusLabels: Record<CoworkSessionStatus, string> = {
 const formatRelativeTime = (timestamp: number): { compact: string; full: string } => {
   const now = Date.now();
   const diff = Math.max(0, now - timestamp);
+  const isZh = i18nService.getLanguage() === 'zh';
 
   const minutes = Math.max(1, Math.floor(diff / 60000));
   const hours = Math.floor(diff / 3600000);
@@ -48,22 +50,22 @@ const formatRelativeTime = (timestamp: number): { compact: string; full: string 
 
   if (minutes <= 60) {
     return {
-      compact: `${minutes}m`,
+      compact: isZh ? `${minutes} 分钟` : `${minutes}m`,
       full: `${minutes} ${i18nService.t('minutesAgo')}`,
     };
   } else if (hours < 24) {
     return {
-      compact: `${hours}h`,
+      compact: isZh ? `${hours} 小时` : `${hours}h`,
       full: `${hours} ${i18nService.t('hoursAgo')}`,
     };
   } else if (days === 1) {
     return {
-      compact: '1d',
+      compact: isZh ? '1 天' : '1d',
       full: i18nService.t('yesterday'),
     };
   } else {
     return {
-      compact: `${days}d`,
+      compact: isZh ? `${days} 天` : `${days}d`,
       full: `${days} ${i18nService.t('daysAgo')}`,
     };
   }
@@ -344,19 +346,25 @@ const CoworkSessionItem: React.FC<CoworkSessionItemProps> = ({
                 </Button>
               }
             />
-            <DropdownMenuContent align="end" className="min-w-[124px]">
-              {menuItems.map(item => (
-                <DropdownMenuItem key={item.key} onClick={item.onClick}>
-                  <span className="flex items-center gap-2">
-                    {item.key === 'batch' && <ListChecks className="h-4 w-4" />}
-                    {item.key === 'rename' && <Pencil className="h-4 w-4" />}
-                    {item.key === 'pin' && (
-                      <Pin className={`h-4 w-4 ${session.pinned ? 'opacity-60' : ''}`} />
-                    )}
-                    {item.key === 'delete' && <Trash2 className="h-4 w-4" />}
-                    {item.label}
-                  </span>
-                </DropdownMenuItem>
+            <DropdownMenuContent align="end" className="min-w-[168px]">
+              {menuItems.map((item, idx) => (
+                <React.Fragment key={item.key}>
+                  {item.key === 'delete' && idx > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    variant={item.key === 'delete' ? 'destructive' : 'default'}
+                    onClick={item.onClick}
+                  >
+                    <span className="flex items-center gap-2">
+                      {item.key === 'batch' && <ListChecks className="h-4 w-4" />}
+                      {item.key === 'rename' && <Pencil className="h-4 w-4" />}
+                      {item.key === 'pin' && (
+                        <Pin className={`h-4 w-4 ${session.pinned ? 'opacity-60' : ''}`} />
+                      )}
+                      {item.key === 'delete' && <Trash2 className="h-4 w-4" />}
+                      {item.label}
+                    </span>
+                  </DropdownMenuItem>
+                </React.Fragment>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>

@@ -5,8 +5,8 @@ import type { AppearanceStyle } from './contract';
 export function conversationAppearances() {
   const motion: AppearanceStyle = {
     'transition-property': 'color, background-color, box-shadow, opacity',
-    'transition-duration': '120ms',
-    'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+    'transition-duration': '150ms',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const border: AppearanceStyle = {
     'border-width': '1px',
@@ -109,6 +109,7 @@ export function conversationAppearances() {
         ...meta,
         'border-radius': 'var(--zy-style-radius-lg)',
         'background-color': 'var(--background)',
+        'box-shadow': 'var(--zy-style-shadow-card)',
       },
     }),
     'conversation-code-fallback': recipe({
@@ -126,7 +127,7 @@ export function conversationAppearances() {
         ...motion,
         height: '1.75rem',
         'padding-inline': '0.625rem',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-md)',
         'background-color': 'var(--card)',
         color: 'var(--muted-foreground)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
@@ -184,6 +185,7 @@ export function conversationAppearances() {
         'border-color': 'var(--zy-input-border)',
         'border-radius': 'var(--zy-style-radius-lg)',
         'background-color': 'var(--card)',
+        'box-shadow': 'var(--zy-style-shadow-card)',
         'padding-inline': '0.75rem',
         'padding-block': '0.5rem',
       },
@@ -282,6 +284,7 @@ export function conversationAppearances() {
         ...border,
         'border-radius': 'var(--zy-style-radius-lg)',
         'background-color': 'var(--zy-surface)',
+        'box-shadow': 'var(--zy-style-shadow-card)',
         color: 'var(--foreground)',
       },
     }),

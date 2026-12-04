@@ -1,4 +1,11 @@
 import { Button } from '@shared/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@shared/components/ui/dropdown-menu';
 import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import { cn } from '@shared/lib/utils';
 import {
@@ -12,6 +19,7 @@ import {
   Globe,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   RefreshCw,
   Shrink,
   X,
@@ -137,97 +145,74 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
           </Button>
         )}
 
-        {artifact.filePath && artifact.type !== 'unsupported' && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onRefresh}
-            className="theme-action-icon-muted"
-            title={t('artifactRefresh')}
-            aria-label={t('artifactRefresh')}
-          >
-            <RefreshCw className="size-4" />
-          </Button>
-        )}
-
-        {hasLocalFilePreview && BROWSER_OPENABLE_TYPES.has(artifact.type) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onOpenInBrowser}
-            className="theme-action-icon-muted"
-            title={t('artifactOpenInBrowser')}
-            aria-label={t('artifactOpenInBrowser')}
-          >
-            <Globe className="size-4" />
-          </Button>
-        )}
-
-        {hasLocalFilePreview && !BROWSER_OPENABLE_TYPES.has(artifact.type) && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onOpenWithApp}
-            className="theme-action-icon-muted"
-            title={t('artifactOpenWithApp')}
-            aria-label={t('artifactOpenWithApp')}
-          >
-            <ExternalLink className="size-4" />
-          </Button>
-        )}
-
-        {artifact.filePath && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onRevealInFolder}
-            className="theme-action-icon-muted"
-            title={t('artifactOpenFolder')}
-            aria-label={t('artifactOpenFolder')}
-          >
-            <Folder className="size-4" />
-          </Button>
-        )}
-
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={onToggleWorkspace}
-          className="theme-action-icon-muted"
-          title={t(isWorkspace ? 'artifactExitFullWindow' : 'artifactEnterFullWindow')}
-          aria-label={t(isWorkspace ? 'artifactExitFullWindow' : 'artifactEnterFullWindow')}
-        >
-          {isWorkspace ? <Shrink className="size-4" /> : <Expand className="size-4" />}
-        </Button>
-
-        {document.fullscreenEnabled && (
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggleFullscreen}
-            className="theme-action-icon-muted"
-            title={t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
-            aria-label={t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
-          >
-            {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-          </Button>
-        )}
-
         <Button
           ref={toggleBtnRef}
           variant="ghost"
           size="icon"
           onClick={onToggleFileList}
           aria-pressed={showFileList}
-          className={cn(
-            'theme-action-icon-muted',
-            showFileList && 'bg-sidebar-accent text-foreground',
-          )}
+          data-active={showFileList ? 'true' : undefined}
+          className="theme-action-icon-muted"
           title={t('artifactFileList')}
           aria-label={t('artifactFileList')}
         >
           <Files className="size-4" />
         </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon"
+                className="theme-action-icon-muted"
+                title={t('coworkSessionActions')}
+                aria-label={t('coworkSessionActions')}
+              >
+                <MoreHorizontal className="size-4" />
+              </Button>
+            }
+          />
+          <DropdownMenuContent align="end" className="min-w-44">
+            {artifact.filePath && artifact.type !== 'unsupported' && (
+              <DropdownMenuItem onClick={onRefresh}>
+                <RefreshCw className="size-4" />
+                <span>{t('artifactRefresh')}</span>
+              </DropdownMenuItem>
+            )}
+            {hasLocalFilePreview && BROWSER_OPENABLE_TYPES.has(artifact.type) && (
+              <DropdownMenuItem onClick={onOpenInBrowser}>
+                <Globe className="size-4" />
+                <span>{t('artifactOpenInBrowser')}</span>
+              </DropdownMenuItem>
+            )}
+            {hasLocalFilePreview && !BROWSER_OPENABLE_TYPES.has(artifact.type) && (
+              <DropdownMenuItem onClick={onOpenWithApp}>
+                <ExternalLink className="size-4" />
+                <span>{t('artifactOpenWithApp')}</span>
+              </DropdownMenuItem>
+            )}
+            {artifact.filePath && (
+              <DropdownMenuItem onClick={onRevealInFolder}>
+                <Folder className="size-4" />
+                <span>{t('artifactOpenFolder')}</span>
+              </DropdownMenuItem>
+            )}
+            {(artifact.filePath || hasLocalFilePreview) && <DropdownMenuSeparator />}
+            <DropdownMenuItem onClick={onToggleWorkspace}>
+              {isWorkspace ? <Shrink className="size-4" /> : <Expand className="size-4" />}
+              <span>{t(isWorkspace ? 'artifactExitFullWindow' : 'artifactEnterFullWindow')}</span>
+            </DropdownMenuItem>
+            {document.fullscreenEnabled && (
+              <DropdownMenuItem onClick={onToggleFullscreen}>
+                {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                <span>
+                  {t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
+                </span>
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-border" />
 

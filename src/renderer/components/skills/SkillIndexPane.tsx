@@ -1,11 +1,11 @@
 import { Button } from '@shared/components/ui/button';
+import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
 } from '@shared/components/ui/input-group';
-import { cn } from '@shared/lib/utils';
 import { Search, X } from 'lucide-react';
 import React, { useCallback, useRef } from 'react';
 
@@ -169,7 +169,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
       aria-label={i18nService.t('skills')}
       className="flex min-h-0 flex-col border-b border-border md:border-b-0 md:border-r"
     >
-      <div className="flex shrink-0 flex-col gap-2 border-b border-border px-3 py-2.5">
+      <div className="flex shrink-0 flex-col gap-2 px-3 pt-3 pb-1.5">
         <InputGroup>
           <InputGroupAddon>
             <Search className="size-4" strokeWidth={1.75} />
@@ -195,30 +195,16 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
         </InputGroup>
 
         {activeTab === SkillTab.Installed && (
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
-            aria-label={i18nService.t('skillFilter')}
-          >
-            {skillCategories.map(item => {
-              const isSelected = category === item;
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onCategoryChange(item)}
-                  className={cn(
-                    'h-7 rounded-full border px-2.5 text-xs transition-colors',
-                    isSelected
-                      ? 'border-input bg-sidebar-accent font-medium text-foreground'
-                      : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                >
-                  {i18nService.t(SkillCategoryTranslationKey[item])}
-                </button>
-              );
-            })}
+          <div className="overflow-x-auto">
+            <FluidTabs
+              aria-label={i18nService.t('skillFilter')}
+              value={category}
+              onValueChange={val => onCategoryChange(val as SkillCategory)}
+              items={skillCategories.map(item => ({
+                value: item,
+                label: i18nService.t(SkillCategoryTranslationKey[item]),
+              }))}
+            />
           </div>
         )}
 
@@ -230,10 +216,10 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
                   .t('skillBatchSelected')
                   .replace('{count}', String(selectedVisibleIds.size))}
               </span>
-              <Button type="button" variant="ghost" size="xs" onClick={onSelectAll}>
+              <Button type="button" variant="ghost" size="sm" onClick={onSelectAll}>
                 {i18nService.t('skillSelectAll')}
               </Button>
-              <Button type="button" variant="ghost" size="xs" onClick={onClearSelection}>
+              <Button type="button" variant="ghost" size="sm" onClick={onClearSelection}>
                 {i18nService.t('skillClearSelection')}
               </Button>
             </div>
@@ -241,7 +227,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedVisibleIds.size || isBatchUpdating}
                 onClick={() => onBatchToggle(true)}
               >
@@ -250,7 +236,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedVisibleIds.size || isBatchUpdating}
                 onClick={() => onBatchToggle(false)}
               >
@@ -259,13 +245,13 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedUninstallableIds.size || isBatchUpdating}
                 onClick={onBatchUninstall}
               >
                 {i18nService.t('skillUninstall')}
               </Button>
-              <Button type="button" variant="ghost" size="xs" onClick={onExitBatchMode}>
+              <Button type="button" variant="ghost" size="sm" onClick={onExitBatchMode}>
                 {i18nService.t('cancel')}
               </Button>
             </div>
@@ -278,7 +264,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
         tabIndex={0}
         aria-label={i18nService.t('skills')}
         onKeyDown={handleListKeyDown}
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5 outline-none"
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {activeTab === SkillTab.Installed ? (
           <InstalledSkillIndexRows

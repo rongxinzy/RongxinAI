@@ -1,5 +1,4 @@
 import { Button } from '@shared/components/ui/button';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@shared/components/ui/card';
 import {
   Select,
   SelectContent,
@@ -9,8 +8,10 @@ import {
   SelectValue,
 } from '@shared/components/ui/select';
 import { Skeleton } from '@shared/components/ui/skeleton';
+import { Spinner } from '@shared/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
-import { ArrowRightLeft, Download, LoaderCircle, RotateCcw, X } from 'lucide-react';
+import { cn } from '@shared/lib/utils';
+import { ArrowRightLeft, Download, RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
@@ -21,7 +22,6 @@ import type {
 } from '../../../../shared/llamacpp';
 import { LlamaCppBackendError } from '../../../../shared/llamacpp';
 import { i18nService } from '../../../services/i18n';
-import { BreathingDot } from './BreathingDot';
 import { InstallProgressBar } from './Common';
 import { LocalInferenceToastKind } from '../types';
 import { formatBytes } from '../utils/progress';
@@ -206,11 +206,11 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
     : serviceProgramAvailable
       ? i18nService.t('localInferenceRuntimeServiceNotRunning')
       : i18nService.t('localInferenceRuntimeServiceUnavailable');
-  const serviceStatusColor = serviceRunning
-    ? 'var(--zy-success)'
+  const serviceStatusDotClass = serviceRunning
+    ? 'bg-success'
     : serviceProgramAvailable
-      ? 'var(--zy-warning)'
-      : 'var(--zy-text-muted)';
+      ? 'bg-warning'
+      : 'bg-muted-foreground/40';
   const cancelInstall = async () => {
     const result = await window.electron.llamacpp.cancelRuntimeInstall();
     if (result.cancelled) {
@@ -230,25 +230,37 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
   }
 
   return (
-    <Card className="theme-page-runtime-install-card-card-1 relative">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <span className="absolute right-4 top-4 inline-flex">
-              <BreathingDot color={serviceStatusColor} duration={2} label={serviceStatusLabel} />
-            </span>
-          }
-        />
-        <TooltipContent side="bottom" align="end">
-          {serviceStatusLabel}
-        </TooltipContent>
-      </Tooltip>
-      <CardHeader className="theme-control-sizing-6 gap-3">
-        <div className="min-w-0">
-          <CardTitle className="flex items-center gap-2">
-            {!ready ? <Download className="size-4" /> : null}
-            {i18nService.t('localInferenceRuntimeCardTitle')}
-          </CardTitle>
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2 text-sm font-medium text-foreground">
+            {!ready ? <Download className="size-4 text-muted-foreground" /> : null}
+            <span className="truncate">{i18nService.t('localInferenceRuntimeCardTitle')}</span>
+          </div>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+                  role="status"
+                  aria-label={serviceStatusLabel}
+                >
+                  {active ? (
+                    <Spinner className="size-3.5 text-primary" aria-hidden="true" />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className={cn('size-1.5 shrink-0 rounded-full', serviceStatusDotClass)}
+                    />
+                  )}
+                  <span>{serviceStatusLabel}</span>
+                </span>
+              }
+            />
+            <TooltipContent side="bottom" align="end">
+              {serviceStatusLabel}
+            </TooltipContent>
+          </Tooltip>
         </div>
         <div>
           <Select
@@ -311,9 +323,9 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
             </SelectContent>
           </Select>
         </div>
-      </CardHeader>
+      </div>
       {downloading ? (
-        <CardContent className="theme-control-sizing-6 space-y-2">
+        <div className="space-y-2 border-t border-border pt-4">
           <div className="flex items-center justify-between gap-3 text-sm">
             <span className="min-w-0 truncate font-medium text-foreground">
               {i18nService.t('localInferenceRuntimeDownloading').replace('{name}', downloadName)}
@@ -341,9 +353,9 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
             {downloadProgress ? <span className="shrink-0">{downloadProgress}</span> : null}
           </div>
           <InstallProgressBar progress={progress ?? undefined} />
-        </CardContent>
+        </div>
       ) : null}
-      <CardFooter className="theme-page-runtime-install-card-card-footer-1 justify-between">
+      <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
         <div className="min-w-0 flex-1 truncate text-sm text-muted-foreground">
           {metadataLoading ? (
             <Skeleton className="h-4 w-36" />
@@ -375,7 +387,7 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
               disabled
               aria-label={i18nService.t('localInferenceRuntimeInstalling')}
             >
-              <LoaderCircle className="animate-spin" />
+              <Spinner />
             </Button>
           ) : (
             <>
@@ -409,7 +421,7 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
             </>
           )}
         </div>
-      </CardFooter>
-    </Card>
+      </div>
+    </div>
   );
 }

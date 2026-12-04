@@ -83,7 +83,7 @@ const ImagePreviewModal: React.FC<ImagePreviewModalProps> = ({ image, onClose })
           onMouseDown={event => event.stopPropagation()}
           onClick={event => event.stopPropagation()}
         >
-          <div className="max-w-[min(90vw,720px)] truncate rounded-full bg-surface-overlay/80 px-3 py-1 text-center text-xs font-medium text-foreground border border-border">
+          <div className="max-w-[min(90vw,720px)] truncate rounded-lg bg-surface-overlay/80 px-3 py-1 text-center text-xs font-medium text-foreground border border-border">
             {label}
           </div>
           <div className="flex max-h-full max-w-[75vw] items-center justify-center rounded-xl bg-surface-overlay p-1 shadow-lg border border-border">

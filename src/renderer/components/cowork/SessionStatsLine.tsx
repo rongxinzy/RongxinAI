@@ -53,7 +53,7 @@ export function SessionStatsLine({ messages }: SessionStatsLineProps) {
                 <dt className="theme-field-description min-w-0 wrap-anywhere">
                   {i18nService.t(key)}
                 </dt>
-                <dd className="shrink-0">{value}</dd>
+                <dd className="shrink-0 tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>

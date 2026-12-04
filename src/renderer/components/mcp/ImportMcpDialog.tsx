@@ -162,11 +162,10 @@ const ImportMcpDialog: React.FC<ImportMcpDialogProps> = ({ open, onOpenChange, o
           </Field>
         </div>
 
-        <DialogFooter className="-mx-6 -mb-6 px-6 py-4 flex items-center justify-end gap-2.5">
+        <DialogFooter>
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={() => onOpenChange(false)}
             disabled={isSubmitting}
           >
@@ -175,7 +174,6 @@ const ImportMcpDialog: React.FC<ImportMcpDialogProps> = ({ open, onOpenChange, o
           <Button
             type="button"
             variant="default"
-            size="sm"
             onClick={() => void handleImportText()}
             disabled={isSubmitting || !jsonText.trim()}
           >

@@ -10,7 +10,7 @@ const source = readFileSync(
 
 test('hides embedding controls until semantic recall is implemented', () => {
   const memorySettingsStart = source.indexOf("case 'memory':");
-  const memorySettingsEnd = source.indexOf("case 'usage':", memorySettingsStart);
+  const memorySettingsEnd = source.indexOf("case 'channels':", memorySettingsStart);
   const memorySettingsSource = source.slice(memorySettingsStart, memorySettingsEnd);
 
   expect(memorySettingsStart).toBeGreaterThanOrEqual(0);

@@ -58,13 +58,13 @@ export function WizardStepSelectPreset({
           )}
         </div>
       ) : (
-        <div className="grid max-h-[360px] grid-cols-2 gap-2.5 overflow-y-auto pr-1">
+        <div className="grid max-h-90 grid-cols-2 gap-3 overflow-y-auto pr-1">
           {filteredPresets.map(item => (
             <button
               key={item.key}
               type="button"
               onClick={() => onChoosePreset(item)}
-              className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-foreground/25 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <ProviderAvatar name={item.name} providerKey={item.key} size="md" />
               <div className="min-w-0 flex-1">
@@ -187,7 +187,9 @@ export function WizardStepConfigureConnection({
             type="button"
             variant="outline"
             size="icon"
-            aria-label={showKey ? 'Hide key' : 'Show key'}
+            aria-label={
+              showKey ? i18nService.t('providerHideKey') : i18nService.t('providerShowKey')
+            }
             onClick={onToggleShowKey}
           >
             {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -219,7 +221,7 @@ export function WizardStepConfigureConnection({
 
       {testPassed && (
         <div className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-foreground">
-          <CheckCircle2 className="size-4 shrink-0 text-primary" />
+          <CheckCircle2 className="size-4 shrink-0 text-success" />
           <span>
             {i18nService
               .t('providerWizardAutoTestSuccess')
@@ -235,7 +237,7 @@ export function WizardStepConfigureConnection({
         className="group rounded-lg border border-border px-3 py-2 text-sm"
       >
         <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground select-none hover:text-foreground">
-          <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          <ChevronDown className="size-4 transition-transform motion-reduce:transition-none group-open:rotate-180" />
           <span>{i18nService.t('providerEditMoreOptions')}</span>
         </summary>
         <div className="mt-3 space-y-3 border-t border-border pt-3">
@@ -342,6 +344,7 @@ export function WizardStepSelectModels({
         <Button
           type="button"
           variant="outline"
+          aria-label={i18nService.t('providerAddCustomModel')}
           disabled={!customModelInput.trim()}
           onClick={() => {
             if (customModelInput.trim()) onAddCustomModel(customModelInput.trim());
@@ -381,7 +384,7 @@ export function WizardStepSelectModels({
 
       <details className="group rounded-lg border border-border px-3 py-2 text-sm">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-muted-foreground select-none hover:text-foreground">
-          <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+          <ChevronDown className="size-4 transition-transform motion-reduce:transition-none group-open:rotate-180" />
           <span>{i18nService.t('providerAdvancedSummary')}</span>
         </summary>
         <div className="mt-3 space-y-2 border-t border-border pt-3">

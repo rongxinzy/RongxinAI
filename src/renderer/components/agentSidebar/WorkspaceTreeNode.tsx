@@ -3,6 +3,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import { cn } from '@shared/lib/utils';
@@ -198,13 +199,18 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
                   </DropdownMenuItem>
                 )}
                 {canRemove && (
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => onRemoveWorkspace?.(workspace)}
-                  >
-                    <Trash2 className="size-4" strokeWidth={1.75} />
-                    {i18nService.t('removeProject')}
-                  </DropdownMenuItem>
+                  <>
+                    {(canEdit || canOpenInExplorer || Boolean(onToggleWorkspacePin)) && (
+                      <DropdownMenuSeparator />
+                    )}
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={() => onRemoveWorkspace?.(workspace)}
+                    >
+                      <Trash2 className="size-4" strokeWidth={1.75} />
+                      {i18nService.t('removeProject')}
+                    </DropdownMenuItem>
+                  </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>

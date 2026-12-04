@@ -28,130 +28,110 @@ export function McpBusDetailBay({
   const requiredEnvKeys = registryEntry?.requiredEnvKeys ?? [];
 
   return (
-    <div className="border-t border-border bg-surface px-4 py-3.5 sm:pl-12">
+    <div className="border-t border-border bg-surface px-4 py-4 sm:pl-12">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {/* Left column: Transport & Endpoint */}
-        <div className="flex min-w-0 flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-medium text-muted-foreground">
+        <dl className="flex min-w-0 flex-col gap-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <dt className="font-medium text-muted-foreground">
               {i18nService.t('mcpTransportType')}
-            </span>
-            <span className="font-mono text-foreground">
+            </dt>
+            <dd className="font-mono text-foreground">
               {formatTransportLabel(server.transportType)}
-            </span>
+            </dd>
           </div>
 
           {server.transportType === 'stdio' ? (
             <>
               <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {i18nService.t('mcpCommand')}
-                </span>
-                <code className="block truncate rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground">
-                  {server.command || '—'}
-                </code>
+                <dt className="font-medium text-muted-foreground">{i18nService.t('mcpCommand')}</dt>
+                <dd className="truncate font-mono text-foreground">{server.command || '—'}</dd>
               </div>
 
               {server.args && server.args.length > 0 ? (
                 <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    {i18nService.t('mcpArgs')}
-                  </span>
-                  <code className="block break-all rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
+                  <dt className="font-medium text-muted-foreground">{i18nService.t('mcpArgs')}</dt>
+                  <dd className="break-all font-mono text-muted-foreground">
                     {server.args.join(' ')}
-                  </code>
+                  </dd>
                 </div>
               ) : null}
             </>
           ) : (
             <>
               <div className="flex flex-col gap-1">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {i18nService.t('mcpUrl')}
-                </span>
-                <code className="block break-all rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground">
-                  {server.url || '—'}
-                </code>
+                <dt className="font-medium text-muted-foreground">{i18nService.t('mcpUrl')}</dt>
+                <dd className="break-all font-mono text-foreground">{server.url || '—'}</dd>
               </div>
 
               {headerEntries.length > 0 ? (
                 <div className="flex flex-col gap-1">
-                  <span className="text-xs font-medium text-muted-foreground">
+                  <dt className="font-medium text-muted-foreground">
                     {i18nService.t('mcpHeaders')}
-                  </span>
-                  <div className="divide-y divide-border rounded-md border border-border bg-background">
+                  </dt>
+                  <dd className="flex flex-col gap-1">
                     {headerEntries.map(([key]) => (
-                      <div
-                        key={key}
-                        className="flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs"
-                      >
+                      <div key={key} className="flex items-center justify-between gap-3">
                         <span className="truncate font-mono text-foreground">{key}</span>
                         <span className="shrink-0 font-mono text-muted-foreground">••••</span>
                       </div>
                     ))}
-                  </div>
+                  </dd>
                 </div>
               ) : null}
             </>
           )}
 
           {typeof server.timeout === 'number' && server.timeout > 0 ? (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-muted-foreground">
-                {i18nService.t('mcpTimeout')}
-              </span>
-              <span className="font-mono text-foreground tabular-nums">{server.timeout}s</span>
+            <div className="flex items-center justify-between gap-2">
+              <dt className="font-medium text-muted-foreground">{i18nService.t('mcpTimeout')}</dt>
+              <dd className="font-mono text-foreground tabular-nums">{server.timeout}s</dd>
             </div>
           ) : null}
-        </div>
+        </dl>
 
         {/* Right column: Environment variables & quick actions */}
         <div className="flex min-w-0 flex-col justify-between gap-3">
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-muted-foreground">
-                {i18nService.t('mcpEnvVars')}
-              </span>
+          <dl className="flex flex-col gap-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <dt className="font-medium text-muted-foreground">{i18nService.t('mcpEnvVars')}</dt>
               {requiredEnvKeys.length > 0 ? (
                 <span className="text-xs text-warning tabular-nums">
-                  {requiredEnvKeys.length} key{requiredEnvKeys.length > 1 ? 's' : ''}
+                  {i18nService
+                    .t('mcpEnvKeysCount')
+                    .replace('{count}', String(requiredEnvKeys.length))}
                 </span>
               ) : null}
             </div>
 
             {envEntries.length > 0 ? (
-              <div className="divide-y divide-border rounded-md border border-border bg-background">
+              <dd className="flex flex-col gap-1">
                 {envEntries.map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs"
-                  >
+                  <div key={key} className="flex items-center justify-between gap-3">
                     <span className="truncate font-mono text-foreground">{key}</span>
                     <span className="shrink-0 font-mono text-muted-foreground">
                       {value ? '••••' : '—'}
                     </span>
                   </div>
                 ))}
-              </div>
+              </dd>
             ) : (
-              <p className="rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-muted-foreground">
-                —
-              </p>
+              <dd className="font-mono text-muted-foreground">—</dd>
             )}
-          </div>
+          </dl>
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             {onUse ? (
-              <Button type="button" variant="default" size="sm" onClick={() => onUse(server)}>
+              <Button type="button" variant="default" onClick={() => onUse(server)}>
                 <Play className="size-4" strokeWidth={1.75} />
                 {i18nService.t('mcpUse')}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" size="sm" onClick={() => onEdit(server)}>
+            <Button type="button" variant="outline" onClick={() => onEdit(server)}>
               <Pencil className="size-4" strokeWidth={1.75} />
               {i18nService.t('editMcpServer')}
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(server)}>
+            <Button type="button" variant="ghost" onClick={() => onDelete(server)}>
               <Trash2 className="size-4" strokeWidth={1.75} />
               {i18nService.t('mcpUninstall')}
             </Button>

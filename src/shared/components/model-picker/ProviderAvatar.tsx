@@ -60,17 +60,21 @@ export function ProviderAvatar({
   const kind = resolveProviderAvatarKind({ providerKey, name, baseUrl });
 
   const sizeClass =
-    size === 'sm' ? 'size-5 text-[10px]' : size === 'lg' ? 'size-9 text-sm' : 'size-8 text-xs';
+    size === 'sm'
+      ? 'size-6 rounded-md text-xs'
+      : size === 'lg'
+        ? 'size-9 rounded-lg text-sm'
+        : 'size-8 rounded-lg text-xs';
   const brandIconClass = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-5' : 'size-4.5';
-  const lucideIconClass = size === 'sm' ? 'size-3' : size === 'lg' ? 'size-4' : 'size-4';
+  const lucideIconClass = size === 'sm' ? 'size-3.5' : size === 'lg' ? 'size-4' : 'size-4';
 
   const brandBoxClass = cn(
-    'inline-flex shrink-0 items-center justify-center rounded-md bg-muted text-foreground select-none',
+    'inline-flex shrink-0 items-center justify-center border border-border bg-muted/60 text-foreground select-none',
     sizeClass,
     className,
   );
   const neutralBoxClass = cn(
-    'inline-flex shrink-0 items-center justify-center rounded-md bg-muted font-semibold text-muted-foreground select-none',
+    'inline-flex shrink-0 items-center justify-center border border-border bg-muted/60 font-semibold text-muted-foreground select-none',
     sizeClass,
     className,
   );

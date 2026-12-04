@@ -21,8 +21,6 @@ export const PAGE_HOOK_SELECTORS = {
   'page-settings-input-4': '.theme-page-settings-input-4',
   'page-settings-textarea-1': '.theme-page-settings-textarea-1',
   'page-settings-button-11': '.theme-page-settings-button-11',
-  'page-sidebar-button-1': '.theme-page-sidebar-button-1',
-  'page-sidebar-button-2': '.theme-page-sidebar-button-2',
   'page-agent-task-row-input-1': '.theme-page-agent-task-row-input-1',
   'page-expand-agent-tasks-row-button-1': '.theme-page-expand-agent-tasks-row-button-1',
   'page-my-agent-sidebar-tree-button-1': '.theme-page-my-agent-sidebar-tree-button-1',

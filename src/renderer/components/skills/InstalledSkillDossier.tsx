@@ -127,8 +127,11 @@ export function InstalledSkillDossier({
   const coreLocked = isCoreSkill(skill.id);
 
   return (
-    <article className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8" aria-label={displayName}>
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+    <article
+      className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 lg:px-8"
+      aria-label={displayName}
+    >
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Avatar className="size-10 shrink-0 rounded-lg bg-sidebar-accent text-foreground">
             {skill.iconUrl && (
@@ -145,19 +148,23 @@ export function InstalledSkillDossier({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-semibold text-foreground">{displayName}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="font-mono">{skill.id}</span>
+              <span>{categoryLabel}</span>
               {skill.version && (
                 <>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <span className="font-mono">v{skill.version}</span>
                 </>
               )}
               {(skill.isBuiltIn || skill.isOfficial) && (
                 <>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <Badge variant="secondary" className="gap-1">
                     <ShieldCheck className="size-3.5 text-success" strokeWidth={1.75} />
-                    <span>{skill.isBuiltIn ? i18nService.t('skillInstalled') : 'Official'}</span>
+                    <span>
+                      {skill.isBuiltIn
+                        ? i18nService.t('skillInstalled')
+                        : i18nService.t('skillOfficialBadge')}
+                    </span>
                   </Badge>
                 </>
               )}
@@ -179,7 +186,6 @@ export function InstalledSkillDossier({
             <Button
               type="button"
               variant="default"
-              size="sm"
               className="gap-1.5"
               onClick={() => onTrySkill(skill.id)}
             >
@@ -202,7 +208,7 @@ export function InstalledSkillDossier({
         </div>
       </header>
 
-      <dl className="grid grid-cols-1 gap-4 border-b border-border py-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">{i18nService.t('skillFilter')}</dt>
           <dd className="mt-0.5 truncate text-sm font-medium text-foreground">{categoryLabel}</dd>
@@ -217,9 +223,9 @@ export function InstalledSkillDossier({
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">{i18nService.t('skillsRoot')}</dt>
+          <dt className="text-xs text-muted-foreground">{i18nService.t('skillInstallLocation')}</dt>
           <dd
-            className="mt-0.5 truncate font-mono text-sm font-medium text-foreground"
+            className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
             title={skill.skillPath}
           >
             {skill.skillPath || '—'}
@@ -228,7 +234,7 @@ export function InstalledSkillDossier({
       </dl>
 
       {(description || extraMetadata.length > 0) && (
-        <section className="flex flex-col gap-3 border-b border-border py-5">
+        <section className="flex flex-col gap-3">
           <div className="text-xs font-semibold text-muted-foreground">
             {i18nService.t('skillMetadataDescription')}
           </div>
@@ -250,10 +256,9 @@ export function InstalledSkillDossier({
         </section>
       )}
 
-      <section className="min-w-0 py-5">
+      <section className="min-w-0">
         <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>SKILL.md</span>
-          <span className="font-mono font-normal">UTF-8</span>
+          <span>{i18nService.t('skillGuideTitle')}</span>
         </div>
         {isLoadingContent ? (
           <div className="py-4 text-sm text-muted-foreground">{i18nService.t('loading')}</div>

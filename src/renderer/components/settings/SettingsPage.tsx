@@ -7,7 +7,6 @@ import { COMPANION_SHORTCUT } from '../../../shared/companion/constants';
 import type { EnterpriseRendererSettingsPage } from '../../../shared/enterpriseRenderer';
 import { defaultConfig, type AppConfig } from '../../config';
 import { configService } from '../../services/config';
-import { coworkService } from '../../services/cowork';
 import { i18nService, type LanguageType } from '../../services/i18n';
 import { formatShortcutLabel } from '../../services/shortcutLabel';
 import { shortcutsConflict } from '../../services/shortcuts';
@@ -19,28 +18,22 @@ import ErrorMessage from '../ErrorMessage';
 import { EnterpriseSettingsPage } from '../enterprise/EnterpriseSettingsPage';
 import PageHeader from '../PageHeader';
 import AboutSettingsPanel from './about/AboutSettingsPanel';
-import { AdvancedPage } from './advanced/AdvancedPage';
-import { AppearanceSettingsPanel } from './appearance/AppearanceSettingsPanel';
 import { ChannelsPage } from './channels/ChannelsPage';
 import { CompanionPage } from './companion/CompanionPage';
 import { settingsContentWidthClass } from './constants';
 import GeneralSettingsPanel from './general/GeneralSettingsPanel';
 import { ManagedMemorySettings } from './memory/ManagedMemorySettings';
 import { ModelsPage } from './model/ModelsPage';
-import { PrivacyPage } from './privacy/PrivacyPage';
 import { normalizeSettingsTab } from './settingsRoutes';
-import ShortcutsSettingsPanel from './shortcuts/ShortcutsSettingsPanel';
 import {
   fromEnterpriseTab,
   isEnterpriseTab,
   type SettingsPageProps,
   type SettingsTabType,
 } from './types';
-import { UsagePage } from './usage/UsagePage';
 import { useSettingsTabs } from './useSettingsTabs';
 
 export default function SettingsPage({
-  onClose,
   onAskAi,
   initialTab,
   initialProvider: _initialProvider,
@@ -67,13 +60,8 @@ export default function SettingsPage({
   const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system');
   const [language, setLanguage] = useState<LanguageType>('zh');
   const [useSystemProxy, setUseSystemProxy] = useState(false);
-  const [sqliteAutoBackupEnabled, setSqliteAutoBackupEnabled] = useState(false);
-  const [sqliteAutoBackupReady, setSqliteAutoBackupReady] = useState(false);
-  const [sqliteAutoBackupSaving, setSqliteAutoBackupSaving] = useState(false);
-  const sqliteAutoBackupPending = useRef(false);
   const [autoLaunch, setAutoLaunch] = useState(false);
   const [preventSleep, setPreventSleep] = useState(false);
-  const [codemodeEnabled, setCodemodeEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [noticeMessage, setNoticeMessage] = useState<string | null>(() => {
     if (noticeI18nKey) {
@@ -82,7 +70,6 @@ export default function SettingsPage({
     }
     return notice ?? null;
   });
-  const [themeStyle, setThemeStyle] = useState(themeService.getStyle());
   const contentRef = useRef<HTMLDivElement>(null);
   const [shortcuts, setShortcuts] = useState({
     ...defaultConfig.shortcuts!,
@@ -127,11 +114,8 @@ export default function SettingsPage({
         const config = await configService.reload();
         if (!active) return;
         setTheme(config.theme);
-        setThemeStyle(themeService.getStyle());
         setLanguage(config.language);
         setUseSystemProxy(config.useSystemProxy ?? false);
-        setSqliteAutoBackupEnabled(config.sqliteAutoBackupEnabled === true);
-        setSqliteAutoBackupReady(true);
         if (config.shortcuts) {
           setShortcuts(previous => ({ ...previous, ...config.shortcuts }));
         }
@@ -147,15 +131,13 @@ export default function SettingsPage({
   useEffect(() => {
     let active = true;
     void (async () => {
-      const [autoLaunchResult, preventSleepResult, coworkConfigResult] = await Promise.all([
+      const [autoLaunchResult, preventSleepResult] = await Promise.all([
         window.electron.autoLaunch.get().catch(() => null),
         window.electron.preventSleep.get().catch(() => null),
-        window.electron.cowork.getConfig().catch(() => null),
       ]);
       if (!active) return;
       setAutoLaunch(autoLaunchResult?.enabled === true);
       setPreventSleep(preventSleepResult?.enabled === true);
-      setCodemodeEnabled(coworkConfigResult?.config?.codemodeEnabled === true);
     })();
     return () => {
       active = false;
@@ -198,12 +180,6 @@ export default function SettingsPage({
     void persistConfig({ theme: next });
   };
 
-  const handleStyleChange = (id: string) => {
-    setThemeStyle(id);
-    themeService.setStyle(id);
-    void persistConfig({ themeStyle: id });
-  };
-
   const handleAutoLaunchChange = async (next: boolean) => {
     const previous = autoLaunch;
     setAutoLaunch(next);
@@ -221,34 +197,6 @@ export default function SettingsPage({
     if (!result?.success) {
       setPreventSleep(previous);
       setError(result?.error || i18nService.t('preventSleepUpdateFailed'));
-    }
-  };
-
-  const handleCodemodeChange = async (next: boolean) => {
-    setCodemodeEnabled(next);
-    const updated = await coworkService.updateConfig({ codemodeEnabled: next });
-    if (!updated) {
-      setCodemodeEnabled(!next);
-      setError(i18nService.t('coworkConfigSaveFailed'));
-    }
-  };
-
-  const handleSqliteAutoBackupChange = async (next: boolean) => {
-    // Block a second request even before React commits the disabled switch.
-    if (!sqliteAutoBackupReady || sqliteAutoBackupPending.current) return;
-    sqliteAutoBackupPending.current = true;
-    const previous = sqliteAutoBackupEnabled;
-    setError(null);
-    setSqliteAutoBackupSaving(true);
-    setSqliteAutoBackupEnabled(next);
-    try {
-      await configService.updateConfig({ sqliteAutoBackupEnabled: next });
-    } catch {
-      setSqliteAutoBackupEnabled(previous);
-      setError(i18nService.t('settingsSaveFailed'));
-    } finally {
-      sqliteAutoBackupPending.current = false;
-      setSqliteAutoBackupSaving(false);
     }
   };
 
@@ -315,58 +263,30 @@ export default function SettingsPage({
           <GeneralSettingsPanel
             language={language}
             onLanguageChange={handleLanguageChange}
+            appearance={theme}
+            onAppearanceChange={handleThemeChange}
             autoLaunch={autoLaunch}
             onAutoLaunchChange={next => void handleAutoLaunchChange(next)}
             preventSleep={preventSleep}
             onPreventSleepChange={next => void handlePreventSleepChange(next)}
-            sqliteAutoBackupEnabled={sqliteAutoBackupEnabled}
-            sqliteAutoBackupDisabled={!sqliteAutoBackupReady || sqliteAutoBackupSaving}
-            onSqliteAutoBackupEnabledChange={next => void handleSqliteAutoBackupChange(next)}
-          />
-        );
-
-      case 'appearance':
-        return (
-          <AppearanceSettingsPanel
-            appearance={theme}
-            styleId={themeStyle}
-            onAppearanceChange={handleThemeChange}
-            onStyleChange={handleStyleChange}
+            shortcuts={shortcuts}
+            onShortcutChange={handleShortcutChange}
+            useSystemProxy={useSystemProxy}
+            onUseSystemProxyChange={next => {
+              setUseSystemProxy(next);
+              void persistConfig({ useSystemProxy: next });
+            }}
           />
         );
 
       case 'companion':
         return <CompanionPage />;
 
-      case 'shortcuts':
-        return (
-          <ShortcutsSettingsPanel shortcuts={shortcuts} onShortcutChange={handleShortcutChange} />
-        );
-
       case 'memory':
         return <ManagedMemorySettings workingDirectory={coworkConfig.workingDirectory} />;
 
-      case 'usage':
-        return <UsagePage />;
-
-      case 'privacy':
-        return <PrivacyPage />;
-
       case 'channels':
         return <ChannelsPage onAskAi={onAskAi} />;
-
-      case 'advanced':
-        return (
-          <AdvancedPage
-            useSystemProxy={useSystemProxy}
-            onUseSystemProxyChange={next => {
-              setUseSystemProxy(next);
-              void persistConfig({ useSystemProxy: next });
-            }}
-            codemodeEnabled={codemodeEnabled}
-            onCodemodeEnabledChange={next => void handleCodemodeChange(next)}
-          />
-        );
 
       case 'about':
         return <AboutSettingsPanel setError={setError} setNoticeMessage={setNoticeMessage} />;
@@ -383,19 +303,12 @@ export default function SettingsPage({
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={onToggleSidebar}
         onNewChat={onNewChat}
-        actions={
-          !isEnterpriseTab(activeTab) ? (
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>
-              {i18nService.t('close')}
-            </Button>
-          ) : undefined
-        }
       />
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
           aria-label={i18nService.t('settings')}
-          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 px-2 py-2 lg:w-[220px] lg:flex-col lg:items-stretch lg:gap-4 lg:overflow-x-hidden lg:overflow-y-auto lg:px-2 lg:py-4"
+          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 px-2 py-2 lg:w-56 lg:flex-col lg:items-stretch lg:gap-4 lg:overflow-x-hidden lg:overflow-y-auto lg:px-2 lg:py-4"
         >
           {navGroups.map((group, groupIndex) => (
             <div

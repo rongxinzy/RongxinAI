@@ -296,5 +296,8 @@ export function classicComponentAppearances(): ComponentAppearances {
     'shell-status-dot': recipe({}),
     'shell-status-dot-warning': recipe({}),
     'home-greeting': recipe({}),
+    'home-atmosphere': recipe({}),
+    'home-snow-toggle': recipe({}),
+    'home-season-note': recipe({}),
   };
 }

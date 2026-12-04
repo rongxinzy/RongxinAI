@@ -2,18 +2,20 @@ import type { ComponentAppearances } from '../components/contract';
 import { recipe } from '../components/recipe';
 import { sidebarTaskAppearances } from '../components/shell-sidebar';
 
+export { quietStudioDarkTokens, quietStudioLightTokens } from './quiet-studio-tokens';
+
 /**
- * v4.0 Quiet Studio appearance overrides.
+ * v5.0 Quiet Winter appearance overrides.
  *
- * The shell, home composer and their shared controls are re-described here in
- * DESIGN.md v4 values while the existing appearance contract and engine stay
- * untouched. Structural layout still belongs to the React components.
+ * Implements DESIGN.md v5.0: cool-aired winter palettes (First Snow Morning /
+ * Winter Eve Hearth), editorial serif display contrast, specular top edges,
+ * double-shell frosted composer halo, and subtle ambient winter surfaces.
  */
 
 const transition = {
   'transition-property': 'color, background-color, border-color, box-shadow, opacity, translate',
-  'transition-duration': '120ms',
-  'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+  'transition-duration': '150ms',
+  'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
 } as const;
 
 const focusRing = {
@@ -23,297 +25,6 @@ const focusRing = {
   'outline-offset': '1px',
   'box-shadow': 'none',
 } as const;
-
-const sansFont =
-  "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif";
-const monoFont = "'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace";
-
-export const quietStudioLightTokens: Record<string, string> = {
-  // Six-step type scale, 12 / 14 / 16 / 18 / 20 / 24.
-  'component-text-xs': '12px',
-  'component-text-xs--line-height': '16px',
-  'component-text-sm': '14px',
-  'component-text-sm--line-height': '20px',
-  'component-text-base': '16px',
-  'component-text-base--line-height': '24px',
-  'component-text-lg': '18px',
-  'component-text-lg--line-height': '28px',
-  'component-text-xl': '20px',
-  'component-text-xl--line-height': '28px',
-  'component-text-2xl': '24px',
-  'component-text-2xl--line-height': '32px',
-  'component-text-3xl': '28px',
-  'component-text-3xl--line-height': '36px',
-  'style-text-xxl': '24px',
-  'style-text-xxl--line-height': '32px',
-  'style-body-leading': '1.5',
-
-  'style-font-sans': sansFont,
-  'style-font-heading': sansFont,
-  'style-font-mono': monoFont,
-
-  radius: '8px',
-  'semantic-radius': '8px',
-  'semantic-radius-sm': '4px',
-  'semantic-radius-md': '6px',
-  'semantic-radius-lg': '8px',
-  'semantic-radius-xl': '12px',
-  'style-radius-sm': '4px',
-  'style-radius-md': '6px',
-  'style-radius-lg': '8px',
-  'style-radius-xl': '12px',
-  'style-radius-2xl': '16px',
-  'style-radius-3xl': '20px',
-  'style-work-chat-thumb-radius': '6px',
-
-  'style-shadow-xs': '0 1px 2px rgba(14, 15, 17, 0.04)',
-  'style-shadow-sm': '0 1px 3px rgba(14, 15, 17, 0.04), 0 6px 16px -4px rgba(14, 15, 17, 0.06)',
-  'style-shadow-md': '0 2px 4px rgba(14, 15, 17, 0.04), 0 12px 32px -6px rgba(14, 15, 17, 0.10)',
-  'style-shadow-lg': '0 16px 48px -12px rgba(14, 15, 17, 0.16)',
-  'style-shadow-xl': '0 16px 48px -12px rgba(14, 15, 17, 0.16)',
-  'style-shadow-2xl': '0 16px 48px -12px rgba(14, 15, 17, 0.16)',
-  'style-shadow-subtle': '0 1px 2px rgba(14, 15, 17, 0.04)',
-  'style-shadow-card': '0 1px 2px rgba(14, 15, 17, 0.04)',
-  'style-shadow-elevated':
-    '0 2px 4px rgba(14, 15, 17, 0.04), 0 12px 32px -6px rgba(14, 15, 17, 0.10)',
-  'style-shadow-modal': '0 16px 48px -12px rgba(14, 15, 17, 0.16)',
-  'style-shadow-popover': '0 16px 48px -12px rgba(14, 15, 17, 0.16)',
-  'style-shadow-glow-accent': 'none',
-  'style-shadow-inset': 'none',
-  'style-ease-smooth': 'cubic-bezier(0.2, 0, 0, 1)',
-
-  // Window / panel / raised / overlay (Swiss Monochrome).
-  background: '#FFFFFF',
-  foreground: '#0E0F11',
-  surface: '#F2F2F3',
-  'surface-foreground': '#0E0F11',
-  'surface-raised': '#FFFFFF',
-  'surface-tertiary': '#F2F2F3',
-  'surface-overlay': '#FFFFFF',
-
-  accent: 'rgba(14, 15, 17, 0.045)',
-  'accent-foreground': '#0E0F11',
-
-  'chat-user': 'rgba(14, 15, 17, 0.045)',
-  'chat-user-foreground': '#0E0F11',
-  'chat-bot': 'transparent',
-  'chat-bot-foreground': '#0E0F11',
-
-  'text-primary': '#0E0F11',
-  'text-muted-foreground': '#52545A',
-  'text-muted': '#767982',
-
-  border: 'rgba(14, 15, 17, 0.08)',
-  'border-subtle': 'rgba(14, 15, 17, 0.08)',
-  'input-border': 'rgba(14, 15, 17, 0.13)',
-
-  primary: '#111214',
-  'primary-foreground': '#FFFFFF',
-  'primary-hover': '#26282D',
-  'primary-strong': '#111214',
-  'primary-muted': 'rgba(17, 18, 20, 0.08)',
-  'switch-thumb-foreground': '#111214',
-  'switch-track-checked': '#111214',
-  'switch-track-checked-hover': '#26282D',
-
-  destructive: '#C9352B',
-  'destructive-foreground': '#FFFFFF',
-  'style-destructive-confirm': '#C9352B',
-  success: '#1B7F56',
-  warning: '#C27412',
-
-  ring: 'rgba(17, 18, 20, 0.35)',
-
-  'semantic-background': '#FFFFFF',
-  'semantic-foreground': '#0E0F11',
-  'semantic-card': '#FFFFFF',
-  'semantic-card-foreground': '#0E0F11',
-  'semantic-popover': '#FFFFFF',
-  'semantic-popover-foreground': '#0E0F11',
-  'semantic-primary': '#111214',
-  'semantic-primary-foreground': '#FFFFFF',
-  'semantic-secondary': 'rgba(14, 15, 17, 0.045)',
-  'semantic-secondary-foreground': '#0E0F11',
-  'semantic-muted': 'rgba(14, 15, 17, 0.045)',
-  'semantic-muted-foreground': '#52545A',
-  'semantic-accent': 'rgba(14, 15, 17, 0.045)',
-  'semantic-accent-foreground': '#0E0F11',
-  'semantic-destructive': '#C9352B',
-  'semantic-border': 'rgba(14, 15, 17, 0.08)',
-  'semantic-input': 'rgba(14, 15, 17, 0.13)',
-  'semantic-ring': 'rgba(17, 18, 20, 0.35)',
-
-  'semantic-sidebar': '#F2F2F3',
-  'semantic-sidebar-foreground': '#0E0F11',
-  'semantic-sidebar-primary': '#111214',
-  'semantic-sidebar-primary-foreground': '#FFFFFF',
-  'semantic-sidebar-accent': 'rgba(14, 15, 17, 0.08)',
-  'semantic-sidebar-accent-foreground': '#0E0F11',
-  'semantic-sidebar-border': 'rgba(14, 15, 17, 0.08)',
-  'semantic-sidebar-ring': 'rgba(17, 18, 20, 0.35)',
-
-  'state-input-solid': '#FFFFFF',
-  'state-input-hover': 'rgba(14, 15, 17, 0.045)',
-  'state-input-border': 'rgba(14, 15, 17, 0.13)',
-  'state-input-field': 'transparent',
-  'state-muted-hover': 'rgba(14, 15, 17, 0.045)',
-  'state-login-hover-tint': 'rgba(14, 15, 17, 0.045)',
-  'state-session-tint': 'rgba(14, 15, 17, 0.03)',
-  'state-page-pill-bg': 'rgba(14, 15, 17, 0.025)',
-  'state-page-pill-hover': 'rgba(14, 15, 17, 0.06)',
-  'state-muted-tab-text': '#52545A',
-  'state-tab-selected-border': 'rgba(14, 15, 17, 0.13)',
-  'state-input-tint-percent': '50%',
-  'state-input-disabled-tint-percent': '50%',
-  'state-destructive-tint-percent': '10%',
-  'state-destructive-border': '#C9352B',
-  'state-destructive-focus-ring': '20%',
-  'state-destructive-hover-tint-percent': '14%',
-  'state-primary-border-tint-percent': '30%',
-  'state-primary-fill-tint-percent': '8%',
-
-  'style-work-chat-thumb': '#FFFFFF',
-  'style-work-chat-track': 'rgba(14, 15, 17, 0.08)',
-  'style-switch-thumb': '#FFFFFF',
-
-  'scroll-thumb': 'rgba(14, 15, 17, 0.18)',
-  'scroll-thumb-hover': 'rgba(14, 15, 17, 0.28)',
-  'syntax-shiki-background': '#F2F2F3',
-};
-
-export const quietStudioDarkTokens: Record<string, string> = {
-  'component-text-xs': '12px',
-  'component-text-xs--line-height': '16px',
-  'component-text-sm': '14px',
-  'component-text-sm--line-height': '20px',
-  'component-text-base': '16px',
-  'component-text-base--line-height': '24px',
-  'component-text-lg': '18px',
-  'component-text-lg--line-height': '28px',
-  'component-text-xl': '20px',
-  'component-text-xl--line-height': '28px',
-  'component-text-2xl': '24px',
-  'component-text-2xl--line-height': '32px',
-  'component-text-3xl': '28px',
-  'component-text-3xl--line-height': '36px',
-  'style-text-xxl': '24px',
-  'style-text-xxl--line-height': '32px',
-  'style-body-leading': '1.5',
-  'style-font-sans': sansFont,
-  'style-font-heading': sansFont,
-  'style-font-mono': monoFont,
-
-  radius: '8px',
-  'semantic-radius': '8px',
-  'semantic-radius-sm': '4px',
-  'semantic-radius-md': '6px',
-  'semantic-radius-lg': '8px',
-  'semantic-radius-xl': '12px',
-  'style-radius-sm': '4px',
-  'style-radius-md': '6px',
-  'style-radius-lg': '8px',
-  'style-radius-xl': '12px',
-  'style-radius-2xl': '16px',
-  'style-radius-3xl': '20px',
-  'style-work-chat-thumb-radius': '6px',
-
-  'text-muted': '#72757E',
-  'semantic-background': '#131316',
-  'semantic-foreground': '#F2F2F5',
-  'semantic-card': '#1A1A1E',
-  'semantic-card-foreground': '#F2F2F5',
-  'semantic-popover': '#222227',
-  'semantic-popover-foreground': '#F2F2F5',
-  'semantic-primary': '#F4F4F6',
-  'semantic-primary-foreground': '#0B0B0D',
-  'semantic-secondary': 'rgba(244, 244, 246, 0.055)',
-  'semantic-secondary-foreground': '#F2F2F5',
-  'semantic-muted': 'rgba(244, 244, 246, 0.055)',
-  'semantic-muted-foreground': '#9A9CA4',
-  'semantic-accent': 'rgba(244, 244, 246, 0.055)',
-  'semantic-accent-foreground': '#F2F2F5',
-  'semantic-destructive': '#EB6B62',
-  'semantic-border': 'rgba(244, 244, 246, 0.09)',
-  'semantic-input': 'rgba(244, 244, 246, 0.15)',
-  'semantic-ring': 'rgba(244, 244, 246, 0.40)',
-  'semantic-sidebar': '#0B0B0D',
-  'semantic-sidebar-foreground': '#F2F2F5',
-  'semantic-sidebar-primary': '#F4F4F6',
-  'semantic-sidebar-primary-foreground': '#0B0B0D',
-  'semantic-sidebar-accent': 'rgba(244, 244, 246, 0.095)',
-  'semantic-sidebar-accent-foreground': '#F2F2F5',
-  'semantic-sidebar-border': 'rgba(244, 244, 246, 0.09)',
-  'semantic-sidebar-ring': 'rgba(244, 244, 246, 0.40)',
-
-  background: '#131316',
-  foreground: '#F2F2F5',
-  surface: '#0B0B0D',
-  'surface-foreground': '#F2F2F5',
-  'surface-raised': '#1A1A1E',
-  'surface-tertiary': '#0B0B0D',
-  'surface-overlay': '#222227',
-  accent: 'rgba(244, 244, 246, 0.055)',
-  'accent-foreground': '#F2F2F5',
-  'chat-user': 'rgba(244, 244, 246, 0.055)',
-  'chat-user-foreground': '#F2F2F5',
-  'chat-bot': 'transparent',
-  'chat-bot-foreground': '#F2F2F5',
-  'text-primary': '#F2F2F5',
-  'text-muted-foreground': '#9A9CA4',
-  border: 'rgba(244, 244, 246, 0.09)',
-  'border-subtle': 'rgba(244, 244, 246, 0.09)',
-  'input-border': 'rgba(244, 244, 246, 0.15)',
-  primary: '#F4F4F6',
-  'primary-foreground': '#0B0B0D',
-  'primary-hover': '#E2E2E7',
-  'primary-strong': '#F4F4F6',
-  'primary-muted': 'rgba(244, 244, 246, 0.12)',
-  'switch-thumb-foreground': '#0B0B0D',
-  'switch-track-checked': '#F4F4F6',
-  'switch-track-checked-hover': '#E2E2E7',
-  destructive: '#EB6B62',
-  'destructive-foreground': '#1A1A1E',
-  'style-destructive-confirm': '#EB6B62',
-  success: '#4AC28E',
-  warning: '#E8A63E',
-  ring: 'rgba(244, 244, 246, 0.40)',
-
-  'style-shadow-xs': 'none',
-  'style-shadow-sm': '0 8px 24px -8px rgba(0, 0, 0, 0.45)',
-  'style-shadow-md': '0 12px 32px -8px rgba(0, 0, 0, 0.55)',
-  'style-shadow-lg': '0 16px 48px -12px rgba(0, 0, 0, 0.65)',
-  'style-shadow-xl': '0 16px 48px -12px rgba(0, 0, 0, 0.65)',
-  'style-shadow-2xl': '0 16px 48px -12px rgba(0, 0, 0, 0.65)',
-  'style-shadow-subtle': 'none',
-  'style-shadow-card': 'none',
-  'style-shadow-elevated': '0 12px 32px -8px rgba(0, 0, 0, 0.55)',
-  'style-shadow-modal': '0 16px 48px -12px rgba(0, 0, 0, 0.65)',
-  'style-shadow-popover': '0 16px 48px -12px rgba(0, 0, 0, 0.65)',
-  'style-shadow-glow-accent': 'none',
-  'style-shadow-inset': 'none',
-  'style-ease-smooth': 'cubic-bezier(0.2, 0, 0, 1)',
-
-  'state-input-solid': '#1A1A1E',
-  'state-input-hover': 'rgba(244, 244, 246, 0.055)',
-  'state-input-border': 'rgba(244, 244, 246, 0.15)',
-  'state-input-field': 'transparent',
-  'state-muted-hover': 'rgba(244, 244, 246, 0.055)',
-  'state-login-hover-tint': 'rgba(244, 244, 246, 0.055)',
-  'state-session-tint': 'rgba(244, 244, 246, 0.035)',
-  'state-page-pill-bg': 'rgba(244, 244, 246, 0.035)',
-  'state-page-pill-hover': 'rgba(244, 244, 246, 0.075)',
-  'state-muted-tab-text': '#9A9CA4',
-  'state-tab-selected-border': 'rgba(244, 244, 246, 0.15)',
-  'state-destructive-border': '#EB6B62',
-
-  'style-work-chat-thumb': '#1A1A1E',
-  'style-work-chat-track': 'rgba(244, 244, 246, 0.095)',
-  'style-switch-thumb': '#0B0B0D',
-
-  'scroll-thumb': 'rgba(244, 244, 246, 0.16)',
-  'scroll-thumb-hover': 'rgba(244, 244, 246, 0.24)',
-  'syntax-shiki-background': '#0B0B0D',
-};
 
 export function quietStudioAppearances(): Partial<ComponentAppearances> {
   return {
@@ -345,16 +56,22 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'font-size': 'var(--zy-component-text-xs)',
         'line-height': '1.125rem',
         color: 'var(--zy-text-muted)',
+        opacity: '0.68',
         'box-shadow': 'inset 0 0 0 1px var(--zy-border)',
+        'transition-property': 'opacity, color',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
+      parentHover: { opacity: '1' },
+      parentFocus: { opacity: '1' },
     }),
     'shell-sidebar-time': recipe({
       base: {
         opacity: '0',
         'font-variant-numeric': 'tabular-nums',
         'transition-property': 'opacity',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       parentHover: { opacity: '1' },
       parentFocus: { opacity: '1' },
@@ -399,13 +116,91 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'background-color': 'var(--zy-warning)',
       },
     }),
-    'home-greeting': recipe({
+    'welcome-screen': recipe({
       base: {
+        'background-color': 'var(--background)',
+        'background-image':
+          'radial-gradient(68% 42% at 50% 0%, color-mix(in oklab, var(--zy-primary) 12%, transparent) 0%, color-mix(in oklab, var(--zy-primary) 3%, transparent) 55%, transparent 100%), radial-gradient(36% 28% at 50% 42%, color-mix(in oklab, var(--zy-warning) 7%, transparent) 0%, transparent 100%)',
+        color: 'var(--foreground)',
+        'transition-property': 'opacity',
+        'transition-duration': '360ms',
+      },
+      exiting: { opacity: '0' },
+    }),
+    'welcome-title': recipe({
+      base: {
+        'font-family': 'var(--zy-style-font-heading)',
         'font-size': 'var(--zy-component-text-2xl)',
         'line-height': 'var(--zy-component-text-2xl--line-height)',
-        'font-weight': 'var(--zy-component-font-weight-semibold)',
+        'font-weight': 'var(--zy-component-font-weight-medium)',
+        'letter-spacing': '-0.015em',
         color: 'var(--zy-text-primary)',
       },
+    }),
+    'home-greeting': recipe({
+      base: {
+        'font-family': 'var(--zy-style-font-heading)',
+        'font-size': 'var(--zy-component-text-3xl)',
+        'line-height': 'var(--zy-component-text-3xl--line-height)',
+        'font-weight': 'var(--zy-component-font-weight-medium)',
+        'letter-spacing': '-0.015em',
+        color: 'var(--zy-text-primary)',
+      },
+    }),
+    'home-atmosphere': recipe({
+      base: {
+        'background-image':
+          'radial-gradient(68% 42% at 50% 0%, color-mix(in oklab, var(--zy-primary) 14%, transparent) 0%, color-mix(in oklab, var(--zy-primary) 4%, transparent) 55%, transparent 100%), radial-gradient(36% 28% at 50% 42%, color-mix(in oklab, var(--zy-warning) 9%, transparent) 0%, transparent 100%)',
+        'transition-property': 'opacity',
+        'transition-duration': '400ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    }),
+    'home-snow-toggle': recipe({
+      base: {
+        height: '2rem',
+        'padding-inline': '0.875rem',
+        gap: '0.4375rem',
+        'border-radius': 'var(--zy-style-radius-lg)',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'var(--zy-border)',
+        'background-color': 'color-mix(in oklab, var(--card) 92%, transparent)',
+        color: 'var(--zy-text-secondary)',
+        'font-size': 'var(--zy-component-text-xs)',
+        'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'var(--zy-style-shadow-sm)',
+        ...transition,
+      },
+      hover: {
+        'background-color': 'var(--card)',
+        'border-color': 'var(--zy-input-border)',
+        color: 'var(--zy-text-primary)',
+        'box-shadow': 'var(--zy-style-shadow-md)',
+      },
+      focus: focusRing,
+      pressed: { translate: '0 1px' },
+    }),
+    'home-season-note': recipe({
+      base: {
+        height: '1.5rem',
+        'padding-inline': '0.375rem',
+        gap: '0.5rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+        'border-width': '0px',
+        'border-color': 'transparent',
+        'background-color': 'transparent',
+        color: 'var(--zy-text-muted)',
+        'font-size': 'var(--zy-component-text-xs)',
+        'letter-spacing': '0.03em',
+        'box-shadow': 'none',
+        ...transition,
+      },
+      hover: {
+        'background-color': 'transparent',
+        color: 'var(--zy-text-primary)',
+      },
+      focus: focusRing,
     }),
 
     'shell-sidebar': recipe({
@@ -434,6 +229,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'padding-inline': '0.625rem',
         'font-size': 'var(--zy-component-text-xs)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'letter-spacing': '0.03em',
         color: 'var(--zy-text-muted)',
         'background-color': 'var(--sidebar)',
       },
@@ -471,17 +267,22 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'shell-sidebar-nav-selected': recipe({
       base: {
-        'background-color': 'var(--sidebar-accent)',
+        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
       },
-      hover: { 'background-color': 'var(--sidebar-accent)', color: 'var(--zy-text-primary)' },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)',
+        color: 'var(--zy-text-primary)',
+      },
       selected: {
-        'background-color': 'var(--sidebar-accent)',
+        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
       },
-      pressed: { 'background-color': 'var(--sidebar-accent)' },
+      pressed: { 'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)' },
     }),
     ...sidebarTaskAppearances(),
     'shell-sidebar-caption': recipe({
@@ -504,9 +305,10 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       selected: {
-        'background-color': 'var(--sidebar-accent)',
+        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
       },
     }),
     'shell-sidebar-workspace-main': recipe({
@@ -532,6 +334,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         ...transition,
         opacity: '0',
         color: 'var(--zy-text-muted)',
+        'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '0px',
         'box-shadow': 'none',
       },
@@ -540,6 +343,20 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       hover: { color: 'var(--zy-text-primary)', 'background-color': 'var(--accent)' },
       focus: { ...focusRing, opacity: '1' },
       expanded: { opacity: '1', 'background-color': 'var(--sidebar-accent)' },
+    }),
+    'menu-content': recipe({
+      base: {
+        'border-radius': '12px',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'var(--zy-input-border)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 20%, var(--zy-input-border))',
+        'background-color': 'var(--popover)',
+        color: 'var(--popover-foreground)',
+        padding: '0.25rem',
+        'box-shadow': 'var(--zy-style-shadow-popover)',
+        'outline-style': 'none',
+      },
     }),
     'shell-mode': recipe({
       base: {
@@ -559,10 +376,11 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         width: 'calc(50% - 4px)',
         'border-radius': 'var(--zy-style-radius-md)',
         'background-color': 'var(--card)',
-        'box-shadow': '0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow':
+          '0 0 0 1px color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border)), var(--zy-style-shadow-xs)',
         'transition-property': 'translate',
         'transition-duration': '200ms',
-        'transition-timing-function': 'ease-out',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'shell-mode-label': recipe({
@@ -657,13 +475,23 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'button-default': recipe({
       base: {
-        'background-color': 'var(--zy-primary)',
-        color: 'var(--primary-foreground)',
-        'border-width': '0px',
+        'background-color': 'var(--zy-text-primary)',
+        color: 'var(--zy-background)',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'color-mix(in oklab, var(--zy-text-primary) 88%, var(--zy-background))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 18%, transparent), var(--zy-style-shadow-xs)',
       },
-      hover: { 'background-color': 'var(--zy-primary-hover)' },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--zy-text-primary) 88%, var(--zy-background))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 22%, transparent), var(--zy-style-shadow-sm)',
+      },
       disabled: {
         'background-color': 'var(--sidebar-accent)',
+        'border-color': 'transparent',
+        'box-shadow': 'none',
         color: 'var(--zy-text-muted)',
         opacity: '1',
       },
@@ -674,14 +502,15 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         color: 'var(--zy-text-primary)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--zy-border)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border))',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 24%, var(--zy-border))',
         'box-shadow': 'var(--zy-style-shadow-xs)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
       },
       hover: {
         'background-color': 'var(--card)',
-        'border-color': 'var(--zy-input-border)',
-        'box-shadow': 'var(--zy-style-shadow-xs)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
+        'box-shadow': 'var(--zy-style-shadow-sm)',
         color: 'var(--zy-text-primary)',
       },
       pressed: { translate: '0 1px' },
@@ -690,25 +519,44 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       base: {
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--zy-input-border)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-input-border))',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 24%, var(--zy-input-border))',
         'background-color': 'var(--card)',
         color: 'var(--zy-text-primary)',
         'box-shadow': 'var(--zy-style-shadow-xs)',
       },
       hover: {
         'background-color': 'var(--accent)',
-        'border-color': 'var(--zy-input-border)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
+        'box-shadow': 'var(--zy-style-shadow-sm)',
         color: 'var(--zy-text-primary)',
       },
       expanded: {
         'background-color': 'var(--accent)',
-        'border-color': 'var(--zy-input-border)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
         color: 'var(--zy-text-primary)',
       },
     }),
     'button-ghost': recipe({
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       expanded: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
+    }),
+    'button-destructive': recipe({
+      base: {
+        'background-color': 'var(--zy-destructive)',
+        color: 'var(--zy-destructive-foreground)',
+        'border-width': '0px',
+      },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--zy-destructive) 88%, black)',
+        color: 'var(--zy-destructive-foreground)',
+      },
+      focus: focusRing,
+      disabled: {
+        'background-color': 'var(--sidebar-accent)',
+        color: 'var(--zy-text-muted)',
+        opacity: '1',
+      },
     }),
     'button-appearance': recipe({
       base: {
@@ -737,26 +585,44 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       selected: {
-        'background-color': 'var(--sidebar-accent)',
+        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
       },
     }),
     'button-size-default': recipe({
-      base: { height: '2rem', gap: '0.5rem', 'padding-inline': '0.875rem' },
+      base: { height: '2rem', gap: '0.5rem', 'padding-inline': '1.125rem' },
+    }),
+    'button-size-xs': recipe({
+      base: {
+        height: '1.75rem',
+        gap: '0.375rem',
+        'padding-inline': '0.75rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+      },
     }),
     'button-size-sm': recipe({
-      base: { height: '1.75rem', gap: '0.375rem', 'padding-inline': '0.625rem' },
+      base: {
+        height: '1.75rem',
+        gap: '0.4375rem',
+        'padding-inline': '0.875rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+      },
     }),
     'button-size-lg': recipe({
-      base: { height: '2.25rem', gap: '0.5rem', 'padding-inline': '1rem' },
+      base: { height: '2.25rem', gap: '0.5625rem', 'padding-inline': '1.25rem' },
     }),
     'button-size-navigation': recipe({
       base: { height: '2rem', gap: '0.625rem', 'padding-inline': '0.625rem' },
     }),
     'button-size-icon': recipe({ base: { height: '2rem', width: '2rem' } }),
-    'button-size-icon-sm': recipe({ base: { height: '1.75rem', width: '1.75rem' } }),
-    'button-size-icon-xs': recipe({ base: { height: '1.5rem', width: '1.5rem' } }),
+    'button-size-icon-sm': recipe({
+      base: { height: '1.75rem', width: '1.75rem', 'border-radius': 'var(--zy-style-radius-md)' },
+    }),
+    'button-size-icon-xs': recipe({
+      base: { height: '1.5rem', width: '1.5rem', 'border-radius': 'var(--zy-style-radius-md)' },
+    }),
     'page-login-button-button-1': recipe({
       base: {
         height: '2.75rem',
@@ -819,8 +685,8 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'font-size': 'var(--zy-component-text-xs)',
         color: 'var(--zy-text-muted)',
         'transition-property': 'opacity',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'home-status-icon': recipe({
@@ -829,13 +695,24 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
 
     'composer-surface': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-3xl)',
-        'box-shadow': 'none',
-        'transition-property': 'box-shadow',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        padding: '3px',
+        'border-radius': 'calc(var(--zy-style-radius-3xl) + 3px)',
+        'background-color': 'color-mix(in oklab, var(--zy-primary) 3.5%, var(--zy-background))',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 13%, var(--zy-border))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, transparent), var(--zy-style-shadow-sm)',
+        'transition-property': 'box-shadow, border-color, background-color',
+        'transition-duration': '220ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
-      composerFocus: { 'box-shadow': 'none' },
+      composerFocus: {
+        'background-color': 'color-mix(in oklab, var(--zy-primary) 5%, var(--zy-background))',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 32%, var(--zy-border))',
+        'box-shadow':
+          'var(--zy-style-shadow-md), 0 0 0 2px color-mix(in oklab, var(--zy-primary) 12%, transparent)',
+      },
     }),
     'composer-input-surface': recipe({
       base: {
@@ -843,16 +720,22 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'background-color': 'var(--card)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--zy-input-border)',
-        'box-shadow': 'var(--zy-style-shadow-sm)',
+        'border-color': 'color-mix(in oklab, var(--zy-input-border) 82%, var(--zy-primary) 18%)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 42%, var(--zy-input-border))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 80%, var(--zy-primary) 20%)',
       },
       groupFocus: {
-        'border-color': 'color-mix(in oklab, var(--zy-input-border) 60%, var(--zy-primary))',
-        'box-shadow': 'var(--zy-style-shadow-md)',
+        'border-color': 'color-mix(in oklab, var(--zy-input-border) 62%, var(--zy-primary) 38%)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 56%, var(--zy-input-border))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, var(--zy-primary) 30%)',
       },
       composerFocus: {
-        'border-color': 'color-mix(in oklab, var(--zy-input-border) 60%, var(--zy-primary))',
-        'box-shadow': 'var(--zy-style-shadow-md)',
+        'border-color': 'color-mix(in oklab, var(--zy-input-border) 62%, var(--zy-primary) 38%)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 56%, var(--zy-input-border))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, var(--zy-primary) 30%)',
       },
     }),
     'input-submit': recipe({
@@ -860,16 +743,27 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'border-radius': '9999px',
         height: '2rem',
         width: '2rem',
-        'background-color': 'var(--zy-primary)',
-        color: 'var(--zy-primary-foreground)',
-        'transition-property': 'background-color, color, translate',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'background-color': 'var(--zy-text-primary)',
+        color: 'var(--zy-background)',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'color-mix(in oklab, var(--zy-text-primary) 88%, var(--zy-background))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 18%, transparent), var(--zy-style-shadow-xs)',
+        'transition-property': 'background-color, border-color, box-shadow, color, translate',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
-      hover: { 'background-color': 'var(--zy-primary-hover)' },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--zy-text-primary) 88%, var(--zy-background))',
+        'box-shadow':
+          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 22%, transparent), var(--zy-style-shadow-sm)',
+      },
       pressed: { translate: '0 1px' },
       disabled: {
         'background-color': 'var(--sidebar-accent)',
+        'border-color': 'transparent',
+        'box-shadow': 'none',
         color: 'var(--zy-text-muted)',
         opacity: '1',
       },
@@ -877,26 +771,27 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'page-quick-action-bar-button-1': recipe({
       base: {
-        gap: '0.375rem',
-        'padding-inline': '0.875rem',
+        gap: '0.5rem',
+        'padding-inline': '1.125rem',
         'padding-block': '0px',
-        height: '2rem',
-        'border-radius': '9999px',
+        height: '2.25rem',
+        'border-radius': '11px',
         'border-width': '1px',
         'border-style': 'solid',
         'font-size': 'var(--zy-component-text-sm)',
         'font-weight': 'var(--zy-component-font-weight-normal)',
         'transition-property': 'color, background-color, border-color, box-shadow',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
         'background-color': 'var(--zy-state-page-pill-bg)',
         'border-color': 'var(--zy-border)',
-        'box-shadow': 'none',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
         color: 'var(--zy-text-secondary)',
       },
       hover: {
         'background-color': 'var(--zy-state-page-pill-hover)',
-        'border-color': 'var(--zy-input-border)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 26%, var(--zy-input-border))',
+        'box-shadow': 'var(--zy-style-shadow-sm)',
         color: 'var(--zy-text-primary)',
       },
     }),

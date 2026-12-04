@@ -78,7 +78,7 @@ function ModelCapabilityIcons({
       {item.webSearch && <Globe className="size-3.5" aria-label={labels.webSearchLabel} />}
       {item.tools && <Wrench className="size-3.5" aria-label={labels.toolsLabel} />}
       {item.contextLabel && (
-        <span className="ml-0.5 text-[11px] tabular-nums text-muted-foreground">
+        <span className="ml-0.5 text-xs tabular-nums text-muted-foreground">
           {item.contextLabel}
         </span>
       )}
@@ -326,9 +326,9 @@ export function ModelPicker({
           )}
           <span className="truncate">{triggerLabel}</span>
         </span>
-        <ChevronDown className="size-4 shrink-0 opacity-60" />
+        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent align={align} className="w-[340px] p-0">
+      <PopoverContent align={align} className="w-84 p-0">
         <ModelPickerContent
           items={items}
           selectedId={selectedId}

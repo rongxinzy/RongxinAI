@@ -62,7 +62,7 @@ export function ProviderErrorBanner({ classified, onAction }: ProviderErrorBanne
             <ChevronDown className="size-3.5" aria-hidden="true" />
             <span>{i18nService.t('providerErrShowDetail')}</span>
           </summary>
-          <pre className="mt-1.5 overflow-x-auto rounded bg-muted/60 p-2 font-mono text-[11px] break-all whitespace-pre-wrap text-foreground">
+          <pre className="mt-1.5 overflow-x-auto rounded bg-muted/60 p-2 font-mono text-xs break-all whitespace-pre-wrap text-foreground">
             {classified.technicalDetail}
           </pre>
         </details>

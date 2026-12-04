@@ -160,7 +160,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
       return;
     }
     if (!systemPrompt.trim()) {
-      setError('系统提示词与SOP不能为空');
+      setError(i18nService.t('expertSystemPromptRequired'));
       return;
     }
 
@@ -240,7 +240,9 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
                 icon={`custom:${selectedIcon}:${selectedGradient}`}
                 className="size-14 text-xl"
               />
-              <span className="text-xs text-muted-foreground">头像预览</span>
+              <span className="text-xs text-muted-foreground">
+                {i18nService.t('expertAvatarPreview')}
+              </span>
             </div>
 
             <div className="flex-1 flex flex-col gap-3">
@@ -251,7 +253,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
                 <Input
                   value={name}
                   onChange={e => setName(e.target.value)}
-                  placeholder="例如：商业分析专家、架构重构专家"
+                  placeholder={i18nService.t('expertNamePlaceholder')}
                   className="h-9 text-sm"
                   maxLength={40}
                 />
@@ -264,7 +266,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
                 <Input
                   value={profession}
                   onChange={e => setProfession(e.target.value)}
-                  placeholder="例如：资深数据科学家 / 首席架构师"
+                  placeholder={i18nService.t('expertProfessionPlaceholder')}
                   className="h-9 text-sm"
                   maxLength={40}
                 />
@@ -273,19 +275,23 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           </div>
 
           {/* Avatar Customization Pickers */}
-          <div className="rounded-lg border border-border/60 bg-muted/30 p-3.5 flex flex-col gap-2.5">
-            <span className="text-xs font-medium text-foreground">定制专家徽标与配色</span>
+          <div className="flex flex-col gap-2.5 border-t border-border pt-4">
+            <span className="text-xs font-medium text-foreground">
+              {i18nService.t('expertCustomizeAvatar')}
+            </span>
             <div className="flex flex-wrap items-center gap-2">
               {Object.entries(CUSTOM_EXPERT_ICONS).map(([key, IconComponent]) => (
                 <button
                   key={key}
                   type="button"
+                  aria-pressed={selectedIcon === key}
+                  aria-label={i18nService.t('expertAvatarIconOption').replace('{name}', key)}
                   onClick={() => setSelectedIcon(key)}
                   className={cn(
-                    'flex size-8 items-center justify-center rounded-lg border transition-all',
+                    'flex size-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     selectedIcon === key
-                      ? 'border-primary bg-primary/10 text-primary scale-105'
-                      : 'border-border/60 bg-background text-muted-foreground hover:bg-muted',
+                      ? 'border-input bg-sidebar-accent text-foreground'
+                      : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                   )}
                 >
                   <IconComponent className="size-4" />
@@ -293,17 +299,21 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/40">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               {CUSTOM_EXPERT_GRADIENTS.map((gradient, idx) => (
                 <button
                   key={idx}
                   type="button"
+                  aria-pressed={selectedGradient === gradient}
+                  aria-label={i18nService
+                    .t('expertAvatarColorOption')
+                    .replace('{index}', String(idx + 1))}
                   onClick={() => setSelectedGradient(gradient)}
                   style={{ background: gradient }}
                   className={cn(
-                    'size-6 rounded-full transition-transform',
+                    'size-6 rounded-full transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                     selectedGradient === gradient
-                      ? 'ring-2 ring-primary ring-offset-2 scale-110'
+                      ? 'ring-2 ring-ring ring-offset-2'
                       : 'opacity-85 hover:opacity-100',
                   )}
                 />
@@ -319,7 +329,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
             <Input
               value={description}
               onChange={e => setDescription(e.target.value)}
-              placeholder="一句话概括专家的核心能力与适用场景..."
+              placeholder={i18nService.t('expertDescriptionPlaceholder')}
               className="h-9 text-sm"
               maxLength={120}
             />
@@ -329,20 +339,23 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           <Field>
             <div className="flex items-center justify-between pb-1">
               <FieldLabel className="text-xs font-medium">
-                {i18nService.t('expertSystemPrompt')} <span className="text-destructive">*</span>
+                {i18nService.t('expertInstructionLabel')}{' '}
+                <span className="text-destructive">*</span>
               </FieldLabel>
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-muted-foreground mr-1">快速套用模板:</span>
+                <span className="text-xs text-muted-foreground mr-1">
+                  {i18nService.t('expertApplyTemplate')}
+                </span>
                 {PROMPT_TEMPLATES.map(tpl => (
                   <Button
                     key={tpl.name}
                     type="button"
                     variant="outline"
                     size="xs"
-                    className="h-7 text-xs px-2"
+                    className="gap-1"
                     onClick={() => setSystemPrompt(tpl.prompt)}
                   >
-                    <FileText className="size-3 mr-1" />
+                    <FileText className="size-3.5" />
                     {tpl.name}
                   </Button>
                 ))}
@@ -358,26 +371,32 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           </Field>
 
           {/* Bound Skills (Multi-select) */}
-          <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-3.5">
+          <div className="flex flex-col gap-2.5 border-t border-border pt-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                <Sparkles className="size-3.5 text-primary" />
+                <Sparkles className="size-3.5 text-muted-foreground" />
                 {i18nService.t('expertBoundSkills')}
-                <span className="text-xs text-muted-foreground font-normal">
-                  ({selectedSkillIds.length} 已选)
+                <span className="text-xs text-muted-foreground font-normal tabular-nums">
+                  (
+                  {i18nService
+                    .t('expertSelectedCount')
+                    .replace('{count}', String(selectedSkillIds.length))}
+                  )
                 </span>
               </span>
               <Input
                 value={skillSearch}
                 onChange={e => setSkillSearch(e.target.value)}
-                placeholder="过滤技能..."
+                placeholder={i18nService.t('expertFilterSkillsPlaceholder')}
                 className="h-7 w-44 text-xs"
               />
             </div>
 
             <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
               {filteredSkills.length === 0 ? (
-                <span className="text-xs text-muted-foreground py-2">暂无可用技能</span>
+                <span className="text-xs text-muted-foreground py-2">
+                  {i18nService.t('expertNoAvailableSkills')}
+                </span>
               ) : (
                 filteredSkills.map(skill => {
                   const isChecked = selectedSkillIds.includes(skill.id);
@@ -385,15 +404,16 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
                     <button
                       key={skill.id}
                       type="button"
+                      aria-pressed={isChecked}
                       onClick={() => toggleSkill(skill.id)}
                       className={cn(
-                        'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all border',
+                        'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         isChecked
-                          ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                          : 'bg-background text-foreground/80 border-border/80 hover:bg-muted',
+                          ? 'border-input bg-sidebar-accent text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                       )}
                     >
-                      {isChecked && <Check className="size-3 stroke-[2.5]" />}
+                      {isChecked && <Check className="size-3.5" />}
                       <span>{skill.name}</span>
                     </button>
                   );
@@ -403,19 +423,23 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           </div>
 
           {/* Bound MCP Connectors (Multi-select) */}
-          <div className="flex flex-col gap-2 rounded-lg border border-border/60 bg-muted/20 p-3.5">
+          <div className="flex flex-col gap-2.5 border-t border-border pt-4">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                <Cable className="size-3.5 text-primary" />
+                <Cable className="size-3.5 text-muted-foreground" />
                 {i18nService.t('expertBoundMcp')}
-                <span className="text-xs text-muted-foreground font-normal">
-                  ({selectedMcpIds.length} 已选)
+                <span className="text-xs text-muted-foreground font-normal tabular-nums">
+                  (
+                  {i18nService
+                    .t('expertSelectedCount')
+                    .replace('{count}', String(selectedMcpIds.length))}
+                  )
                 </span>
               </span>
               <Input
                 value={mcpSearch}
                 onChange={e => setMcpSearch(e.target.value)}
-                placeholder="过滤连接器..."
+                placeholder={i18nService.t('expertFilterMcpPlaceholder')}
                 className="h-7 w-44 text-xs"
               />
             </div>
@@ -423,7 +447,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
             <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto pt-1">
               {filteredMcpServers.length === 0 ? (
                 <span className="text-xs text-muted-foreground py-2">
-                  暂无已配置连接器，可在“连接器”模块配置或导入
+                  {i18nService.t('expertNoAvailableMcp')}
                 </span>
               ) : (
                 filteredMcpServers.map(server => {
@@ -432,17 +456,17 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
                     <button
                       key={server.id}
                       type="button"
+                      aria-pressed={isChecked}
                       onClick={() => toggleMcp(server.id)}
                       className={cn(
-                        'inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-all border',
+                        'inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                         isChecked
-                          ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                          : 'bg-background text-foreground/80 border-border/80 hover:bg-muted',
+                          ? 'border-input bg-sidebar-accent text-foreground'
+                          : 'border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground',
                       )}
                     >
-                      {isChecked && <Check className="size-3 stroke-[2.5]" />}
+                      {isChecked && <Check className="size-3.5" />}
                       <span>{server.name}</span>
-                      <span className="text-xs opacity-70">({server.transportType})</span>
                     </button>
                   );
                 })
@@ -451,7 +475,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           </div>
         </div>
 
-        <DialogFooter className="-mx-6 -mb-6 px-6 py-4">
+        <DialogFooter>
           <Button
             type="button"
             variant="outline"

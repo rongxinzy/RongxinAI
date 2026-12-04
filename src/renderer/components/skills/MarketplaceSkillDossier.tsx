@@ -73,8 +73,11 @@ export function MarketplaceSkillDossier({
   const sourceSummary = [skill.source?.from, skill.source?.author].filter(Boolean).join(' · ');
 
   return (
-    <article className="min-h-0 flex-1 overflow-y-auto px-6 py-6 lg:px-8" aria-label={skill.name}>
-      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border pb-5">
+    <article
+      className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 lg:px-8"
+      aria-label={skill.name}
+    >
+      <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Avatar className="size-10 shrink-0 rounded-lg bg-sidebar-accent text-foreground">
             {skill.iconUrl && (
@@ -91,19 +94,9 @@ export function MarketplaceSkillDossier({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-semibold text-foreground">{skill.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="font-mono">{skill.id}</span>
-              {skill.version && (
-                <>
-                  <span>·</span>
-                  <span className="font-mono">v{skill.version}</span>
-                </>
-              )}
-              {sourceSummary && (
-                <>
-                  <span>·</span>
-                  <span>{sourceSummary}</span>
-                </>
-              )}
+              {skill.version && <span className="font-mono">v{skill.version}</span>}
+              {skill.version && sourceSummary && <span aria-hidden="true">·</span>}
+              {sourceSummary && <span>{sourceSummary}</span>}
             </div>
           </div>
         </div>
@@ -118,7 +111,6 @@ export function MarketplaceSkillDossier({
             <Button
               type="button"
               variant="default"
-              size="sm"
               className="gap-1.5"
               disabled={isInstalling}
               onClick={() => onInstall(skill)}
@@ -133,7 +125,7 @@ export function MarketplaceSkillDossier({
       </header>
 
       {isInstalling && (
-        <div className="border-b border-border py-3">
+        <div>
           <Progress
             value={installProgress}
             aria-label={`${i18nService.t('skillInstalling')} ${installProgress}%`}
@@ -142,7 +134,7 @@ export function MarketplaceSkillDossier({
         </div>
       )}
 
-      <dl className="grid grid-cols-1 gap-4 border-b border-border py-4 sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="min-w-0">
           <dt className="text-xs text-muted-foreground">{i18nService.t('skillDetailVersion')}</dt>
           <dd className="mt-0.5 truncate font-mono text-sm font-medium text-foreground">
@@ -163,7 +155,7 @@ export function MarketplaceSkillDossier({
                 type="button"
                 variant="link"
                 size="sm"
-                className="h-auto max-w-full justify-start gap-1 px-0 text-left font-mono"
+                className="max-w-full justify-start gap-1 text-left font-mono"
                 onClick={() => void window.electron.shell.openExternal(skill.source.url)}
               >
                 <span className="truncate">{skill.source.url}</span>
@@ -177,7 +169,7 @@ export function MarketplaceSkillDossier({
       </dl>
 
       {description && (
-        <section className="flex flex-col gap-2 border-b border-border py-5">
+        <section className="flex flex-col gap-2">
           <div className="text-xs font-semibold text-muted-foreground">
             {i18nService.t('skillMetadataDescription')}
           </div>
@@ -187,10 +179,9 @@ export function MarketplaceSkillDossier({
         </section>
       )}
 
-      <section className="min-w-0 py-5">
+      <section className="min-w-0">
         <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>SKILL.md</span>
-          <span className="font-mono font-normal">UTF-8</span>
+          <span>{i18nService.t('skillGuideTitle')}</span>
         </div>
         {isLoadingContent ? (
           <div className="py-4 text-sm text-muted-foreground">{i18nService.t('loading')}</div>

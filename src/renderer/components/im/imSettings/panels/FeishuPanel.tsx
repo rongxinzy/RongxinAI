@@ -3,10 +3,10 @@
  * Extracted from IMSettings.tsx (issue #1069); callback behavior is unchanged.
  */
 import { Button } from '@shared/components/ui/button';
+import { Plus } from 'lucide-react';
 import React from 'react';
 import { useDispatch } from 'react-redux';
 
-import { imPlatformLogo } from '../../../../assets/imLogos';
 import { i18nService } from '../../../../services/i18n';
 import { imService } from '../../../../services/im';
 import { clearError, setFeishuInstanceConfig } from '../../../../store/slices/imSlice';
@@ -37,12 +37,7 @@ export const FeishuPanel: React.FC<FeishuPanelProps> = ({
   if (!activeInstanceId) {
     return (
       <div className="flex flex-col items-center justify-center py-12 text-center">
-        <img
-          src={imPlatformLogo('feishu')}
-          alt="Feishu"
-          className="size-12 object-contain rounded-md mb-4 opacity-50"
-        />
-        <p className="text-sm text-muted-foreground mb-4">
+        <p className="mb-4 text-sm text-muted-foreground">
           {instances.length === 0
             ? i18nService.t('imNoInstances').replace('{platform}', i18nService.t('feishu'))
             : i18nService.t('imSelectInstance').replace('{platform}', i18nService.t('feishu'))}
@@ -59,7 +54,8 @@ export const FeishuPanel: React.FC<FeishuPanelProps> = ({
               }
             }}
           >
-            + {i18nService.t('imFeishuAddInstance')}
+            <Plus data-icon="inline-start" className="size-4" />
+            {i18nService.t('imFeishuAddInstance')}
           </Button>
         )}
       </div>

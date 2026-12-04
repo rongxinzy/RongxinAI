@@ -19,7 +19,7 @@ const AppUpdateSidebarEntry: React.FC<AppUpdateSidebarEntryProps> = ({
 }) => {
   const state = useAppUpdateState();
   const info = state.info;
-  if (collapsed || !info) return null;
+  if (collapsed || !info?.latestVersion?.trim()) return null;
   const visible =
     state.status === AppUpdateStatus.Ready ||
     state.status === AppUpdateStatus.Error ||

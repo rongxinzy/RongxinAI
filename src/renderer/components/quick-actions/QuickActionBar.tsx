@@ -35,10 +35,10 @@ const QuickActionBar: React.FC<QuickActionBarProps> = ({ actions, onActionSelect
   }
 
   return (
-    // One centered row on wide screens; below the composer width the actions
-    // become a balanced grid so a wrapped tail never leaves a lonely pill.
-    <div className="@container mx-auto w-full max-w-[44rem]">
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:flex xl:flex-wrap xl:items-center xl:justify-center">
+    // Balanced 2x3 / 3x2 grid aligned to the composer width so 6 actions never
+    // wrap into a 5+1 lonely tail pill on wide screens.
+    <div className="mx-auto w-full max-w-[44rem]">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
         {actions.map(action => {
           const IconComponent = iconMap[action.icon];
 
@@ -50,7 +50,7 @@ const QuickActionBar: React.FC<QuickActionBarProps> = ({ actions, onActionSelect
               onClick={() => onActionSelect(action.id)}
               className="theme-page-quick-action-bar-button-1 flex items-center justify-center whitespace-nowrap"
             >
-              {IconComponent && <IconComponent className="size-4" strokeWidth={1.5} />}
+              {IconComponent && <IconComponent className="size-4" strokeWidth={1.75} />}
               <span>{action.label}</span>
             </Button>
           );

@@ -24,13 +24,13 @@ function classicSurfaces(): SurfaceAppearances {
     ...smallText,
     'border-width': '1px',
     'border-style': 'solid',
-    'border-color': 'var(--border)',
+    'border-color': 'var(--zy-input-border)',
     'outline-style': 'none',
     opacity: '1',
     scale: '1',
     'transition-property': 'opacity, scale',
-    'transition-duration': '100ms',
-    'transition-timing-function': 'ease-out',
+    'transition-duration': '180ms',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const hidden = { opacity: '0', scale: '0.95' };
   return {
@@ -42,7 +42,7 @@ function classicSurfaces(): SurfaceAppearances {
         'border-radius': 'var(--zy-style-radius-xl)',
         'background-color': 'var(--card)',
         color: 'var(--card-foreground)',
-        'box-shadow': '0 0 0 1px var(--border)',
+        'box-shadow': '0 0 0 1px var(--border), var(--zy-style-shadow-card)',
       },
     }),
     'card-small': recipe({ base: { padding: '0.75rem' } }),
@@ -50,8 +50,9 @@ function classicSurfaces(): SurfaceAppearances {
       base: {
         'transition-property': 'background-color, box-shadow, translate',
         'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
-      hover: { 'background-color': 'var(--muted)' },
+      hover: { 'background-color': 'var(--accent)' },
       pressed: { translate: '0 1px' },
       focus: {
         'outline-width': '2px',
@@ -59,7 +60,7 @@ function classicSurfaces(): SurfaceAppearances {
         'outline-color': 'var(--ring)',
         'outline-offset': '2px',
       },
-      selected: { 'background-color': 'var(--zy-primary-muted)' },
+      selected: { 'box-shadow': '0 0 0 1px var(--zy-text-primary), var(--zy-style-shadow-card)' },
       disabled: { opacity: '0.5' },
     }),
     'card-header': recipe({ base: { ...upper, 'padding-inline': '1rem' } }),
@@ -86,8 +87,9 @@ function classicSurfaces(): SurfaceAppearances {
         'background-color': 'var(--zy-surface-overlay)',
         color: 'var(--zy-surface-foreground)',
         'box-shadow': 'var(--zy-style-shadow-modal)',
-        padding: '1rem',
+        padding: '1.5rem',
         gap: '1rem',
+        'transition-duration': '200ms',
       },
       entering: hidden,
       exiting: hidden,
@@ -95,11 +97,12 @@ function classicSurfaces(): SurfaceAppearances {
     'dialog-overlay': recipe({
       base: {
         'background-color':
-          'color-mix(in oklab, var(--zy-component-palette-black) 20%, transparent)',
-        'backdrop-filter': 'blur(6px)',
+          'color-mix(in oklab, var(--zy-component-palette-black) 12%, transparent)',
+        'backdrop-filter': 'blur(2px)',
         opacity: '1',
         'transition-property': 'opacity',
-        'transition-duration': '100ms',
+        'transition-duration': '180ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       entering: { opacity: '0' },
       exiting: { opacity: '0' },
@@ -110,11 +113,9 @@ function classicSurfaces(): SurfaceAppearances {
     'dialog-footer': recipe({
       base: {
         ...lower,
-        'border-top-width': '1px',
-        'border-style': 'solid',
-        'border-top-color': 'var(--zy-border)',
-        'background-color': 'var(--zy-surface)',
-        padding: '1rem',
+        'border-top-width': '0px',
+        'background-color': 'transparent',
+        padding: '0.5rem 1.5rem 1.5rem',
       },
     }),
     'dialog-footer-seamless': recipe({
@@ -130,7 +131,7 @@ function classicSurfaces(): SurfaceAppearances {
         'border-radius': 'var(--zy-style-radius-lg)',
         'background-color': 'var(--popover)',
         color: 'var(--popover-foreground)',
-        'box-shadow': 'var(--zy-style-shadow-md)',
+        'box-shadow': 'var(--zy-style-shadow-popover)',
         padding: '0.625rem',
         gap: '0.625rem',
       },
@@ -150,7 +151,7 @@ function classicInteractiveSurfaces() {
   const transition = {
     'transition-property': 'color, background-color, border-color, box-shadow',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const focus = {
     'outline-style': 'none',
@@ -167,7 +168,7 @@ function classicInteractiveSurfaces() {
   const fade = {
     'transition-property': 'opacity',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'surface-skill-token': recipe({
@@ -263,12 +264,12 @@ function classicInteractiveSurfaces() {
         'border-radius': 'var(--zy-style-radius-lg)',
         'background-color': 'var(--card)',
       },
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
+      hover: { 'background-color': 'var(--accent)' },
       focus,
       pressed,
     }),
     'surface-activity-expandable': recipe({
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
+      hover: { 'background-color': 'var(--accent)' },
       focus,
       pressed,
     }),
@@ -334,7 +335,6 @@ function classicInteractiveSurfaces() {
       base: {
         'background-color':
           'color-mix(in oklab, var(--zy-component-palette-neutral-950) 70%, transparent)',
-        'backdrop-filter': 'blur(8px)',
       },
     }),
     'surface-skill-editor': recipe({
@@ -410,13 +410,12 @@ function classicMessageSurfaces() {
   const bubble = {
     'padding-inline': '1rem',
     'padding-block': '0.75rem',
-    'border-bottom-right-radius': 'var(--zy-style-radius-md)',
     'line-height': '1.625',
   };
   const motion = {
     'animation-name': 'component-motion',
-    'animation-duration': '160ms',
-    'animation-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+    'animation-duration': '150ms',
+    'animation-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'reasoning-panel': recipe({
@@ -448,11 +447,11 @@ function classicMessageSurfaces() {
     'message-body': recipe({ base: { 'font-size': 'var(--zy-component-text-sm)' } }),
     'message-role-user': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
-        'background-color': 'var(--secondary)',
-        'padding-inline': '1rem',
-        'padding-block': '0.75rem',
-        color: 'var(--foreground)',
+        ...bubble,
+        'border-radius': 'var(--zy-style-radius-2xl)',
+        'border-bottom-right-radius': 'var(--zy-style-radius-md)',
+        'background-color': 'var(--zy-chat-user)',
+        color: 'var(--zy-chat-user-foreground)',
       },
     }),
     'message-role-assistant': recipe({ base: { color: 'var(--foreground)' } }),
@@ -477,7 +476,7 @@ function classicMessageSurfaces() {
         'box-shadow': 'var(--zy-style-shadow-sm)',
         'transition-property': 'box-shadow',
         'transition-duration': '150ms',
-        'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       composerFocus: { 'box-shadow': 'var(--zy-style-shadow-md)' },
     }),
@@ -498,7 +497,8 @@ function classicMessageSurfaces() {
         ...bubble,
         'border-radius': 'var(--zy-style-radius-xl)',
         'border-bottom-right-radius': 'var(--zy-style-radius-md)',
-        'background-color': 'color-mix(in oklab, var(--primary) 10%, transparent)',
+        'background-color': 'var(--zy-chat-user)',
+        color: 'var(--zy-chat-user-foreground)',
       },
     }),
     'message-cowork-user': recipe({
@@ -506,12 +506,12 @@ function classicMessageSurfaces() {
         ...bubble,
         'border-radius': 'var(--zy-style-radius-2xl)',
         'border-bottom-right-radius': 'var(--zy-style-radius-md)',
-        'background-color': 'var(--secondary)',
+        'background-color': 'var(--zy-chat-user)',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-border)',
         'font-size': 'var(--zy-component-text-sm)',
-        color: 'var(--foreground)',
+        color: 'var(--zy-chat-user-foreground)',
       },
     }),
   };
@@ -532,14 +532,14 @@ function classicMenu(): MenuAppearances {
 
     'menu-content': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
+        'border-radius': '12px',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--border)',
+        'border-color': 'var(--zy-input-border)',
         'background-color': 'var(--popover)',
         color: 'var(--popover-foreground)',
         padding: '0.25rem',
-        'box-shadow': 'var(--zy-style-shadow-md)',
+        'box-shadow': 'var(--zy-style-shadow-popover)',
         'outline-style': 'none',
       },
     }),
@@ -548,8 +548,8 @@ function classicMenu(): MenuAppearances {
         opacity: '1',
         scale: '1',
         'transition-property': 'opacity, scale',
-        'transition-duration': '100ms',
-        'transition-timing-function': 'ease-out',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       entering: { opacity: '0', scale: '0.95' },
       exiting: { opacity: '0', scale: '0.95' },
@@ -559,7 +559,7 @@ function classicMenu(): MenuAppearances {
         'min-height': '2rem',
         gap: '0.5rem',
         'border-radius': 'var(--zy-style-radius-md)',
-        padding: '0.375rem 0.5rem',
+        padding: '0.375rem 0.625rem',
         'font-size': 'var(--zy-component-text-sm)',
         'outline-style': 'none',
       },
@@ -620,7 +620,7 @@ function classicCommand(): CommandAppearances {
     }),
     'command-input': recipe({ base: input, disabled: { opacity: '0.5' } }),
     'command-palette-input': recipe({
-      base: { ...input, height: '3rem', 'padding-inline': '0.75rem', color: 'var(--foreground)' },
+      base: { ...input, height: '3.25rem', 'padding-inline': '0px', color: 'var(--foreground)' },
       placeholder: muted,
       disabled: { opacity: '0.5' },
     }),
@@ -656,7 +656,12 @@ function classicCommand(): CommandAppearances {
       selected: highlight,
     }),
     'command-item-palette': recipe({
-      base: { height: '2rem', 'border-radius': '9999px' },
+      base: {
+        height: '2.375rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+        'padding-inline': '0.75rem',
+        gap: '0.625rem',
+      },
       selected: highlight,
     }),
     'command-empty': recipe({ base: { ...small, ...muted } }),
@@ -672,26 +677,26 @@ function classicCommand(): CommandAppearances {
     'command-separator': recipe({ base: { 'background-color': 'var(--border)' } }),
     'command-shortcut': recipe({ base: { ...muted, 'font-size': 'var(--zy-component-text-xs)' } }),
     'task-search-dialog': recipe({
-      base: { 'border-radius': '16px', padding: '0.25rem', gap: '0px' },
+      base: { 'border-radius': '16px', padding: '0px', gap: '0px' },
     }),
   };
 }
 
 function classicModalEffects() {
   const surface = {
-    'background-color': 'var(--zy-surface)',
+    'background-color': 'var(--popover)',
     'border-radius': 'var(--zy-style-radius-2xl)',
     'box-shadow': 'var(--zy-style-shadow-modal)',
   };
   const border = {
     'border-width': '1px',
     'border-style': 'solid',
-    'border-color': 'var(--border)',
+    'border-color': 'var(--zy-input-border)',
   };
   const entrance = {
     'animation-name': 'component-motion',
     'animation-duration': '200ms',
-    'animation-timing-function': 'ease-out',
+    'animation-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'legacy-modal-backdrop': recipe({
@@ -704,7 +709,7 @@ function classicModalEffects() {
       motionEnd: { opacity: '1' },
     }),
     'legacy-modal-content': recipe({
-      base: { ...surface, ...entrance },
+      base: { ...surface, ...border, ...entrance },
       motionStart: { opacity: '0', scale: '0.95' },
       motionEnd: { opacity: '1', scale: '1' },
     }),
@@ -719,8 +724,9 @@ function classicModalEffects() {
     'local-context-modal': recipe({
       base: {
         ...border,
-        'background-color': 'var(--zy-surface)',
+        'background-color': 'var(--popover)',
         'border-radius': 'var(--zy-style-radius-xl)',
+        'box-shadow': 'var(--zy-style-shadow-modal)',
       },
     }),
     'local-capability-modal': recipe({
@@ -733,10 +739,10 @@ function classicModalEffects() {
       },
     }),
     'skill-security-modal': recipe({
-      base: { ...surface, ...border, 'box-shadow': 'var(--zy-style-shadow-xl)' },
+      base: { ...surface, ...border, 'box-shadow': 'var(--zy-style-shadow-modal)' },
     }),
     'skill-import-modal': recipe({
-      base: { ...surface, ...border, 'box-shadow': 'var(--zy-style-shadow-2xl)' },
+      base: { ...surface, ...border, 'box-shadow': 'var(--zy-style-shadow-modal)' },
     }),
     'composer-near': recipe({ base: { opacity: '0', 'box-shadow': 'none' } }),
     'composer-far': recipe({ base: { opacity: '0', 'box-shadow': 'none' } }),

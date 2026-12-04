@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux';
 
 import { CoworkSessionExpertSource } from '../../../shared/cowork/sessionExperts';
 import { agentService } from '../../services/agent';
+import { showAppToast } from '../../services/appToast';
 import { i18nService } from '../../services/i18n';
 import type { RootState } from '../../store';
 import type { Agent } from '../../types/agent';
@@ -116,14 +117,34 @@ const ExpertManager: React.FC<ExpertManagerProps> = ({ onChatWithExpert }) => {
   const handleImportPackage = useCallback(async () => {
     try {
       const res = await window.electron?.dialog?.selectDirectory?.();
-      if (res?.success && res.path) {
-        const importRes = await agentService.importExpertPackage(res.path);
-        if (importRes.success) {
-          await refreshAgents();
-        }
+      if (!res?.success || !res.path) {
+        return;
+      }
+      const importRes = await agentService.importExpertPackage(res.path);
+      if (importRes.success) {
+        await refreshAgents();
+        showAppToast(
+          i18nService.t('importExpertPackageSuccess').replace('{name}', importRes.name || res.path),
+        );
+      } else {
+        showAppToast({
+          message: i18nService
+            .t('importExpertPackageError')
+            .replace('{error}', importRes.error || i18nService.t('unknownError')),
+          isError: true,
+        });
       }
     } catch (error) {
       console.error('[ExpertManager] import package failed:', error);
+      showAppToast({
+        message: i18nService
+          .t('importExpertPackageError')
+          .replace(
+            '{error}',
+            error instanceof Error ? error.message : i18nService.t('unknownError'),
+          ),
+        isError: true,
+      });
     }
   }, [refreshAgents]);
 

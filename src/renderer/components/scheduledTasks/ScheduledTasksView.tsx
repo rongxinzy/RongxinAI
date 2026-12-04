@@ -196,7 +196,6 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={handleCreateByChat}
             className="gap-1.5"
             aria-label={i18nService.t('scheduledTasksCreateByChat')}
@@ -210,7 +209,7 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
       {/* Top single-row Dispatch Pulse Strip */}
       <div
         role="status"
-        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 border-b border-border bg-surface px-4 py-1.5 text-xs text-muted-foreground"
+        className="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1.5 bg-background px-5 py-2.5 text-xs text-muted-foreground"
       >
         <span
           aria-hidden="true"
@@ -257,22 +256,20 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
           <Button
             type="button"
             variant="outline"
-            size="xs"
+            size="default"
             aria-pressed={templateShelfOpen}
             onClick={() => setTemplateShelfOpen(open => !open)}
-            className="gap-1.5"
           >
-            <Layers className="size-3.5" strokeWidth={1.75} />
+            <Layers className="size-4" strokeWidth={1.75} />
             <span>{i18nService.t('taskTemplateSectionTitle')}</span>
           </Button>
           <Button
             type="button"
-            size="xs"
+            size="default"
             onClick={() => openCreateModal()}
-            className="gap-1.5"
             aria-label={i18nService.t('scheduledTasksNewTask')}
           >
-            <Plus className="size-3.5" strokeWidth={1.75} />
+            <Plus className="size-4" strokeWidth={1.75} />
             <span>{i18nService.t('scheduledTasksNewTask')}</span>
           </Button>
         </div>

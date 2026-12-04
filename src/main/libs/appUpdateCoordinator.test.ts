@@ -360,4 +360,129 @@ describe('AppUpdateCoordinator (desync)', () => {
     expect(coordinator.getChannelPreference()).toBe(AppUpdateChannelPreference.Stable);
     coordinator.dispose();
   });
+
+  test('auto-check failure preserves previous calm state while manual check sets Error', async () => {
+    const upToDateEnvelope = signedManifest(privateKey, {
+      version: '2026.7.1',
+      platform: process.platform,
+      arch: process.arch,
+    });
+    const coordinator = new AppUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      new FakeDesyncDownloader(),
+    );
+
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('network offline')) as typeof fetch;
+    const autoFromIdle = await coordinator.checkNow({ manual: false });
+    expect(autoFromIdle.success).toBe(false);
+    expect(autoFromIdle.state.status).toBe(AppUpdateStatus.Idle);
+    expect(coordinator.getState().status).toBe(AppUpdateStatus.Idle);
+
+    globalThis.fetch = manifestFetch(upToDateEnvelope) as unknown as typeof fetch;
+    const upToDate = await coordinator.checkNow({ manual: true });
+    expect(upToDate.state.status).toBe(AppUpdateStatus.UpToDate);
+    const checkedAt = upToDate.state.lastCheckedAt;
+
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('timeout')) as typeof fetch;
+    const autoFromUpToDate = await coordinator.checkNow({ manual: false });
+    expect(autoFromUpToDate.success).toBe(false);
+    expect(autoFromUpToDate.state.status).toBe(AppUpdateStatus.UpToDate);
+    expect(autoFromUpToDate.state.lastCheckedAt).toBe(checkedAt);
+
+    const manualFail = await coordinator.checkNow({ manual: true });
+    expect(manualFail.success).toBe(false);
+    expect(manualFail.state.status).toBe(AppUpdateStatus.Error);
+    expect(manualFail.state.failureStage).toBe(AppUpdateFailureStage.Check);
+    coordinator.dispose();
+  });
+
+  test('post-download freshness verification stays in Verifying without flickering to Checking', async () => {
+    const staged = await createStagedPayload(tempRoot);
+    const envelope = signedManifest(privateKey, {
+      version: '2026.7.2',
+      platform: process.platform,
+      arch: process.arch,
+      indexSha256: staged.indexSha256,
+      indexSize: staged.indexSize,
+    });
+    globalThis.fetch = manifestFetch(envelope, envelope) as unknown as typeof fetch;
+
+    const observedStatuses: AppUpdateStatus[] = [];
+    state.windows = [
+      {
+        isDestroyed: () => false,
+        isVisible: () => true,
+        hide: vi.fn(),
+        show: vi.fn(),
+        focus: vi.fn(),
+        webContents: {
+          send: vi.fn((_channel: string, snapshot: { status: AppUpdateStatus }) => {
+            observedStatuses.push(snapshot.status);
+          }),
+        },
+      },
+    ];
+
+    const downloader = new FakeDesyncDownloader();
+    const coordinator = new AppUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      downloader,
+    );
+
+    await coordinator.checkNow({ manual: true });
+    observedStatuses.length = 0;
+
+    downloader.calls[0]!.resolve({
+      stagingDir: staged.stagingDir,
+      indexPath: staged.indexPath,
+      indexSha256: staged.indexSha256,
+    });
+
+    await vi.waitFor(() => {
+      expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready);
+    });
+    expect(observedStatuses).toContain(AppUpdateStatus.Verifying);
+    expect(observedStatuses).not.toContain(AppUpdateStatus.Checking);
+    coordinator.dispose();
+  });
+
+  test('installReadyUpdate retries directly from Error when failureStage is Install', async () => {
+    const staged = await createStagedPayload(tempRoot);
+    const envelope = signedManifest(privateKey, {
+      version: '2026.7.2',
+      platform: process.platform,
+      arch: process.arch,
+      indexSha256: staged.indexSha256,
+      indexSize: staged.indexSize,
+    });
+    globalThis.fetch = manifestFetch(envelope, envelope) as unknown as typeof fetch;
+
+    const downloader = new FakeDesyncDownloader();
+    const coordinator = new AppUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      downloader,
+    );
+
+    await coordinator.checkNow({ manual: true });
+    downloader.calls[0]!.resolve({
+      stagingDir: staged.stagingDir,
+      indexPath: staged.indexPath,
+      indexSha256: staged.indexSha256,
+    });
+    await vi.waitFor(() => expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready));
+
+    state.installStagedDirectory.mockRejectedValueOnce(new Error('file locked'));
+    const failed = await coordinator.installReadyUpdate();
+    expect(failed.success).toBe(false);
+    expect(failed.state.status).toBe(AppUpdateStatus.Error);
+    expect(failed.state.failureStage).toBe(AppUpdateFailureStage.Install);
+
+    state.installStagedDirectory.mockResolvedValueOnce(undefined);
+    const retried = await coordinator.installReadyUpdate();
+    expect(retried.success).toBe(true);
+    expect(retried.state.status).toBe(AppUpdateStatus.Installing);
+    expect(retried.state.failureStage).toBeNull();
+    expect(state.installStagedDirectory).toHaveBeenCalledTimes(2);
+    coordinator.dispose();
+  });
 });

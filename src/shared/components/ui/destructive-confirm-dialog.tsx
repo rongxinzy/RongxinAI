@@ -57,7 +57,7 @@ function DestructiveConfirmDialog({
           <div className="flex min-w-0 flex-col gap-2">
             <DialogTitle className="theme-confirm-title">{title}</DialogTitle>
             <DialogDescription
-              className="theme-confirm-description min-w-0 text-sm text-muted-foreground whitespace-normal break-words"
+              className="theme-confirm-description min-w-0 whitespace-normal break-words"
               title={description}
             >
               {description}

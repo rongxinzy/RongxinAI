@@ -14,7 +14,6 @@ interface InitErrorViewProps {
   titleBar: React.ReactNode;
   isSettingsOpen: boolean;
   onOpenSettings: () => void;
-  onCloseSettings: () => void;
   onAskAi: (prompt: string) => void;
   settingsOptions: SettingsOpenOptions;
   enterpriseConfig: SettingsEnterpriseConfig | null;
@@ -31,7 +30,6 @@ export function InitErrorView({
   titleBar,
   isSettingsOpen,
   onOpenSettings,
-  onCloseSettings,
   onAskAi,
   settingsOptions,
   enterpriseConfig,
@@ -46,7 +44,6 @@ export function InitErrorView({
           <LazyChunkErrorBoundary>
             <React.Suspense fallback={null}>
               <SettingsPage
-                onClose={onCloseSettings}
                 onAskAi={onAskAi}
                 initialTab={settingsOptions.initialTab}
                 initialProvider={settingsOptions.initialProvider}

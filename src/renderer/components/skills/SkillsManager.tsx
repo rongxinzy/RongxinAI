@@ -1,4 +1,14 @@
+import { Button } from '@shared/components/ui/button';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@shared/components/ui/empty';
+import { Sparkles } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch } from 'react-redux';
 
@@ -451,11 +461,46 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({ readOnly, onCreateByChat,
                 onRequestDelete={handleRequestDeleteSkill}
               />
             ) : (
-              <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-                {installedSkills.length === 0
-                  ? i18nService.t('skillInstalledEmptyDescription')
-                  : i18nService.t('skillInstalledNoMatchDescription')}
-              </div>
+              <Empty className="flex-1 p-8">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <Sparkles className="size-4" strokeWidth={1.75} />
+                  </EmptyMedia>
+                  <EmptyTitle>
+                    {installedSkills.length === 0
+                      ? i18nService.t('skillInstalledEmpty')
+                      : i18nService.t('skillSelectPrompt')}
+                  </EmptyTitle>
+                  <EmptyDescription>
+                    {installedSkills.length === 0
+                      ? i18nService.t('skillInstalledEmptyDescription')
+                      : i18nService.t('skillInstalledNoMatchDescription')}
+                  </EmptyDescription>
+                </EmptyHeader>
+                {installedSkills.length === 0 ? (
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      size="default"
+                      variant="outline"
+                      onClick={() => setActiveTab(SkillTab.Marketplace)}
+                    >
+                      {i18nService.t('skillTabMarketplace')}
+                    </Button>
+                  </EmptyContent>
+                ) : (
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      size="default"
+                      variant="outline"
+                      onClick={handleClearInstalledFilters}
+                    >
+                      {i18nService.t('skillFilterClear')}
+                    </Button>
+                  </EmptyContent>
+                )}
+              </Empty>
             )
           ) : activeMarketplaceSkill ? (
             matchedInstalledForMarketplace ? (
@@ -484,11 +529,23 @@ const SkillsManager: React.FC<SkillsManagerProps> = ({ readOnly, onCreateByChat,
               />
             )
           ) : (
-            <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
-              {isLoadingMarketplace
-                ? i18nService.t('loading')
-                : i18nService.t('skillMarketplaceEmptyDescription')}
-            </div>
+            <Empty className="flex-1 p-8">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <Sparkles className="size-4" strokeWidth={1.75} />
+                </EmptyMedia>
+                <EmptyTitle>
+                  {isLoadingMarketplace
+                    ? i18nService.t('loading')
+                    : i18nService.t('skillMarketplaceEmpty')}
+                </EmptyTitle>
+                {!isLoadingMarketplace && (
+                  <EmptyDescription>
+                    {i18nService.t('skillMarketplaceEmptyDescription')}
+                  </EmptyDescription>
+                )}
+              </EmptyHeader>
+            </Empty>
           )}
         </section>
       </div>

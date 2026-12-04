@@ -26,7 +26,7 @@ const PERMISSION_MODE_LABEL_KEYS = {
 } as const;
 
 /**
- * Work-mode permission selector: 敏感操作需确认 vs 全部允许 (i18n permissionMode*).
+ * Work-mode permission selector: 自动 vs 全部允许 (i18n permissionMode*).
  * Persisted via cowork config.
  */
 const PermissionModeMenu: React.FC<PermissionModeMenuProps> = ({

@@ -30,6 +30,8 @@ interface PageHeaderProps {
   tabs?: React.ReactNode;
   /** Whether a divider separates the header from the content below. */
   divider?: boolean;
+  /** Position the transparent header over the top of a full-bleed canvas. */
+  overlay?: boolean;
   isSidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
   onNewChat?: () => void;
@@ -42,6 +44,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
   tabs,
   divider,
+  overlay,
   isSidebarCollapsed,
   onToggleSidebar,
   onNewChat,
@@ -79,6 +82,7 @@ const PageHeader: React.FC<PageHeaderProps> = ({
       windowControls={<WindowTitleBar inline />}
       tabs={tabs}
       divider={divider}
+      overlay={overlay}
     />
   );
 };

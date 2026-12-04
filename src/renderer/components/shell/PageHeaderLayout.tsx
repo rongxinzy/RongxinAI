@@ -8,6 +8,7 @@ interface PageHeaderLayoutProps {
   windowControls?: ReactNode;
   tabs?: ReactNode;
   divider?: boolean;
+  overlay?: boolean;
 }
 
 /** Presentation only: feature state and native window behavior stay in the caller. */
@@ -18,9 +19,15 @@ export function PageHeaderLayout({
   windowControls,
   tabs,
   divider = true,
+  overlay = false,
 }: PageHeaderLayoutProps) {
   return (
-    <header className="shrink-0 bg-background">
+    <header
+      className={cn(
+        overlay ? 'absolute inset-x-0 top-0 z-20' : 'shrink-0',
+        divider && 'bg-background',
+      )}
+    >
       <div
         className={cn(
           'draggable flex h-12 items-center justify-between gap-3 pl-4 pr-2',

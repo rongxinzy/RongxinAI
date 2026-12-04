@@ -15,35 +15,22 @@ function classicExtraOverlays(): ExtraAppearances {
     'border-radius': 'var(--zy-style-radius-lg)',
     'border-width': '1px',
     'border-style': 'solid',
-    'border-color': 'var(--border)',
+    'border-color': 'var(--zy-input-border)',
     'background-color': 'var(--popover)',
     color: 'var(--popover-foreground)',
-    'box-shadow': 'var(--zy-style-shadow-md)',
+    'box-shadow': 'var(--zy-style-shadow-popover)',
     'outline-style': 'none',
     opacity: '1',
     scale: '1',
     'transition-property': 'opacity, scale',
-    'transition-duration': '100ms',
-    'transition-timing-function': 'ease-out',
+    'transition-duration': '150ms',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const hidden = { opacity: '0', scale: '0.95' };
   const title = {
     'font-size': 'var(--zy-component-text-base)',
     'font-weight': 'var(--zy-component-font-weight-medium)',
     color: 'var(--foreground)',
-  };
-  const confirm = { height: '2rem', 'padding-inline': '0.75rem', 'box-shadow': 'none' };
-  const danger = {
-    'background-color': 'var(--zy-style-destructive-confirm)',
-    'border-color': 'var(--zy-style-destructive-confirm)',
-    color: 'var(--zy-destructive-foreground)',
-  };
-  const dangerHover = {
-    'background-color':
-      'color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, var(--zy-component-palette-black))',
-    'border-color':
-      'color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, var(--zy-component-palette-black))',
-    color: 'var(--zy-destructive-foreground)',
   };
   return {
     'sheet-content': recipe({
@@ -92,8 +79,8 @@ function classicExtraOverlays(): ExtraAppearances {
     }),
     'sheet-title': recipe({ base: title }),
     'sheet-description': recipe({ base: { ...small, color: 'var(--muted-foreground)' } }),
-    'sheet-header': recipe({ base: { padding: '1rem' } }),
-    'sheet-footer': recipe({ base: { padding: '1rem' } }),
+    'sheet-header': recipe({ base: { padding: '1.5rem 1.5rem 1rem' } }),
+    'sheet-footer': recipe({ base: { padding: '1rem 1.5rem 1.5rem' } }),
     'tooltip-content': recipe({
       base: {
         'border-radius': 'var(--zy-style-radius-md)',
@@ -124,9 +111,9 @@ function classicExtraOverlays(): ExtraAppearances {
     }),
     'confirm-dialog': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-2xl)',
+        'border-radius': 'var(--zy-style-radius-xl)',
         padding: '0px',
-        'box-shadow': 'var(--zy-style-shadow-2xl)',
+        'box-shadow': 'var(--zy-style-shadow-modal)',
       },
     }),
     'confirm-title': recipe({
@@ -135,14 +122,14 @@ function classicExtraOverlays(): ExtraAppearances {
     'confirm-description': recipe({
       base: { ...small, 'line-height': '1.5rem', color: 'var(--muted-foreground)' },
     }),
-    'confirm-button': recipe({ base: { ...confirm, ...danger }, hover: dangerHover }),
+    'confirm-button': recipe({}),
     'confirm-cancel': recipe({
-      base: { ...confirm, 'border-width': '0px', color: 'var(--muted-foreground)' },
-      hover: { 'background-color': 'var(--zy-surface-raised)', color: 'var(--foreground)' },
+      base: { color: 'var(--muted-foreground)' },
+      hover: { 'background-color': 'var(--accent)', color: 'var(--foreground)' },
     }),
     'confirm-secondary': recipe({
-      base: { ...confirm, 'border-width': '0px', color: 'var(--destructive)' },
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
+      base: { color: 'var(--destructive)' },
+      hover: { 'background-color': 'var(--accent)' },
     }),
   };
 }
@@ -348,6 +335,7 @@ function classicDisplay() {
         'border-radius': 'var(--zy-style-radius-lg)',
         'border-width': '1px',
         'border-style': 'solid',
+        'border-color': 'var(--zy-border)',
         'padding-inline': '0.625rem',
         'padding-block': '0.5rem',
         'font-size': 'var(--zy-component-text-sm)',
@@ -360,7 +348,12 @@ function classicDisplay() {
     'alert-description': recipe({
       base: { 'font-size': 'var(--zy-component-text-sm)', color: 'var(--muted-foreground)' },
     }),
-    'alert-destructive': recipe({ base: { color: 'var(--destructive)' } }),
+    'alert-destructive': recipe({
+      base: {
+        'border-color': 'color-mix(in oklab, var(--zy-destructive) 32%, var(--zy-border))',
+        color: 'var(--destructive)',
+      },
+    }),
     'alert-destructive-description': recipe({
       base: { color: 'color-mix(in oklab, var(--destructive) 90%, transparent)' },
     }),

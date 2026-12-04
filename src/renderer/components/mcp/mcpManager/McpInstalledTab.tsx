@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import {
@@ -18,9 +19,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@shared/components/ui/empty';
+import { Spinner } from '@shared/components/ui/spinner';
 import { Switch } from '@shared/components/ui/switch';
 import { cn } from '@shared/lib/utils';
-import { Cable, ChevronDown, LoaderCircle, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
+import { Cable, ChevronDown, MoreHorizontal, Pencil, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
 import { i18nService } from '../../../services/i18n';
@@ -28,12 +30,7 @@ import type { McpRegistryEntry, McpServerConfig } from '../../../types/mcp';
 import { ListPagination } from '../../common/ListPagination';
 import { McpBusDetailBay } from './McpBusDetailBay';
 import McpIcon from './McpIcon';
-import {
-  TRANSPORT_BADGE_CLASS_NAME,
-  formatTransportLabel,
-  getRegistryIconImageClassName,
-  getTransportSummary,
-} from './shared';
+import { getRegistryIconImageClassName } from './shared';
 
 interface McpInstalledTabProps {
   filteredInstalled: McpServerConfig[];
@@ -96,7 +93,6 @@ export function McpInstalledTab({
           {paginatedInstalled.map(server => {
             const registryEntry = getRegistryEntryForServer(server);
             const installedDescription = getInstalledDescription(server);
-            const endpointSummary = getTransportSummary(server);
             const isDeletingServer = deletingServerId === server.id;
             const isExpanded = expandedServerId === server.id;
 
@@ -134,17 +130,6 @@ export function McpInstalledTab({
                         {installedDescription}
                       </span>
                     </div>
-                    <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">
-                      <span className={TRANSPORT_BADGE_CLASS_NAME}>
-                        {formatTransportLabel(server.transportType)}
-                      </span>
-                      <span
-                        title={endpointSummary}
-                        className="min-w-0 truncate font-mono text-xs text-muted-foreground tabular-nums"
-                      >
-                        {endpointSummary || '—'}
-                      </span>
-                    </div>
                     <ChevronDown
                       className={cn(
                         'size-4 shrink-0 text-muted-foreground transition-transform',
@@ -166,10 +151,7 @@ export function McpInstalledTab({
                         className="flex size-8 shrink-0 items-center justify-center"
                         aria-label={i18nService.t('mcpUninstall')}
                       >
-                        <LoaderCircle
-                          className="size-4 animate-spin text-muted-foreground"
-                          strokeWidth={1.75}
-                        />
+                        <Spinner className="size-4 text-muted-foreground" />
                       </div>
                     ) : (
                       <>
@@ -194,11 +176,12 @@ export function McpInstalledTab({
                           >
                             <MoreHorizontal className="size-4" strokeWidth={1.75} />
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent align="end" className="min-w-44">
                             <DropdownMenuItem onClick={() => onOpenEditForm(server)}>
                               <Pencil className="size-4" strokeWidth={1.75} />
                               {i18nService.t('editMcpServer')}
                             </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem
                               variant="destructive"
                               onClick={() => onRequestDelete(server)}

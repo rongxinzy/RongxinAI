@@ -351,7 +351,7 @@ export function ModelContextSettingsModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      className="theme-local-context-modal w-full sm:max-w-md p-0"
+      className="theme-local-context-modal w-full sm:max-w-lg p-0"
     >
       {content}
     </Modal>

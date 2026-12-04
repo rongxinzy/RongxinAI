@@ -2,23 +2,23 @@ import type { SettingsTabType } from './types';
 
 export type CanonicalSettingsTab =
   | 'general'
-  | 'appearance'
-  | 'companion'
-  | 'shortcuts'
-  | 'memory'
   | 'models'
-  | 'usage'
-  | 'privacy'
+  | 'memory'
+  | 'companion'
   | 'channels'
-  | 'advanced'
   | 'about';
 
 const LEGACY_TAB_MAP: Record<string, CanonicalSettingsTab> = {
   model: 'models',
   aisphere: 'models',
+  usage: 'models',
   coworkMemory: 'memory',
   im: 'channels',
   email: 'channels',
+  appearance: 'general',
+  shortcuts: 'general',
+  privacy: 'general',
+  advanced: 'general',
 };
 
 export function normalizeSettingsTab(

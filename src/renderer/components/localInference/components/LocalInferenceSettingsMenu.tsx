@@ -68,7 +68,7 @@ export const LocalInferenceSettingsMenu: React.FC<LocalInferenceSettingsMenuProp
           </Button>
         }
       />
-      <DropdownMenuContent align="end" className="min-w-32">
+      <DropdownMenuContent align="end" className="min-w-44">
         <DropdownMenuItem
           onClick={onOpenRuntimeSettings}
           onFocus={() => startMenuIconAnimation(runtimeSettingsIconRef)}

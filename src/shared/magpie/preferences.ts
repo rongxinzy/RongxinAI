@@ -89,17 +89,3 @@ export const MAGPIE_PREFERENCE_PATCH_KEYS = [
   'redactKinds',
   'redactWords',
 ] as const;
-
-/** Upstream redact.Categories: ids are stable, labels live in the renderer. */
-export const MAGPIE_REDACT_KINDS = [
-  { id: 'ssn', defaultOn: true },
-  { id: 'passport', defaultOn: true },
-  { id: 'iban', defaultOn: true },
-  { id: 'birthday', defaultOn: true },
-  { id: 'mac', defaultOn: true },
-  { id: 'serial', defaultOn: true },
-  { id: 'home', defaultOn: false },
-  { id: 'userhost', defaultOn: false },
-  { id: 'ip', defaultOn: false },
-  { id: 'bucket', defaultOn: false },
-] as const;

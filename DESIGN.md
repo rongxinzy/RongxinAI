@@ -1,10 +1,10 @@
 # DESIGN.md - 知远智能体 (ZhiYuan Agent) 前端设计规范
 
-> **版本**：v4.0（Quiet Studio）
-> **更新日期**：2026-10-20
+> **版本**：v5.0（Quiet Winter · 冬日静谧）
+> **更新日期**：2026-12-04
 > **定位**：P0 强制约束，所有新增和修改的前端界面都必须遵守，与 `AGENTS.md` 的工程规则配套使用。
-> **参考实现**：[docs/design/reference/index.html](docs/design/reference/index.html)（浏览器直接打开，可切换浅色/深色和规范速查）。
-> **设计基准**：Claude、ChatGPT、Codex、Linear 等桌面客户端的设计语言：克制、内容优先、层级靠灰阶和留白、品牌色只用来提示「可执行」。
+> **参考实现**：[docs/design/reference/quiet-winter/index.html](docs/design/reference/quiet-winter/index.html)（v5.0 Quiet Winter 视觉北极星；v4.0 旧基准保留于 [docs/design/reference/index.html](docs/design/reference/index.html)）。
+> **设计主张**：安静、微冷、清澈，带着期待节日到来的温柔微光——以 90% 克制留白承托 10% 极致边缘工艺与自然氛围。
 
 **规范目标与实现状态分开记录。** 更新本文件不代表界面已经改造完成。现有 token、recipe 或组件与本文件不一致时，后续实现必须同步修改主题契约、共享组件和全部主题，验证通过后才能声明落地，不得在页面局部补样式。参考实现与本文件冲突时，以本文件为准。
 
@@ -20,6 +20,7 @@
 | v4.2.0 | 2026-11-16 | 用户授权彻底重构对话页（一步跨向绿地架构）：单一 `ConversationStage`（首页与会话共享常驻 Composer）、Pi 原生 `Turn / Part[]` 投影（RTK `createSelector` 分层派生）、原生 Streamdown 流式排版 + TanStack Virtual 原生聊天模式（`anchorTo: 'end'` / `followOnAppend: true`）与静态导出全量渲染、`Steps` 只读工具聚合、语义化工具卡片（含 `@pierre/diffs`）、Tiptap 富文本/提及输入核。 |
 | v4.2.1 | 2026-11-17 | 用户授权将 `Steps` 连续聚合扩展为基于 `assistant-ui` `groupPartByType` 的「思考 + 工具联合归并」：单条直接平铺，≥2 条默认折叠且标题优先展示当前/最后一步摘要，组内报错时自动展开（可手动收起）、待审批权限或导出时强制展开；中间正文、提问卡与系统通知保持原序独立呈现。 |
 | v4.3.0 | 2026-12-01 | 用户授权启用「瑞士石墨（Swiss Monochrome）」全局色板：消除蓝灰冷调，改用纯粹中性灰阶与石墨主强调（Light `#111214` / Dark `#F4F4F6`）、中性投影与低饱和状态色，并修正深色模式圆角刻度与浅色对齐（按钮 `8px` / 面板 `12px` / 输入岛 `20px`）。 |
+| v5.0 Quiet Winter | 2026-12-04 | 用户审阅 Quiet Winter 交互原型后明确授权升级美学体系：保留 v4 的克制结构与工程门禁，打破「无菌冷灰」平庸感。确立「初雪晨窗（浅色）」与「冬夜暖灯（深色）」有温度的清冷色阶、衬线展示字体与无衬线功能体的性格反差、多层物理阴影与 1px 顶部微光内描边（Specular Edge）、双层冰雾托壳输入岛 + 四角径向渐隐分形冰晶霜花、首页极淡天光/壁炉氛围层与可一键收起的极细慢速飘雪（尊重 `prefers-reduced-motion`）。 |
 
 ## 一、诊断：v3 主界面为什么不像大厂作品
 
@@ -38,7 +39,7 @@
 2. **品牌色是信号，不是装饰。** 中性灰阶承担 95% 以上的界面；品牌蓝只用于可执行的主动作、焦点和运行中状态；红、黄、绿只表达状态。
 3. **层级靠灰阶、字重和留白。** 三级文字色加 400/500/600 三档字重；分组优先靠间距，其次 1px 边框，最后才用表面差。不用字号跳变、彩色文字或加粗来补救层级。
 4. **用面分区，不用线。** 窗口底色、内容面板、抬升表面、浮层共四级表面，分工固定，不层层嵌套卡片。
-5. **同一规格。** 可点击的行、按钮、芯片统一 32px 高、8px 圆角、16px 图标，文字起点对齐同一条线。
+5. **同一规格。** 可点击的行、按钮、芯片统一 32px 高、10px 圆角、16px 图标，文字起点对齐同一条线。
 6. **次要信息按需出现。** 时间戳、重命名、删除、新建项目等次要内容在 hover / focus-within / 菜单展开时显示，并且必须能用键盘访问。
 7. **安静的动效。** 只过渡颜色、阴影和透明度；按压位移 1px。禁止毛玻璃、渐变按钮、外发光、悬停上浮放大和呼吸动画。
 8. **明暗成套。** 深色是重新定义层级，不是简单反色。浅色、深色、跟随系统共用 DOM 和业务逻辑。
@@ -72,26 +73,25 @@
 
 HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名沿用现有契约，实施时同步修改 `zenith-light.ts` / `zenith-dark.ts` 的取值以及相应的 shadcn 映射（`--background`、`--sidebar`、`--muted-foreground` 等）。
 
-| 角色 | 变量 | Light | Dark | 用途 |
+| 角色 | 变量 | Light（初雪晨窗） | Dark（冬夜暖灯） | 用途 |
 | --- | --- | --- | --- | --- |
-| 窗口底 | `--zy-surface` / `--sidebar` | `#F2F2F3` | `#0B0B0D` | 窗口底色、侧栏 |
-| 内容画布 | `--zy-background` / `--background` | `#FFFFFF` | `#131316` | 主内容面板 |
-| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#1A1A1E` | 输入岛、新建按钮、卡片、分段滑块 |
-| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#222227` | 菜单、Popover、Dialog、Toast，必须带 1px 边框 |
-| hover 填充 | `--accent` | `rgba(14,15,17,.045)` | `rgba(244,244,246,.055)` | 行、芯片、图标按钮的 hover |
-| 选中填充 | `--sidebar-accent` | `rgba(14,15,17,.08)` | `rgba(244,244,246,.095)` | selected、pressed、分段轨道、禁用发送键底 |
-| 主文字 | `--zy-text-primary` / `--foreground` | `#0E0F11` | `#F2F2F5` | 标题、正文、选中项 |
-| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#52545A` | `#9A9CA4` | 控件文字、导航常态、说明 |
-| 元信息 | `--zy-text-muted` | `#767982` | `#72757E` | 时间、分组标签、占位符、行内图标（Light 白底 WCAG AA ≥ 4.5:1） |
-| 边框 | `--zy-border` / `--border` | `rgba(14,15,17,.08)` | `rgba(244,244,246,.09)` | 面板描边、分隔线、胶囊描边 |
-| 强边框 | `--zy-input-border` / `--input` | `rgba(14,15,17,.13)` | `rgba(244,244,246,.15)` | 输入岛、输入框、浮层 |
-| 主强调（石墨） | `--zy-primary` / `--primary` | `#111214`（hover `#26282D`，前景 `#FFFFFF`） | `#F4F4F6`（hover `#E2E2E7`，前景 `#0B0B0D`） | 可执行的主动作、链接、运行点 |
-| 主强调弱底 | `--zy-primary-muted` | `rgba(17,18,20,.08)` | `rgba(244,244,246,.12)` | 已定义强调语义的轻背景，不铺满选中项 |
-| 焦点环 | `--ring` | `rgba(17,18,20,.35)` | `rgba(244,244,246,.40)` | focus-visible |
-| 开关选中 | `--zy-switch-track-checked` | `#111214`（hover `#26282D`，thumb 前景 `#111214`） | `#F4F4F6`（hover `#E2E2E7`，thumb 前景 `#0B0B0D`） | Switch 激活态 |
-| 成功 | `--zy-success` | `#1B7F56` | `#4AC28E` | 成功、运行正常 |
-| 警告 | `--zy-warning` | `#C27412` | `#E8A63E` | 需要注意 |
-| 危险 | `--zy-destructive` | `#C9352B` | `#EB6B62` | 错误、删除、窗口关闭 hover |
+| 窗口底 | `--zy-surface` / `--sidebar` | `#EEF2F7` | `#0D1118` | 窗口底色、侧栏（带清透冬晨/冬夜冷调） |
+| 内容画布 | `--zy-background` / `--background` | `#FCFDFE` | `#121722` | 主内容面板（暖瓷雪白 / 星夜深蓝） |
+| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#171D2B` | 输入岛、新建按钮、卡片、分段滑块 |
+| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#1E2536` | 菜单、Popover、Dialog、Toast，必须带 1px 边框 |
+| hover 填充 | `--accent` | `rgba(22,42,74,.045)` | `rgba(214,228,255,.055)` | 行、芯片、图标按钮的 hover |
+| 选中填充 | `--sidebar-accent` | `rgba(22,42,74,.07)` | `rgba(214,228,255,.09)` | selected、pressed、分段轨道、禁用发送键底 |
+| 主文字 | `--zy-text-primary` / `--foreground` | `#172030` | `#EAEFF8` | 标题、正文、选中项 |
+| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#4E5A6D` | `#A1AEC2` | 控件文字、导航常态、说明 |
+| 元信息 | `--zy-text-muted` | `#6E7B8E` | `#7C8A9F` | 时间、分组标签、占位符、行内图标 |
+| 边框 | `--zy-border` / `--border` | `rgba(24,42,72,.07)` | `rgba(210,226,255,.07)` | 面板描边、分隔线、胶囊描边 |
+| 强边框 | `--zy-input-border` / `--input` | `rgba(24,42,72,.11)` | `rgba(210,226,255,.12)` | 输入岛、输入框、浮层 |
+| 品牌蓝 | `--zy-primary` / `--primary` | `#366BE0` | `#3D70E0` | 可执行的主动作、链接、运行点（白字对比度 ≥4.5:1） |
+| 品牌弱底 | `--zy-primary-muted` | `rgba(54,107,224,.10)` | `rgba(61,112,224,.18)` | 已定义强调语义的轻背景，不铺满选中项 |
+| 焦点环 | `--ring` | `rgba(54,107,224,.38)` | `rgba(114,162,248,.50)` | focus-visible |
+| 成功 | `--zy-success` | `#13935C` | `#47CD89` | 成功、运行正常 |
+| 警告 / 暖点 | `--zy-warning` | `#D48942` | `#EAB06D` | 需要注意；并作冬日节气铭牌微弱暖灯点缀 |
+| 危险 | `--zy-destructive` | `#D93829` | `#F97066` | 错误、删除、窗口关闭 hover |
 
 > v3 的 `--zy-primary` 蓝紫渐变、`--zy-primary-glow`、`--zy-border-glow` 废止，不得再用。
 >
@@ -109,17 +109,21 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 6. **对比度**：正文和重要辅助信息至少 4.5:1；控件边界、状态和焦点标识至少 3:1。上表三级文字色在对应画布上均满足 4.5:1；透明叠加、hover、选中后也要检查实际对比度。
 7. 搜索无匹配等紧凑空态用 14px 次文字加下一步指引，不加警报色或额外卡片。
 
-### 3. 透明度与材质
+### 3. 透明度、微光工艺与自然氛围（v5.0 Quiet Winter）
 
-- **禁止毛玻璃**：表面不使用 `backdrop-filter`，不使用半透明表面透出背后内容。唯一例外是第十二节已核准的 Dialog 遮罩（20% 黑 + 6px blur）。
-- 透明度只用于禁用（0.5）、遮罩和动效过程；文字弱化换语义 token，不靠透明度。
-- 禁止渐变填充控件、外发光、彩色阴影和装饰光斑。主画布背景纹理只作用于背景层。
+- **禁止廉价毛玻璃与数码霓虹**：不滥用 `backdrop-filter`，禁止蓝紫渐变主按钮、外发光与彩色弥散阴影。Dialog 遮罩保留 20% 黑 + 6px blur。
+- **允许微观材质工艺**：允许 1px 顶部微光内描边（Specular Edge）、多层物理接触阴影、以及首页输入岛的双层冰雾托壳（外层 4px 轻托壳 + 内层顶部冰蓝高光边）。
+- **允许克制的自然氛围层与边缘微雕**：
+  - 首页背景层允许极淡的顶部天光 + 中央暖意径向光晕（`theme-home-atmosphere`）与低对比、慢速、极细（1–2.4px）的飘雪 Canvas；
+  - 输入岛内层边缘允许四角径向渐隐的分形冰晶霜花（中心文字区 100% 干净零干扰）；
+  - 必须提供右上角键盘可达的「隐藏飘雪 / 开启飘雪」轻胶囊开关（`theme-home-snow-toggle`），状态持久化，并尊重 `prefers-reduced-motion: reduce`。
 
 ## 四、字体与排版
 
 ### 字体栈
 
-- 界面：`-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`。
+- 界面：`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`。
+- 展示标题（`--zy-style-font-heading`，用于首页问候语）：`"New York", "Iowan Old Style", Georgia, "Songti SC", STSong, "Noto Serif SC", serif`（用本地衬线展示体与无衬线功能体形成性格反差，不引入网络字体文件）。
 - 代码与终端：`"SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace`。
 - 字体栈由主题角色提供，组件中不设置 `font-family`，不新增网络字体文件。数字统一使用 `tabular-nums`，避免计数、时间跳动。
 
@@ -162,8 +166,8 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 | 卡片内边距 | 16px |
 | 区块间距 | 16 / 24 / 32px |
 | 对话框 | 内容 24px；footer 水平 24px、垂直 16px |
-| 普通按钮 / 小号按钮 | 高 32 / 28px |
-| 新建任务按钮 | 高 36px（唯一的 large 语义尺寸） |
+| 普通按钮 / 小号按钮 | 高 32 / 28px；水平内边距 18 / 14px，图标文字间距 8 / 7px |
+| 新建任务按钮 / 大号按钮 | 高 36px（`lg` 语义尺寸）；水平内边距 20px，图标文字间距 9px |
 | 导航行、会话行、菜单项、工具芯片 | 高 32px，不因附加操作或选中而改变行高 |
 | 图标按钮 | 命中区 28–32px，图标 16px，线宽 1.75 |
 | PageHeader | 高 48px，水平内边距 16px |
@@ -185,16 +189,16 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 
 | 刻度 | 值 | 用途 |
 | --- | --- | --- |
-| `radius-sm` | 4px | 行内代码、小标签 |
-| `radius-md` | 6px | Kbd、分段滑块、窗口控制按钮 |
-| `radius-lg` | 8px | 按钮、输入控件、导航行、菜单项、工具芯片、分段轨道 |
-| `radius-xl` | 12px | 主内容面板、卡片、Dialog、代码预览容器 |
-| `radius-2xl` | 16px | 搜索弹层、分步配置容器 |
-| `radius-3xl` | 20px | 主输入岛专用 |
-| `radius-full` | 全圆 | 头像、状态点、引导胶囊、圆形发送键 |
+| `radius-sm` | 6px | 行内代码、小标签 |
+| `radius-md` | 8px | Kbd、分段滑块、窗口控制按钮 |
+| `radius-lg` | 10px | 按钮、输入控件、导航行、菜单项、工具芯片、分段轨道、状态槽、飘雪开关 |
+| `radius-xl` | 14px | 主内容面板、卡片、Dialog、代码预览容器 |
+| `radius-2xl` | 18px | 搜索弹层、分步配置容器 |
+| `radius-3xl` | 22px | 主输入岛专用 |
+| `radius-full` | 全圆 | 仅头像、6px 状态点、输入岛内圆形发送键 |
 
-- 子元素圆角不大于外壳，嵌套时按内边距保持同心（如 8px 轨道配 6px 滑块）。
-- 普通按钮禁止覆写为 `rounded-full`；圆形发送键使用专用共享语义。
+- 子元素圆角不大于外壳，嵌套时按内边距保持同心（如 10px 轨道配 8px 滑块、2px 内边距）。
+- 文本按钮、状态槽、飘雪开关（32px 高、10px 圆角、14px 水平内边距）与首页快捷引导芯片（36px 高、11px 圆角、18px 水平内边距、8px 图标文字间距）统一采用柔和圆角矩形，留足水平呼吸感，禁止覆写为 `rounded-full`；仅头像、6px 状态点与圆形发送键保持 `9999px`。
 - v3 的 12/16/20/24/32 刻度与本表冲突，迁移时统一调整，不能只改文档就假定映射已生效。
 
 ### 4. 表面层级

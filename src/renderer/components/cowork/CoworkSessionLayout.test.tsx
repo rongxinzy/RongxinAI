@@ -83,6 +83,29 @@ test('renders the title above tabs and preserves conversation state across tab s
 
   await user.click(conversationTab);
   expect(screen.getByRole('textbox', { name: 'conversation draft' })).toHaveValue('保留草稿');
+
+  const header = screen.getByRole('banner');
+  expect(header).toHaveClass('shrink-0', 'bg-background');
+  expect(header).not.toHaveClass('absolute');
+});
+
+test('overlays a transparent divider-less header in home mode so atmosphere flows behind it', () => {
+  render(
+    <CoworkSessionLayout
+      mode="home"
+      title="新任务"
+      isSessionSwitching={false}
+      isArtifactPanelOpen={false}
+      onToggleArtifactPanel={vi.fn()}
+    >
+      <div>home canvas</div>
+    </CoworkSessionLayout>,
+  );
+
+  const header = screen.getByRole('banner');
+  expect(header).toHaveClass('absolute', 'inset-x-0', 'top-0', 'z-20');
+  expect(header).not.toHaveClass('bg-background');
+  expect(screen.queryByRole('tab')).toBeNull();
 });
 
 test('renders the task audit as a single-column timeline view', () => {
