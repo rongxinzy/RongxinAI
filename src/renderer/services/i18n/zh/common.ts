@@ -251,7 +251,8 @@ export const zhCommon: Record<string, string> = {
   workspaceNoWorkspaces: '还没有项目，添加一个文件夹开始协作',
   removeProject: '移除项目',
   removeProjectDialogTitle: '移除项目',
-  removeProjectDialogDescription: '移除后将清空该项目在侧栏中的任务记录，您本地文件夹中的文件不会被删除。',
+  removeProjectDialogDescription:
+    '移除后将清空该项目在侧栏中的任务记录，您本地文件夹中的文件不会被删除。',
   defaultAgentDisplayName: '主项目',
   myAgentSidebarPinned: '置顶',
   myAgentSidebarExpandMore: '展开显示',
@@ -293,7 +294,8 @@ export const zhCommon: Record<string, string> = {
   batchDelete: '删除',
   batchCancel: '取消',
   batchDeleteConfirmTitle: '确认批量删除',
-  batchDeleteConfirmMessage: '确定要删除选中的 {count} 个任务吗？删除后无法恢复，本地文件不会被删除。',
+  batchDeleteConfirmMessage:
+    '确定要删除选中的 {count} 个任务吗？删除后无法恢复，本地文件不会被删除。',
   back: '返回',
   browse: '浏览',
   addFolder: '添加文件夹',

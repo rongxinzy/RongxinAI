@@ -9,7 +9,7 @@ describe('error normalization', () => {
     expect(normalizeError(new Error('401 Unauthorized'))).toContain('登录状态');
     expect(normalizeError('request timed out')).toContain('超时');
     expect(normalizeError('permission denied')).toContain('权限');
-    expect(normalizeError('MCP endpoint is invalid')).toContain('MCP');
+    expect(normalizeError('MCP endpoint is invalid')).toContain('连接器');
   });
 
   test('preserves a safe reason for unknown errors', () => {

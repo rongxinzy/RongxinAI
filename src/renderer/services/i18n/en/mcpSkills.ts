@@ -280,7 +280,8 @@ export const enMcpSkills: Record<string, string> = {
   mcpOptionalConfig: 'Optional Configuration',
   mcpViewOnGithub: 'View on GitHub',
   mcpNoInstalledServers: 'No connectors installed yet',
-  mcpNoInstalledDescription: 'Install a connector from the catalog, or import a local connector config.',
+  mcpNoInstalledDescription:
+    'Install a connector from the catalog, or import a local connector config.',
   mcpMarketplaceEmptyDescription: 'Configure a local connector, or install one from the catalog.',
   mcpEnvKeysCount: '{count} keys',
   expertAvatarPreview: 'Avatar preview',

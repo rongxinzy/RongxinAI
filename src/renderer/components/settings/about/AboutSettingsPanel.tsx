@@ -52,10 +52,7 @@ export default function AboutSettingsPanel({
   }, []);
 
   useEffect(() => {
-    if (
-      update.status !== AppUpdateStatus.Ready &&
-      update.status !== AppUpdateStatus.Installing
-    ) {
+    if (update.status !== AppUpdateStatus.Ready && update.status !== AppUpdateStatus.Installing) {
       setIsInstallStarting(false);
     }
   }, [update.status]);
@@ -420,7 +417,9 @@ export default function AboutSettingsPanel({
             }}
             disabled={isExportingLogs}
           >
-            {isExportingLogs ? i18nService.t('aboutExportingLogs') : i18nService.t('aboutExportLogs')}
+            {isExportingLogs
+              ? i18nService.t('aboutExportingLogs')
+              : i18nService.t('aboutExportLogs')}
           </Button>
         </div>
       </div>

@@ -2,11 +2,7 @@ import { Sparkles, X } from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 
 import { i18nService } from '../../../services/i18n';
-import {
-  isDarkAppearance,
-  readThemeTokenColor,
-  useWinterAtmosphere,
-} from './useWinterAtmosphere';
+import { isDarkAppearance, readThemeTokenColor, useWinterAtmosphere } from './useWinterAtmosphere';
 
 interface SnowFlake {
   x: number;
@@ -83,7 +79,8 @@ export const WinterAtmosphereLayer: React.FC = () => {
       for (let i = 0; i < bucketCount; i++) {
         const u = bucketCount > 1 ? i / (bucketCount - 1) : 0.5;
         const edgeTaper = Math.sin(u * Math.PI);
-        const wave = 0.75 + 0.45 * Math.sin(u * Math.PI * 3.1 + 0.6) + 0.25 * Math.cos(u * Math.PI * 5.7);
+        const wave =
+          0.75 + 0.45 * Math.sin(u * Math.PI * 3.1 + 0.6) + 0.25 * Math.cos(u * Math.PI * 5.7);
         drift[i] = Math.max(0, edgeTaper * edgeTaper * wave * 1.15);
       }
     };
@@ -248,7 +245,10 @@ export const WinterAtmosphereLayer: React.FC = () => {
             onLedgeX && span > 0
               ? Math.min(
                   drift.length - 1,
-                  Math.max(0, Math.round(((f.x - (ledge.left + ledge.inset)) / span) * (drift.length - 1))),
+                  Math.max(
+                    0,
+                    Math.round(((f.x - (ledge.left + ledge.inset)) / span) * (drift.length - 1)),
+                  ),
                 )
               : -1;
           const surfaceY = idx >= 0 ? viewTop - drift[idx] : viewTop;

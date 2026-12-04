@@ -1,10 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 
-import {
-  isDarkAppearance,
-  readThemeTokenColor,
-  useWinterAtmosphere,
-} from './useWinterAtmosphere';
+import { isDarkAppearance, readThemeTokenColor, useWinterAtmosphere } from './useWinterAtmosphere';
 
 /**
  * Draw a crisp 6-fold hexagonal snowflake crystal (strict 60-degree lattice

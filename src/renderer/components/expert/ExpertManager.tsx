@@ -124,9 +124,7 @@ const ExpertManager: React.FC<ExpertManagerProps> = ({ onChatWithExpert }) => {
       if (importRes.success) {
         await refreshAgents();
         showAppToast(
-          i18nService
-            .t('importExpertPackageSuccess')
-            .replace('{name}', importRes.name || res.path),
+          i18nService.t('importExpertPackageSuccess').replace('{name}', importRes.name || res.path),
         );
       } else {
         showAppToast({

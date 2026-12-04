@@ -65,9 +65,7 @@ export function PageTabs<Value extends string>({
               layoutId={`page-tabs-indicator-${instanceId}`}
               className="theme-page-tabs-indicator absolute inset-x-1 -bottom-px"
               transition={
-                prefersReducedMotion
-                  ? { duration: 0 }
-                  : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
+                prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
               }
               aria-hidden="true"
             />

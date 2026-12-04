@@ -51,9 +51,7 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
         aria-label={i18nService.t('expertDetails')}
         className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-8 py-6"
       >
-        <p className="text-sm text-muted-foreground">
-          {i18nService.t('expertSelectFromRoster')}
-        </p>
+        <p className="text-sm text-muted-foreground">{i18nService.t('expertSelectFromRoster')}</p>
       </section>
     );
   }
@@ -223,7 +221,10 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
             <div className="flex flex-wrap gap-2">
               {boundSkillIds.map(skillId => (
                 <Badge key={skillId} variant="outline" className="gap-1.5 font-normal">
-                  <Sparkles className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+                  <Sparkles
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    strokeWidth={1.75}
+                  />
                   <span>{skillNameById.get(skillId) ?? skillId}</span>
                 </Badge>
               ))}

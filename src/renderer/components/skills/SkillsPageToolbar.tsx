@@ -111,9 +111,7 @@ export function SkillsPageToolbar({
 
         {!readOnly && (
           <DropdownMenu open={isAddMenuOpen} onOpenChange={onAddMenuOpenChange}>
-            <DropdownMenuTrigger
-              render={<Button type="button" variant="outline" size="default" />}
-            >
+            <DropdownMenuTrigger render={<Button type="button" variant="outline" size="default" />}>
               <Plus className="size-4" strokeWidth={1.75} />
               {i18nService.t('addSkill')}
             </DropdownMenuTrigger>

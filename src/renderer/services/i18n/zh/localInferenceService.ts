@@ -172,8 +172,7 @@ export const zhLocalInferenceService: Record<string, string> = {
   localInferenceBackendConfigTitle: '版本配置',
   localInferenceBackendConfigDescription:
     '管理本地推理的版本和推理引擎。服务参数仍保留在本地推理服务设置中。',
-  localInferenceBackendListFailed:
-    '无法读取本地推理引擎列表。请刷新，或重启应用后重试。',
+  localInferenceBackendListFailed: '无法读取本地推理引擎列表。请刷新，或重启应用后重试。',
   localInferenceBackendListEmpty:
     '没有可用推理引擎。请检查版本配置源或使用内置默认配置后重启应用。',
   localInferenceBackendHandlerMissing:

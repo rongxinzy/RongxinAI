@@ -36,7 +36,7 @@ test('restores missing styles safely and keeps system appearance independent fro
   expect(themeService.getStyle()).toBe('zenith');
   expect(document.documentElement.dataset.theme).toBe('zenith-light');
   expect(document.documentElement.style.getPropertyValue('--main-background-color')).toBe(
-    '#F2F2F3',
+    '#EEF2F7',
   );
   expect(document.querySelector('style')).toBeNull();
   expect(document.activeElement).toBe(input);

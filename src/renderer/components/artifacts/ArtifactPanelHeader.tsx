@@ -206,7 +206,9 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
             {document.fullscreenEnabled && (
               <DropdownMenuItem onClick={onToggleFullscreen}>
                 {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-                <span>{t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}</span>
+                <span>
+                  {t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
+                </span>
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>

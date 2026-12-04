@@ -127,7 +127,10 @@ export function InstalledSkillDossier({
   const coreLocked = isCoreSkill(skill.id);
 
   return (
-    <article className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 lg:px-8" aria-label={displayName}>
+    <article
+      className="min-h-0 flex-1 space-y-6 overflow-y-auto px-6 py-6 lg:px-8"
+      aria-label={displayName}
+    >
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-border-subtle pb-5">
         <div className="flex min-w-0 flex-1 items-start gap-3">
           <Avatar className="size-10 shrink-0 rounded-lg bg-sidebar-accent text-foreground">

@@ -424,12 +424,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                   <span>{i18nService.t('batchSelectAll')}</span>
                 </label>
                 <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleExitBatchMode}
-                  >
+                  <Button type="button" variant="ghost" size="sm" onClick={handleExitBatchMode}>
                     {i18nService.t('batchCancel')}
                   </Button>
                   <Button

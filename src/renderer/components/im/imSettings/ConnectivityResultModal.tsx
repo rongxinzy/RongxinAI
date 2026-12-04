@@ -99,9 +99,7 @@ const ConnectivityResultBody: React.FC<
         <span>{i18nService.t('imConnectivityTesting')}</span>
       </div>
     ) : (
-      <div className="text-sm text-muted-foreground">
-        {i18nService.t('imConnectivityNoResult')}
-      </div>
+      <div className="text-sm text-muted-foreground">{i18nService.t('imConnectivityNoResult')}</div>
     )}
   </>
 );

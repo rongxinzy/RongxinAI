@@ -95,10 +95,10 @@ export function resolveUpdateViewModel(update: AppUpdateRuntimeState): UpdateVie
   const lastResult = update.lastInstallResult;
   const hasVisibleLastInstallResult = Boolean(
     lastResult &&
-      update.status !== AppUpdateStatus.Installing &&
-      (lastResult.outcome === AppUpdateInstallOutcome.Failed ||
-        (lastResult.outcome === AppUpdateInstallOutcome.Succeeded &&
-          Boolean(lastResult.targetVersion?.trim()))),
+    update.status !== AppUpdateStatus.Installing &&
+    (lastResult.outcome === AppUpdateInstallOutcome.Failed ||
+      (lastResult.outcome === AppUpdateInstallOutcome.Succeeded &&
+        Boolean(lastResult.targetVersion?.trim()))),
   );
 
   return {

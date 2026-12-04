@@ -46,10 +46,7 @@ const AppUpdateBadge: React.FC<AppUpdateBadgeProps> = ({ latestVersion, status, 
       )}
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
       <span
-        className={cn(
-          'size-1.5 shrink-0 rounded-full',
-          isError ? 'bg-destructive' : 'bg-primary',
-        )}
+        className={cn('size-1.5 shrink-0 rounded-full', isError ? 'bg-destructive' : 'bg-primary')}
         aria-hidden="true"
       />
     </Button>

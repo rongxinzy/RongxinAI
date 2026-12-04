@@ -54,7 +54,9 @@ export function useWinterAtmosphere() {
 /** Read a registered theme CSS custom property directly for canvas rendering. */
 export function readThemeTokenColor(cssVar: string): string {
   if (typeof window === 'undefined' || typeof document === 'undefined') return 'currentColor';
-  return getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim() || 'currentColor';
+  return (
+    getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim() || 'currentColor'
+  );
 }
 
 export function isDarkAppearance(): boolean {

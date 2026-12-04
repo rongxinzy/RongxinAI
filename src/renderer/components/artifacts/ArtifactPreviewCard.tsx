@@ -142,7 +142,9 @@ const ArtifactPreviewCard: React.FC<ArtifactPreviewCardProps> = ({
             aria-hidden="true"
             className={cn(
               'flex size-8 shrink-0 items-center justify-center rounded-lg transition-colors duration-120',
-              isSelected ? 'bg-background/80 text-foreground' : 'bg-accent/60 text-muted-foreground',
+              isSelected
+                ? 'bg-background/80 text-foreground'
+                : 'bg-accent/60 text-muted-foreground',
             )}
           >
             {busy ? <Spinner aria-label={t('artifactOpen')} /> : <TypeIcon className="size-4" />}

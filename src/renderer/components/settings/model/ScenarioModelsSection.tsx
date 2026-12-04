@@ -93,92 +93,92 @@ export function ScenarioModelsSection({
         </summary>
 
         <div className="divide-y divide-border border-t border-border">
-        {effortItems.length > 0 && (
+          {effortItems.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-foreground">
+                  {i18nService.t('modelsScenarioReasoningLabel')}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {i18nService.t('modelsScenarioReasoningDesc')}
+                </div>
+              </div>
+              <FluidTabs
+                aria-label={i18nService.t('modelsScenarioReasoningLabel')}
+                size={FluidTabsSize.Small}
+                items={effortItems}
+                value={selectedEffort}
+                disabled={disabled}
+                onValueChange={visionEffort => void onUpdate({ visionEffort })}
+              />
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-foreground">
-                {i18nService.t('modelsScenarioReasoningLabel')}
+                {i18nService.t('modelsScenarioVisionLabel')}
               </div>
               <div className="text-xs text-muted-foreground">
-                {i18nService.t('modelsScenarioReasoningDesc')}
+                {i18nService.t('modelsScenarioVisionDesc')}
               </div>
             </div>
-            <FluidTabs
-              aria-label={i18nService.t('modelsScenarioReasoningLabel')}
-              size={FluidTabsSize.Small}
-              items={effortItems}
-              value={selectedEffort}
+            <ModelPicker
+              items={visionItems}
+              selectedId={currentVision}
+              allowFollowDefault
               disabled={disabled}
-              onValueChange={visionEffort => void onUpdate({ visionEffort })}
+              align="end"
+              triggerClassName="w-52"
+              labels={pickerLabels}
+              onSelect={item => void onUpdate({ vision: item.id })}
+              onSelectFollowDefault={() => void onUpdate({ vision: '' })}
             />
           </div>
-        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-foreground">
-              {i18nService.t('modelsScenarioVisionLabel')}
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-foreground">
+                {i18nService.t('modelsScenarioWebSearchLabel')}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {i18nService.t('modelsScenarioWebSearchDesc')}
+              </div>
             </div>
-            <div className="text-xs text-muted-foreground">
-              {i18nService.t('modelsScenarioVisionDesc')}
-            </div>
+            <ModelPicker
+              items={searchItems}
+              selectedId={currentSearcher}
+              allowFollowDefault
+              disabled={disabled}
+              align="end"
+              triggerClassName="w-52"
+              labels={pickerLabels}
+              onSelect={item => void onUpdate({ searcher: item.id })}
+              onSelectFollowDefault={() => void onUpdate({ searcher: '' })}
+            />
           </div>
-          <ModelPicker
-            items={visionItems}
-            selectedId={currentVision}
-            allowFollowDefault
-            disabled={disabled}
-            align="end"
-            triggerClassName="w-52"
-            labels={pickerLabels}
-            onSelect={item => void onUpdate({ vision: item.id })}
-            onSelectFollowDefault={() => void onUpdate({ vision: '' })}
-          />
-        </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-foreground">
-              {i18nService.t('modelsScenarioWebSearchLabel')}
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-medium text-foreground">
+                {i18nService.t('modelsScenarioImageGenLabel')}
+              </div>
+              <div className="text-xs text-muted-foreground">
+                {i18nService.t('modelsScenarioImageGenDesc')}
+              </div>
             </div>
-            <div className="text-xs text-muted-foreground">
-              {i18nService.t('modelsScenarioWebSearchDesc')}
-            </div>
+            <ModelPicker
+              items={imageGenItems}
+              selectedId={currentImageGen}
+              allowFollowDefault
+              disabled={disabled}
+              align="end"
+              triggerClassName="w-52"
+              labels={pickerLabels}
+              onSelect={item => void onUpdate({ imageGen: item.id })}
+              onSelectFollowDefault={() => void onUpdate({ imageGen: '' })}
+            />
           </div>
-          <ModelPicker
-            items={searchItems}
-            selectedId={currentSearcher}
-            allowFollowDefault
-            disabled={disabled}
-            align="end"
-            triggerClassName="w-52"
-            labels={pickerLabels}
-            onSelect={item => void onUpdate({ searcher: item.id })}
-            onSelectFollowDefault={() => void onUpdate({ searcher: '' })}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium text-foreground">
-              {i18nService.t('modelsScenarioImageGenLabel')}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {i18nService.t('modelsScenarioImageGenDesc')}
-            </div>
-          </div>
-          <ModelPicker
-            items={imageGenItems}
-            selectedId={currentImageGen}
-            allowFollowDefault
-            disabled={disabled}
-            align="end"
-            triggerClassName="w-52"
-            labels={pickerLabels}
-            onSelect={item => void onUpdate({ imageGen: item.id })}
-            onSelectFollowDefault={() => void onUpdate({ imageGen: '' })}
-          />
-        </div>
         </div>
       </details>
     </section>
