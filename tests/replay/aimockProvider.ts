@@ -11,9 +11,13 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
 import { LLMock } from '@copilotkit/aimock';
+
+/** Suffix appended to `model` in record mode for tool-less requests (e.g. Pi auto-compaction). */
+const TOOLLESS_MODEL_SUFFIX = '#notools';
 
 export interface AimockProviderHandle {
   /** OpenAI-compatible base URL, including the /v1 suffix. */
@@ -31,18 +35,43 @@ export interface AimockProviderOptions {
   logLevel?: 'silent' | 'warn' | 'info' | 'debug';
 }
 
+interface RawFixtureEntry {
+  match?: Record<string, unknown>;
+  recordedTimings?: unknown;
+}
+
+function hasRequestTools(body: Record<string, unknown>): boolean {
+  return Array.isArray(body.tools) && body.tools.length > 0;
+}
+
 export async function startAimockProvider(
   options: AimockProviderOptions,
 ): Promise<AimockProviderHandle> {
   fs.mkdirSync(options.fixturesDir, { recursive: true });
   let upstream = options.recordUpstream;
-  let shim: http.Server | null = null;
+  let outboundShim: http.Server | null = null;
+  let inboundShim: http.Server | null = null;
+
   if (upstream) {
-    // The adapter addresses models by their slash-qualified catalog id
-    // (e.g. "fixture/glm-5.3"); the upstream gateway only knows bare names.
-    shim = await startModelRewriteProxy(upstream);
-    upstream = `http://127.0.0.1:${(shim.address() as import('node:net').AddressInfo).port}`;
+    // Strip any slash-qualified catalog prefix (e.g. "fixture/glm-5.3") and the
+    // internal `#notools` tag before forwarding to the real upstream gateway.
+    outboundShim = await startJsonRewriteProxy(
+      upstream,
+      parsed => {
+        if (typeof parsed.model !== 'string') return false;
+        const stripped = parsed.model.endsWith(TOOLLESS_MODEL_SUFFIX)
+          ? parsed.model.slice(0, -TOOLLESS_MODEL_SUFFIX.length)
+          : parsed.model;
+        const bare = stripped.includes('/') ? stripped.split('/').pop()! : stripped;
+        if (bare === parsed.model) return false;
+        parsed.model = bare;
+        return true;
+      },
+      options.recordApiKey,
+    );
+    upstream = `http://127.0.0.1:${(outboundShim.address() as AddressInfo).port}`;
   }
+
   const mock = new LLMock({
     port: 0,
     logLevel: options.logLevel ?? 'warn',
@@ -51,37 +80,87 @@ export async function startAimockProvider(
           providers: { openai: upstream },
           providerKeys: options.recordApiKey ? { openai: options.recordApiKey } : undefined,
           fixturePath: options.fixturesDir,
+          upstreamTimeoutMs: 120_000,
         }
       : undefined,
   });
+
   if (!options.recordUpstream) {
-    // Recorded fixtures gate on the record-time model id; the scenario's model
-    // is env-dependent, so drop the model predicate at load (single-model
-    // scenario — turnIndex still discriminates requests).
+    const allEntries: RawFixtureEntry[] = [];
     for (const file of fs.readdirSync(options.fixturesDir).sort()) {
       if (!file.endsWith('.json')) continue;
       const raw = JSON.parse(fs.readFileSync(path.join(options.fixturesDir, file), 'utf8')) as {
-        fixtures?: Array<{ match?: Record<string, unknown> }>;
+        fixtures?: RawFixtureEntry[];
       };
-      const entries = raw.fixtures ?? [];
-      for (const entry of entries) delete entry.match?.model;
-      mock.addFixtures(entries as never);
+      allEntries.push(...(raw.fixtures ?? []));
     }
+    const hasToollessFixture = allEntries.some(
+      entry =>
+        typeof entry.match?.model === 'string' && entry.match.model.endsWith(TOOLLESS_MODEL_SUFFIX),
+    );
+    for (const entry of allEntries) {
+      const isToolless =
+        typeof entry.match?.model === 'string' && entry.match.model.endsWith(TOOLLESS_MODEL_SUFFIX);
+      // Recorded fixtures gate on the record-time model id; the scenario's model
+      // is env-dependent, so drop the model predicate at load (single-model
+      // scenario — turnIndex still discriminates requests).
+      delete entry.match?.model;
+      delete entry.recordedTimings;
+      if (isToolless) {
+        entry.match = {
+          ...entry.match,
+          predicate: (req: { tools?: unknown[] }) =>
+            !Array.isArray(req.tools) || req.tools.length === 0,
+        };
+      } else if (hasToollessFixture) {
+        entry.match = {
+          ...entry.match,
+          predicate: (req: { tools?: unknown[] }) =>
+            Array.isArray(req.tools) && req.tools.length > 0,
+        };
+      }
+    }
+    mock.addFixtures(allEntries as never);
   }
+
   await mock.start();
-  const url = mock.url;
+
+  // In record mode, tag tool-less requests (such as Pi auto-compaction turn
+  // prefix summarization) with `#notools` before they hit aimock so they cannot
+  // collide with turn-0 tool-bearing fixtures that share the same userMessage.
+  let exposedUrl = mock.url;
+  if (options.recordUpstream) {
+    inboundShim = await startJsonRewriteProxy(mock.url, parsed => {
+      if (typeof parsed.model !== 'string' || hasRequestTools(parsed)) return false;
+      if (parsed.model.endsWith(TOOLLESS_MODEL_SUFFIX)) return false;
+      parsed.model = `${parsed.model}${TOOLLESS_MODEL_SUFFIX}`;
+      return true;
+    });
+    exposedUrl = `http://127.0.0.1:${(inboundShim.address() as AddressInfo).port}`;
+  }
+
   return {
-    baseUrl: `${url}/v1`,
-    port: Number(new URL(url).port),
+    baseUrl: `${exposedUrl}/v1`,
+    port: Number(new URL(exposedUrl).port),
     stop: async () => {
+      await closeServer(inboundShim);
       await mock.stop();
-      shim?.close();
+      await closeServer(outboundShim);
     },
   };
 }
 
-/** Proxy that rewrites JSON request bodies' `model` field to its bare suffix. */
-function startModelRewriteProxy(target: string): Promise<http.Server> {
+function closeServer(server: http.Server | null): Promise<void> {
+  if (!server) return Promise.resolve();
+  return new Promise(resolve => server.close(() => resolve()));
+}
+
+/** HTTP proxy that optionally mutates JSON request bodies and injects a bearer token. */
+function startJsonRewriteProxy(
+  target: string,
+  rewriteBody: (parsed: Record<string, unknown>) => boolean,
+  apiKey?: string,
+): Promise<http.Server> {
   const targetUrl = new URL(target);
   const server = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
@@ -91,8 +170,7 @@ function startModelRewriteProxy(target: string): Promise<http.Server> {
       if ((req.headers['content-type'] ?? '').includes('application/json') && body.length > 0) {
         try {
           const parsed = JSON.parse(body.toString('utf8')) as Record<string, unknown>;
-          if (typeof parsed.model === 'string' && parsed.model.includes('/')) {
-            parsed.model = parsed.model.split('/').pop();
+          if (rewriteBody(parsed)) {
             body = Buffer.from(JSON.stringify(parsed), 'utf8');
           }
         } catch {
@@ -100,6 +178,9 @@ function startModelRewriteProxy(target: string): Promise<http.Server> {
         }
       }
       const { 'transfer-encoding': _te, ...forwardHeaders } = req.headers;
+      if (apiKey) {
+        forwardHeaders.authorization = `Bearer ${apiKey}`;
+      }
       const requester = targetUrl.protocol === 'https:' ? https : http;
       const upstreamReq = requester.request(
         {
