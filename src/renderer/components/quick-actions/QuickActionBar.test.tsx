@@ -54,13 +54,12 @@ test('returns null when actions is empty', () => {
   expect(container.firstChild).toBeNull();
 });
 
-test('applies single-line desktop centering flex layout classes and composer-aligned width', () => {
+test('applies balanced grid layout classes aligned to the composer width', () => {
   const { container } = render(<QuickActionBar actions={mockActions} onActionSelect={vi.fn()} />);
   expect(container.firstElementChild?.className).toContain('max-w-[44rem]');
   const gridContainer = container.querySelector('.grid');
   expect(gridContainer).not.toBeNull();
-  expect(gridContainer?.className).toContain('xl:flex');
-  expect(gridContainer?.className).toContain('xl:items-center');
-  expect(gridContainer?.className).toContain('xl:justify-center');
-  expect(gridContainer?.className).not.toContain('@4xl');
+  expect(gridContainer?.className).toContain('grid-cols-2');
+  expect(gridContainer?.className).toContain('sm:grid-cols-3');
+  expect(gridContainer?.className).not.toContain('xl:flex');
 });
