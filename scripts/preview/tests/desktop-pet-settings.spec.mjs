@@ -89,7 +89,7 @@ for (const colorScheme of ['light', 'dark']) {
     await expect(
       group.getByRole('switch', { name: 'Do not disturb', exact: true }),
     ).not.toBeChecked();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^New Task/ }).click();
     await page
       .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
       .first()
