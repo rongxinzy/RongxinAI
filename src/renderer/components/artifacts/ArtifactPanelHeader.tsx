@@ -84,10 +84,18 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
   onClose,
 }) => {
   const { icon: TypeIcon } = getArtifactTypeMeta(artifact.type);
+  const [actionsOpen, setActionsOpen] = React.useState(false);
   const title = artifact.fileName || artifact.title;
   const canCopy = Boolean(artifact.content) && artifact.type !== 'unsupported';
   const showSegmentedTabs = availableTabs.length > 1;
   const isWorkspace = layoutMode === ArtifactLayoutMode.Workspace;
+  const fullscreenContainer =
+    isFullscreen && document.fullscreenElement instanceof HTMLElement
+      ? document.fullscreenElement
+      : undefined;
+  React.useEffect(() => {
+    setActionsOpen(false);
+  }, [isFullscreen]);
 
   return (
     <div
@@ -159,7 +167,7 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
           <Files className="size-4" />
         </Button>
 
-        <DropdownMenu>
+        <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
           <DropdownMenuTrigger
             render={
               <Button
@@ -173,7 +181,7 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
               </Button>
             }
           />
-          <DropdownMenuContent align="end" className="min-w-44">
+          <DropdownMenuContent align="end" className="min-w-44" container={fullscreenContainer}>
             {artifact.filePath && artifact.type !== 'unsupported' && (
               <DropdownMenuItem onClick={onRefresh}>
                 <RefreshCw className="size-4" />
@@ -204,7 +212,12 @@ export const ArtifactPanelHeader: React.FC<ArtifactPanelHeaderProps> = ({
               <span>{t(isWorkspace ? 'artifactExitFullWindow' : 'artifactEnterFullWindow')}</span>
             </DropdownMenuItem>
             {document.fullscreenEnabled && (
-              <DropdownMenuItem onClick={onToggleFullscreen}>
+              <DropdownMenuItem
+                onClick={() => {
+                  setActionsOpen(false);
+                  onToggleFullscreen();
+                }}
+              >
                 {isFullscreen ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
                 <span>
                   {t(isFullscreen ? 'artifactExitFullscreen' : 'artifactEnterFullscreen')}
