@@ -1,13 +1,15 @@
+import { getBranding } from '@shared/branding';
 import { Button } from '@shared/components/ui/button';
 import { Progress } from '@shared/components/ui/progress';
 import { Switch } from '@shared/components/ui/switch';
-import { getBranding } from '@shared/branding';
+import { cn } from '@shared/lib/utils';
+import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
 import {
+  AppUpdateChannelPreference,
   AppUpdateFailureStage,
   AppUpdateInstallOutcome,
-  AppUpdateChannelPreference,
   AppUpdateStatus,
 } from '../../../../shared/appUpdate/constants';
 import { useAppUpdateState } from '../../../app/useAppUpdateState';
@@ -15,8 +17,14 @@ import { normalizeError } from '../../../services/errorNormalization';
 import { i18nService } from '../../../services/i18n';
 import { showAppToast } from '../../../services/toastNotification';
 import { useIsEnterpriseBuild } from '../useIsEnterpriseBuild';
+import { resolveUpdateViewModel, UpdateRetryAction, UpdateViewMode } from './updateViewModel';
 
 const OFFICIAL_WEBSITE_URL = 'https://www.rongxzyai.com';
+
+const formatBytes = (value: number) =>
+  value < 1024 * 1024
+    ? `${Math.round(value / 1024)} KB`
+    : `${(value / (1024 * 1024)).toFixed(1)} MB`;
 
 interface AboutSettingsPanelProps {
   setError: (message: string | null) => void;
@@ -28,6 +36,7 @@ export default function AboutSettingsPanel({
   setNoticeMessage,
 }: AboutSettingsPanelProps) {
   const update = useAppUpdateState();
+  const vm = resolveUpdateViewModel(update);
   const [appVersion, setAppVersion] = useState('');
   const isEnterpriseBuild = useIsEnterpriseBuild();
   const [isExportingLogs, setIsExportingLogs] = useState(false);
@@ -41,6 +50,48 @@ export default function AboutSettingsPanel({
       .then(channel => setBetaChannelEnabled(channel === AppUpdateChannelPreference.Beta))
       .catch(() => setBetaChannelEnabled(false));
   }, []);
+
+  useEffect(() => {
+    if (
+      update.status !== AppUpdateStatus.Ready &&
+      update.status !== AppUpdateStatus.Installing
+    ) {
+      setIsInstallStarting(false);
+    }
+  }, [update.status]);
+
+  const handleInstall = useCallback(() => {
+    if (isInstallStarting) return;
+    setIsInstallStarting(true);
+    void window.electron.appUpdate
+      .installReady()
+      .then(result => {
+        if (!result.success) {
+          setIsInstallStarting(false);
+          showAppToast({
+            message: normalizeError(result.error || i18nService.t('updateInstallFailed')),
+            isError: true,
+          });
+        }
+      })
+      .catch(error => {
+        setIsInstallStarting(false);
+        showAppToast({
+          message: normalizeError(error || i18nService.t('updateInstallFailed')),
+          isError: true,
+        });
+      });
+  }, [isInstallStarting]);
+
+  const handleErrorAction = useCallback(() => {
+    if (vm.retryAction === UpdateRetryAction.Install) {
+      handleInstall();
+    } else if (vm.retryAction === UpdateRetryAction.Download) {
+      void window.electron.appUpdate.retryDownload();
+    } else {
+      void window.electron.appUpdate.checkNow({ manual: true });
+    }
+  }, [handleInstall, vm.retryAction]);
 
   const handleExportLogs = useCallback(async () => {
     if (isExportingLogs) {
@@ -80,27 +131,66 @@ export default function AboutSettingsPanel({
   }, [isExportingLogs, setError, setNoticeMessage]);
 
   const progress = update.progress;
-  const isDownloading = update.status === AppUpdateStatus.Downloading;
-  const isPaused = update.status === AppUpdateStatus.Paused;
-  const failureStage = update.failureStage;
+  const isDownloading = vm.mode === UpdateViewMode.Downloading;
+  const isPaused = vm.mode === UpdateViewMode.Paused;
   const failureLabel =
-    failureStage === AppUpdateFailureStage.Download
+    update.failureStage === AppUpdateFailureStage.Download
       ? i18nService.t('updateDownloadFailed')
-      : failureStage === AppUpdateFailureStage.Verify
+      : update.failureStage === AppUpdateFailureStage.Verify
         ? i18nService.t('updateVerifyFailed')
-        : failureStage === AppUpdateFailureStage.Install
+        : update.failureStage === AppUpdateFailureStage.Install
           ? i18nService.t('updateInstallFailed')
           : i18nService.t('updateCheckFailed');
   const retryLabel =
-    failureStage === AppUpdateFailureStage.Install
-      ? i18nService.t('updateReturnToInstall')
-      : failureStage === AppUpdateFailureStage.Check
+    vm.retryAction === UpdateRetryAction.Install
+      ? i18nService.t('updateInstallRetry')
+      : vm.retryAction === UpdateRetryAction.Check
         ? i18nService.t('updateCheckNow')
         : i18nService.t('updateRetry');
-  const formatBytes = (value: number) =>
-    value < 1024 * 1024
-      ? `${Math.round(value / 1024)} KB`
-      : `${(value / (1024 * 1024)).toFixed(1)} MB`;
+
+  const updateSubtitle = (() => {
+    switch (vm.mode) {
+      case UpdateViewMode.Idle:
+        return i18nService.t('updateNotChecked');
+      case UpdateViewMode.UpToDate:
+        return update.lastCheckedAt
+          ? `${i18nService.t('updateUpToDate')} · ${i18nService.t('updateLastChecked')}${new Date(update.lastCheckedAt).toLocaleString()}`
+          : i18nService.t('updateUpToDate');
+      case UpdateViewMode.Checking:
+        return i18nService.t('updateChecking');
+      case UpdateViewMode.Available: {
+        const base = `${i18nService.t('updateAvailablePill')} v${vm.latestVersion}`;
+        return vm.manualDownloadOnly ? `${base} · ${i18nService.t('updateManualOnlyHint')}` : base;
+      }
+      case UpdateViewMode.Downloading:
+        return vm.latestVersion
+          ? i18nService.t('updateDownloadingVersion').replace('{version}', vm.latestVersion)
+          : i18nService.t('updateDownloading');
+      case UpdateViewMode.Paused:
+        return vm.latestVersion
+          ? i18nService.t('updatePausedVersion').replace('{version}', vm.latestVersion)
+          : i18nService.t('updatePaused');
+      case UpdateViewMode.Verifying:
+        return vm.latestVersion
+          ? i18nService.t('updateVerifyingVersion').replace('{version}', vm.latestVersion)
+          : i18nService.t('updateVerifying');
+      case UpdateViewMode.Ready:
+        return vm.latestVersion
+          ? i18nService.t('updateReadyVersion').replace('{version}', vm.latestVersion)
+          : i18nService.t('updateReadyTitle');
+      case UpdateViewMode.Installing:
+        return i18nService.t('updateInstalling');
+      case UpdateViewMode.Error:
+        return `${failureLabel} · ${i18nService.t('updateFailureHint')}`;
+    }
+  })();
+
+  const busyButtonLabel =
+    vm.mode === UpdateViewMode.Checking
+      ? i18nService.t('updateChecking')
+      : vm.mode === UpdateViewMode.Verifying
+        ? i18nService.t('updateVerifyingShort')
+        : i18nService.t('updateInstallingShort');
 
   return (
     <div className="flex min-h-full flex-col items-center pt-6 pb-3">
@@ -132,6 +222,7 @@ export default function AboutSettingsPanel({
               </div>
               <Switch
                 checked={betaChannelEnabled}
+                disabled={vm.isBusy || isDownloading || isPaused}
                 aria-label={i18nService.t('aboutUpdateBetaChannel')}
                 onCheckedChange={checked => {
                   const channel = checked
@@ -144,39 +235,103 @@ export default function AboutSettingsPanel({
                 }}
               />
             </div>
-            <div className="px-4 py-3 border-b border-border space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-foreground">
-                  {i18nService.t('updateSectionTitle')}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  {update.status === AppUpdateStatus.Checking
-                    ? i18nService.t('updateChecking')
-                    : update.status === AppUpdateStatus.UpToDate
-                      ? i18nService.t('updateUpToDate')
-                      : update.status === AppUpdateStatus.Error
-                        ? failureLabel
-                        : update.info?.latestVersion
-                          ? `v${update.info.latestVersion}`
-                          : i18nService.t('updateNotChecked')}
-                </span>
-              </div>
-              {update.lastInstallResult &&
-              update.status !== AppUpdateStatus.Installing &&
-              (update.lastInstallResult.outcome !== AppUpdateInstallOutcome.Succeeded ||
-                Boolean(update.lastInstallResult.targetVersion?.trim())) ? (
-                <div className="text-xs text-muted-foreground" role="status">
-                  {update.lastInstallResult.outcome === AppUpdateInstallOutcome.Succeeded
-                    ? i18nService
-                        .t('updatePreviousInstallSucceeded')
-                        .replace('{version}', update.lastInstallResult.targetVersion)
-                    : update.lastInstallResult.outcome === AppUpdateInstallOutcome.Failed
-                      ? `${i18nService.t('updatePreviousInstallFailed')}${update.lastInstallResult.detail ? `: ${normalizeError(update.lastInstallResult.detail)}` : ''}`
-                      : i18nService.t('updatePreviousInstallPending')}
+            <div className="px-4 py-3 border-b border-border">
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="text-sm text-foreground">
+                    {i18nService.t('updateSectionTitle')}
+                  </div>
+                  <div
+                    className={cn(
+                      'text-xs mt-0.5',
+                      vm.mode === UpdateViewMode.Error
+                        ? 'text-destructive'
+                        : 'text-muted-foreground',
+                    )}
+                    role={vm.isBusy ? 'status' : undefined}
+                  >
+                    {updateSubtitle}
+                  </div>
                 </div>
-              ) : null}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {vm.canCheck ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void window.electron.appUpdate.checkNow({ manual: true })}
+                    >
+                      {i18nService.t('updateCheckNow')}
+                    </Button>
+                  ) : vm.isBusy ? (
+                    <Button variant="outline" size="sm" disabled>
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      {busyButtonLabel}
+                    </Button>
+                  ) : vm.mode === UpdateViewMode.Available ? (
+                    <Button
+                      size="sm"
+                      onClick={() => void window.electron.appUpdate.retryDownload()}
+                    >
+                      {i18nService.t(
+                        vm.manualDownloadOnly ? 'updateOpenDownloadPage' : 'updateDownloadNow',
+                      )}
+                    </Button>
+                  ) : isDownloading ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void window.electron.appUpdate.pauseDownload()}
+                      >
+                        {i18nService.t('updateDownloadPause')}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void window.electron.appUpdate.cancelDownload()}
+                      >
+                        {i18nService.t('updateDownloadCancel')}
+                      </Button>
+                    </>
+                  ) : isPaused ? (
+                    <>
+                      <Button
+                        size="sm"
+                        onClick={() => void window.electron.appUpdate.resumeDownload()}
+                      >
+                        {i18nService.t('updateDownloadResume')}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void window.electron.appUpdate.cancelDownload()}
+                      >
+                        {i18nService.t('updateDownloadCancel')}
+                      </Button>
+                    </>
+                  ) : vm.mode === UpdateViewMode.Ready ? (
+                    <Button
+                      size="sm"
+                      disabled={isInstallStarting}
+                      aria-busy={isInstallStarting}
+                      onClick={handleInstall}
+                    >
+                      {i18nService.t('updateReadyConfirm')}
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={vm.retryAction === UpdateRetryAction.Install && isInstallStarting}
+                      onClick={handleErrorAction}
+                    >
+                      {retryLabel}
+                    </Button>
+                  )}
+                </div>
+              </div>
               {isDownloading || isPaused ? (
-                <>
+                <div className="mt-3 space-y-1.5">
                   <Progress
                     value={
                       progress?.percent === undefined
@@ -203,138 +358,15 @@ export default function AboutSettingsPanel({
                         : ''}
                     </span>
                   </div>
-                  <div className="flex gap-2">
-                    {isPaused ? (
-                      <Button onClick={() => void window.electron.appUpdate.resumeDownload()}>
-                        {i18nService.t('updateDownloadResume')}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => void window.electron.appUpdate.pauseDownload()}
-                      >
-                        {i18nService.t('updateDownloadPause')}
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void window.electron.appUpdate.cancelDownload()}
-                    >
-                      {i18nService.t('updateDownloadCancel')}
-                    </Button>
-                  </div>
-                </>
-              ) : update.status === AppUpdateStatus.Verifying ? (
-                <div className="text-xs text-muted-foreground" role="status">
-                  {i18nService.t('updateVerifying')}
-                </div>
-              ) : update.status === AppUpdateStatus.Installing ? (
-                <div className="text-xs text-muted-foreground" role="status">
-                  {i18nService.t('updateInstalling')}
-                </div>
-              ) : update.status === AppUpdateStatus.Ready ? (
-                <div className="space-y-2">
-                  <Button
-                    disabled={isInstallStarting}
-                    aria-busy={isInstallStarting}
-                    onClick={() => {
-                      if (isInstallStarting) return;
-                      setIsInstallStarting(true);
-                      void window.electron.appUpdate
-                        .installReady()
-                        .then(result => {
-                          if (!result.success) {
-                            setIsInstallStarting(false);
-                            showAppToast({
-                              message: normalizeError(
-                                result.error || i18nService.t('updateInstallFailed'),
-                              ),
-                              isError: true,
-                            });
-                          }
-                        })
-                        .catch(error => {
-                          setIsInstallStarting(false);
-                          showAppToast({
-                            message: normalizeError(error || i18nService.t('updateInstallFailed')),
-                            isError: true,
-                          });
-                        });
-                    }}
-                  >
-                    {i18nService.t('updateReadyConfirm')}
-                  </Button>
-                  {update.readyFilePath ? (
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
-                        title={update.readyFilePath}
-                      >
-                        {update.readyFilePath}
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          void window.electron.appUpdate.revealDownload().then(result => {
-                            if (!result.success) {
-                              showAppToast({
-                                message: result.error || i18nService.t('updateRevealFailed'),
-                                isError: true,
-                              });
-                            }
-                          });
-                        }}
-                      >
-                        {i18nService.t('updateRevealDownload')}
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              ) : update.status === AppUpdateStatus.Error && update.info ? (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-destructive">
-                    {failureLabel} · {i18nService.t('updateFailureHint')}
-                  </span>
-                  <Button onClick={() => void window.electron.appUpdate.retryDownload()}>
-                    {retryLabel}
-                  </Button>
-                </div>
-              ) : update.status === AppUpdateStatus.Available ? (
-                <div className="space-y-2">
-                  {update.info?.manualDownloadOnly ? (
-                    <div className="text-xs text-muted-foreground">
-                      {i18nService.t('updateManualOnly')}
-                    </div>
-                  ) : null}
-                  <Button onClick={() => void window.electron.appUpdate.retryDownload()}>
-                    {i18nService.t(
-                      update.info?.manualDownloadOnly
-                        ? 'updateOpenDownloadPage'
-                        : 'updateDownloadNow',
-                    )}
-                  </Button>
-                </div>
-              ) : update.status !== AppUpdateStatus.Checking &&
-                update.status !== AppUpdateStatus.UpToDate ? (
-                <Button
-                  variant="outline"
-                  onClick={() => void window.electron.appUpdate.checkNow({ manual: true })}
-                >
-                  {i18nService.t('updateCheckNow')}
-                </Button>
-              ) : null}
-              {update.status === AppUpdateStatus.Error && !update.info ? (
-                <div className="text-xs text-destructive">
-                  {failureLabel} · {i18nService.t('updateFailureHint')}
                 </div>
               ) : null}
-              {update.lastCheckedAt ? (
-                <div className="text-xs text-muted-foreground">
-                  {i18nService.t('updateLastChecked')}
-                  {new Date(update.lastCheckedAt).toLocaleString()}
+              {vm.hasVisibleLastInstallResult && update.lastInstallResult ? (
+                <div className="text-xs text-muted-foreground mt-2" role="status">
+                  {update.lastInstallResult.outcome === AppUpdateInstallOutcome.Succeeded
+                    ? i18nService
+                        .t('updatePreviousInstallSucceeded')
+                        .replace('{version}', update.lastInstallResult.targetVersion)
+                    : `${i18nService.t('updatePreviousInstallFailed')}${update.lastInstallResult.detail ? `: ${normalizeError(update.lastInstallResult.detail)}` : ''}`}
                 </div>
               ) : null}
             </div>

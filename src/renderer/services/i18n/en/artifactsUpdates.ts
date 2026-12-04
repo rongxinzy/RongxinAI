@@ -106,6 +106,14 @@ export const enArtifactsUpdates: Record<string, string> = {
   updateOpenDownloadPage: 'Open download page',
   updateManualOnly:
     'In-app installation is unavailable for this macOS build. Download the DMG to update manually.',
+  updateManualOnlyHint: 'Manual download required',
+  updateDownloadingVersion: 'Downloading v{version}',
+  updatePausedVersion: 'Paused download of v{version}',
+  updateVerifyingVersion: 'Verifying v{version}…',
+  updateReadyVersion: 'Version v{version} is ready',
+  updateVerifyingShort: 'Verifying…',
+  updateInstallingShort: 'Installing…',
+  updateInstallRetry: 'Retry install',
   updateCheckNow: 'Check for updates',
   updateLastChecked: 'Last checked: ',
 };
