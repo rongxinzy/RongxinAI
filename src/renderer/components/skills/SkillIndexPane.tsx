@@ -216,10 +216,10 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
                   .t('skillBatchSelected')
                   .replace('{count}', String(selectedVisibleIds.size))}
               </span>
-              <Button type="button" variant="ghost" size="xs" onClick={onSelectAll}>
+              <Button type="button" variant="ghost" size="sm" onClick={onSelectAll}>
                 {i18nService.t('skillSelectAll')}
               </Button>
-              <Button type="button" variant="ghost" size="xs" onClick={onClearSelection}>
+              <Button type="button" variant="ghost" size="sm" onClick={onClearSelection}>
                 {i18nService.t('skillClearSelection')}
               </Button>
             </div>
@@ -227,7 +227,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedVisibleIds.size || isBatchUpdating}
                 onClick={() => onBatchToggle(true)}
               >
@@ -236,7 +236,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedVisibleIds.size || isBatchUpdating}
                 onClick={() => onBatchToggle(false)}
               >
@@ -245,13 +245,13 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="xs"
+                size="sm"
                 disabled={readOnly || !selectedUninstallableIds.size || isBatchUpdating}
                 onClick={onBatchUninstall}
               >
                 {i18nService.t('skillUninstall')}
               </Button>
-              <Button type="button" variant="ghost" size="xs" onClick={onExitBatchMode}>
+              <Button type="button" variant="ghost" size="sm" onClick={onExitBatchMode}>
                 {i18nService.t('cancel')}
               </Button>
             </div>

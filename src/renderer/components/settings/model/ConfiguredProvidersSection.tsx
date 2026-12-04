@@ -73,7 +73,6 @@ export function ConfiguredProvidersSection({
         <Button
           type="button"
           variant="default"
-          size="sm"
           className="shrink-0 gap-1.5"
           onClick={onAddProvider}
         >
@@ -217,10 +216,10 @@ export function ConfiguredProvidersSection({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs">
               <span>{i18nService.t('modelsProvidersRestartRequired')}</span>
               <div className="flex gap-1.5">
-                <Button type="button" variant="ghost" size="xs" onClick={onDismissRestartBanner}>
+                <Button type="button" variant="ghost" size="sm" onClick={onDismissRestartBanner}>
                   {i18nService.t('modelsProvidersRestartLater')}
                 </Button>
-                <Button type="button" variant="default" size="xs" onClick={onRelaunchApp}>
+                <Button type="button" variant="default" size="sm" onClick={onRelaunchApp}>
                   {i18nService.t('modelsProvidersRestartNow')}
                 </Button>
               </div>

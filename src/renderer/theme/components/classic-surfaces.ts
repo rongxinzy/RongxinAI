@@ -97,8 +97,8 @@ function classicSurfaces(): SurfaceAppearances {
     'dialog-overlay': recipe({
       base: {
         'background-color':
-          'color-mix(in oklab, var(--zy-component-palette-black) 20%, transparent)',
-        'backdrop-filter': 'blur(6px)',
+          'color-mix(in oklab, var(--zy-component-palette-black) 12%, transparent)',
+        'backdrop-filter': 'blur(2px)',
         opacity: '1',
         'transition-property': 'opacity',
         'transition-duration': '180ms',
@@ -117,7 +117,7 @@ function classicSurfaces(): SurfaceAppearances {
         'border-style': 'solid',
         'border-top-color': 'var(--zy-border)',
         'background-color': 'var(--zy-surface)',
-        padding: '1rem',
+        padding: '1rem 1.5rem',
       },
     }),
     'dialog-footer-seamless': recipe({
@@ -153,7 +153,7 @@ function classicInteractiveSurfaces() {
   const transition = {
     'transition-property': 'color, background-color, border-color, box-shadow',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const focus = {
     'outline-style': 'none',
@@ -170,7 +170,7 @@ function classicInteractiveSurfaces() {
   const fade = {
     'transition-property': 'opacity',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'surface-skill-token': recipe({
@@ -416,8 +416,8 @@ function classicMessageSurfaces() {
   };
   const motion = {
     'animation-name': 'component-motion',
-    'animation-duration': '160ms',
-    'animation-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+    'animation-duration': '150ms',
+    'animation-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'reasoning-panel': recipe({
@@ -478,7 +478,7 @@ function classicMessageSurfaces() {
         'box-shadow': 'var(--zy-style-shadow-sm)',
         'transition-property': 'box-shadow',
         'transition-duration': '150ms',
-        'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       composerFocus: { 'box-shadow': 'var(--zy-style-shadow-md)' },
     }),
@@ -534,7 +534,7 @@ function classicMenu(): MenuAppearances {
 
     'menu-content': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
+        'border-radius': '12px',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-input-border)',
@@ -561,7 +561,7 @@ function classicMenu(): MenuAppearances {
         'min-height': '2rem',
         gap: '0.5rem',
         'border-radius': 'var(--zy-style-radius-md)',
-        padding: '0.375rem 0.5rem',
+        padding: '0.375rem 0.625rem',
         'font-size': 'var(--zy-component-text-sm)',
         'outline-style': 'none',
       },
@@ -622,7 +622,7 @@ function classicCommand(): CommandAppearances {
     }),
     'command-input': recipe({ base: input, disabled: { opacity: '0.5' } }),
     'command-palette-input': recipe({
-      base: { ...input, height: '3rem', 'padding-inline': '0.75rem', color: 'var(--foreground)' },
+      base: { ...input, height: '3.25rem', 'padding-inline': '0px', color: 'var(--foreground)' },
       placeholder: muted,
       disabled: { opacity: '0.5' },
     }),
@@ -658,7 +658,12 @@ function classicCommand(): CommandAppearances {
       selected: highlight,
     }),
     'command-item-palette': recipe({
-      base: { height: '2rem', 'border-radius': '9999px' },
+      base: {
+        height: '2.375rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+        'padding-inline': '0.75rem',
+        gap: '0.625rem',
+      },
       selected: highlight,
     }),
     'command-empty': recipe({ base: { ...small, ...muted } }),
@@ -674,7 +679,7 @@ function classicCommand(): CommandAppearances {
     'command-separator': recipe({ base: { 'background-color': 'var(--border)' } }),
     'command-shortcut': recipe({ base: { ...muted, 'font-size': 'var(--zy-component-text-xs)' } }),
     'task-search-dialog': recipe({
-      base: { 'border-radius': '16px', padding: '0.25rem', gap: '0px' },
+      base: { 'border-radius': '16px', padding: '0px', gap: '0px' },
     }),
   };
 }

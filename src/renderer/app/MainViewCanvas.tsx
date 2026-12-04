@@ -26,7 +26,6 @@ export interface MainViewCanvasProps {
   onNewChat: () => void;
   /** Settings view */
   settingsOptions: SettingsOpenOptions;
-  onLeaveSettings: () => void;
   onRequestAppSettings: (options?: SettingsOpenOptions) => void;
   enterpriseConfig: SettingsEnterpriseConfig | null;
   managedModelsOnly: boolean;
@@ -69,7 +68,6 @@ export function MainViewCanvas({
   onToggleSidebar,
   onNewChat,
   settingsOptions,
-  onLeaveSettings,
   onRequestAppSettings,
   enterpriseConfig,
   managedModelsOnly,
@@ -131,7 +129,6 @@ export function MainViewCanvas({
           <React.Suspense fallback={lazyViewFallback}>
             {mainView === MainView.Settings ? (
               <SettingsPage
-                onClose={onLeaveSettings}
                 initialTab={settingsOptions.initialTab}
                 initialProvider={settingsOptions.initialProvider}
                 notice={settingsOptions.notice}

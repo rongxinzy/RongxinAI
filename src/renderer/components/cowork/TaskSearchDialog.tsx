@@ -13,7 +13,7 @@ import {
   DialogTitle,
 } from '@shared/components/ui/dialog';
 import { Spinner } from '@shared/components/ui/spinner';
-import { SquarePen } from 'lucide-react';
+import { MessageSquare, Search, SquarePen } from 'lucide-react';
 import { useRef } from 'react';
 
 interface TaskSearchItem {
@@ -77,7 +77,7 @@ export function TaskSearchDialog({
       <DialogContent
         showCloseButton={false}
         initialFocus={inputRef}
-        className="theme-task-search-dialog max-h-[calc(100dvh-2rem)] overflow-hidden sm:max-w-lg"
+        className="theme-task-search-dialog top-[16vh] max-h-[min(72dvh,34rem)] translate-y-0 overflow-hidden sm:max-w-xl"
       >
         <DialogTitle className="sr-only">{labels.title}</DialogTitle>
         <DialogDescription className="sr-only">{labels.description}</DialogDescription>
@@ -85,6 +85,7 @@ export function TaskSearchDialog({
           label={labels.title}
           shouldFilter={false}
           loop
+          className="p-0"
           onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.repeat || selectingId) return;
             if (onNewChat && newTaskShortcut?.matches(event.nativeEvent)) {
@@ -109,14 +110,21 @@ export function TaskSearchDialog({
             }
           }}
         >
-          <CommandInput
-            ref={inputRef}
-            variant="palette"
-            aria-label={labels.title}
-            placeholder={labels.title}
-            value={query}
-            onValueChange={onQueryChange}
-          />
+          <div className="flex items-center gap-3 border-b border-border px-4">
+            <Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <CommandInput
+              ref={inputRef}
+              variant="palette"
+              aria-label={labels.title}
+              placeholder={labels.title}
+              value={query}
+              onValueChange={onQueryChange}
+              className="flex-1"
+            />
+            <kbd aria-hidden="true" className="theme-shell-kbd shrink-0 select-none">
+              Esc
+            </kbd>
+          </div>
           {error && (
             <div
               role="alert"
@@ -130,7 +138,7 @@ export function TaskSearchDialog({
               )}
             </div>
           )}
-          <CommandList className="max-h-[min(24rem,55dvh)]">
+          <CommandList className="max-h-[min(22rem,48dvh)] p-2">
             {loading ? (
               <div
                 role="status"
@@ -163,8 +171,10 @@ export function TaskSearchDialog({
                       aria-hidden="true"
                       className="flex size-4 shrink-0 items-center justify-center"
                     >
-                      {(item.running || selectingId === item.id) && (
+                      {item.running || selectingId === item.id ? (
                         <Spinner className="size-3.5" />
+                      ) : (
+                        <MessageSquare className="size-4 text-muted-foreground" />
                       )}
                     </span>
                     <span className="min-w-0 flex-1 truncate group-data-[selected=true]/command-item:font-medium">
@@ -178,7 +188,7 @@ export function TaskSearchDialog({
                     {index < 9 && (
                       <kbd
                         aria-hidden="true"
-                        className="shrink-0 rounded-full bg-muted px-1.5 text-xs text-muted-foreground"
+                        className="theme-shell-kbd shrink-0 opacity-65 group-data-[selected=true]/command-item:opacity-100"
                       >
                         {isMac ? '⌘' : 'Ctrl+'}
                         {index + 1}
@@ -190,25 +200,24 @@ export function TaskSearchDialog({
             )}
           </CommandList>
           {onNewChat && (
-            <CommandGroup heading={labels.quickActions}>
-              <CommandItem
-                value="action:new-task"
-                variant="palette"
-                disabled={selectingId !== null}
-                onSelect={onNewChat}
-              >
-                <SquarePen className="size-4 text-muted-foreground" />
-                {labels.newTask}
-                {newTaskShortcut && (
-                  <kbd
-                    aria-hidden="true"
-                    className="ml-auto shrink-0 rounded-full bg-muted px-1.5 text-xs text-muted-foreground"
-                  >
-                    {newTaskShortcut.label}
-                  </kbd>
-                )}
-              </CommandItem>
-            </CommandGroup>
+            <div className="border-t border-border p-2">
+              <CommandGroup heading={labels.quickActions}>
+                <CommandItem
+                  value="action:new-task"
+                  variant="palette"
+                  disabled={selectingId !== null}
+                  onSelect={onNewChat}
+                >
+                  <SquarePen className="size-4 text-muted-foreground" />
+                  {labels.newTask}
+                  {newTaskShortcut && (
+                    <kbd aria-hidden="true" className="theme-shell-kbd ml-auto shrink-0">
+                      {newTaskShortcut.label}
+                    </kbd>
+                  )}
+                </CommandItem>
+              </CommandGroup>
+            </div>
           )}
         </Command>
       </DialogContent>

@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import {
@@ -781,6 +782,7 @@ const ModelRackRow = memo(function ModelRackRow({
               <ScrollText className="size-4" strokeWidth={1.75} />
               {i18nService.t('localInferenceModelLaunchLogs')}
             </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuItem
               variant="destructive"
               data-local-inference-delete-button="true"

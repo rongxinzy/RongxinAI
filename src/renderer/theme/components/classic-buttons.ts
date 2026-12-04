@@ -171,8 +171,8 @@ function classicBadges(): BadgeAppearances {
         'font-variant-numeric': 'tabular-nums',
         'font-weight': 'var(--zy-component-font-weight-medium)',
         'transition-property': 'color, background-color, border-color, box-shadow',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       focus: { 'border-color': 'var(--ring)', 'box-shadow': `0 0 0 2px ${mix('ring', 50)}` },
       invalid: {
@@ -307,12 +307,14 @@ function classicSelect(): SelectAppearances {
     'select-icon': recipe({ base: { color: 'var(--muted-foreground)' } }),
     'select-content': recipe({
       base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
+        'border-radius': '12px',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-input-border)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 22%, var(--zy-input-border))',
         'background-color': 'var(--popover)',
         color: 'var(--popover-foreground)',
+        padding: '0.25rem',
         'box-shadow': 'var(--zy-style-shadow-popover)',
         opacity: '1',
         scale: '1',

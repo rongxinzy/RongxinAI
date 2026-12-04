@@ -93,7 +93,7 @@ export const zhScheduledTask: Record<string, string> = {
   scheduledTasksFormSessionBindingTask: '固定任务会话',
   scheduledTasksFormSessionBindingTaskHint: '该任务的所有运行共享一个专属会话。',
   scheduledTasksFormSessionBindingExisting: '绑定已有会话',
-  scheduledTasksFormSessionBindingExistingHint: '把每次运行追加到你选择的已有会话中。',
+  scheduledTasksFormSessionBindingExistingHint: '把每次运行追加到选定的已有会话中。',
   scheduledTasksFormSessionPlaceholder: '选择已有会话',
   scheduledTasksFormSessionLoading: '加载会话列表...',
   scheduledTasksFormValidationSessionRequired: '请选择要绑定的会话',
@@ -297,7 +297,7 @@ export const zhScheduledTask: Record<string, string> = {
   scheduledTasksFormCronQuickWeekday: '工作日 9:00',
   scheduledTasksFormCronQuickEveryHour: '每小时',
   scheduledTasksFormCronQuickEvery15min: '每 15 分钟',
-  scheduledTasksFormPayloadTextAgentHint: '描述你希望 AI 执行的任务，越详细效果越好',
+  scheduledTasksFormPayloadTextAgentHint: '描述希望 AI 执行的任务，越详细效果越好',
   scheduledTasksFormCharCount: '{count} 字符',
   scheduledTasksDataAnomalyWarning:
     '定时任务「{name}」存在异常数据，已自动修正显示，建议重新编辑该任务',

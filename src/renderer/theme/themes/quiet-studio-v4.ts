@@ -334,6 +334,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         ...transition,
         opacity: '0',
         color: 'var(--zy-text-muted)',
+        'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '0px',
         'box-shadow': 'none',
       },
@@ -342,6 +343,20 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       hover: { color: 'var(--zy-text-primary)', 'background-color': 'var(--accent)' },
       focus: { ...focusRing, opacity: '1' },
       expanded: { opacity: '1', 'background-color': 'var(--sidebar-accent)' },
+    }),
+    'menu-content': recipe({
+      base: {
+        'border-radius': '12px',
+        'border-width': '1px',
+        'border-style': 'solid',
+        'border-color': 'var(--zy-input-border)',
+        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 20%, var(--zy-input-border))',
+        'background-color': 'var(--popover)',
+        color: 'var(--popover-foreground)',
+        padding: '0.25rem',
+        'box-shadow': 'var(--zy-style-shadow-popover)',
+        'outline-style': 'none',
+      },
     }),
     'shell-mode': recipe({
       base: {
@@ -588,7 +603,12 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
     }),
     'button-size-sm': recipe({
-      base: { height: '1.75rem', gap: '0.4375rem', 'padding-inline': '0.875rem' },
+      base: {
+        height: '1.75rem',
+        gap: '0.4375rem',
+        'padding-inline': '0.875rem',
+        'border-radius': 'var(--zy-style-radius-md)',
+      },
     }),
     'button-size-lg': recipe({
       base: { height: '2.25rem', gap: '0.5625rem', 'padding-inline': '1.25rem' },
@@ -597,8 +617,12 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       base: { height: '2rem', gap: '0.625rem', 'padding-inline': '0.625rem' },
     }),
     'button-size-icon': recipe({ base: { height: '2rem', width: '2rem' } }),
-    'button-size-icon-sm': recipe({ base: { height: '1.75rem', width: '1.75rem' } }),
-    'button-size-icon-xs': recipe({ base: { height: '1.5rem', width: '1.5rem' } }),
+    'button-size-icon-sm': recipe({
+      base: { height: '1.75rem', width: '1.75rem', 'border-radius': 'var(--zy-style-radius-md)' },
+    }),
+    'button-size-icon-xs': recipe({
+      base: { height: '1.5rem', width: '1.5rem', 'border-radius': 'var(--zy-style-radius-md)' },
+    }),
     'page-login-button-button-1': recipe({
       base: {
         height: '2.75rem',

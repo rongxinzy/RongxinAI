@@ -4,7 +4,7 @@ const surface = (amount: number) =>
   `color-mix(in oklab, var(--sidebar-foreground) ${amount}%, transparent)`;
 const feedback = {
   'transition-property': 'color, background-color, box-shadow, translate',
-  'transition-duration': '120ms',
+  'transition-duration': '150ms',
   'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
 } as const;
 const focus = {
@@ -185,6 +185,7 @@ export function shellSidebarAppearances() {
         ...feedback,
         opacity: '0',
         color: 'var(--muted-foreground)',
+        'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '0px',
         'box-shadow': 'none',
       },
@@ -203,8 +204,8 @@ export function shellSidebarAppearances() {
       base: {
         height: '2rem',
         'transition-property': 'opacity',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'ease-out',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'shell-sidebar-fade-top': recipe({

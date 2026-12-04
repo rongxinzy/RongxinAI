@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import {
@@ -175,11 +176,12 @@ export function McpInstalledTab({
                           >
                             <MoreHorizontal className="size-4" strokeWidth={1.75} />
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent align="end" className="min-w-44">
                             <DropdownMenuItem onClick={() => onOpenEditForm(server)}>
                               <Pencil className="size-4" strokeWidth={1.75} />
                               {i18nService.t('editMcpServer')}
                             </DropdownMenuItem>
+                            <DropdownMenuSeparator />
                             <DropdownMenuItem
                               variant="destructive"
                               onClick={() => onRequestDelete(server)}

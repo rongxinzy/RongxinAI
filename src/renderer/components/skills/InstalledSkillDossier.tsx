@@ -183,7 +183,6 @@ export function InstalledSkillDossier({
             <Button
               type="button"
               variant="default"
-              size="sm"
               className="gap-1.5"
               onClick={() => onTrySkill(skill.id)}
             >

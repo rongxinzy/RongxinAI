@@ -475,7 +475,7 @@ export const CreateExpertDialog: React.FC<CreateExpertDialogProps> = ({
           </div>
         </div>
 
-        <DialogFooter className="-mx-6 -mb-6 px-6 py-4">
+        <DialogFooter>
           <Button
             type="button"
             variant="outline"

@@ -1,4 +1,3 @@
-import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@shared/components/ui/sheet';
 import type { Platform } from '@shared/platform';
@@ -126,32 +125,31 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
     }
   };
 
-  const getChannelStatusBadge = (channel: ChannelKey) => {
-    if (channel === 'email') {
+  const getChannelStatusIndicator = (channel: ChannelKey) => {
+    if (channel !== 'email' && getIMPlatformConnected(status, channel)) {
       return (
-        <Badge variant={emailConfigured ? 'secondary' : 'outline'}>
-          {emailConfigured
-            ? i18nService.t('channelStatusConfigured')
-            : i18nService.t('channelStatusUnconfigured')}
-        </Badge>
-      );
-    }
-    const connected = getIMPlatformConnected(status, channel);
-    if (connected) {
-      return (
-        <Badge variant="secondary" className="gap-1.5">
+        <span className="inline-flex items-center gap-1.5 text-xs text-foreground">
           <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
           {i18nService.t('channelStatusConnected')}
-        </Badge>
+        </span>
       );
     }
-    const configured = isIMPlatformEnabled(config, channel) || canStartIMPlatform(config, channel);
+    const configured =
+      channel === 'email'
+        ? emailConfigured
+        : isIMPlatformEnabled(config, channel) || canStartIMPlatform(config, channel);
+    if (configured) {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+          {i18nService.t('channelStatusConfigured')}
+        </span>
+      );
+    }
     return (
-      <Badge variant={configured ? 'secondary' : 'outline'}>
-        {configured
-          ? i18nService.t('channelStatusConfigured')
-          : i18nService.t('channelStatusUnconfigured')}
-      </Badge>
+      <span className="text-xs text-muted-foreground">
+        {i18nService.t('channelStatusUnconfigured')}
+      </span>
     );
   };
 
@@ -182,22 +180,21 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
                     />
                   )}
                 </span>
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="text-sm font-medium text-foreground">
-                    {getChannelTitle(channel)}
-                  </span>
-                  {getChannelStatusBadge(channel)}
-                </div>
+                <span className="truncate text-sm font-medium text-foreground">
+                  {getChannelTitle(channel)}
+                </span>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                onClick={() => setActiveChannel(channel)}
-              >
-                {configured ? i18nService.t('edit') : i18nService.t('configure')}
-              </Button>
+              <div className="flex shrink-0 items-center gap-4">
+                {getChannelStatusIndicator(channel)}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setActiveChannel(channel)}
+                >
+                  {configured ? i18nService.t('edit') : i18nService.t('configure')}
+                </Button>
+              </div>
             </div>
           );
         })}

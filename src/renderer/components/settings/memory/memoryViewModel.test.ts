@@ -6,22 +6,19 @@ import {
   MemoryLifecycleStatus,
   MemoryScope,
   MemorySensitivity,
-  MemorySummaryFormat,
   MemorySourceKind,
   type ManagedMemoryRecord,
 } from '../../../../shared/memory';
-import {
-  ManagedMemoryScopeFilter,
-  ManagedMemoryStatusFilter,
-  ManagedMemoryView,
-} from './constants';
+import { parseMemoryTimestamp } from '../../../../shared/memory/timestamps';
+import { ManagedMemoryTab } from './constants';
 import {
   collectMemorySourceSessionIds,
-  countManagedMemories,
-  filterAndSortManagedMemories,
-  isLegacySessionSummaryAwaitingUpgrade,
+  countFailedSyncMemories,
+  deriveMemoryTitle,
+  getPendingCandidateMemories,
+  getScopedActiveMemories,
+  hasDistinctMemoryTitle,
 } from './memoryViewModel';
-import { parseMemoryTimestamp } from '../../../../shared/memory/timestamps';
 
 function record(id: string, overrides: Partial<ManagedMemoryRecord> = {}): ManagedMemoryRecord {
   return {
@@ -56,28 +53,6 @@ function record(id: string, overrides: Partial<ManagedMemoryRecord> = {}): Manag
   };
 }
 
-test('separates long-term memories from session summaries', () => {
-  const records = [record('project'), record('session', { scope: MemoryScope.Session })];
-
-  expect(countManagedMemories(records)).toEqual({ longTerm: 1, session: 1 });
-  expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.LongTerm,
-      scope: ManagedMemoryScopeFilter.All,
-      status: ManagedMemoryStatusFilter.All,
-      query: '',
-    }).map(item => item.id),
-  ).toEqual(['project']);
-  expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.Session,
-      scope: ManagedMemoryScopeFilter.All,
-      status: ManagedMemoryStatusFilter.All,
-      query: '',
-    }).map(item => item.id),
-  ).toEqual(['session']);
-});
-
 test('collects current and promotion source session ids without duplicates', () => {
   expect(
     collectMemorySourceSessionIds([
@@ -90,116 +65,90 @@ test('collects current and promotion source session ids without duplicates', () 
   ).toEqual(['session-a', 'session-b']);
 });
 
-test('marks only active legacy session summaries as awaiting upgrade', () => {
+test('counts only failed delivery records for inline retry banner', () => {
   expect(
-    isLegacySessionSummaryAwaitingUpgrade(
-      record('legacy', {
-        scope: MemoryScope.Session,
-        summaryFormat: MemorySummaryFormat.Legacy,
-      }),
-    ),
-  ).toBe(true);
-  expect(
-    isLegacySessionSummaryAwaitingUpgrade(
-      record('semantic', {
-        scope: MemoryScope.Session,
-        summaryFormat: MemorySummaryFormat.Semantic,
-      }),
-    ),
-  ).toBe(false);
-  expect(
-    isLegacySessionSummaryAwaitingUpgrade(
-      record('superseded', {
-        scope: MemoryScope.Session,
-        status: MemoryLifecycleStatus.Superseded,
-        summaryFormat: MemorySummaryFormat.Legacy,
-      }),
-    ),
-  ).toBe(false);
+    countFailedSyncMemories([
+      record('ok', { deliveryStatus: MemoryDeliveryStatus.Completed }),
+      record('pending', { deliveryStatus: MemoryDeliveryStatus.Pending }),
+      record('failed', { deliveryStatus: MemoryDeliveryStatus.Failed }),
+      record('none', { deliveryStatus: null }),
+    ]),
+  ).toBe(1);
 });
 
-test('filters by scope, lifecycle group, and searchable identifiers', () => {
+test('extracts long-term review candidates newest first and excludes session summaries', () => {
   const records = [
-    record('active-project'),
-    record('archived-personal', {
+    record('older', {
+      scope: MemoryScope.Personal,
+      status: MemoryLifecycleStatus.NeedsReview,
+      updatedAt: '2026-08-17T01:00:00.000Z',
+    }),
+    record('newer', {
+      scope: MemoryScope.Project,
+      status: MemoryLifecycleStatus.NeedsReview,
+      updatedAt: '2026-08-18T02:00:00.000Z',
+    }),
+    record('session-review', {
+      scope: MemoryScope.Session,
+      status: MemoryLifecycleStatus.NeedsReview,
+    }),
+    record('active', {
+      scope: MemoryScope.Personal,
+      status: MemoryLifecycleStatus.Active,
+    }),
+  ];
+
+  expect(getPendingCandidateMemories(records).map(item => item.id)).toEqual(['newer', 'older']);
+});
+
+test('filters active memories by scope and query with UTC timestamp sorting', () => {
+  expect(parseMemoryTimestamp('2026-09-09 11:14:18')).toBe(Date.parse('2026-09-09T11:14:18Z'));
+  const records = [
+    record('personal-match', {
+      scope: MemoryScope.Personal,
+      content: 'Prefer concise English comments',
+      updatedAt: '2026-09-09 11:14:18',
+    }),
+    record('personal-older', {
+      scope: MemoryScope.Personal,
+      content: 'Prefer concise bullet points',
+      updatedAt: '2026-09-09T11:10:34.000Z',
+    }),
+    record('personal-archived', {
       scope: MemoryScope.Personal,
       status: MemoryLifecycleStatus.Archived,
-      taskId: 'task-searchable',
+      content: 'Concise archived item',
+    }),
+    record('project-active', {
+      scope: MemoryScope.Project,
+      content: 'Concise project convention',
     }),
   ];
 
   expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.LongTerm,
-      scope: ManagedMemoryScopeFilter.Personal,
-      status: ManagedMemoryStatusFilter.Inactive,
-      query: 'TASK-SEARCHABLE',
-    }).map(item => item.id),
-  ).toEqual(['archived-personal']);
+    getScopedActiveMemories(records, ManagedMemoryTab.Personal, 'CONCISE').map(i => i.id),
+  ).toEqual(['personal-match', 'personal-older']);
+  expect(getScopedActiveMemories(records, ManagedMemoryTab.Project, '').map(i => i.id)).toEqual([
+    'project-active',
+  ]);
 });
 
-test('prioritizes propagation issues, review candidates, then recent active memories', () => {
-  const records = [
-    record('older-active', { updatedAt: '2026-08-17T01:00:00.000Z' }),
-    record('review', { status: MemoryLifecycleStatus.NeedsReview }),
-    record('newer-active', { updatedAt: '2026-08-18T02:00:00.000Z' }),
-    record('pending', { deliveryStatus: MemoryDeliveryStatus.Pending }),
-  ];
+test('derives clean titles when blank and avoids duplicating auto-derived titles', () => {
+  expect(deriveMemoryTitle('Custom title', 'Body content')).toBe('Custom title');
+  expect(deriveMemoryTitle('  ', 'Keep answers brief\nSecond line')).toBe('Keep answers brief');
+  const longContent =
+    'Always use TypeScript strict mode and prefer composition over inheritance across all modules';
+  const derived = deriveMemoryTitle('', longContent);
+  expect(derived.endsWith('…')).toBe(true);
+  expect(derived.length).toBeLessThanOrEqual(48);
 
-  expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.LongTerm,
-      scope: ManagedMemoryScopeFilter.All,
-      status: ManagedMemoryStatusFilter.All,
-      query: '',
-    }).map(item => item.id),
-  ).toEqual(['pending', 'review', 'newer-active', 'older-active']);
-});
-
-test('treats legacy SQLite timestamps as UTC when sorting', () => {
-  expect(parseMemoryTimestamp('2026-09-09 11:14:18')).toBe(Date.parse('2026-09-09T11:14:18Z'));
-  expect(parseMemoryTimestamp('2026-09-09T11:14:18.684Z')).toBe(
-    Date.parse('2026-09-09T11:14:18.684Z'),
+  expect(hasDistinctMemoryTitle(record('auto', { title: derived, content: longContent }))).toBe(
+    false,
   );
-  expect(parseMemoryTimestamp('not-a-date')).toBeNaN();
-
-  const records = [
-    // Legacy format written by datetime('now'): 11:14:18 UTC, later than the
-    // ISO-Z row's 11:10:34 UTC even though string comparison suggests otherwise.
-    record('legacy-format', { updatedAt: '2026-09-09 11:14:18' }),
-    record('iso-format', { updatedAt: '2026-09-09T11:10:34.000Z' }),
-  ];
-
   expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.LongTerm,
-      scope: ManagedMemoryScopeFilter.All,
-      status: ManagedMemoryStatusFilter.All,
-      query: '',
-    }).map(item => item.id),
-  ).toEqual(['legacy-format', 'iso-format']);
-});
-
-test('session view lists only the current summary of each session', () => {
-  const records = [
-    record('superseded', {
-      scope: MemoryScope.Session,
-      status: MemoryLifecycleStatus.Superseded,
-    }),
-    record('archived', {
-      scope: MemoryScope.Session,
-      status: MemoryLifecycleStatus.Archived,
-    }),
-    record('current', { scope: MemoryScope.Session }),
-  ];
-
-  expect(countManagedMemories(records)).toEqual({ longTerm: 0, session: 1 });
+    hasDistinctMemoryTitle(record('same', { title: 'Short note', content: 'Short note' })),
+  ).toBe(false);
   expect(
-    filterAndSortManagedMemories(records, {
-      view: ManagedMemoryView.Session,
-      scope: ManagedMemoryScopeFilter.All,
-      status: ManagedMemoryStatusFilter.All,
-      query: '',
-    }).map(item => item.id),
-  ).toEqual(['current']);
+    hasDistinctMemoryTitle(record('distinct', { title: 'Coding style', content: 'Use 2 spaces' })),
+  ).toBe(true);
 });

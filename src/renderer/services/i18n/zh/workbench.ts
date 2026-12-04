@@ -216,7 +216,7 @@ export const zhWorkbench: Record<string, string> = {
   workbenchTaskAccept: '验收通过',
   workbenchTaskApprove: '允许',
   workbenchTaskDeny: '拒绝',
-  workbenchTaskApprovalRequest: '该工具操作需要你的确认',
+  workbenchTaskApprovalRequest: '该工具操作需要您的确认',
   workbenchTaskLoadFailed: '加载任务轨迹失败',
   workbenchTaskActionFailed: '任务操作失败',
   workbenchTaskStatusRunning: '执行中',

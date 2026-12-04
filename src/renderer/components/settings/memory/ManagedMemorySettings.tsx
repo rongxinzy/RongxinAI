@@ -1,28 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { AlertCircle, Plus, RefreshCw, Search } from 'lucide-react';
 import { useSelector } from 'react-redux';
 
-import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@shared/components/ui/card';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogFooterSurface,
   DialogHeader,
   DialogTitle,
 } from '@shared/components/ui/dialog';
 import { Field, FieldGroup, FieldLabel } from '@shared/components/ui/field';
+import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import { Input } from '@shared/components/ui/input';
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@shared/components/ui/input-group';
 import {
   Select,
   SelectContent,
@@ -33,11 +27,8 @@ import {
 } from '@shared/components/ui/select';
 import { Spinner } from '@shared/components/ui/spinner';
 import { Textarea } from '@shared/components/ui/textarea';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import {
-  MemoryDeliveryStatus,
   MemoryKind,
-  MemoryLifecycleStatus,
   MemoryScope,
   MemorySensitivity,
   type ManagedMemoryRecord,
@@ -48,27 +39,30 @@ import { memoryService } from '../../../services/memory';
 import { showAppErrorToast, showAppSuccessToast } from '../../../services/toastNotification';
 import type { RootState } from '../../../store';
 import { getWorkspaceDisplayName } from '../../../utils/path';
-import { ManagedMemoryView } from './constants';
-import { MemoryRecordList } from './MemoryRecordList';
-import { collectMemorySourceSessionIds, countManagedMemories } from './memoryViewModel';
+import { ManagedMemoryTab, type ManagedMemoryTab as ManagedMemoryTabValue } from './constants';
+import { MemoryCandidateStrip, MemoryRecordList } from './MemoryRecordList';
+import {
+  collectMemorySourceSessionIds,
+  countFailedSyncMemories,
+  deriveMemoryTitle,
+  getPendingCandidateMemories,
+  getScopedActiveMemories,
+} from './memoryViewModel';
 
 const EDITOR_BUSY_ID = 'memory-editor';
 const OUTBOX_BUSY_ID = 'memory-outbox';
 
-interface ManagedMemorySettingsProps {
-  workingDirectory: string;
-}
+const subscribeLanguage = (listener: () => void) => i18nService.subscribe(listener);
+const getLanguage = () => i18nService.getLanguage();
 
-interface ForgetTarget {
-  record: ManagedMemoryRecord;
+export interface ManagedMemorySettingsProps {
+  workingDirectory: string;
 }
 
 interface MemoryDraft {
   scope: ManualMemoryScope;
   title: string;
   content: string;
-  kind: typeof MemoryKind.Decision | typeof MemoryKind.Preference;
-  sensitivity: typeof MemorySensitivity.Normal | typeof MemorySensitivity.Sensitive;
 }
 
 interface MemoryEditor {
@@ -76,15 +70,14 @@ interface MemoryEditor {
   draft: MemoryDraft;
 }
 
-const emptyDraft = (): MemoryDraft => ({
-  scope: MemoryScope.Personal,
+const createEmptyDraft = (scope: ManualMemoryScope): MemoryDraft => ({
+  scope,
   title: '',
   content: '',
-  kind: MemoryKind.Preference,
-  sensitivity: MemorySensitivity.Normal,
 });
 
 export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySettingsProps) {
+  useSyncExternalStore(subscribeLanguage, getLanguage, getLanguage);
   const workspaces = useSelector((state: RootState) => state.workspace.workspaces);
   const currentWorkspaceId = useSelector((state: RootState) => state.workspace.currentWorkspaceId);
   const currentWorkspace = workspaces.find(workspace => workspace.id === currentWorkspaceId);
@@ -106,18 +99,20 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
     }
     return options;
   }, [workspaces, workingDirectory]);
+
   const defaultWorkspacePath = currentWorkspace?.path || workingDirectory.trim();
   const [selectedWorkspacePath, setSelectedWorkspacePath] = useState(defaultWorkspacePath);
   const selectedWorkspace = workspaceOptions.find(
     workspace => workspace.path === selectedWorkspacePath,
   );
+  const [activeScope, setActiveScope] = useState<ManagedMemoryTabValue>(ManagedMemoryTab.Personal);
+  const [query, setQuery] = useState('');
   const [records, setRecords] = useState<ManagedMemoryRecord[]>([]);
   const [sessionTitles, setSessionTitles] = useState<ReadonlyMap<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editor, setEditor] = useState<MemoryEditor | null>(null);
-  const [forgetTarget, setForgetTarget] = useState<ForgetTarget | null>(null);
-  const counts = useMemo(() => countManagedMemories(records), [records]);
+  const [forgetTarget, setForgetTarget] = useState<ManagedMemoryRecord | null>(null);
 
   useEffect(() => {
     const nextPath = currentWorkspace?.path || workingDirectory.trim();
@@ -159,9 +154,15 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
     void load();
   }, [load]);
 
-  const pendingCount = useMemo(
-    () => records.filter(record => record.deliveryStatus === MemoryDeliveryStatus.Pending).length,
-    [records],
+  const failedSyncCount = useMemo(() => countFailedSyncMemories(records), [records]);
+  const candidates = useMemo(() => getPendingCandidateMemories(records), [records]);
+  const totalInScope = useMemo(
+    () => getScopedActiveMemories(records, activeScope, '').length,
+    [activeScope, records],
+  );
+  const visibleMemories = useMemo(
+    () => getScopedActiveMemories(records, activeScope, query),
+    [activeScope, query, records],
   );
 
   const runAction = useCallback(
@@ -194,18 +195,43 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
     }
   };
 
-  const handleForget = async (hardDelete: boolean) => {
-    const target = forgetTarget?.record;
-    if (!target) return;
+  const handleConfirm = useCallback(
+    (record: ManagedMemoryRecord) => {
+      void runAction(
+        record.id,
+        () => memoryService.confirmCandidate(record.id),
+        'managedMemoryConfirmed',
+      );
+    },
+    [runAction],
+  );
+
+  const handleDismiss = useCallback(
+    (record: ManagedMemoryRecord) => {
+      void runAction(
+        record.id,
+        () => memoryService.forget(record.id, false),
+        'managedMemoryDismissed',
+      );
+    },
+    [runAction],
+  );
+
+  const handleForgetConfirm = async () => {
+    if (!forgetTarget) return;
+    const target = forgetTarget;
     setForgetTarget(null);
     await runAction(
       target.id,
-      () => memoryService.forget(target.id, hardDelete),
-      hardDelete ? 'managedMemoryHardDeleted' : 'managedMemoryForgotten',
+      () => memoryService.forget(target.id, true),
+      'managedMemoryForgotten',
     );
   };
 
-  const openCreateEditor = useCallback(() => setEditor({ record: null, draft: emptyDraft() }), []);
+  const openCreateEditor = useCallback(
+    () => setEditor({ record: null, draft: createEmptyDraft(activeScope) }),
+    [activeScope],
+  );
 
   const openEditEditor = useCallback((record: ManagedMemoryRecord) => {
     if (record.scope === MemoryScope.Session) return;
@@ -215,11 +241,15 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
         scope: record.scope,
         title: record.title,
         content: record.content,
-        kind: record.kind === MemoryKind.Preference ? MemoryKind.Preference : MemoryKind.Decision,
-        sensitivity: record.sensitivity,
       },
     });
   }, []);
+
+  const handleRequestForget = useCallback((record: ManagedMemoryRecord) => {
+    setForgetTarget(record);
+  }, []);
+
+  const handleClearSearch = useCallback(() => setQuery(''), []);
 
   const updateDraft = (patch: Partial<MemoryDraft>) => {
     setEditor(current =>
@@ -229,29 +259,33 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
 
   const handleSaveEditor = async () => {
     if (!editor) return;
-    const title = editor.draft.title.trim();
     const content = editor.draft.content.trim();
-    if (!title || !content) return;
+    if (!content) return;
+    const title = deriveMemoryTitle(editor.draft.title, content);
     setBusyId(EDITOR_BUSY_ID);
     try {
       if (editor.record) {
+        const kind =
+          editor.record.kind === MemoryKind.Decision ? MemoryKind.Decision : MemoryKind.Preference;
         await memoryService.updateManual({
           id: editor.record.id,
           workingDirectory: selectedWorkspacePath,
           title,
           content,
-          kind: editor.draft.kind,
-          sensitivity: editor.draft.sensitivity,
+          kind,
+          sensitivity: editor.record.sensitivity,
         });
         showAppSuccessToast(i18nService.t('managedMemoryUpdated'));
       } else {
+        const kind =
+          editor.draft.scope === MemoryScope.Project ? MemoryKind.Decision : MemoryKind.Preference;
         await memoryService.createManual({
           workingDirectory: selectedWorkspacePath,
           scope: editor.draft.scope,
           title,
           content,
-          kind: editor.draft.kind,
-          sensitivity: editor.draft.sensitivity,
+          kind,
+          sensitivity: MemorySensitivity.Normal,
         });
         showAppSuccessToast(i18nService.t('managedMemoryCreated'));
       }
@@ -265,142 +299,132 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
     }
   };
 
-  const handleConfirm = useCallback(
-    (record: ManagedMemoryRecord) => {
-      void runAction(
-        record.id,
-        () => memoryService.confirmCandidate(record.id),
-        'managedMemoryConfirmed',
-      );
-    },
-    [runAction],
-  );
-  const handleArchive = useCallback(
-    (record: ManagedMemoryRecord) => {
-      void runAction(record.id, () => memoryService.archive(record.id), 'managedMemoryArchived');
-    },
-    [runAction],
-  );
-  const handleRestore = useCallback(
-    (record: ManagedMemoryRecord) => {
-      void runAction(record.id, () => memoryService.restore(record.id), 'managedMemoryRestored');
-    },
-    [runAction],
-  );
-  const handleRequestForget = useCallback((record: ManagedMemoryRecord) => {
-    setForgetTarget({ record });
-  }, []);
+  const scopeTabItems = [
+    { value: ManagedMemoryTab.Personal, label: i18nService.t('managedMemoryScopePersonal') },
+    { value: ManagedMemoryTab.Project, label: i18nService.t('managedMemoryScopeProject') },
+  ];
 
-  const memoryRecordListProps = {
-    workspaceName: selectedWorkspace?.name ?? selectedWorkspacePath,
-    records,
-    sessionTitles,
-    loading,
-    busy: busyId !== null,
-    onCreate: openCreateEditor,
-    onEdit: openEditEditor,
-    onConfirm: handleConfirm,
-    onArchive: handleArchive,
-    onRestore: handleRestore,
-    onForget: handleRequestForget,
-  };
+  const showWorkspaceSelector =
+    activeScope === ManagedMemoryTab.Project && workspaceOptions.length > 1;
+  const showSearch = totalInScope > 0 || query.length > 0;
 
   return (
     <>
-      <div className="flex flex-col gap-4">
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="shrink-0 text-sm text-muted-foreground">
-            {i18nService.t('managedMemoryWorkspaceLabel')}
-          </span>
-          <Select
-            value={selectedWorkspacePath}
-            onValueChange={value => value && setSelectedWorkspacePath(value)}
-            disabled={workspaceOptions.length === 0}
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+            {i18nService.t('managedMemoryDescription')}
+          </p>
+          <Button
+            type="button"
+            size="default"
+            onClick={openCreateEditor}
+            disabled={busyId !== null}
           >
-            <SelectTrigger
-              className="min-w-0 flex-1"
-              aria-label={i18nService.t('managedMemoryWorkspaceLabel')}
-            >
-              <SelectValue placeholder={i18nService.t('managedMemoryWorkspaceEmpty')}>
-                {selectedWorkspace?.name}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent align="start" className="max-w-sm">
-              <SelectGroup>
-                {workspaceOptions.map(workspace => (
-                  <SelectItem key={workspace.id} value={workspace.path}>
-                    <span className="flex min-w-0 flex-col items-start">
-                      <span className="max-w-xs truncate">{workspace.name}</span>
-                      <span className="max-w-xs truncate text-xs text-muted-foreground">
-                        {workspace.path}
-                      </span>
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {pendingCount > 0 && (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    onClick={() => void handleRetry()}
-                    aria-label={i18nService
-                      .t('managedMemoryRetryPending')
-                      .replace('{count}', String(pendingCount))}
-                    disabled={busyId !== null}
-                  />
-                }
-              >
-                <RefreshCw />
-              </TooltipTrigger>
-              <TooltipContent>
-                {i18nService
-                  .t('managedMemoryRetryPending')
-                  .replace('{count}', String(pendingCount))}
-              </TooltipContent>
-            </Tooltip>
-          )}
+            <Plus data-icon="inline-start" />
+            {i18nService.t('managedMemoryCreate')}
+          </Button>
         </div>
 
-        <Card className="theme-control-sizing-28 min-h-0">
-          <CardHeader className="shrink-0">
-            <CardTitle className="flex items-center gap-2">
-              <span>{i18nService.t('managedMemoryTitle')}</span>
-              <span className="text-xs font-normal text-muted-foreground">{counts.longTerm}</span>
-            </CardTitle>
-            <CardDescription>{i18nService.t('managedMemoryDescription')}</CardDescription>
-            <CardAction>
-              <Button type="button" onClick={openCreateEditor} disabled={busyId !== null}>
-                <Plus data-icon="inline-start" />
-                {i18nService.t('managedMemoryCreate')}
-              </Button>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="flex min-h-0 flex-1 flex-col">
-            <MemoryRecordList view={ManagedMemoryView.LongTerm} {...memoryRecordListProps} />
-          </CardContent>
-        </Card>
+        {failedSyncCount > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+            <div className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+              <AlertCircle aria-hidden="true" className="size-4 shrink-0" />
+              <span>
+                {i18nService
+                  .t('managedMemoryRetryBanner')
+                  .replace('{count}', String(failedSyncCount))}
+              </span>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleRetry()}
+              disabled={busyId !== null}
+            >
+              <RefreshCw data-icon="inline-start" />
+              {i18nService.t('managedMemoryRetryPending')}
+            </Button>
+          </div>
+        )}
 
-        <Card className="theme-control-sizing-29 min-h-0">
-          <CardHeader className="shrink-0">
-            <CardTitle className="flex items-center gap-2">
-              <span>{i18nService.t('managedMemoryTabSessions')}</span>
-              <span className="text-xs font-normal text-muted-foreground">{counts.session}</span>
-            </CardTitle>
-            <CardDescription>{i18nService.t('managedMemorySessionDescription')}</CardDescription>
-            <CardAction>
-              <Badge variant="outline">{i18nService.t('managedMemoryReadOnly')}</Badge>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="flex min-h-0 flex-1 flex-col">
-            <MemoryRecordList view={ManagedMemoryView.Session} {...memoryRecordListProps} />
-          </CardContent>
-        </Card>
+        <MemoryCandidateStrip
+          candidates={candidates}
+          sessionTitles={sessionTitles}
+          busy={busyId !== null}
+          onConfirm={handleConfirm}
+          onDismiss={handleDismiss}
+        />
+
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <FluidTabs
+                aria-label={i18nService.t('managedMemoryFieldScope')}
+                value={activeScope}
+                onValueChange={setActiveScope}
+                items={scopeTabItems}
+              />
+              {showWorkspaceSelector && (
+                <Select
+                  value={selectedWorkspacePath}
+                  onValueChange={value => value && setSelectedWorkspacePath(value)}
+                >
+                  <SelectTrigger
+                    className="w-48"
+                    aria-label={i18nService.t('managedMemoryWorkspaceLabel')}
+                  >
+                    <SelectValue placeholder={i18nService.t('managedMemoryWorkspaceEmpty')}>
+                      {selectedWorkspace?.name}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="start" className="max-w-sm">
+                    <SelectGroup>
+                      {workspaceOptions.map(workspace => (
+                        <SelectItem key={workspace.id} value={workspace.path}>
+                          <span className="flex min-w-0 flex-col items-start">
+                            <span className="max-w-xs truncate">{workspace.name}</span>
+                            <span className="max-w-xs truncate text-xs text-muted-foreground">
+                              {workspace.path}
+                            </span>
+                          </span>
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              )}
+            </div>
+            {showSearch && (
+              <InputGroup className="w-full sm:w-56">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
+                  type="search"
+                  value={query}
+                  onChange={event => setQuery(event.target.value)}
+                  placeholder={i18nService.t('managedMemorySearchPlaceholder')}
+                  aria-label={i18nService.t('managedMemorySearchPlaceholder')}
+                />
+              </InputGroup>
+            )}
+          </div>
+
+          <MemoryRecordList
+            scope={activeScope}
+            records={visibleMemories}
+            totalInScope={totalInScope}
+            sessionTitles={sessionTitles}
+            loading={loading}
+            busy={busyId !== null}
+            onCreate={openCreateEditor}
+            onEdit={openEditEditor}
+            onForget={handleRequestForget}
+            onClearSearch={handleClearSearch}
+          />
+        </div>
       </div>
 
       <MemoryEditorDialog
@@ -414,36 +438,11 @@ export function ManagedMemorySettings({ workingDirectory }: ManagedMemorySetting
       <DestructiveConfirmDialog
         open={forgetTarget !== null}
         title={i18nService.t('managedMemoryForgetTitle')}
-        description={
-          forgetTarget?.record.memoryId === null
-            ? i18nService.t('managedMemoryRejectDescription')
-            : i18nService.t('managedMemoryForgetDescription')
-        }
+        description={i18nService.t('managedMemoryForgetDescription')}
         cancelLabel={i18nService.t('cancel')}
-        confirmLabel={
-          forgetTarget &&
-          forgetTarget.record.status === MemoryLifecycleStatus.Deleted &&
-          forgetTarget.record.memoryId !== null
-            ? i18nService.t('managedMemoryHardDelete')
-            : forgetTarget?.record.memoryId === null
-              ? i18nService.t('managedMemoryRejectCandidate')
-              : i18nService.t('managedMemorySoftDelete')
-        }
+        confirmLabel={i18nService.t('managedMemoryForgetAction')}
         onCancel={() => setForgetTarget(null)}
-        onConfirm={() =>
-          void handleForget(
-            forgetTarget?.record.status === MemoryLifecycleStatus.Deleted &&
-              forgetTarget.record.memoryId !== null,
-          )
-        }
-        secondaryConfirmLabel={
-          forgetTarget &&
-          forgetTarget.record.status !== MemoryLifecycleStatus.Deleted &&
-          forgetTarget.record.memoryId !== null
-            ? i18nService.t('managedMemoryHardDelete')
-            : undefined
-        }
-        onSecondaryConfirm={() => void handleForget(true)}
+        onConfirm={() => void handleForgetConfirm()}
       />
     </>
   );
@@ -457,43 +456,35 @@ function MemoryEditorDialog(props: {
   onSave: () => void;
 }) {
   const { editor, busy, onClose, onChange, onSave } = props;
-  const draft = editor?.draft ?? emptyDraft();
-  const valid = Boolean(draft.title.trim() && draft.content.trim());
+  const draft = editor?.draft ?? createEmptyDraft(ManagedMemoryTab.Personal);
+  const valid = Boolean(draft.content.trim());
+  const isEditing = Boolean(editor?.record);
+
   return (
     <Dialog open={editor !== null} onOpenChange={open => !open && onClose()}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {editor?.record
+            {isEditing
               ? i18nService.t('managedMemoryEditTitle')
               : i18nService.t('managedMemoryCreateTitle')}
           </DialogTitle>
           <DialogDescription>{i18nService.t('managedMemoryEditorDescription')}</DialogDescription>
         </DialogHeader>
-        <FieldGroup className="gap-4">
-          <Field data-disabled={Boolean(editor?.record) || undefined}>
-            <FieldLabel htmlFor="managed-memory-scope">
-              {i18nService.t('managedMemoryFieldScope')}
+        <FieldGroup className="gap-5 py-2">
+          <Field>
+            <FieldLabel htmlFor="managed-memory-content">
+              {i18nService.t('managedMemoryFieldContent')}
             </FieldLabel>
-            <Select
-              value={draft.scope}
-              onValueChange={value => onChange({ scope: value as ManualMemoryScope })}
-              disabled={Boolean(editor?.record)}
-            >
-              <SelectTrigger id="managed-memory-scope" className="w-full">
-                <SelectValue>{scopeLabel(draft.scope)}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value={MemoryScope.Personal}>
-                    {i18nService.t('managedMemoryScopePersonal')}
-                  </SelectItem>
-                  <SelectItem value={MemoryScope.Project}>
-                    {i18nService.t('managedMemoryScopeProject')}
-                  </SelectItem>
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <Textarea
+              id="managed-memory-content"
+              rows={5}
+              className="min-h-[120px] resize-none"
+              value={draft.content}
+              onChange={event => onChange({ content: event.target.value })}
+              placeholder={i18nService.t('managedMemoryContentPlaceholder')}
+              autoFocus
+            />
           </Field>
           <Field>
             <FieldLabel htmlFor="managed-memory-title">
@@ -504,91 +495,17 @@ function MemoryEditorDialog(props: {
               value={draft.title}
               onChange={event => onChange({ title: event.target.value })}
               placeholder={i18nService.t('managedMemoryTitlePlaceholder')}
-              autoFocus
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor="managed-memory-content">
-              {i18nService.t('managedMemoryFieldContent')}
-            </FieldLabel>
-            <Textarea
-              id="managed-memory-content"
-              value={draft.content}
-              onChange={event => onChange({ content: event.target.value })}
-              placeholder={i18nService.t('managedMemoryContentPlaceholder')}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-4">
-            <Field>
-              <FieldLabel htmlFor="managed-memory-kind">
-                {i18nService.t('managedMemoryFieldKind')}
-              </FieldLabel>
-              <Select
-                value={draft.kind}
-                onValueChange={value =>
-                  onChange({
-                    kind:
-                      value === MemoryKind.Decision ? MemoryKind.Decision : MemoryKind.Preference,
-                  })
-                }
-              >
-                <SelectTrigger id="managed-memory-kind" className="w-full">
-                  <SelectValue>
-                    {draft.kind === MemoryKind.Preference
-                      ? i18nService.t('managedMemoryKindPreference')
-                      : i18nService.t('managedMemoryKindDecision')}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={MemoryKind.Preference}>
-                      {i18nService.t('managedMemoryKindPreference')}
-                    </SelectItem>
-                    <SelectItem value={MemoryKind.Decision}>
-                      {i18nService.t('managedMemoryKindDecision')}
-                    </SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="managed-memory-sensitivity">
-                {i18nService.t('managedMemoryFieldSensitivity')}
-              </FieldLabel>
-              <Select
-                value={draft.sensitivity}
-                onValueChange={value =>
-                  onChange({
-                    sensitivity:
-                      value === MemorySensitivity.Sensitive
-                        ? MemorySensitivity.Sensitive
-                        : MemorySensitivity.Normal,
-                  })
-                }
-              >
-                <SelectTrigger id="managed-memory-sensitivity" className="w-full">
-                  <SelectValue>
-                    {draft.sensitivity === MemorySensitivity.Sensitive
-                      ? i18nService.t('managedMemorySensitivitySensitive')
-                      : i18nService.t('managedMemorySensitivityNormal')}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value={MemorySensitivity.Normal}>
-                      {i18nService.t('managedMemorySensitivityNormal')}
-                    </SelectItem>
-                    <SelectItem value={MemorySensitivity.Sensitive}>
-                      {i18nService.t('managedMemorySensitivitySensitive')}
-                    </SelectItem>
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-            </Field>
-          </div>
         </FieldGroup>
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+        <DialogFooter surface={DialogFooterSurface.Seamless}>
+          <Button
+            type="button"
+            variant="ghost"
+            className="theme-confirm-cancel"
+            onClick={onClose}
+            disabled={busy}
+          >
             {i18nService.t('cancel')}
           </Button>
           <Button type="button" onClick={onSave} disabled={!valid || busy}>
@@ -599,10 +516,4 @@ function MemoryEditorDialog(props: {
       </DialogContent>
     </Dialog>
   );
-}
-
-function scopeLabel(scope: ManagedMemoryRecord['scope']): string {
-  if (scope === MemoryScope.Personal) return i18nService.t('managedMemoryScopePersonal');
-  if (scope === MemoryScope.Session) return i18nService.t('managedMemoryScopeSession');
-  return i18nService.t('managedMemoryScopeProject');
 }

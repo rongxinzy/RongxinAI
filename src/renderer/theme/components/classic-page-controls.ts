@@ -34,12 +34,17 @@ export function classicPageControls() {
       base: {
         height: '2.25rem',
         gap: '0.5rem',
-        'border-radius': 'var(--zy-style-radius-lg)',
+        'border-radius': 'var(--zy-style-radius-md)',
         'padding-inline': '0.625rem',
         'font-size': 'var(--zy-component-text-sm)',
-        color: 'var(--zy-destructive)',
+        color: 'var(--muted-foreground)',
+        'transition-property': 'color, background-color',
+        'transition-duration': '150ms',
       },
-      hover: { color: 'var(--zy-destructive)' },
+      hover: {
+        color: 'var(--zy-destructive)',
+        'background-color': 'color-mix(in oklab, var(--zy-destructive) 10%, transparent)',
+      },
     }),
     'page-markdown-content-button-1': recipe({
       base: {
@@ -158,31 +163,6 @@ export function classicPageControls() {
         'border-radius': 'var(--zy-style-radius-lg)',
       },
       hover: { color: 'var(--zy-foreground)', 'background-color': 'var(--zy-surface-raised)' },
-    }),
-    'page-sidebar-button-1': recipe({
-      base: {
-        gap: '0.25rem',
-        'padding-inline': '0.75rem',
-        'padding-block': '0.375rem',
-        'font-size': 'var(--zy-component-text-sm)',
-        'font-weight': 'var(--zy-component-font-weight-medium)',
-        'border-radius': 'var(--zy-style-radius-lg)',
-        'transition-property': 'color, background-color, border-color, box-shadow',
-        'transition-duration': '150ms',
-      },
-    }),
-    'page-sidebar-button-2': recipe({
-      base: {
-        'padding-inline': '0.75rem',
-        'padding-block': '0.375rem',
-        'font-size': 'var(--zy-component-text-sm)',
-        'font-weight': 'var(--zy-component-font-weight-medium)',
-        'border-radius': 'var(--zy-style-radius-lg)',
-        color: 'var(--muted-foreground)',
-        'transition-property': 'color, background-color, border-color, box-shadow',
-        'transition-duration': '150ms',
-      },
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
     }),
     'page-agent-task-row-input-1': recipe({
       base: {
@@ -321,14 +301,24 @@ export function classicPageControls() {
       parentFocus: { opacity: '1' },
     }),
     'page-active-expert-badge-button-1': recipe({
-      base: { height: '1rem', width: '1rem', 'border-radius': '9999px', padding: '0rem' },
+      base: {
+        height: '1rem',
+        width: '1rem',
+        'border-radius': 'var(--zy-style-radius-sm)',
+        padding: '0rem',
+      },
       hover: { 'background-color': 'transparent' },
     }),
     'page-ask-user-question-card-textarea-1': recipe({
       base: { 'min-height': '4rem', 'font-size': 'var(--zy-component-text-sm)' },
     }),
     'page-cowork-prompt-input-button-1': recipe({
-      base: { height: '1rem', width: '1rem', 'border-radius': '9999px', padding: '0rem' },
+      base: {
+        height: '1rem',
+        width: '1rem',
+        'border-radius': 'var(--zy-style-radius-sm)',
+        padding: '0rem',
+      },
       hover: { 'background-color': 'transparent' },
     }),
     'page-create-project-dialog-input-1': recipe({ base: { color: 'var(--muted-foreground)' } }),
@@ -357,7 +347,7 @@ export function classicPageControls() {
     'page-edit-project-dialog-badge-1': recipe({
       base: {
         height: '1.25rem',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-sm)',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-border)',

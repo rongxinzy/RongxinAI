@@ -4,6 +4,7 @@ import {
   type ModelPickerLabels,
 } from '@shared/components/model-picker/ModelPicker';
 import { FluidTabs, FluidTabsSize } from '@shared/components/ui/fluid-tabs';
+import { ChevronRight } from 'lucide-react';
 import type {
   MagpieModelRef,
   MagpiePreferences,
@@ -74,17 +75,24 @@ export function ScenarioModelsSection({
     preferences.imageGen && preferences.imageGen !== 'off' ? preferences.imageGen : null;
 
   return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-base font-semibold text-foreground">
-          {i18nService.t('modelsScenarioSectionTitle')}
-        </h2>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          {i18nService.t('modelsScenarioSectionDesc')}
-        </p>
-      </div>
+    <section>
+      <details className="group rounded-xl border border-border bg-card">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-4 select-none [&::-webkit-details-marker]:hidden">
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-foreground">
+              {i18nService.t('modelsScenarioSectionTitle')}
+            </h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {i18nService.t('modelsScenarioSectionDesc')}
+            </p>
+          </div>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+          />
+        </summary>
 
-      <div className="divide-y divide-border rounded-xl border border-border bg-card">
+        <div className="divide-y divide-border border-t border-border">
         {effortItems.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="min-w-0 flex-1">
@@ -121,7 +129,7 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-72"
+            triggerClassName="w-52"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ vision: item.id })}
             onSelectFollowDefault={() => void onUpdate({ vision: '' })}
@@ -143,7 +151,7 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-72"
+            triggerClassName="w-52"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ searcher: item.id })}
             onSelectFollowDefault={() => void onUpdate({ searcher: '' })}
@@ -165,13 +173,14 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-72"
+            triggerClassName="w-52"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ imageGen: item.id })}
             onSelectFollowDefault={() => void onUpdate({ imageGen: '' })}
           />
         </div>
-      </div>
+        </div>
+      </details>
     </section>
   );
 }

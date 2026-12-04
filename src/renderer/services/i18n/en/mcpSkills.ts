@@ -40,8 +40,6 @@ export const enMcpSkills: Record<string, string> = {
   piRuntimeImageResizeJpegQuality: 'Image JPEG quality',
   piRuntimeImageMaxPerMessage: 'Max images per message',
   piRuntimeImageMaxPerRequest: 'Max images per request',
-  piRuntimeCompactionReserveTokens: 'Compaction reserve tokens',
-  piRuntimeCompactionKeepRecentTokens: 'Compaction keep-recent tokens',
   piRuntimeCacheControlFormat: 'Cache control format',
   piRuntimeCacheControlAnthropic: 'Anthropic cache_control',
   codemodeEnabled: 'Batch tool acceleration (Codemode)',

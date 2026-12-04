@@ -35,7 +35,6 @@ export const enCommon: Record<string, string> = {
   accountOpeningLogin: 'Opening sign-in page…',
   accountLogout: 'Sign Out',
   accountLogoutFailed: 'Sign-out failed. Please try again.',
-  helpCenter: 'Help Center',
   inDevelopment: 'In development',
   refresh: 'Refresh',
   testMode: 'Test Mode',
@@ -452,9 +451,6 @@ export const enCommon: Record<string, string> = {
   useSystemProxy: 'Use System Proxy',
   useSystemProxyDescription:
     'When enabled, network requests follow system proxy settings (applies immediately)',
-  sqliteAutoBackupEnabled: 'Automatic Data Backup & Recovery',
-  sqliteAutoBackupEnabledDescription:
-    'Automatically backs up task history, configuration, and memories daily, attempting recovery if data is corrupted',
   taskTemplateSectionTitle: 'Quick Setup',
   taskTemplateSectionDesc: 'Choose a preset template to get started, or build from scratch',
   taskTemplateFinanceNewsName: 'Financial News',

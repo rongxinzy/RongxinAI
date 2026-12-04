@@ -196,7 +196,6 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={handleCreateByChat}
             className="gap-1.5"
             aria-label={i18nService.t('scheduledTasksCreateByChat')}

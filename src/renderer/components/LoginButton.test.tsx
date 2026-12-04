@@ -13,7 +13,6 @@ const communityLogout = vi.fn();
 const sessionGateEntrypoint = vi.fn();
 const enterpriseSnapshot = vi.fn();
 const enterpriseLogout = vi.fn();
-const openExternal = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -35,7 +34,6 @@ beforeEach(() => {
           logout: enterpriseLogout,
         },
       },
-      shell: { openExternal },
     },
   });
 });
@@ -56,20 +54,43 @@ describe('LoginButton account isolation', () => {
     expect(enterpriseSnapshot).not.toHaveBeenCalled();
   });
 
-  test('opens the Zhiyuan docs site from the account menu', async () => {
+  test('omits help center and separates sign out in the authenticated account menu', async () => {
     sessionGateEntrypoint.mockResolvedValue(null);
     getCommunityUser.mockResolvedValue({
       success: true,
       user: { id: 'community-1', email: 'community@example.com' },
     });
-    openExternal.mockResolvedValue({ success: true });
+    communityLogout.mockResolvedValue({ success: true });
 
     render(<LoginButton onShowSettings={vi.fn()} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'community@example.com' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '帮助中心' }));
+    const menu = screen.getByRole('menu');
+    expect(menu).toHaveClass('theme-menu-content');
+    expect(screen.queryByRole('menuitem', { name: '帮助中心' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
 
-    expect(openExternal).toHaveBeenCalledWith('https://www.rongxzyai.com/docs/');
+    fireEvent.click(screen.getByRole('menuitem', { name: '退出登录' }));
+    expect(communityLogout).toHaveBeenCalledOnce();
+  });
+
+  test('falls back to community account label when authenticated user email is empty', async () => {
+    sessionGateEntrypoint.mockResolvedValue(null);
+    getCommunityUser.mockResolvedValue({
+      success: true,
+      user: { id: 'community-2', email: '' },
+    });
+
+    render(<LoginButton onShowSettings={vi.fn()} />);
+
+    const accountButton = await screen.findByRole('button', { name: '知远账号' });
+    expect(screen.queryByText('登录')).not.toBeInTheDocument();
+    expect(screen.getByText('任务与设置已同步')).toBeInTheDocument();
+
+    fireEvent.click(accountButton);
+    const menu = screen.getByRole('menu');
+    expect(menu.querySelectorAll('p')).toHaveLength(1);
+    expect(menu.querySelector('p')).toHaveTextContent('知远账号');
   });
 
   test('ignores a persisted community login and uses only the enterprise identity', async () => {

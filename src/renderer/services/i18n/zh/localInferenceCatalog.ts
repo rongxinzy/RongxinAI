@@ -99,13 +99,13 @@ export const zhLocalInferenceCatalog: Record<string, string> = {
     'Linux 用户请选择包含 "ubuntu-x64" 或 "ubuntu-arm64" 的 tar.gz 文件',
   localInferenceImportGuideStep2: '解压下载的压缩包',
   localInferenceImportGuideStep3:
-    '点击「从本地导入...」，选择本地推理 backend 主包压缩包（zip 或 tar.gz），或选择已解压的完整目录',
+    '点击「从本地导入...」，选择本地推理引擎主包压缩包（zip 或 tar.gz），或选择已解压的完整目录',
   localInferenceImportGuideClose: '关闭',
   localInferenceImportGuideInlineDescription:
-    '请先到本地推理官方发布页下载与你当前电脑匹配的 backend 主压缩包，再回到这里直接导入该压缩包。',
+    '请先到本地推理官方发布页下载与当前电脑匹配的推理引擎主压缩包，再回到这里直接导入该压缩包。',
   localInferenceImportGuideInlineStepArchive: '1. 打开官方发布页',
   localInferenceImportGuideInlineReleaseUrl: 'https://github.com/ggml-org/llama.cpp/releases',
-  localInferenceImportGuideInlineStepExtracted: '2. 按你的机器选择对应压缩包',
+  localInferenceImportGuideInlineStepExtracted: '2. 按当前机器选择对应压缩包',
   localInferenceImportGuideInlinePlatformWinX64Cpu: 'Windows x64 CPU：选 win-cpu-x64',
   localInferenceImportGuideInlinePlatformWinArm64Cpu: 'Windows ARM64 CPU：选 win-cpu-arm64',
   localInferenceImportGuideInlinePlatformWinX64Nvidia: 'Windows x64 NVIDIA：选 win-cuda',
@@ -115,7 +115,7 @@ export const zhLocalInferenceCatalog: Record<string, string> = {
   localInferenceImportGuideInlineStepReject:
     '3. 将压缩包下载到本地后，点击“从本地导入...”，直接选择这个可单独安装的主压缩包。不要选择只有 CUDA 依赖的附加压缩包，否则会导入失败。',
   localInferenceImportGuideInlineStepResult:
-    '4. 导入成功后，backend 会出现在当前配置列表中，可直接切换或安装使用。如果压缩包与当前机器系统、架构或显卡能力不匹配，安装或切换时会失败。',
+    '4. 导入成功后，推理引擎会出现在当前配置列表中，可直接切换或安装使用。如果压缩包与当前机器系统、架构或显卡能力不匹配，安装或切换时会失败。',
   localInferenceImportRuntimeFailed: '导入失败',
   localInferenceTabInference: '推理调试',
   localInferenceTabModels: '本地模型',

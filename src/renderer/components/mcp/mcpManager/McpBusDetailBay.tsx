@@ -122,16 +122,16 @@ export function McpBusDetailBay({
 
           <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             {onUse ? (
-              <Button type="button" variant="default" size="sm" onClick={() => onUse(server)}>
+              <Button type="button" variant="default" onClick={() => onUse(server)}>
                 <Play className="size-4" strokeWidth={1.75} />
                 {i18nService.t('mcpUse')}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" size="sm" onClick={() => onEdit(server)}>
+            <Button type="button" variant="outline" onClick={() => onEdit(server)}>
               <Pencil className="size-4" strokeWidth={1.75} />
               {i18nService.t('editMcpServer')}
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => onDelete(server)}>
+            <Button type="button" variant="ghost" onClick={() => onDelete(server)}>
               <Trash2 className="size-4" strokeWidth={1.75} />
               {i18nService.t('mcpUninstall')}
             </Button>

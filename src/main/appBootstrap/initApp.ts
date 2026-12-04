@@ -86,7 +86,6 @@ import { getSkillManager } from './runtimeServices';
 import { getSkillsRoot } from '../libs/coworkUtil';
 import { appendPythonRuntimeToEnv, ensurePythonRuntimeReady } from '../libs/pythonRuntime';
 import { StartupProfiler } from '../startupProfiler';
-import { setAutoLaunchEnabled } from '../autoLaunchManager';
 import { updateTrayMenu } from '../trayManager';
 import { recoverInterruptedWork } from './recoverInterruptedWork';
 import {
@@ -511,11 +510,10 @@ export const initApp = async (
       checkForAppUpdateOnResume();
     });
 
-    // 首次启动时默认开启开机自启动（先写标记再设置，避免崩溃后重复设置）
+    // 首次启动时默认关闭开机自启动（先写标记，避免后续覆盖用户选择）
     if (!getStore().get('auto_launch_initialized')) {
       getStore().set('auto_launch_initialized', true);
-      getStore().set('auto_launch_enabled', true);
-      setAutoLaunchEnabled(true);
+      getStore().set('auto_launch_enabled', false);
     }
 
     // Restore prevent-sleep setting

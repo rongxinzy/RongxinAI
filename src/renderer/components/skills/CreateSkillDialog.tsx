@@ -206,11 +206,10 @@ const CreateSkillDialog: React.FC<CreateSkillDialogProps> = ({ open, onOpenChang
           </Field>
         </div>
 
-        <DialogFooter className="-mx-6 -mb-6 px-6 py-4 flex items-center justify-end gap-2.5">
+        <DialogFooter>
           <Button
             type="button"
             variant="outline"
-            size="sm"
             onClick={() => onOpenChange(false)}
             disabled={isSubmitting}
           >
@@ -219,7 +218,6 @@ const CreateSkillDialog: React.FC<CreateSkillDialogProps> = ({ open, onOpenChang
           <Button
             type="button"
             variant="default"
-            size="sm"
             onClick={() => void handleSave()}
             disabled={isSubmitting}
           >

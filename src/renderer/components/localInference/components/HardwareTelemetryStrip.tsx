@@ -148,7 +148,7 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="xs"
+              size="sm"
               className="gap-1.5"
               onClick={onOpenLibrarySettings}
             >
@@ -160,7 +160,7 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="xs"
+              size="sm"
               className="gap-1.5"
               onClick={onOpenMemorySettings}
             >
@@ -172,7 +172,7 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="xs"
+              size="sm"
               className="gap-1.5"
               onClick={onOpenRuntimeSettings}
             >

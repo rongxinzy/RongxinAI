@@ -158,13 +158,13 @@ const ActivityView: React.FC<ActivityViewProps> = ({
                 </EmptyHeader>
                 {isFilterEmpty ? (
                   <EmptyContent>
-                    <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
+                    <Button type="button" variant="outline" onClick={clearFilters}>
                       {i18nService.t('activityFilterClear')}
                     </Button>
                   </EmptyContent>
                 ) : !hasAnyRun && onShowScheduledTasks ? (
                   <EmptyContent>
-                    <Button type="button" size="sm" onClick={onShowScheduledTasks}>
+                    <Button type="button" onClick={onShowScheduledTasks}>
                       {i18nService.t('activityEmptyAction')}
                     </Button>
                   </EmptyContent>

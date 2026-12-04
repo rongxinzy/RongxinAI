@@ -100,7 +100,7 @@ const TaskTemplateGallery: React.FC<TaskTemplateGalleryProps> = ({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={onCustom} className="gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={onCustom} className="gap-1.5">
             <SlidersHorizontal className="size-3.5" strokeWidth={1.75} />
             <span>{i18nService.t('taskTemplateCustomName')}</span>
           </Button>

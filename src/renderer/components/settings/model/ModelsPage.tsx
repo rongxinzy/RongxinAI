@@ -37,7 +37,7 @@ import { ScenarioModelsSection } from './ScenarioModelsSection';
 import { useMagpiePreferences } from './useMagpiePreferences';
 
 export interface ModelsPageProps {
-  onNavigateTab?: (tab: 'advanced' | 'usage') => void;
+  onNavigateTab?: (tab: 'general') => void;
   onOpenLocalModels?: () => void;
   showLocalModelsEntry?: boolean;
 }
@@ -95,13 +95,7 @@ export function ModelsPage({
   }, [refreshAll]);
 
   const pickerItems = useMemo(() => availableModels.map(toModelPickerItem), [availableModels]);
-  const pickerLabels = useMemo(
-    () =>
-      getModelPickerLabels({
-        manageAction: onNavigateTab ? i18nService.t('modelsPickerManageAction') : undefined,
-      }),
-    [onNavigateTab],
-  );
+  const pickerLabels = useMemo(() => getModelPickerLabels(), []);
   const recentIds = useMemo(() => getRecentModelIds(), []);
 
   const personalProviders = useMemo(() => providers.filter(p => !p.isHostManaged), [providers]);
@@ -233,9 +227,7 @@ export function ModelsPage({
     } else if (action === 'reenter_key' || action === 'manual_models') {
       setEditingProvider(provider);
     } else if (action === 'open_network') {
-      onNavigateTab?.('advanced');
-    } else if (action === 'open_usage') {
-      onNavigateTab?.('usage');
+      onNavigateTab?.('general');
     } else if (action === 'retry') {
       await handleTestProviderRow(provider);
     }
@@ -365,13 +357,12 @@ export function ModelsPage({
                 selectedId={defaultSelectedModel?.id || null}
                 recentIds={recentIds}
                 align="end"
-                triggerClassName="w-72"
+                triggerClassName="w-52"
                 labels={pickerLabels}
                 onSelect={item => {
                   recordRecentModelId(item.id);
                   void selectMagpieDefaultModel(item.id);
                 }}
-                onManageModels={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
               />
             </div>
           </section>
@@ -421,8 +412,7 @@ export function ModelsPage({
         onOpenChange={setWizardOpen}
         initialPreset={wizardPreset}
         onSave={handleSaveNewProvider}
-        onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
-        onOpenUsageSettings={onNavigateTab ? () => onNavigateTab('usage') : undefined}
+        onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('general') : undefined}
       />
 
       {editingProvider && (
@@ -433,8 +423,7 @@ export function ModelsPage({
           }}
           provider={editingProvider}
           onSave={handleSaveEditedProvider}
-          onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('advanced') : undefined}
-          onOpenUsageSettings={onNavigateTab ? () => onNavigateTab('usage') : undefined}
+          onOpenNetworkSettings={onNavigateTab ? () => onNavigateTab('general') : undefined}
         />
       )}
 

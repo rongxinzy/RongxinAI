@@ -108,7 +108,6 @@ export function MarketplaceSkillDossier({
             <Button
               type="button"
               variant="default"
-              size="sm"
               className="gap-1.5"
               disabled={isInstalling}
               onClick={() => onInstall(skill)}

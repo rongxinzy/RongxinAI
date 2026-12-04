@@ -29,7 +29,6 @@ export default function AboutSettingsPanel({
 }: AboutSettingsPanelProps) {
   const update = useAppUpdateState();
   const [appVersion, setAppVersion] = useState('');
-  const [isDevBuild, setIsDevBuild] = useState(false);
   const isEnterpriseBuild = useIsEnterpriseBuild();
   const [isExportingLogs, setIsExportingLogs] = useState(false);
   const [betaChannelEnabled, setBetaChannelEnabled] = useState(false);
@@ -41,13 +40,6 @@ export default function AboutSettingsPanel({
       .getChannel()
       .then(channel => setBetaChannelEnabled(channel === AppUpdateChannelPreference.Beta))
       .catch(() => setBetaChannelEnabled(false));
-    // Preload may lag behind Vite HMR after adding appInfo.isDev; never crash Settings on mount.
-    const isDev = window.electron.appInfo.isDev;
-    if (typeof isDev === 'function') {
-      void isDev()
-        .then(setIsDevBuild)
-        .catch(() => setIsDevBuild(false));
-    }
   }, []);
 
   const handleExportLogs = useCallback(async () => {
@@ -213,10 +205,7 @@ export default function AboutSettingsPanel({
                   </div>
                   <div className="flex gap-2">
                     {isPaused ? (
-                      <Button
-                        size="sm"
-                        onClick={() => void window.electron.appUpdate.resumeDownload()}
-                      >
+                      <Button onClick={() => void window.electron.appUpdate.resumeDownload()}>
                         {i18nService.t('updateDownloadResume')}
                       </Button>
                     ) : (
@@ -248,7 +237,6 @@ export default function AboutSettingsPanel({
               ) : update.status === AppUpdateStatus.Ready ? (
                 <div className="space-y-2">
                   <Button
-                    size="sm"
                     disabled={isInstallStarting}
                     aria-busy={isInstallStarting}
                     onClick={() => {
@@ -310,7 +298,7 @@ export default function AboutSettingsPanel({
                   <span className="text-xs text-destructive">
                     {failureLabel} · {i18nService.t('updateFailureHint')}
                   </span>
-                  <Button size="sm" onClick={() => void window.electron.appUpdate.retryDownload()}>
+                  <Button onClick={() => void window.electron.appUpdate.retryDownload()}>
                     {retryLabel}
                   </Button>
                 </div>
@@ -321,7 +309,7 @@ export default function AboutSettingsPanel({
                       {i18nService.t('updateManualOnly')}
                     </div>
                   ) : null}
-                  <Button size="sm" onClick={() => void window.electron.appUpdate.retryDownload()}>
+                  <Button onClick={() => void window.electron.appUpdate.retryDownload()}>
                     {i18nService.t(
                       update.info?.manualDownloadOnly
                         ? 'updateOpenDownloadPage'
@@ -332,7 +320,6 @@ export default function AboutSettingsPanel({
               ) : update.status !== AppUpdateStatus.Checking &&
                 update.status !== AppUpdateStatus.UpToDate ? (
                 <Button
-                  size="sm"
                   variant="outline"
                   onClick={() => void window.electron.appUpdate.checkNow({ manual: true })}
                 >
@@ -389,38 +376,21 @@ export default function AboutSettingsPanel({
             {i18nService.t('aboutCompanyName')}
           </a>
         </div>
-      </div>
-      <div className="mt-auto w-full pt-14 pb-2 flex flex-col items-center gap-2">
-        {isDevBuild && (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={e => {
-                e.stopPropagation();
-                void window.electron.window.openDevTools?.();
-              }}
-            >
-              {i18nService.t('aboutOpenDevTools')}
-            </Button>
-            <span className="text-xs text-muted-foreground">
-              {i18nService.t('aboutDevToolsHint')}
-            </span>
-          </>
-        )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={e => {
-            e.stopPropagation();
-            void handleExportLogs();
-          }}
-          disabled={isExportingLogs}
-        >
-          {isExportingLogs ? i18nService.t('aboutExportingLogs') : i18nService.t('aboutExportLogs')}
-        </Button>
+        <div className="flex items-center justify-between px-4 py-3 border-t border-border">
+          <span className="text-sm text-foreground">{i18nService.t('aboutDiagnosticLogs')}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={e => {
+              e.stopPropagation();
+              void handleExportLogs();
+            }}
+            disabled={isExportingLogs}
+          >
+            {isExportingLogs ? i18nService.t('aboutExportingLogs') : i18nService.t('aboutExportLogs')}
+          </Button>
+        </div>
       </div>
     </div>
   );

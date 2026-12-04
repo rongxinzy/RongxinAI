@@ -93,7 +93,7 @@ const SkillsPopover: React.FC<SkillsPopoverProps> = ({
         side="top"
         align="start"
         sideOffset={4}
-        className="theme-page-skills-popover-popover-content-1"
+        className="w-72 p-0"
       >
         <Command shouldFilter={false} className="theme-part-skills-popover-command-1">
           <CommandInput
@@ -154,8 +154,9 @@ const SkillsPopover: React.FC<SkillsPopoverProps> = ({
           <div className="p-1">
             <Button
               variant="ghost"
+              size="sm"
               onClick={handleManageSkills}
-              className="theme-page-skills-popover-button-1 w-full flex items-center justify-between"
+              className="w-full justify-between"
             >
               <span>{i18nService.t('manageSkills')}</span>
               <Cog className="h-4 w-4 text-muted-foreground" />

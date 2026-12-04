@@ -45,7 +45,7 @@ describe('ScenarioModelsSection', () => {
     i18nService.setLanguage('zh', { persist: false });
     const onUpdate = vi.fn().mockResolvedValue(true);
 
-    render(
+    const { container } = render(
       <ScenarioModelsSection
         preferences={createPreferences()}
         pickerLabels={getModelPickerLabels()}
@@ -53,6 +53,9 @@ describe('ScenarioModelsSection', () => {
       />,
     );
 
+    const details = container.querySelector('details');
+    expect(details).toBeInTheDocument();
+    expect(details).not.toHaveAttribute('open');
     expect(screen.queryByText(/magpie/i)).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '默认' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: '无' })).toBeInTheDocument();

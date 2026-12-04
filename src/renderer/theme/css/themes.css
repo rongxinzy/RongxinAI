@@ -865,6 +865,7 @@
   border-radius: var(--zy-style-radius-lg);
   border-width: 1px;
   border-style: solid;
+  border-color: var(--zy-border);
   padding-inline: 0.625rem;
   padding-block: 0.5rem;
   font-size: var(--zy-component-text-sm);
@@ -884,6 +885,7 @@
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-alert-destructive) {
+  border-color: color-mix(in oklab, var(--zy-destructive) 32%, var(--zy-border));
   color: var(--destructive);
 }
 :where(:root, [data-theme]) :where(.theme-alert-destructive > [data-slot="alert-description"]) {
@@ -1787,6 +1789,7 @@
   height: 1.75rem;
   gap: 0.4375rem;
   padding-inline: 0.875rem;
+  border-radius: var(--zy-style-radius-md);
 }
 :where(:root, [data-theme]) :where(.theme-button-size-lg) {
   height: 2.25rem;
@@ -1812,10 +1815,12 @@
 :where(:root, [data-theme]) :where(.theme-button-size-icon-xs) {
   height: 1.5rem;
   width: 1.5rem;
+  border-radius: var(--zy-style-radius-md);
 }
 :where(:root, [data-theme]) :where(.theme-button-size-icon-sm) {
   height: 1.75rem;
   width: 1.75rem;
+  border-radius: var(--zy-style-radius-md);
 }
 :where(:root, [data-theme]) :where(.theme-button-size-icon-lg) {
   height: 2.25rem;
@@ -1869,12 +1874,14 @@
   color: var(--muted-foreground);
 }
 :where(:root, [data-theme]) :where(.theme-select-content) {
-  border-radius: var(--zy-style-radius-lg);
+  border-radius: 12px;
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-input-border);
+  border-top-color: color-mix(in oklab, var(--zy-primary) 22%, var(--zy-input-border));
   background-color: var(--popover);
   color: var(--popover-foreground);
+  padding: 0.25rem;
   box-shadow: var(--zy-style-shadow-popover);
   opacity: 1;
   scale: 1;
@@ -1896,8 +1903,8 @@
   font-variant-numeric: tabular-nums;
   font-weight: var(--zy-component-font-weight-medium);
   transition-property: color, background-color, border-color, box-shadow;
-  transition-duration: 120ms;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-badge-default) {
   background-color: var(--zy-primary-muted);
@@ -1980,8 +1987,8 @@
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-dialog-overlay) {
-  background-color: color-mix(in oklab, var(--zy-component-palette-black) 20%, transparent);
-  backdrop-filter: blur(6px);
+  background-color: color-mix(in oklab, var(--zy-component-palette-black) 12%, transparent);
+  backdrop-filter: blur(2px);
   opacity: 1;
   transition-property: opacity;
   transition-duration: 180ms;
@@ -2004,7 +2011,7 @@
   border-style: solid;
   border-top-color: var(--zy-border);
   background-color: var(--zy-surface);
-  padding: 1rem;
+  padding: 1rem 1.5rem;
 }
 :where(:root, [data-theme]) :where(.theme-dialog-footer-seamless) {
   background-color: transparent;
@@ -2093,8 +2100,8 @@
   border-width: 0px;
   background-color: transparent;
   outline-style: none;
-  height: 3rem;
-  padding-inline: 0.75rem;
+  height: 3.25rem;
+  padding-inline: 0px;
   color: var(--foreground);
   line-height: var(--zy-component-text-sm--line-height);
 }
@@ -2120,8 +2127,10 @@
   padding-block: 0.5rem;
 }
 :where(:root, [data-theme]) :where(.theme-command-item-palette) {
-  height: 2rem;
-  border-radius: 9999px;
+  height: 2.375rem;
+  border-radius: var(--zy-style-radius-md);
+  padding-inline: 0.75rem;
+  gap: 0.625rem;
 }
 :where(:root, [data-theme]) :where(.theme-command-empty) {
   font-size: var(--zy-component-text-sm);
@@ -2141,7 +2150,7 @@
 }
 :where(:root, [data-theme]) :where(.theme-task-search-dialog) {
   border-radius: 16px;
-  padding: 0.25rem;
+  padding: 0px;
   gap: 0px;
 }
 :where(:root, [data-theme]) :where(.theme-command-group [cmdk-group-heading]) {
@@ -2152,10 +2161,11 @@
   line-height: var(--zy-component-text-xs--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-menu-content) {
-  border-radius: var(--zy-style-radius-lg);
+  border-radius: 12px;
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-input-border);
+  border-top-color: color-mix(in oklab, var(--zy-primary) 20%, var(--zy-input-border));
   background-color: var(--popover);
   color: var(--popover-foreground);
   padding: 0.25rem;
@@ -2173,7 +2183,7 @@
   min-height: 2rem;
   gap: 0.5rem;
   border-radius: var(--zy-style-radius-md);
-  padding: 0.375rem 0.5rem;
+  padding: 0.375rem 0.625rem;
   font-size: var(--zy-component-text-sm);
   outline-style: none;
   line-height: var(--zy-component-text-sm--line-height);
@@ -2279,9 +2289,9 @@
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-confirm-dialog) {
-  border-radius: var(--zy-style-radius-2xl);
+  border-radius: var(--zy-style-radius-xl);
   padding: 0px;
-  box-shadow: var(--zy-style-shadow-2xl);
+  box-shadow: var(--zy-style-shadow-modal);
 }
 :where(:root, [data-theme]) :where(.theme-confirm-title) {
   font-size: var(--zy-component-text-base);
@@ -2294,26 +2304,10 @@
   line-height: 1.5rem;
   color: var(--muted-foreground);
 }
-:where(:root, [data-theme]) :where(.theme-confirm-button) {
-  height: 2rem;
-  padding-inline: 0.75rem;
-  box-shadow: none;
-  background-color: var(--zy-style-destructive-confirm);
-  border-color: var(--zy-style-destructive-confirm);
-  color: var(--zy-destructive-foreground);
-}
 :where(:root, [data-theme]) :where(.theme-confirm-cancel) {
-  height: 2rem;
-  padding-inline: 0.75rem;
-  box-shadow: none;
-  border-width: 0px;
   color: var(--muted-foreground);
 }
 :where(:root, [data-theme]) :where(.theme-confirm-secondary) {
-  height: 2rem;
-  padding-inline: 0.75rem;
-  box-shadow: none;
-  border-width: 0px;
   color: var(--destructive);
 }
 :where(:root, [data-theme]) :where(.theme-permission-menu) {
@@ -2670,10 +2664,12 @@
 :where(:root, [data-theme]) :where(.theme-page-login-button-button-2) {
   height: 2.25rem;
   gap: 0.5rem;
-  border-radius: var(--zy-style-radius-lg);
+  border-radius: var(--zy-style-radius-md);
   padding-inline: 0.625rem;
   font-size: var(--zy-component-text-sm);
-  color: var(--zy-destructive);
+  color: var(--muted-foreground);
+  transition-property: color, background-color;
+  transition-duration: 150ms;
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-page-markdown-content-button-1) {
@@ -2780,28 +2776,6 @@
   color: var(--muted-foreground);
   padding: 0.375rem;
   border-radius: var(--zy-style-radius-lg);
-}
-:where(:root, [data-theme]) :where(.theme-page-sidebar-button-1) {
-  gap: 0.25rem;
-  padding-inline: 0.75rem;
-  padding-block: 0.375rem;
-  font-size: var(--zy-component-text-sm);
-  font-weight: var(--zy-component-font-weight-medium);
-  border-radius: var(--zy-style-radius-lg);
-  transition-property: color, background-color, border-color, box-shadow;
-  transition-duration: 150ms;
-  line-height: var(--zy-component-text-sm--line-height);
-}
-:where(:root, [data-theme]) :where(.theme-page-sidebar-button-2) {
-  padding-inline: 0.75rem;
-  padding-block: 0.375rem;
-  font-size: var(--zy-component-text-sm);
-  font-weight: var(--zy-component-font-weight-medium);
-  border-radius: var(--zy-style-radius-lg);
-  color: var(--muted-foreground);
-  transition-property: color, background-color, border-color, box-shadow;
-  transition-duration: 150ms;
-  line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-page-agent-task-row-input-1) {
   border-width: 1px;
@@ -2924,7 +2898,7 @@
 :where(:root, [data-theme]) :where(.theme-page-active-expert-badge-button-1) {
   height: 1rem;
   width: 1rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-sm);
   padding: 0rem;
 }
 :where(:root, [data-theme]) :where(.theme-page-ask-user-question-card-textarea-1) {
@@ -2935,7 +2909,7 @@
 :where(:root, [data-theme]) :where(.theme-page-cowork-prompt-input-button-1) {
   height: 1rem;
   width: 1rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-sm);
   padding: 0rem;
 }
 :where(:root, [data-theme]) :where(.theme-page-create-project-dialog-input-1) {
@@ -2960,7 +2934,7 @@
 }
 :where(:root, [data-theme]) :where(.theme-page-edit-project-dialog-badge-1) {
   height: 1.25rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-sm);
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-border);
@@ -3827,7 +3801,7 @@
 :where(:root, [data-theme]) :where(.theme-page-attachments-button-variant-1) {
   height: 1.5rem;
   width: 1.5rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-sm);
   padding: 0rem;
 }
 :where(:root, [data-theme]) :where(.theme-page-attachments-button-variant-2) {
@@ -4050,7 +4024,7 @@
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   height: 1.75rem;
   padding-inline: 0.625rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-md);
   background-color: var(--card);
   font-weight: var(--zy-component-font-weight-medium);
   outline-style: none;
@@ -4452,13 +4426,13 @@
 }
 :where(:root, [data-theme]) :where(.theme-reasoning-panel[data-open]) {
   animation-name: zy-component-reasoning-panel-open-1su47v9;
-  animation-duration: 160ms;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  animation-duration: 150ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-reasoning-panel[data-closed]) {
   animation-name: zy-component-reasoning-panel-closed-1su47v9;
-  animation-duration: 160ms;
-  animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  animation-duration: 150ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-input-submit) {
   border-radius: 9999px;
@@ -4601,7 +4575,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-skill-token) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: 9999px;
   background-color: var(--zy-skill-blue-background);
   color: var(--zy-skill-blue-foreground);
@@ -4612,7 +4586,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-skill-icon) {
   transition-property: opacity;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-surface-skill-fallback) {
   font-size: var(--zy-component-text-xs);
@@ -4621,7 +4595,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-skill-remove) {
   transition-property: opacity;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: 9999px;
   font-size: var(--zy-component-text-base);
   font-weight: var(--zy-component-font-weight-normal);
@@ -4638,7 +4612,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-markdown-link) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   color: var(--primary);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, var(--primary) 50%, transparent);
@@ -4646,7 +4620,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-provider-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-width: 1px;
   border-style: solid;
   border-color: var(--border);
@@ -4674,7 +4648,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-settings-link) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   font-size: var(--zy-component-text-sm);
   color: var(--muted-foreground);
   line-height: var(--zy-component-text-sm--line-height);
@@ -4682,7 +4656,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-activity-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-border-subtle);
@@ -4692,7 +4666,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-agent-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-width: 1px;
   border-style: solid;
   border-color: transparent;
@@ -4712,7 +4686,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-file-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   font-size: var(--zy-component-text-sm);
   line-height: var(--zy-component-text-sm--line-height);
 }
@@ -4729,7 +4703,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-session-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: var(--zy-style-radius-lg);
 }
 :where(:root, [data-theme]) :where(.theme-surface-session-selected) {
@@ -4747,7 +4721,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-pending-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-bottom-width: 1px;
   border-color: color-mix(in oklab, var(--border) 70%, transparent);
 }
@@ -4784,7 +4758,7 @@
 :where(:root, [data-theme]) :where(.theme-surface-todo-row) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-border-subtle);
@@ -4805,7 +4779,7 @@
   border-radius: var(--zy-style-radius-md);
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   outline-style: none;
 }
 :where(:root, [data-theme]) :where(.theme-native-slide-selected) {
@@ -4816,7 +4790,7 @@
   border-radius: var(--zy-style-radius-md);
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-width: 1px;
   border-style: solid;
   border-color: var(--border);
@@ -4835,7 +4809,7 @@
 :where(:root, [data-theme]) :where(.theme-native-field) {
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: var(--zy-style-radius-lg);
   border-width: 1px;
   border-style: solid;
@@ -4860,7 +4834,7 @@
   border-radius: var(--zy-style-radius-md);
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-native-sidebar-rail) {
   transition-property: background-color, opacity;
@@ -5038,8 +5012,8 @@
 }
 :where(:root, [data-theme]) :where([data-local-inference-model-action-button="true"]) {
   transition-property: background-color, border-color, box-shadow, filter, translate;
-  transition-duration: 200ms, 200ms, 200ms, 200ms, 120ms;
-  transition-timing-function: ease-out;
+  transition-duration: 200ms, 200ms, 200ms, 200ms, 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where([data-local-inference-launch-status]) {
   height: 22px;
@@ -5306,7 +5280,7 @@
   height: calc(100% - 1px);
   transition-property: color, background-color, border-color, box-shadow;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   border-radius: var(--zy-style-radius-md);
   border-width: 1px;
   border-style: solid;
@@ -5336,7 +5310,7 @@
   opacity: 0;
   transition-property: opacity;
   transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where([data-slot="tabs"][data-orientation="horizontal"] .theme-tabs-trigger)::after {
   height: 0.125rem;
@@ -5600,6 +5574,7 @@
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   opacity: 0;
   color: var(--zy-text-muted);
+  border-radius: var(--zy-style-radius-md);
   border-width: 0px;
   box-shadow: none;
 }
@@ -5612,8 +5587,8 @@
 :where(:root, [data-theme]) :where(.theme-sidebar-fade) {
   height: 2rem;
   transition-property: opacity;
-  transition-duration: 120ms;
-  transition-timing-function: ease-out;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 :where(:root, [data-theme]) :where(.theme-sidebar-fade-top) {
   background-image: linear-gradient(to bottom, var(--sidebar), transparent);
@@ -6193,13 +6168,6 @@
 }
 }
 @media (hover: hover) {
-:where(:root, [data-theme]) :where(.theme-confirm-button):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, var(--zy-component-palette-black));
-  border-color: color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, var(--zy-component-palette-black));
-  color: var(--zy-destructive-foreground);
-}
-}
-@media (hover: hover) {
 :where(:root, [data-theme]) :where(.theme-confirm-cancel):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   background-color: var(--accent);
   color: var(--foreground);
@@ -6313,6 +6281,7 @@
 @media (hover: hover) {
 :where(:root, [data-theme]) :where(.theme-page-login-button-button-2):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   color: var(--zy-destructive);
+  background-color: color-mix(in oklab, var(--zy-destructive) 10%, transparent);
 }
 }
 @media (hover: hover) {
@@ -6350,11 +6319,6 @@
 @media (hover: hover) {
 :where(:root, [data-theme]) :where(.theme-page-settings-button-11):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   color: var(--zy-foreground);
-  background-color: var(--zy-surface-raised);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where(.theme-page-sidebar-button-2):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   background-color: var(--zy-surface-raised);
 }
 }
@@ -8528,8 +8492,6 @@ to {
 :where(:root, [data-theme]) :where(.theme-page-settings-input-4),
 :where(:root, [data-theme]) :where(.theme-page-settings-textarea-1),
 :where(:root, [data-theme]) :where(.theme-page-settings-button-11),
-:where(:root, [data-theme]) :where(.theme-page-sidebar-button-1),
-:where(:root, [data-theme]) :where(.theme-page-sidebar-button-2),
 :where(:root, [data-theme]) :where(.theme-page-agent-task-row-input-1),
 :where(:root, [data-theme]) :where(.theme-page-expand-agent-tasks-row-button-1),
 :where(:root, [data-theme]) :where(.theme-page-my-agent-sidebar-tree-button-1),

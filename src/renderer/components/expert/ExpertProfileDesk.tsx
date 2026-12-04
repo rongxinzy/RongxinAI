@@ -123,7 +123,6 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={() => onEditCustom(item.agent)}
                 className="gap-1.5"
               >
@@ -149,7 +148,6 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
               <Button
                 type="button"
                 variant="default"
-                size="sm"
                 disabled={!onChatWithExpert}
                 onClick={() => onChatWithExpert?.(activeAgent.id)}
                 className="gap-1.5"
@@ -165,7 +163,6 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
               <Button
                 type="button"
                 variant="default"
-                size="sm"
                 disabled={isInstalling}
                 onClick={() => void onInstallPreset(preset)}
                 className="gap-1.5"

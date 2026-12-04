@@ -76,7 +76,7 @@ export const RemoteImportModal: React.FC<RemoteImportModalProps> = ({
           type="button"
           onClick={onSubmit}
           disabled={isDownloading || !source.trim()}
-          className="theme-page-skills-manager-button-2 w-full"
+          className="w-full"
         >
           {isDownloading ? i18nService.t('importingSkill') : i18nService.t('importSkill')}
         </Button>

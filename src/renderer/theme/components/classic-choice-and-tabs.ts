@@ -124,7 +124,7 @@ function classicNativeControls() {
   const transition = {
     'transition-property': 'color, background-color, border-color, box-shadow',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const rounded = { 'border-radius': 'var(--zy-style-radius-md)' };
   const focus = { 'outline-style': 'none', 'box-shadow': '0 0 0 2px var(--ring)' };
@@ -240,8 +240,8 @@ function classicLocalControls() {
     'local-model-action': recipe({
       base: {
         'transition-property': 'background-color, border-color, box-shadow, filter, translate',
-        'transition-duration': '200ms, 200ms, 200ms, 200ms, 120ms',
-        'transition-timing-function': 'ease-out',
+        'transition-duration': '200ms, 200ms, 200ms, 200ms, 150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       pressed: { translate: '0 1px' },
     }),
@@ -293,7 +293,7 @@ function classicTabs() {
   const transition = {
     'transition-property': 'color, background-color, border-color, box-shadow',
     'transition-duration': '150ms',
-    'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   return {
     'tabs-list': recipe({
@@ -352,7 +352,7 @@ function classicTabs() {
         opacity: '0',
         'transition-property': 'opacity',
         'transition-duration': '150ms',
-        'transition-timing-function': 'cubic-bezier(0.4, 0, 0.2, 1)',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'tabs-line-indicator': recipe({ selected: { opacity: '1' } }),

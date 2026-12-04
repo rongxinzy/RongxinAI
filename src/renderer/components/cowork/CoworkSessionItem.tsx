@@ -5,6 +5,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import { Ellipsis, ListChecks, Pencil, Pin, Trash2 } from 'lucide-react';
@@ -345,19 +346,25 @@ const CoworkSessionItem: React.FC<CoworkSessionItemProps> = ({
                 </Button>
               }
             />
-            <DropdownMenuContent align="end" className="min-w-[124px]">
-              {menuItems.map(item => (
-                <DropdownMenuItem key={item.key} onClick={item.onClick}>
-                  <span className="flex items-center gap-2">
-                    {item.key === 'batch' && <ListChecks className="h-4 w-4" />}
-                    {item.key === 'rename' && <Pencil className="h-4 w-4" />}
-                    {item.key === 'pin' && (
-                      <Pin className={`h-4 w-4 ${session.pinned ? 'opacity-60' : ''}`} />
-                    )}
-                    {item.key === 'delete' && <Trash2 className="h-4 w-4" />}
-                    {item.label}
-                  </span>
-                </DropdownMenuItem>
+            <DropdownMenuContent align="end" className="min-w-[168px]">
+              {menuItems.map((item, idx) => (
+                <React.Fragment key={item.key}>
+                  {item.key === 'delete' && idx > 0 && <DropdownMenuSeparator />}
+                  <DropdownMenuItem
+                    variant={item.key === 'delete' ? 'destructive' : 'default'}
+                    onClick={item.onClick}
+                  >
+                    <span className="flex items-center gap-2">
+                      {item.key === 'batch' && <ListChecks className="h-4 w-4" />}
+                      {item.key === 'rename' && <Pencil className="h-4 w-4" />}
+                      {item.key === 'pin' && (
+                        <Pin className={`h-4 w-4 ${session.pinned ? 'opacity-60' : ''}`} />
+                      )}
+                      {item.key === 'delete' && <Trash2 className="h-4 w-4" />}
+                      {item.label}
+                    </span>
+                  </DropdownMenuItem>
+                </React.Fragment>
               ))}
             </DropdownMenuContent>
           </DropdownMenu>

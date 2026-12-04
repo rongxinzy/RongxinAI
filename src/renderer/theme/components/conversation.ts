@@ -127,7 +127,7 @@ export function conversationAppearances() {
         ...motion,
         height: '1.75rem',
         'padding-inline': '0.625rem',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-md)',
         'background-color': 'var(--card)',
         color: 'var(--muted-foreground)',
         'font-weight': 'var(--zy-component-font-weight-medium)',

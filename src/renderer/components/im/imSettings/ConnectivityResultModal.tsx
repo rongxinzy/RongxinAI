@@ -5,7 +5,6 @@
 import { Alert, AlertTitle } from '@shared/components/ui/alert';
 import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
-import { DialogTitle } from '@shared/components/ui/dialog';
 import { Spinner } from '@shared/components/ui/spinner';
 import type { Platform } from '@shared/platform';
 import { CheckCircle, TriangleAlert, X, XCircle } from 'lucide-react';
@@ -13,7 +12,6 @@ import React from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import type { IMConnectivityCheck, IMConnectivityTestResult } from '../../../types/im';
-import Modal from '../../common/Modal';
 
 interface ConnectivityResultModalProps {
   platform: Platform;
@@ -132,34 +130,4 @@ export const ConnectivityResultPanel: React.FC<ConnectivityResultModalProps> = (
     </div>
     <ConnectivityResultBody result={result} failed={failed} testing={testing} />
   </div>
-);
-
-export const ConnectivityResultModal: React.FC<ConnectivityResultModalProps> = ({
-  platform,
-  result,
-  failed,
-  testing,
-  onClose,
-}) => (
-  <Modal
-    onClose={onClose}
-    className="flex max-h-[min(24rem,calc(100vh-2rem))] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
-  >
-    <div className="flex shrink-0 items-center justify-between px-6 py-4">
-      <DialogTitle>{`${i18nService.t(platform)} ${i18nService.t('imConnectivitySectionTitle')}`}</DialogTitle>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label={i18nService.t('close')}
-        onClick={onClose}
-      >
-        <X className="size-4" />
-      </Button>
-    </div>
-
-    <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
-      <ConnectivityResultBody result={result} failed={failed} testing={testing} />
-    </div>
-  </Modal>
 );

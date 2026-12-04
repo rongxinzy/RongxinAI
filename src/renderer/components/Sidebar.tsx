@@ -1,9 +1,8 @@
 import { AgentId } from '@shared/agent';
 import { Button } from '@shared/components/ui/button';
-import { Checkbox } from '@shared/components/ui/checkbox';
 import { cn } from '@shared/lib/utils';
 import { MotionConfig } from 'motion/react';
-import { PanelLeftClose, Settings, Trash2 } from 'lucide-react';
+import { PanelLeftClose, Settings } from 'lucide-react';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -27,6 +26,7 @@ import type { CoworkSessionSummary } from '../types/cowork';
 import CoworkSearchModal from './cowork/CoworkSearchModal';
 import { workspaceService } from '../services/workspace';
 import { ShellIconButton } from './shell/ShellIconButton';
+import { BatchSelectionCheckbox } from './agentSidebar/BatchSelectionCheckbox';
 import { toggleBatchSelection, toggleVisibleBatchSelection } from './agentSidebar/batchSelection';
 import MyAgentSidebarTree from './agentSidebar/MyAgentSidebarTree';
 import LoginButton from './LoginButton';
@@ -411,38 +411,39 @@ const Sidebar: React.FC<SidebarProps> = ({
             />
           )}
           {isBatchMode ? (
-            <div className="theme-sidebar-footer flex items-center justify-between">
-              <label className="flex items-center justify-start gap-2 cursor-pointer text-sm text-muted-foreground">
-                <Checkbox
-                  checked={
-                    visibleSessionIds.length > 0 &&
-                    visibleSessionIds.every(id => selectedIds.has(id))
-                  }
-                  onCheckedChange={handleSelectAll}
-                />
-                {i18nService.t('batchSelectAll')}
-              </label>
-              <div className="flex items-center justify-start gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  size="sm"
-                  onClick={handleBatchDeleteClick}
-                  disabled={selectedIds.size === 0}
-                  className="theme-page-sidebar-button-1 inline-flex items-center"
-                >
-                  <Trash2 className="size-4" strokeWidth={1.75} aria-hidden="true" />
-                  {selectedIds.size > 0 ? `${selectedIds.size}` : ''}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleExitBatchMode}
-                  className="theme-page-sidebar-button-2"
-                >
-                  {i18nService.t('batchCancel')}
-                </Button>
+            <div className="theme-sidebar-footer">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-0.5">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground select-none">
+                  <BatchSelectionCheckbox
+                    checked={
+                      visibleSessionIds.length > 0 &&
+                      visibleSessionIds.every(id => selectedIds.has(id))
+                    }
+                    onToggleSelection={handleSelectAll}
+                  />
+                  <span>{i18nService.t('batchSelectAll')}</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleExitBatchMode}
+                  >
+                    {i18nService.t('batchCancel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={handleBatchDeleteClick}
+                    disabled={selectedIds.size === 0}
+                  >
+                    {selectedIds.size > 0
+                      ? `${i18nService.t('batchDelete')} (${selectedIds.size})`
+                      : i18nService.t('batchDelete')}
+                  </Button>
+                </div>
               </div>
             </div>
           ) : (

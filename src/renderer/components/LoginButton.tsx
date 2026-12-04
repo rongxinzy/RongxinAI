@@ -1,6 +1,6 @@
 import { Button } from '@shared/components/ui/button';
 import { Separator } from '@shared/components/ui/separator';
-import { CircleHelp, LogIn, LogOut, Settings, UserRound } from 'lucide-react';
+import { LogIn, LogOut, Settings, UserRound } from 'lucide-react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import type {
@@ -24,8 +24,6 @@ interface LoginButtonProps {
   /** Marks the settings menu entry as the current page while the settings view is active. */
   settingsActive?: boolean;
 }
-
-const HELP_CENTER_URL = 'https://www.rongxzyai.com/docs/';
 
 const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActive = false }) => {
   const [showMenu, setShowMenu] = useState(false);
@@ -135,17 +133,16 @@ const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActiv
     onShowSettings();
   };
 
-  const handleHelpCenter = () => {
-    setShowMenu(false);
-    void window.electron.shell.openExternal(HELP_CENTER_URL);
-  };
-
+  const hasAuthenticatedAccount = isEnterpriseManaged ? enterpriseIdentity !== null : user !== null;
+  const accountTitle = enterpriseIdentity?.user.displayName || user?.email || '';
+  const accountSubtitle = enterpriseIdentity?.enterprise.name || i18nService.t('communityAccount');
   const accountLabel =
-    enterpriseIdentity?.user.displayName ||
+    accountTitle ||
     (isEnterpriseManaged
       ? i18nService.t('enterpriseAccount')
-      : user?.email || i18nService.t('login'));
-  const hasAuthenticatedAccount = isEnterpriseManaged ? enterpriseIdentity !== null : user !== null;
+      : hasAuthenticatedAccount
+        ? accountSubtitle
+        : i18nService.t('login'));
 
   return (
     <div ref={containerRef} className="relative">
@@ -164,7 +161,9 @@ const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActiv
         <span className="flex min-w-0 flex-1 flex-col text-left">
           <span className="theme-shell-account-name truncate">{accountLabel}</span>
           <span className="theme-shell-account-hint truncate">
-            {i18nService.t('accountSignInHint')}
+            {hasAuthenticatedAccount
+              ? i18nService.t('accountSignedInHint')
+              : i18nService.t('accountSignInHint')}
           </span>
         </span>
         <Settings className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -173,15 +172,21 @@ const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActiv
       {showMenu ? (
         <div
           role="menu"
-          className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-border bg-surface p-1.5 shadow-popover"
+          className="theme-menu-content absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden"
         >
           {hasAuthenticatedAccount ? (
             <>
               <div className="px-2.5 py-2 text-sm font-medium text-foreground">
-                <p className="truncate">{enterpriseIdentity?.user.displayName || user?.email}</p>
-                <p className="mt-0.5 truncate text-xs font-normal text-muted-foreground">
-                  {enterpriseIdentity?.enterprise.name || i18nService.t('communityAccount')}
-                </p>
+                {accountTitle ? (
+                  <>
+                    <p className="truncate">{accountTitle}</p>
+                    <p className="mt-0.5 truncate text-xs font-normal text-muted-foreground">
+                      {accountSubtitle}
+                    </p>
+                  </>
+                ) : (
+                  <p className="truncate">{accountSubtitle}</p>
+                )}
               </div>
               <Separator className="my-1" />
             </>
@@ -205,17 +210,6 @@ const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActiv
             type="button"
             variant="ghost"
             role="menuitem"
-            onClick={handleHelpCenter}
-            className="theme-action-row w-full justify-start gap-2"
-          >
-            <CircleHelp data-icon="inline-start" />
-            {i18nService.t('helpCenter')}
-          </Button>
-
-          <Button
-            type="button"
-            variant="ghost"
-            role="menuitem"
             onClick={handleSettings}
             data-active={settingsActive || undefined}
             aria-current={settingsActive ? 'page' : undefined}
@@ -226,16 +220,19 @@ const LoginButton: React.FC<LoginButtonProps> = ({ onShowSettings, settingsActiv
           </Button>
 
           {hasAuthenticatedAccount ? (
-            <Button
-              type="button"
-              variant="ghost"
-              role="menuitem"
-              onClick={() => void handleLogout()}
-              className="theme-page-login-button-button-2 w-full justify-start"
-            >
-              <LogOut data-icon="inline-start" />
-              {i18nService.t('accountLogout')}
-            </Button>
+            <>
+              <Separator className="my-1" />
+              <Button
+                type="button"
+                variant="ghost"
+                role="menuitem"
+                onClick={() => void handleLogout()}
+                className="theme-page-login-button-button-2 w-full justify-start"
+              >
+                <LogOut data-icon="inline-start" />
+                {i18nService.t('accountLogout')}
+              </Button>
+            </>
           ) : null}
 
           {error ? (

@@ -634,7 +634,12 @@ export function classicConditionalControls() {
       base: { 'background-color': 'var(--muted)', color: 'var(--zy-foreground)' },
     }),
     'page-attachments-button-variant-1': recipe({
-      base: { height: '1.5rem', width: '1.5rem', 'border-radius': '9999px', padding: '0rem' },
+      base: {
+        height: '1.5rem',
+        width: '1.5rem',
+        'border-radius': 'var(--zy-style-radius-sm)',
+        padding: '0rem',
+      },
     }),
     'page-attachments-button-variant-2': recipe({
       base: { 'background-color': 'color-mix(in oklab, var(--zy-background) 80%, transparent)' },
