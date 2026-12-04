@@ -446,6 +446,57 @@ describe('AppUpdateCoordinator (desync)', () => {
     coordinator.dispose();
   });
 
+  test('channel changes invalidate an install waiting for freshness verification', async () => {
+    const staged = await createStagedPayload(tempRoot);
+    const options = {
+      version: '2026.7.2',
+      platform: process.platform,
+      arch: process.arch,
+      indexSha256: staged.indexSha256,
+      indexSize: staged.indexSize,
+    };
+    const envelope = signedManifest(privateKey, options);
+    globalThis.fetch = manifestFetch(envelope, envelope) as unknown as typeof fetch;
+
+    const downloader = new FakeDesyncDownloader();
+    const coordinator = new AppUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      downloader,
+    );
+    await coordinator.checkNow({ manual: true });
+    downloader.calls[0]!.resolve({
+      stagingDir: staged.stagingDir,
+      indexPath: staged.indexPath,
+      indexSha256: staged.indexSha256,
+    });
+    await vi.waitFor(() => expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready));
+
+    ageReadyStatePastFreshnessWindow();
+    let resolveFreshness!: (response: Response) => void;
+    globalThis.fetch = vi.fn(
+      () =>
+        new Promise<Response>(resolve => {
+          resolveFreshness = resolve;
+        }),
+    ) as typeof fetch;
+    const installing = coordinator.installReadyUpdate();
+    expect(coordinator.getState().status).toBe(AppUpdateStatus.Installing);
+
+    coordinator.setChannelPreference(AppUpdateChannelPreference.Beta);
+    resolveFreshness(
+      new Response(JSON.stringify(signedManifest(privateKey, { ...options, channel: 'beta' })), {
+        status: 200,
+      }),
+    );
+    const result = await installing;
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Update installation was cancelled');
+    expect(result.state.status).toBe(AppUpdateStatus.Idle);
+    expect(state.installStagedDirectory).not.toHaveBeenCalled();
+    coordinator.dispose();
+  });
+
   test('installReadyUpdate retries directly from Error when failureStage is Install', async () => {
     const staged = await createStagedPayload(tempRoot);
     const envelope = signedManifest(privateKey, {
