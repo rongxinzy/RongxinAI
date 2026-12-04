@@ -18,7 +18,6 @@ import type { PiRuntimeAdapter } from '../libs/agentEngine/piRuntimeAdapter';
 import { UiMessageChunkCoalescer } from '../streaming/uiMessageChunkCoalescer';
 import { snapshotToContentPatches } from '../piUiStreamGateway';
 import { PiUiRuntimeSnapshots } from '../../shared/cowork/piUiRuntimeSnapshot';
-import { observeDesktopPetEvent } from '../desktopPet/controller';
 import {
   type PiUiEvent,
   type PiUiEventPayload,
@@ -27,6 +26,15 @@ import {
   PiUiEventSequencer,
 } from '../../shared/cowork/piUiEvent';
 import type { UIMessageChunk } from 'ai';
+
+const uiEventObservers = new Set<(event: PiUiEvent) => void>();
+
+export const subscribePiUiEvents = (observer: (event: PiUiEvent) => void): (() => void) => {
+  uiEventObservers.add(observer);
+  return () => {
+    uiEventObservers.delete(observer);
+  };
+};
 
 export const forwardPiWorkbenchRuntimeToRenderer = (
   runtime: PiRuntimeAdapter,
@@ -113,7 +121,7 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
 
   const publishUiEvent = (event: PiUiEvent): void => {
     runtimeSnapshots.observe(event);
-    observeDesktopPetEvent(event);
+    for (const observer of uiEventObservers) observer(event);
     publish(CoworkStreamIpc.UiEvent, event);
   };
 

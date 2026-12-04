@@ -43,6 +43,7 @@ import {
 } from './ccConnectRuntime';
 import { refreshEndpointsTestMode } from '../libs/endpoints';
 import {
+  coworkSessionDependencies,
   getCanonicalScheduledTaskService,
   startEngram,
   startMemoryOutbox,
@@ -53,13 +54,13 @@ import {
   getWorkbenchTaskService,
 } from './sessionServices';
 import { registerShellIpc } from '../ipcHandlers/shell';
-import { initializeCompanionServices } from './companionTasks';
+import { initCompanionHost, recoverInterruptedCompanionWork } from '../companion/companionHost';
 import { getCoworkImageRoot } from './workspacePaths';
 import {
   recoverPendingCoworkStartImages,
   removeAbandonedCoworkImageWrites,
 } from '../coworkImageAttachments';
-import { bindPiWorkbenchRuntimeForwarder } from './piUiForwarder';
+import { bindPiWorkbenchRuntimeForwarder, subscribePiUiEvents } from './piUiForwarder';
 import { ensureBuiltInMcpDefaultsDisabled } from './mcpBootstrap';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
 import { ensureEmbeddedPiAgentDir } from '../libs/agentEngine/piAgentDir';
@@ -235,6 +236,7 @@ export const initApp = async (
           getActivityService(),
           undefined,
           getCoworkStore().messages,
+          recoverInterruptedCompanionWork,
         );
       if (runs || companionReplies || scheduledRuns || activityRuns) {
         console.log(
@@ -370,7 +372,16 @@ export const initApp = async (
 
     const channelDelivery = getCcConnectDeliveryTransport();
     const piRuntime = initializeSessionRuntime(magpie.modelService, channelDelivery);
-    initializeCompanionServices(magpie.modelService, piRuntime);
+    initCompanionHost({
+      store: getStore(),
+      models: magpie.modelService,
+      runtime: piRuntime,
+      sessions: coworkSessionDependencies,
+      getMainWindow: () => lifecycleRuntime.mainWindow,
+      focusOrCreateMainWindow,
+      onPetEnabledChanged: () => updateTrayMenu(focusOrCreateMainWindow),
+      subscribeUiEvents: subscribePiUiEvents,
+    });
     registerShellIpc({
       getCoworkStore,
       getCodingWorkspaceRoots: () => [],

@@ -27,7 +27,7 @@ import {
   WorkbenchRunEventType,
   WorkbenchRunTrigger,
 } from '../../shared/workbenchTask';
-import { initializeCompanionSchema } from '../companion/schema';
+import { initializeCompanionSchema, recoverInterruptedCompanionWork } from '../companion/database';
 import { CoworkMessageStore } from '../coworkStore/messageStore';
 import { initializeWorkbenchTaskSchema } from '../workbenchTask/schema';
 import { WorkbenchTaskService } from '../workbenchTask/taskService';
@@ -136,7 +136,15 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     const reopenedActivity = new ActivityService(db);
     const messages = new CoworkMessageStore(db);
     const recover = () =>
-      recoverInterruptedWork(db, workbench, reopenedCron, reopenedActivity, undefined, messages);
+      recoverInterruptedWork(
+        db,
+        workbench,
+        reopenedCron,
+        reopenedActivity,
+        undefined,
+        messages,
+        recoverInterruptedCompanionWork,
+      );
     const toolResults = () =>
       messages
         .readSessionMessages('work', null)

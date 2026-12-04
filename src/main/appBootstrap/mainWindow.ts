@@ -25,16 +25,8 @@ import {
 } from '../windowState';
 import { registerContextMenu } from '../contextMenu';
 import { setLanguage } from '../i18n';
-import { createTray, updateTrayMenu } from '../trayManager';
-import {
-  initializeDesktopPet,
-  getDesktopPetWindow,
-  refreshDesktopPetState,
-} from '../desktopPet/controller';
-import { initializeCompanionWindow } from '../companion/window';
-import { getCompanionServices } from './companionTasks';
-import { getPiRuntimeAdapter } from './sessionServices';
-import { openDesktopPetSession } from '../desktopPet/controller';
+import { createTray } from '../trayManager';
+import { startCompanionHost } from '../companion/companionHost';
 import {
   cancelPersistAppWindowState,
   emitWindowState,
@@ -349,23 +341,7 @@ export const createMainWindow = (): void => {
       setLanguage(initLang === 'en' ? 'en' : 'zh');
       // 窗口就绪后创建系统托盘
       createTray(focusOrCreateMainWindow);
-      const { companions, tasks } = getCompanionServices();
-      initializeDesktopPet(
-        getStore(),
-        focusOrCreateMainWindow,
-        () => updateTrayMenu(focusOrCreateMainWindow),
-        companions,
-        getPiRuntimeAdapter(),
-      );
-      initializeCompanionWindow({
-        store: getStore(),
-        getMainWindow: () => lifecycleRuntime.mainWindow,
-        getPetWindow: getDesktopPetWindow,
-        onVisibilityChanged: refreshDesktopPetState,
-        getCompanions: () => companions,
-        getTasks: () => tasks,
-        openTask: openDesktopPetSession,
-      });
+      startCompanionHost();
     });
   };
 

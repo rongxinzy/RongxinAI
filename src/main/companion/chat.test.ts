@@ -14,7 +14,7 @@ import { SqliteStore } from '../sqliteStore';
 import { WorkbenchTaskService } from '../workbenchTask/taskService';
 import type { MagpieModelService } from '../magpie/modelService';
 import { CompanionChat, type CompanionActivity } from './chat';
-import { initializeCompanionSchema } from './schema';
+import { initializeCompanionSchema, recoverInterruptedCompanionWork } from './database';
 
 vi.mock('electron', () => ({
   app: { getAppPath: () => process.cwd(), getPath: () => os.tmpdir() },
@@ -76,6 +76,8 @@ test('persists admitted turns, deduplicates retries, and leaves unfinished repli
         new SqliteScheduledTaskStore(db),
         new ActivityService(db),
         undefined,
+        undefined,
+        recoverInterruptedCompanionWork,
       ),
     ).toEqual({
       runs: 0,
