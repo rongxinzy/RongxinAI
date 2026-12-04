@@ -26,6 +26,8 @@ import { publishArtifactStage, publishArtifactUpsert } from './publisher';
 import { isInternalWorkflowStatePath } from './summaryWork';
 
 const EDIT_TOOL_NAME = normalizeToolName('edit');
+// Filesystem timestamps can trail Date.now() when a file is created in the same run.
+const OUTSIDE_ARTIFACT_MTIME_SKEW_MS = 1000;
 
 function isWriteOrEditToolName(normalizedName: string): boolean {
   return WRITE_TOOL_NAMES.has(normalizedName) || normalizedName === EDIT_TOOL_NAME;
@@ -125,7 +127,10 @@ export class ArtifactRecorder {
     }
     const info = await stat(absolutePath).catch((): null => null);
     if (!info?.isFile()) throw new Error(`Artifact file does not exist: ${absolutePath}`);
-    if (!isPathInside(absolutePath, this.workspaceRoot) && info.mtimeMs < this.runStartedAt) {
+    if (
+      !isPathInside(absolutePath, this.workspaceRoot) &&
+      info.mtimeMs + OUTSIDE_ARTIFACT_MTIME_SKEW_MS < this.runStartedAt
+    ) {
       throw new Error(
         'Outside-workspace artifacts must be created or modified during the current run.',
       );
