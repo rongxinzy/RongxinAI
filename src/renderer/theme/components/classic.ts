@@ -299,6 +299,5 @@ export function classicComponentAppearances(): ComponentAppearances {
     'home-atmosphere': recipe({}),
     'home-snow-toggle': recipe({}),
     'home-season-note': recipe({}),
-    'home-season-ember': recipe({}),
   };
 }

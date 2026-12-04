@@ -99,8 +99,11 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   font-size: 11px;
   line-height: 18px;
   color: var(--text-muted);
+  opacity: 0.68;
   box-shadow: inset 0 0 0 1px var(--border-subtle);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
+.row:hover .kbd, .row:focus-visible .kbd { opacity: 1; }
 
 .row {
   width: 100%;
@@ -112,13 +115,14 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   border-radius: var(--radius-md);
   color: var(--text-secondary);
   text-align: left;
-  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .row:hover { background: var(--surface-hover); color: var(--text-primary); }
 .row[aria-current='page'] {
-  background: var(--surface-active);
+  background: color-mix(in oklab, var(--surface-card) 74%, transparent);
   color: var(--text-primary);
   font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
 }
 .row svg.lucide { color: var(--text-muted); }
 .row:hover svg.lucide, .row[aria-current='page'] svg.lucide { color: var(--text-primary); }
@@ -161,17 +165,6 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   position: relative;
   box-shadow: var(--shadow-xs);
 }
-.brand-mark::after {
-  content: '';
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent-warm);
-  box-shadow: 0 0 0 2px var(--surface-shell);
-}
 
 .seg {
   display: grid;
@@ -191,7 +184,7 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   background: var(--surface-card);
   color: var(--text-primary);
   font-weight: 500;
-  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent-blue) 12%, var(--border-subtle)), var(--specular-top), var(--shadow-xs);
 }
 
 .sb-group { display: flex; flex-direction: column; gap: 2px; }
@@ -203,11 +196,17 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   background: var(--surface-card);
   color: var(--text-primary);
   font-weight: 500;
-  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top), var(--shadow-xs);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--accent-blue) 12%, var(--border-subtle)),
+    inset 0 1px 0 color-mix(in oklab, var(--accent-blue) 22%, transparent),
+    var(--shadow-xs);
 }
 .btn-new:hover {
   background: var(--surface-card);
-  box-shadow: 0 0 0 1px var(--border-strong), var(--specular-top), var(--shadow-sm);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--accent-blue) 28%, var(--border-strong)),
+    var(--specular-top),
+    var(--shadow-sm);
 }
 .btn-new svg.lucide { color: var(--text-primary); }
 
@@ -219,6 +218,7 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   padding: 0 4px 0 10px;
   font-size: 12px;
   font-weight: 500;
+  letter-spacing: 0.03em;
   color: var(--text-muted);
 }
 .sb-scroll {
@@ -392,27 +392,27 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
   justify-content: space-between;
 }
 
-/* 顶部极轻的冬日节气感小铭牌 */
+/* 顶部极轻的冬日节气题记（无卡片框感，纯文字 + 微光暖点） */
 .season-note {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 11px;
-  margin-bottom: 18px;
-  border-radius: var(--radius-full);
-  background: var(--surface-pill);
+  gap: 8px;
+  height: 24px;
+  padding: 0 6px;
+  margin-bottom: 16px;
+  border-radius: 6px;
+  background: transparent;
   color: var(--text-muted);
   font-size: 12px;
-  letter-spacing: 0.02em;
-  box-shadow: 0 0 0 1px var(--border-subtle), var(--specular-top);
+  letter-spacing: 0.03em;
+  transition: color var(--dur-fast) var(--ease-out);
 }
-.season-note .ember {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent-warm);
-  box-shadow: 0 0 8px var(--accent-warm-soft);
+.season-note:hover { color: var(--text-primary); }
+#season-note-text {
+  transition: opacity 220ms var(--ease-out);
+}
+#season-note-text.is-fading {
+  opacity: 0;
 }
 
 .hero {

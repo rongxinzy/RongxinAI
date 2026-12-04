@@ -104,7 +104,6 @@ const QUIET_STUDIO_SELECTORS = {
   'home-atmosphere': '.theme-home-atmosphere',
   'home-snow-toggle': '.theme-home-snow-toggle',
   'home-season-note': '.theme-home-season-note',
-  'home-season-ember': '.theme-home-season-ember',
 } as const;
 
 /** Stable conversation hooks; state selectors describe UI state, never theme-owned behavior. */

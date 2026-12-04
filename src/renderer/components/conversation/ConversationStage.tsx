@@ -61,6 +61,17 @@ const SessionArtifactSidePane = React.lazy(() =>
   loadSessionStage().then(module => ({ default: module.SessionArtifactSidePane })),
 );
 
+const WINTER_SEASON_NOTE_KEYS = [
+  'winterSeasonNote1',
+  'winterSeasonNote2',
+  'winterSeasonNote3',
+  'winterSeasonNote4',
+  'winterSeasonNote5',
+  'winterSeasonNote6',
+  'winterSeasonNote7',
+  'winterSeasonNote8',
+] as const;
+
 export interface ConversationStageProps {
   onRequestAppSettings?: (options?: SettingsOpenOptions) => void;
   onShowSkills?: () => void;
@@ -95,6 +106,32 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
 }) => {
   const dispatch = useDispatch();
   const [isInitialized, setIsInitialized] = useState(false);
+  const [seasonNoteIndex, setSeasonNoteIndex] = useState(() =>
+    Math.floor(Math.random() * WINTER_SEASON_NOTE_KEYS.length),
+  );
+  const [seasonNoteFading, setSeasonNoteFading] = useState(false);
+  const seasonNoteTimerRef = useRef<number | null>(null);
+  const wasHomeRef = useRef(true);
+
+  const cycleSeasonNote = () => {
+    if (seasonNoteTimerRef.current !== null) {
+      window.clearTimeout(seasonNoteTimerRef.current);
+    }
+    setSeasonNoteFading(true);
+    seasonNoteTimerRef.current = window.setTimeout(() => {
+      setSeasonNoteIndex(prev => (prev + 1) % WINTER_SEASON_NOTE_KEYS.length);
+      setSeasonNoteFading(false);
+      seasonNoteTimerRef.current = null;
+    }, 180);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (seasonNoteTimerRef.current !== null) {
+        window.clearTimeout(seasonNoteTimerRef.current);
+      }
+    };
+  }, []);
   const promptInputRef = useRef<CoworkPromptInputRef>(null);
   const detailRootRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -352,6 +389,12 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     selectSessionArtifactLayoutMode(state, currentSession?.id),
   );
   const isHome = !displayedSessionId;
+  useEffect(() => {
+    if (isHome && !wasHomeRef.current) {
+      setSeasonNoteIndex(prev => (prev + 1) % WINTER_SEASON_NOTE_KEYS.length);
+    }
+    wasHomeRef.current = isHome;
+  }, [isHome]);
   const isWaitingSession =
     !isHome &&
     ((loadingSessionId === displayedSessionId && currentSession?.id !== displayedSessionId) ||
@@ -406,16 +449,23 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
               <div aria-hidden className="min-h-[max(24px,calc(36vh-10rem))]" />
               <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center px-6 pb-8 pt-2">
                 <div className="flex flex-col items-center justify-center gap-3 text-center">
-                  <div className="theme-home-season-note mb-1 inline-flex items-center">
-                    <span className="theme-home-season-ember" aria-hidden="true" />
-                    <span>{i18nService.t('winterSeasonNote')}</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={cycleSeasonNote}
+                    className="theme-home-season-note mb-1 inline-flex cursor-pointer items-center"
+                  >
+                    <span
+                      className={cn(
+                        'transition-opacity duration-250 ease-out',
+                        seasonNoteFading ? 'opacity-0' : 'opacity-100',
+                      )}
+                    >
+                      {i18nService.t(WINTER_SEASON_NOTE_KEYS[seasonNoteIndex])}
+                    </span>
+                  </button>
                   <h1 className="theme-home-greeting max-w-2xl text-balance">
                     {i18nService.t(homeGreetingKey())}
                   </h1>
-                  <p className="theme-home-caption max-w-md px-2 text-pretty">
-                    {i18nService.t('coworkHomeSubtitle')}
-                  </p>
                 </div>
               </div>
             </div>

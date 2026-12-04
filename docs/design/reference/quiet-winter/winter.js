@@ -12,6 +12,37 @@ const topbarTitle = document.getElementById('topbar-title');
 const snowPill = document.getElementById('toggle-snow-pill');
 const snowPillText = document.getElementById('snow-pill-text');
 const snowPillIconSlot = document.getElementById('snow-pill-icon-slot');
+const seasonNoteBtn = document.getElementById('season-note-btn');
+const seasonNoteText = document.getElementById('season-note-text');
+
+const SEASON_NOTES = [
+  '十二月 · 窗外有初雪，室内好安静',
+  '冬日晴窗 · 泡一杯热茶，慢慢把事做好',
+  '落雪无声 · 把琐碎交给我，留安静给自己',
+  '岁暮将至 · 空气有点冷，心却很踏实',
+  '初雪微凉 · 像在等一场温柔的节日',
+  '冬夜灯暖 · 慢慢想，不着急',
+  '窗角结霜 · 今天也适合安静写点东西',
+  '雪落轻声 · 每一件小事，都值得认真完成',
+];
+let seasonNoteIdx = Math.floor(Math.random() * SEASON_NOTES.length);
+let seasonNoteTimer = null;
+function renderSeasonNote() {
+  if (seasonNoteText) seasonNoteText.textContent = SEASON_NOTES[seasonNoteIdx];
+}
+function nextSeasonNote() {
+  if (!seasonNoteText) return;
+  if (seasonNoteTimer !== null) clearTimeout(seasonNoteTimer);
+  seasonNoteText.classList.add('is-fading');
+  seasonNoteTimer = setTimeout(() => {
+    seasonNoteIdx = (seasonNoteIdx + 1) % SEASON_NOTES.length;
+    renderSeasonNote();
+    seasonNoteText.classList.remove('is-fading');
+    seasonNoteTimer = null;
+  }, 180);
+}
+renderSeasonNote();
+if (seasonNoteBtn) seasonNoteBtn.addEventListener('click', nextSeasonNote);
 
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -480,5 +511,6 @@ document.getElementById('btn-new-task').addEventListener('click', () => {
   mainEl.dataset.mode = 'home';
   topbarTitle.textContent = '新任务';
   chatStream.innerHTML = '';
+  nextSeasonNote();
   promptEl.focus();
 });
