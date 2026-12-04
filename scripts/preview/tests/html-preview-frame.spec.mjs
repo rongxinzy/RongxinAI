@@ -144,6 +144,12 @@ async function expectFlat(page) {
   await expect(viewport(page)).toHaveCSS('border-top-width', '0px');
 }
 
+async function artifactAction(page, name) {
+  const panel = stage(page).locator('xpath=ancestor::aside[1]');
+  await panel.getByRole('button', { name: 'More actions', exact: true }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
 async function scrollHtml(page) {
   await htmlFrame(page)
     .locator('body')
@@ -217,7 +223,7 @@ for (const theme of ['light', 'dark']) {
       });
       if (width === 760) {
         const originalIframe = await iframe(page).elementHandle();
-        await page.getByRole('button', { name: 'Open full-window preview', exact: true }).click();
+        await artifactAction(page, 'Open full-window preview');
         await expectFlat(page);
         expect(
           await iframe(page).evaluate((element, original) => element === original, originalIframe),
@@ -233,7 +239,7 @@ for (const theme of ['light', 'dark']) {
         await viewport(page).screenshot({
           path: testInfo.outputPath(`html-viewport-${theme}-${width}x${height}-workspace.png`),
         });
-        await page.getByRole('button', { name: 'Exit full-window preview', exact: true }).click();
+        await artifactAction(page, 'Exit full-window preview');
         await expectInset(page, padding);
         expect(
           await iframe(page).evaluate((element, original) => element === original, originalIframe),
@@ -289,10 +295,10 @@ for (const theme of ['light', 'dark']) {
     await applyThemeRecipes(page, theme, []);
     await expectInset(page, 12);
 
-    await page.getByRole('button', { name: 'Open full-window preview', exact: true }).click();
+    await artifactAction(page, 'Open full-window preview');
     await expectFlat(page);
     await expectDocumentState(page, documentState, originalIframe);
-    await page.getByRole('button', { name: 'Exit full-window preview', exact: true }).click();
+    await artifactAction(page, 'Exit full-window preview');
     await expectInset(page, 12);
     await expectDocumentState(page, documentState, originalIframe);
     expect(
@@ -303,13 +309,13 @@ for (const theme of ['light', 'dark']) {
     ).toBe(true);
 
     if (await page.evaluate(() => document.fullscreenEnabled)) {
-      await page.getByRole('button', { name: 'Enter fullscreen preview', exact: true }).click();
+      await artifactAction(page, 'Enter fullscreen preview');
       await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
       await expectFlat(page);
       await expectDocumentState(page, documentState, originalIframe);
-      await page.getByRole('button', { name: 'Exit fullscreen preview', exact: true }).click();
+      await artifactAction(page, 'Exit fullscreen preview');
       await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
-      await page.getByRole('button', { name: 'Exit full-window preview', exact: true }).click();
+      await artifactAction(page, 'Exit full-window preview');
       await expectInset(page, 12);
       await expectDocumentState(page, documentState, originalIframe);
     } else {
