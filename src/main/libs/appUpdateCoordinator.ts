@@ -115,6 +115,7 @@ export class AppUpdateCoordinator {
   private currentSignedEnvelope: unknown | null = null;
   private readyIndexPath: string | null = null;
   private pendingReadyUpdate: PendingReadyUpdate | null = null;
+  private transientGeneration = 0;
   private readyFreshnessPromise: Promise<VerifiedUpdate | null> | null = null;
   private hiddenWindowsForInstall: BrowserWindow[] = [];
   private pendingInstallResultTimer: NodeJS.Timeout | null = null;
@@ -384,6 +385,18 @@ export class AppUpdateCoordinator {
       return { success: false, state: this.getState(), error: 'No verified update is ready' };
     }
 
+    const generation = this.transientGeneration;
+    const targetVersion = info.latestVersion;
+    const isCurrent = () =>
+      this.transientGeneration === generation &&
+      this.state.status === AppUpdateStatus.Installing &&
+      this.state.info?.latestVersion === targetVersion;
+    const cancelled = (): AppUpdateInstallResult => ({
+      success: false,
+      state: this.getState(),
+      error: 'Update installation was cancelled',
+    });
+
     this.state.lastInstallResult = null;
     this.setState({
       ...this.state,
@@ -399,6 +412,7 @@ export class AppUpdateCoordinator {
         try {
           const ready = this.state.info;
           const latest = await this.fetchUpdateInfo(this.resolveCurrentVersion());
+          if (!isCurrent()) return cancelled();
           newer = ready && latest && !this.isSameUpdate(ready, latest.info) ? latest : null;
         } catch (error) {
           throw new Error(
@@ -428,10 +442,12 @@ export class AppUpdateCoordinator {
       }
 
       await verifyReadyUpdateDirectory(readyFilePath, indexPath, info, readyFileHash);
+      if (!isCurrent()) return cancelled();
       this.hiddenWindowsForInstall = hideWindowsForInstall();
       await this.installDirectory(readyFilePath, info.latestVersion);
       return { success: true, state: this.getState() };
     } catch (error) {
+      if (!isCurrent()) return cancelled();
       const message = error instanceof Error ? error.message : 'Update installation failed';
       restoreHiddenWindows(this.hiddenWindowsForInstall);
       this.hiddenWindowsForInstall = [];
@@ -778,6 +794,7 @@ export class AppUpdateCoordinator {
   }
 
   private clearTransientUpdateState(): void {
+    this.transientGeneration += 1;
     this.activeDownload?.cancel();
     this.activeDownload = null;
     this.currentSignedEnvelope = null;
@@ -900,6 +917,7 @@ export class AppUpdateCoordinator {
 
   private clearStateIfUpdatesDisabled(): boolean {
     if (!this.isUpdateDisabled()) return false;
+    this.transientGeneration += 1;
     this.activeDownload?.cancel();
     this.activeDownload = null;
     this.currentSignedEnvelope = null;
