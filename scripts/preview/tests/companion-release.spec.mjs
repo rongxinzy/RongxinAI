@@ -56,7 +56,10 @@ for (const theme of ['light', 'dark']) {
     await page.screenshot({ path: `/tmp/companion-solo-bubble-${theme}.png` });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?previewSkipBoot=1');
-    await page.getByText('Login', { exact: true }).first().click();
+    await page
+      .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
+      .first()
+      .click();
     await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Desktop companion', exact: true }).click();
     const settings = page.getByRole('region', { name: 'Desktop companion', exact: true });
