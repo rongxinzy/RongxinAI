@@ -172,22 +172,22 @@ for (const language of ['zh', 'en'])
     const strings =
       language === 'zh'
         ? {
-            login: '登录',
+            login: '知远账号',
             settings: '设置',
             sleep: '后台运行时防止自动休眠',
             about: '关于',
             beta: '接收测试版更新',
-            title: '你的智能伙伴',
+            title: '您的智能伙伴',
           }
         : {
-            login: 'Login',
+            login: 'Zhiyuan Account',
             settings: 'Settings',
             sleep: 'Prevent automatic sleep while running',
             about: 'About',
             beta: 'Receive beta updates',
             title: 'Your intelligent companion',
           };
-    await page.getByText(strings.login, { exact: true }).first().click();
+    await page.getByRole('button', { name: strings.login, exact: true }).click();
     await page.getByRole('menuitem', { name: strings.settings, exact: true }).click();
     const sleep = page.getByRole('switch', { name: strings.sleep, exact: true });
     await expect(sleep).toBeVisible();
