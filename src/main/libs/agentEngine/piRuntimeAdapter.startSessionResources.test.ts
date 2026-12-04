@@ -843,6 +843,76 @@ describe('PiRuntimeAdapter', () => {
       ]);
     });
 
+    it('keeps session thinking enabled without forwarding it to compaction summaries', async () => {
+      let summaryOptions: Record<string, unknown> | undefined;
+      Object.assign(mockSession, {
+        thinkingLevel: 'high',
+        agent: {
+          streamFunction: (
+            _model: unknown,
+            _context: unknown,
+            options?: Record<string, unknown>,
+          ) => {
+            summaryOptions = options;
+            return {
+              result: async () => ({
+                role: 'assistant',
+                api: 'openai-completions',
+                provider: 'magpie',
+                model: 'audit',
+                content: [{ type: 'text', text: 'Concise summary' }],
+                stopReason: 'stop',
+                timestamp: Date.now(),
+                usage: {
+                  input: 1,
+                  output: 1,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  totalTokens: 2,
+                  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+                },
+              }),
+            };
+          },
+        },
+      });
+      try {
+        await adapter.startSession('summary-reasoning', 'Work', { thinkingLevel: 'high' });
+        expect(mockCreateAgentSession).toHaveBeenLastCalledWith(
+          expect.objectContaining({ thinkingLevel: 'high' }),
+        );
+        const active = adapter.activeSessions.get('summary-reasoning')!;
+        active.model = { ...active.model, reasoning: true };
+        const loaderOptions = mockDefaultResourceLoader.mock.calls.at(-1)?.[0] as {
+          extensionFactories: Array<(api: never) => void>;
+        };
+        let beforeCompact: ((event: Record<string, unknown>) => Promise<unknown>) | undefined;
+        const api = {
+          on: (event: string, handler: unknown) => {
+            if (event === 'session_before_compact') beforeCompact = handler as typeof beforeCompact;
+          },
+        };
+        for (const factory of loaderOptions.extensionFactories) factory(api as never);
+        const result = (await beforeCompact?.({
+          preparation: {
+            firstKeptEntryId: 'keep',
+            messagesToSummarize: [{ role: 'user', content: 'Summarize this.', timestamp: 0 }],
+            turnPrefixMessages: [],
+            isSplitTurn: false,
+            tokensBefore: 10,
+            fileOps: { read: new Set(), written: new Set(), edited: new Set() },
+          },
+          signal: new AbortController().signal,
+        })) as { compaction?: unknown };
+        expect(result.compaction, String(active.lastCompactionError)).toBeDefined();
+        expect(summaryOptions?.reasoning).toBeUndefined();
+      } finally {
+        const session = mockSession as unknown as Record<string, unknown>;
+        delete session.agent;
+        delete session.thinkingLevel;
+      }
+    });
+
     it('defaults goal-mode Work sessions to high thinkingLevel unless overridden or in Chat mode', async () => {
       await adapter.startSession('goal-thinking', 'Solve complex task', {
         sessionMode: 'work',

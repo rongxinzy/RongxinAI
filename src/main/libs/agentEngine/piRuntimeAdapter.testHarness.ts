@@ -226,6 +226,8 @@ export const mockCompleteSimple = hoisted.mockCompleteSimple;
 vi.mock('@earendil-works/pi-coding-agent', () => ({
   createAgentSession: hoisted.mockCreateAgentSession,
   formatSkillsForPrompt: vi.fn(() => ''),
+  convertToLlm: (messages: unknown[]) => messages,
+  serializeConversation: (messages: unknown[]) => JSON.stringify(messages),
   DefaultResourceLoader: hoisted.mockDefaultResourceLoader,
   SessionManager: {
     inMemory: hoisted.mockSessionManagerInMemory,
