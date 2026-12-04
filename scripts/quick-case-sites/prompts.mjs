@@ -164,7 +164,7 @@ export const promptFor = c => {
 
 内容依据：${stripTail(c.insight)}。关键步骤：${c.steps.map(stripTail).join('；')}。需要呈现的指标：${c.metrics.map(([v, l]) => `${stripTail(l)}=${stripTail(v)}`).join('；')}。所有未提供的数字标记为演示假设，不得伪装成真实调研或用户数据。`;
   const recipes = {
-    pptx: `使用 presentation-studio 制作 8–10 页可编辑 PPTX。按“问题—证据—解释—取舍—行动”组织叙事；${c.steps.map(stripTail).join('、')}。页面版式随信息类型变化，至少含一页可读数据图表、一页决策/行动清单和一页口径说明。每页标题表达结论，数字口径跨页一致，避免整套重复卡片模板。${common}`,
+    pptx: `使用 zhiyuan-ppt 制作 8–10 页可编辑 PPTX。按“问题—证据—解释—取舍—行动”组织叙事；${c.steps.map(stripTail).join('、')}。页面版式随信息类型变化，至少含一页可读数据图表、一页决策/行动清单和一页口径说明。每页标题表达结论，数字口径跨页一致，避免整套重复卡片模板。${common}`,
     excel: `使用 xlsx 交付可编辑工作簿：管理看板、结构化明细、口径与校验至少三张表。为${stripTail(c.title)}设计字段和数据验证，公式可追溯、汇总可勾稽、筛选排序有效；加入适合本场景的透视/趋势图与异常提示。不要把汇总结果硬编码，不要把所有内容塞进一张表。${common}`,
     website: `使用 frontend-design 技能制作可运行、响应式的网站原型。请按${stripTail(c.title)}选择合适的视觉方向，建立完整导航、清晰首屏、真实内容层级和至少两个可操作交互；适配手机，键盘可访问，避免套用通用 SaaS 模板。使用适合主题的原创视觉素材；表单说明数据不会被提交，示例信息明确标注。${common}`,
     research: `使用 deep-research 交付结构化研究简报。先定义问题、地区、时间范围和术语；优先引用官方/一手资料，逐条标注来源、发布日期、原文口径及其支持的主张。区分事实、推断和待验证假设，列出相反证据、资料截止日期、局限及下一轮验证计划。不得编造来源或把示意数字写成事实。${common}`,
@@ -186,7 +186,7 @@ export function englishPrompt(c) {
     )}. Treat every figure that is not provided as an illustrative assumption rather than a measured result.`;
   const ask = `Create a polished, usable deliverable for \u201c${stripTail(title)}\u201d that keeps the audience, scope and milestones of the brief above.`;
   const endings = {
-    pptx: 'Use presentation-studio to create an editable 8–10 slide deck with a clear problem → evidence → interpretation → trade-off → action narrative. Vary layouts by content, include a legible chart, a decision/action slide, and a definitions/source note. Use conclusion-led slide titles and consistent, auditable numbers.',
+    pptx: 'Use zhiyuan-ppt to create an editable 8–10 slide deck with a clear problem → evidence → interpretation → trade-off → action narrative. Vary layouts by content, include a legible chart, a decision/action slide, and a definitions/source note. Use conclusion-led slide titles and consistent, auditable numbers.',
     excel:
       'Use xlsx to deliver an editable workbook with a decision dashboard, structured detail, and definitions/validation sheets. Include traceable formulas, reconciled totals, useful filters, scenario-specific charts, and visible anomaly checks. Do not hardcode summaries.',
     website:

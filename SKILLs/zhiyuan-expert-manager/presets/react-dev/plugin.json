@@ -62,13 +62,7 @@
     "./skills/react-troubleshooting"
   ],
   "skillIds": [
-    "frontend-design",
-    "git-repo-audit",
-    "code-safety-audit",
-    "code-arch-optimizer",
-    "web-security-audit",
-    "log-diagnostic",
-    "smart-commit-gen"
+    "frontend-design"
   ],
   "mcpIds": [
     "context7",

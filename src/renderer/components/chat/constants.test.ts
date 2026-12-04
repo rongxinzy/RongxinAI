@@ -93,7 +93,7 @@ test('quick skill selections automatically allow tools for their chat session on
   }
   expect(
     resolveChatSkillShortcutPermissionMode(
-      ['presentation-studio', 'web-search'],
+      ['zhiyuan-ppt', 'web-search'],
       CoworkPermissionMode.Ask,
     ),
   ).toBe(CoworkPermissionMode.Ask);

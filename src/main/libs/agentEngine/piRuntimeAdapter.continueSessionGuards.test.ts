@@ -321,12 +321,12 @@ describe('PiRuntimeAdapter', () => {
     it('keeps a stable workflow topology before the model skips a greeting', async () => {
       const workspaceRoot = createTemporaryWorkspace();
       await adapter.startSession('production-to-greeting', 'Create a 10-page PPT', {
-        skillIds: ['presentation-studio'],
+        skillIds: ['zhiyuan-ppt'],
         sessionMode: 'work',
         workspaceRoot,
       });
       await adapter.continueSession('production-to-greeting', '你好', {
-        skillIds: ['presentation-studio'],
+        skillIds: ['zhiyuan-ppt'],
         sessionMode: 'work',
         workspaceRoot,
       });
@@ -353,7 +353,7 @@ describe('PiRuntimeAdapter', () => {
 
       try {
         await adapter.startSession('denied-shortcut', 'Create a 10-page presentation', {
-          skillIds: ['presentation-studio'],
+          skillIds: ['zhiyuan-ppt'],
           sessionMode: 'work',
           workspaceRoot,
           approvalMode: WorkbenchApprovalMode.Ask,
@@ -399,7 +399,7 @@ describe('PiRuntimeAdapter', () => {
         listener({ type: 'agent_settled' });
 
         await adapter.continueSession('denied-shortcut', 'Hello', {
-          skillIds: ['presentation-studio'],
+          skillIds: ['zhiyuan-ppt'],
           sessionMode: 'work',
           workspaceRoot,
         });

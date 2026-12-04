@@ -15,12 +15,9 @@
   ],
   "skillIds": [
     "web-search",
-    "campaign-planner",
-    "marketing-writer",
-    "ad-creative",
     "docx",
     "xlsx",
-    "presentation-studio",
+    "zhiyuan-ppt",
     "pdf"
   ],
   "displayName": {
