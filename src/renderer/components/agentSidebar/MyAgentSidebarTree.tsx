@@ -221,7 +221,7 @@ const MyAgentSidebarTree: React.FC<MyAgentSidebarTreeProps> = ({
   };
 
   return (
-    <div className="pb-3" role="tree" aria-label={i18nService.t('workspaces')}>
+    <div className="pb-3">
       <CreateProjectDialog
         open={isCreateProjectOpen}
         onOpenChange={setIsCreateProjectOpen}
@@ -274,7 +274,7 @@ const MyAgentSidebarTree: React.FC<MyAgentSidebarTreeProps> = ({
           </Button>
         </div>
       ) : (
-        <div className="space-y-0.5 px-0">
+        <div className="space-y-0.5 px-0" role="tree" aria-label={i18nService.t('workspaces')}>
           {workspaceNodes.map(workspace => (
             <WorkspaceTreeNode
               key={workspace.id}
@@ -318,7 +318,11 @@ const MyAgentSidebarTree: React.FC<MyAgentSidebarTreeProps> = ({
               {i18nService.t('scheduledTasksEmptyState')}
             </div>
           ) : (
-            <div className="flex flex-col gap-0.5 px-0">
+            <div
+              className="flex flex-col gap-0.5 px-0"
+              role="tree"
+              aria-label={i18nService.t('scheduledTasks')}
+            >
               {scheduledWorkspaceNodes.map(workspace => (
                 <WorkspaceTreeNode
                   key={`scheduled-${workspace.id}`}
