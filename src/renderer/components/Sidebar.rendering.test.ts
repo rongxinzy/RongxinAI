@@ -252,7 +252,7 @@ test('memoized history still reacts to selection, streaming, unread, titles and 
     mocks.language = 'zh';
     mocks.languageListeners.forEach(listener => listener());
   });
-  expect(screen.getByRole('tree')).toHaveAttribute('aria-label', 'zh:workspaces');
+  expect(screen.getByRole('tree', { name: 'zh:workspaces' })).toBeInTheDocument();
 });
 
 test('batch selection and replacement callbacks reach the memoized tree', async () => {

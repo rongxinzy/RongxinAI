@@ -110,7 +110,14 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
   }, [workspace.isExpanded]);
 
   return (
-    <div className="space-y-0.5">
+    <div
+      className="space-y-0.5"
+      role="treeitem"
+      aria-label={workspace.name}
+      aria-level={1}
+      aria-expanded={workspace.isExpanded}
+      aria-current={isActiveWorkspace ? 'true' : undefined}
+    >
       <div
         data-slot="workspace-tree-row"
         data-active={isActiveWorkspace || undefined}
@@ -128,10 +135,6 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
             }
             onToggleExpanded(workspace.id);
           }}
-          role="treeitem"
-          aria-level={1}
-          aria-expanded={workspace.isExpanded}
-          aria-current={isActiveWorkspace ? 'true' : undefined}
         >
           <span className="flex size-4 shrink-0 items-center justify-center">
             {workspace.isExpanded ? (
