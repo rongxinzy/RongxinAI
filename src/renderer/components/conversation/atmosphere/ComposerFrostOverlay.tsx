@@ -30,12 +30,16 @@ function drawFrostFern(
   curve: number,
   alpha: number,
   rand: () => number,
+  lowDpr: boolean,
 ) {
   const steps = Math.max(10, Math.round(length / 4));
   let x = startX;
   let y = startY;
   let heading = angle;
   const segLen = length / steps;
+  const minVeinWidth = lowDpr ? 0.68 : 0.35;
+  const minNeedleWidth = lowDpr ? 0.55 : 0.3;
+  const barbWidth = lowDpr ? 0.55 : 0.35;
 
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -49,7 +53,7 @@ function drawFrostFern(
 
     // Primary frost vein
     ctx.globalAlpha = alpha * taper * 0.9;
-    ctx.lineWidth = Math.max(0.35, 1.05 * taper);
+    ctx.lineWidth = Math.max(minVeinWidth, 1.05 * taper);
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(nx, ny);
@@ -65,7 +69,7 @@ function drawFrostFern(
         const ex = nx + Math.cos(nAngle) * needleLen;
         const ey = ny + Math.sin(nAngle) * needleLen;
         ctx.globalAlpha = alpha * taper * (0.42 + rand() * 0.32);
-        ctx.lineWidth = Math.max(0.3, 0.65 * taper);
+        ctx.lineWidth = Math.max(minNeedleWidth, 0.65 * taper);
         ctx.beginPath();
         ctx.moveTo(nx, ny);
         ctx.lineTo(ex, ey);
@@ -78,7 +82,7 @@ function drawFrostFern(
           const subAngle = nAngle + side * (0.4 + rand() * 0.25);
           const subLen = needleLen * 0.38;
           ctx.globalAlpha = alpha * taper * 0.32;
-          ctx.lineWidth = 0.35;
+          ctx.lineWidth = barbWidth;
           ctx.beginPath();
           ctx.moveTo(midX, midY);
           ctx.lineTo(midX + Math.cos(subAngle) * subLen, midY + Math.sin(subAngle) * subLen);
@@ -106,8 +110,11 @@ function drawRimeGrain(
   count: number,
   maxAlpha: number,
   rand: () => number,
+  lowDpr: boolean,
 ) {
-  for (let i = 0; i < count; i++) {
+  const effectiveCount = lowDpr ? Math.round(count * 0.72) : count;
+  const minRadius = lowDpr ? 0.62 : 0.45;
+  for (let i = 0; i < effectiveCount; i++) {
     // Power distribution concentrates frost densely at the glass rim and feathers gently inward.
     const ux = Math.pow(rand(), 1.9);
     const uy = Math.pow(rand(), 1.7);
@@ -116,7 +123,7 @@ function drawRimeGrain(
     const dist = Math.hypot(ux, uy);
     if (dist > 1.05) continue;
     const falloff = Math.pow(Math.max(0, 1 - dist), 1.45);
-    const radius = 0.45 + rand() * 0.85;
+    const radius = minRadius + rand() * 0.8;
     ctx.globalAlpha = maxAlpha * falloff * (0.35 + rand() * 0.65);
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, Math.PI * 2);
@@ -195,10 +202,21 @@ export const ComposerFrostOverlay: React.FC = () => {
       // 2. Feathery window-pane frost ferns growing inward from top-right & bottom-left rims.
       ctx.strokeStyle = frostColor;
       ctx.fillStyle = frostColor;
+      const lowDpr = dpr < 1.75;
       const veinAlpha = dark ? 0.42 : 0.38;
 
       // Top-right corner primary frost ferns (fanning inward from top edge and right edge)
-      drawFrostFern(ctx, w - 4, 2, Math.PI * 0.76, Math.min(82, h * 0.82), 0.24, veinAlpha, rand);
+      drawFrostFern(
+        ctx,
+        w - 4,
+        2,
+        Math.PI * 0.76,
+        Math.min(82, h * 0.82),
+        0.24,
+        veinAlpha,
+        rand,
+        lowDpr,
+      );
       drawFrostFern(
         ctx,
         w - 2,
@@ -208,6 +226,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         -0.28,
         veinAlpha * 0.85,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -218,6 +237,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         0.18,
         veinAlpha * 0.78,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -228,6 +248,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         0.14,
         veinAlpha * 0.56,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -238,6 +259,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         -0.12,
         veinAlpha * 0.38,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -248,6 +270,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         -0.22,
         veinAlpha * 0.65,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -258,6 +281,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         0.2,
         veinAlpha * 0.45,
         rand,
+        lowDpr,
       );
 
       // Bottom-left companion corner frost ferns (delicate, tucked behind bottom-left rim)
@@ -270,6 +294,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         -0.2,
         veinAlpha * 0.72,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -280,6 +305,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         0.18,
         veinAlpha * 0.52,
         rand,
+        lowDpr,
       );
       drawFrostFern(
         ctx,
@@ -290,11 +316,24 @@ export const ComposerFrostOverlay: React.FC = () => {
         -0.16,
         veinAlpha * 0.48,
         rand,
+        lowDpr,
       );
 
       // 3. Stippled frosted-glass rime grain across both diagonal corners.
       const grainAlpha = dark ? 0.48 : 0.44;
-      drawRimeGrain(ctx, w, 0, Math.min(w * 0.34, 210), h * 0.96, -1, 1, 210, grainAlpha, rand);
+      drawRimeGrain(
+        ctx,
+        w,
+        0,
+        Math.min(w * 0.34, 210),
+        h * 0.96,
+        -1,
+        1,
+        210,
+        grainAlpha,
+        rand,
+        lowDpr,
+      );
       drawRimeGrain(
         ctx,
         0,
@@ -306,6 +345,7 @@ export const ComposerFrostOverlay: React.FC = () => {
         95,
         grainAlpha * 0.82,
         rand,
+        lowDpr,
       );
 
       // 4. Keep the central typing lane 100% crisp and clear.
@@ -336,9 +376,16 @@ export const ComposerFrostOverlay: React.FC = () => {
       attributeFilter: ['class', 'data-theme', 'style'],
     });
 
+    const dprMedia =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(max-resolution: 1.6dppx)')
+        : null;
+    dprMedia?.addEventListener('change', draw);
+
     return () => {
       ro.disconnect();
       mo.disconnect();
+      dprMedia?.removeEventListener('change', draw);
     };
   }, [enabled]);
 

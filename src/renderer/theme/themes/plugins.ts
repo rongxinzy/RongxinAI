@@ -24,6 +24,16 @@ export function validateTheme(theme: ThemeAppearance): void {
   }
   const extra = Object.keys(theme.tokens).find(key => !TOKEN_NAMES.includes(key as never));
   if (extra) throw new Error(`Unknown theme token: ${extra}`);
+  if (theme.lowDprTokens) {
+    for (const [token, value] of Object.entries(theme.lowDprTokens)) {
+      if (!TOKEN_NAMES.includes(token as never)) {
+        throw new Error(`Unknown low-DPR theme token: ${token}`);
+      }
+      if (typeof value !== 'string' || !value.trim() || /[;{}<>]|url\s*\(|@import/i.test(value)) {
+        throw new Error(`Invalid low-DPR theme token: ${token}`);
+      }
+    }
+  }
 }
 
 export function defineThemePlugins(plugins: ThemePlugin[]): ThemePlugin[] {

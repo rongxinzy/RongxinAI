@@ -6,10 +6,12 @@
  * Split from `quiet-studio-v4.ts` to keep theme modules under the 1000-line CI limit.
  */
 
+import type { TokenName } from '../tokens/contract';
+
 const sansFont =
-  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif";
 const headingFont =
-  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Display', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif";
 const monoFont = "'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace";
 
 export const quietStudioLightTokens: Record<string, string> = {
@@ -353,4 +355,41 @@ export const quietStudioDarkTokens: Record<string, string> = {
   'component-editor-gutter': '#111115',
   'syntax-shiki-background': '#111115',
   'syntax-shiki-foreground': '#F5F5F7',
+};
+
+/**
+ * Low-DPR clarity overrides (100% / 125% / 150% displays; 2x Retina/4K unaffected).
+ * Strengthens ultra-light hairlines, sidebar contrast, and muted text on 109–157 PPI panels.
+ */
+export const quietStudioLightLowDprTokens: Partial<Record<TokenName, string>> = {
+  surface: '#F5F5F6',
+  'semantic-sidebar': '#F5F5F6',
+  'component-editor-gutter': '#F5F5F6',
+  border: 'rgba(0, 0, 0, 0.11)',
+  'border-subtle': 'rgba(0, 0, 0, 0.11)',
+  'semantic-border': 'rgba(0, 0, 0, 0.11)',
+  'semantic-sidebar-border': 'rgba(0, 0, 0, 0.11)',
+  'input-border': 'rgba(0, 0, 0, 0.16)',
+  'semantic-input': 'rgba(0, 0, 0, 0.16)',
+  'state-input-border': 'rgba(0, 0, 0, 0.16)',
+  'state-tab-selected-border': 'rgba(0, 0, 0, 0.12)',
+  'model-tag-neutral-border': 'rgba(0, 0, 0, 0.12)',
+  'text-muted-foreground': '#484851',
+  'semantic-muted-foreground': '#484851',
+  'state-muted-tab-text': '#484851',
+  'model-tag-neutral-foreground': '#484851',
+  'text-muted': '#5F5F68',
+};
+
+export const quietStudioDarkLowDprTokens: Partial<Record<TokenName, string>> = {
+  border: 'rgba(255, 255, 255, 0.12)',
+  'border-subtle': 'rgba(255, 255, 255, 0.12)',
+  'semantic-border': 'rgba(255, 255, 255, 0.12)',
+  'semantic-sidebar-border': 'rgba(255, 255, 255, 0.12)',
+  'input-border': 'rgba(255, 255, 255, 0.18)',
+  'semantic-input': 'rgba(255, 255, 255, 0.18)',
+  'state-input-border': 'rgba(255, 255, 255, 0.18)',
+  'state-tab-selected-border': 'rgba(255, 255, 255, 0.18)',
+  'model-tag-neutral-border': 'rgba(255, 255, 255, 0.14)',
+  'text-muted': '#91919C',
 };

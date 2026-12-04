@@ -1,6 +1,9 @@
 /* Establish cascade order before generated component recipes declare their layer. */
 @layer theme, base, components, utilities;
 
+/* Local UI webfont declarations (used on Windows/Linux after macOS native stack) */
+@import './theme/css/fonts.css';
+
 /* Theme system: CSS variable definitions for the light/dark themes */
 @import './theme/css/themes.css';
 @import './theme/css/base.css';

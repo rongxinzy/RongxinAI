@@ -1,0 +1,27 @@
+/* Bundled official MiSans static weights for Windows & Linux crispness.
+ * Listed after Apple native fonts (-apple-system / SF Pro / PingFang SC) so
+ * macOS stays 100% native without fetching these local font files. */
+
+@font-face {
+  font-family: 'MiSans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../assets/fonts/MiSans-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'MiSans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../../assets/fonts/MiSans-Medium.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'MiSans';
+  font-style: normal;
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../../assets/fonts/MiSans-Semibold.woff2') format('woff2');
+}

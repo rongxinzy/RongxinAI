@@ -2,7 +2,12 @@ import type { ComponentAppearances } from '../components/contract';
 import { recipe } from '../components/recipe';
 import { sidebarTaskAppearances } from '../components/shell-sidebar';
 
-export { quietStudioDarkTokens, quietStudioLightTokens } from './quiet-studio-tokens';
+export {
+  quietStudioDarkLowDprTokens,
+  quietStudioDarkTokens,
+  quietStudioLightLowDprTokens,
+  quietStudioLightTokens,
+} from './quiet-studio-tokens';
 
 /**
  * v5.1 Quiet Winter appearance overrides.

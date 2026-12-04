@@ -1,6 +1,6 @@
 # DESIGN.md - 知远智能体 (ZhiYuan Agent) 前端设计规范
 
-> **版本**：v5.1（Quiet Winter · 素雪与黑曜）
+> **版本**：v5.2（Quiet Winter · 素雪与黑曜 + Windows/低 DPR 清晰度与 14 寸适配）
 > **更新日期**：2026-12-04
 > **定位**：P0 强制约束，所有新增和修改的前端界面都必须遵守，与 `AGENTS.md` 的工程规则配套使用。
 > **参考实现**：[docs/design/reference/quiet-winter/index.html](docs/design/reference/quiet-winter/index.html)（v5.0 原始原型；v4.0 旧基准保留于 [docs/design/reference/index.html](docs/design/reference/index.html)）。
@@ -22,6 +22,7 @@
 | v4.3.0 | 2026-12-01 | 用户授权启用「瑞士石墨（Swiss Monochrome）」全局色板：消除蓝灰冷调，改用纯粹中性灰阶与石墨主强调（Light `#111214` / Dark `#F4F4F6`）、中性投影与低饱和状态色，并修正深色模式圆角刻度与浅色对齐（按钮 `8px` / 面板 `12px` / 输入岛 `20px`）。 |
 | v5.0 Quiet Winter | 2026-12-04 | 用户审阅 Quiet Winter 交互原型后明确授权升级美学体系：确立冬日氛围与微光内描边、双层输入岛、角落霜花、飘雪开关。 |
 | v5.1 Quiet Winter · 素雪与黑曜 | 2026-12-04 | 用户提供明暗参考图并授权重校准配色与细节：全面去除界面骨架（侧栏、画布、边框、投影、按钮、分段滑块）的蓝灰染色与首页径向脏光晕，回归纯无彩中性色阶（浅色 `#FAFAFA` 侧栏 + `#FFFFFF` 纯白画布 + `#F8F8F8/#FFFFFF` 双层输入岛；深色 `#111115` 侧栏 + `#070708` 黑曜石深画布 + `#0D0D10/#15151A` 双层输入岛）；展示标题统一为干脆的现代无衬线字体；仅在输入岛上方窄带与对角边缘呈现淡冰蓝（浅色）与月光银白（深色）的细雪、柔积雪脊与有机窗霜。 |
+| v5.2 低 DPR 清晰度与 14 寸适配 | 2026-12-04 | 用户授权针对 Windows 14 寸笔记本（1080p@150%/125%）与 2K 低像素密度屏专项优化：本地打包官方无修改 `MiSans`（400/500/600 三档静态 WOFF2，仅在非 macOS 生效，macOS 保持原生 SF Pro + 苹方）；将 macOS 抗锯齿与字距规则收束到 `html.platform-darwin`；通过主题引擎 `@media (max-resolution: 1.6dppx)` 为 ≤1.5x 屏提供低 DPR 边框/对比度/侧栏微补强与霜花最小线宽下限（2x Retina/4K 零改动）；主窗口最小尺寸降至 `760×560` 且严禁溢出可用工作区；支持 `Ctrl/Cmd +/-/0` 全局界面缩放持久化；收紧小高度首页留白并优化窄屏侧栏与设置页二级导航断点。 |
 
 ## 一、诊断：v3 主界面为什么不像大厂作品
 
@@ -124,10 +125,22 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 
 ### 字体栈
 
-- 界面：`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`。
-- 展示标题（`--zy-style-font-heading`，用于首页问候语与页面标题）：`-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`（与功能体保持统一现代无衬线家族，靠 `-0.022em` 紧凑字距与字阶形成克制的高级感）。
+- 界面：`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "MiSans", "Segoe UI Variable Text", "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`。
+- 展示标题（`--zy-style-font-heading`，用于首页问候语与页面标题）：`-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "MiSans", "Segoe UI Variable Display", "Segoe UI", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`（与功能体保持统一现代无衬线家族，靠 `-0.022em` 紧凑字距与字阶形成克制的高级感）。
 - 代码与终端：`"SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace`。
-- 字体栈由主题角色提供，组件中不设置 `font-family`，不新增网络字体文件。数字统一使用 `tabular-nums`，避免计数、时间跳动。
+- 字体栈由主题角色提供，组件中不设置 `font-family`，禁止依赖在线网络字体。本地打包小米官方未修改静态 `MiSans`（`Regular 400` / `Medium 500` / `Semibold 600–700`，位于 `src/renderer/assets/fonts/`）：macOS 优先命中原生 `SF Pro` + `PingFang SC`（零额外加载），Windows / Linux 优先命中本地 `MiSans` 以获得原生三档字重与清晰中英混排，生僻字回退至系统字体。数字统一使用 `tabular-nums`，避免计数、时间跳动。
+- **平台字体光栅化隔离**：`-webkit-font-smoothing: antialiased`、`-moz-osx-font-smoothing: grayscale`、`text-rendering: optimizeLegibility` 与 `font-synthesis: none` 仅在 `html.platform-darwin` 下启用；Windows / Linux 保持 `text-rendering: auto` 与 `font-synthesis-weight: auto`，避免破坏 DirectWrite 像素对齐与字重呈现。
+
+### 低 DPR / 14 寸小屏清晰度与比例规则（v5.2）
+
+- **低 DPR 清晰度补偿（`@media (max-resolution: 1.6dppx)`）**：仅作用于 100% / 125% / 150% 缩放屏幕（2x Retina 与 4K 屏完全不触发），通过主题引擎的 `lowDprTokens` 统一生成进 `css/themes.css`：
+  - 浅色低 DPR：侧栏底 `--zy-surface`/`--sidebar` 微沉至 `#F5F5F6`；边框 `--zy-border`/`--border` 提实至 `rgba(0,0,0,.11)`，强边框 `--zy-input-border`/`--input` 提实至 `rgba(0,0,0,.16)`；次文字 `--zy-text-muted-foreground` 微深至 `#484851`，元信息 `--zy-text-muted` 微深至 `#5F5F68`。
+  - 深色低 DPR：边框 `--zy-border`/`--border` 提实至 `rgba(255,255,255,.12)`，强边框 `--zy-input-border`/`--input` 提实至 `rgba(255,255,255,.18)`，元信息 `--zy-text-muted` 微提至 `#91919C`。
+  - 窗霜 Canvas（`ComposerFrostOverlay`）在 `devicePixelRatio < 1.75` 时将极细枝干线宽下限抬升至 `0.65–0.8px`，避免低分屏呈离散噪点。
+- **窗口边界、全局缩放与小屏比例**：
+  - 主窗口最小尺寸为 `760 × 560`（兼容 14 寸 1080p@150% `1280×672` 可用区与 Windows 左右分屏）；首次打开与恢复位置时强制收束在 `workArea` 内，绝不溢出屏幕或产生负坐标。
+  - 支持桌面端全局缩放快捷键 `Ctrl/Cmd +`、`Ctrl/Cmd -`、`Ctrl/Cmd 0`（范围 `80%–125%`，按窗口状态持久化）。
+  - 小高度视口（`max-height: 760px`）自动收紧首页上下留白与问候语间距，使问候语 + 输入岛 + 快捷引导区在 `1280×672` 视口中一屏完整居中；窄视口下设置页二级导航在 `< 1280px` 时保持顶部紧凑横排，避免与主侧栏双侧夹扁表单区。
 
 ### 六档字阶
 

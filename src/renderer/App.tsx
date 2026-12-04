@@ -72,7 +72,28 @@ const App: React.FC = () => {
   );
   const toast = useAppToastDisplay();
   const [, forceLanguageRefresh] = useState(0);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < 860,
+  );
+  const sidebarAutoCollapsedRef = useRef(typeof window !== 'undefined' && window.innerWidth < 860);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(max-width: 859px)');
+    const handleViewportChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        setIsSidebarCollapsed(prev => {
+          if (!prev) sidebarAutoCollapsedRef.current = true;
+          return true;
+        });
+      } else if (sidebarAutoCollapsedRef.current) {
+        sidebarAutoCollapsedRef.current = false;
+        setIsSidebarCollapsed(false);
+      }
+    };
+    media.addEventListener('change', handleViewportChange);
+    return () => media.removeEventListener('change', handleViewportChange);
+  }, []);
   const {
     isInitialized,
     initError,
@@ -250,6 +271,7 @@ const App: React.FC = () => {
   }, []);
 
   const handleToggleSidebar = useCallback(() => {
+    sidebarAutoCollapsedRef.current = false;
     setIsSidebarCollapsed(prev => !prev);
   }, []);
 

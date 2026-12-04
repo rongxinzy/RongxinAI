@@ -17,19 +17,19 @@
 
             if (theme === 'dark') {
               document.documentElement.classList.add('dark');
-              document.documentElement.style.backgroundColor = '#0F1117';
+              document.documentElement.style.backgroundColor = '#070708';
             } else if (theme === 'light') {
               document.documentElement.classList.add('light');
-              document.documentElement.style.backgroundColor = '#F8F9FB';
+              document.documentElement.style.backgroundColor = '#FFFFFF';
             } else {
               // 跟随系统
               const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
               if (prefersDark) {
                 document.documentElement.classList.add('dark');
-                document.documentElement.style.backgroundColor = '#0F1117';
+                document.documentElement.style.backgroundColor = '#070708';
               } else {
                 document.documentElement.classList.add('light');
-                document.documentElement.style.backgroundColor = '#F8F9FB';
+                document.documentElement.style.backgroundColor = '#FFFFFF';
               }
             }
           }

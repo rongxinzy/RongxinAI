@@ -435,7 +435,9 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           data-page-canvas
           className={cn(
             'relative flex h-full min-w-0 flex-1 flex-col bg-background focus:outline-none',
-            isHome ? 'overflow-y-auto pt-12 pb-12' : 'overflow-hidden',
+            isHome
+              ? 'overflow-y-auto pt-12 pb-12 [@media(max-height:760px)]:pt-6 [@media(max-height:760px)]:pb-6'
+              : 'overflow-hidden',
             isTranscriptHidden && 'hidden',
           )}
           aria-hidden={isTranscriptHidden || undefined}
@@ -447,8 +449,11 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
 
           {isHome ? (
             <div className="relative z-[2] w-full shrink-0">
-              <div aria-hidden className="min-h-[max(24px,calc(36vh-10rem))]" />
-              <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center px-6 pb-8 pt-2">
+              <div
+                aria-hidden
+                className="min-h-[max(24px,calc(36vh-10rem))] [@media(max-height:760px)]:min-h-[max(12px,calc(22vh-6rem))]"
+              />
+              <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center px-6 pb-8 pt-2 [@media(max-height:760px)]:pb-5">
                 <div className="flex flex-col items-center justify-center gap-3 text-center">
                   <button
                     type="button"
@@ -521,7 +526,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           </div>
 
           {isHome ? (
-            <div className="relative z-[2] mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8">
+            <div className="relative z-[2] mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8 [@media(max-height:760px)]:mt-5 [@media(max-height:760px)]:pb-4">
               {!selectedAction ? (
                 <QuickActionBar actions={quickActions} onActionSelect={handleActionSelect} />
               ) : (

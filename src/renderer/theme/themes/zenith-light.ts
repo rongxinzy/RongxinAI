@@ -1,6 +1,6 @@
 import { BackgroundKind, DEFAULT_BACKGROUND } from '../background/background';
 import type { ThemeAppearance } from './types';
-import { quietStudioLightTokens } from './quiet-studio-v4';
+import { quietStudioLightLowDprTokens, quietStudioLightTokens } from './quiet-studio-v4';
 
 /**
  * Zenith Light - Quiet Winter v5.1 (Alabaster & Pure Monochrome)
@@ -397,4 +397,5 @@ export const zenithLight: ThemeAppearance = {
     // ── v4.0 Quiet Studio overrides ──
     ...quietStudioLightTokens,
   },
+  lowDprTokens: quietStudioLightLowDprTokens,
 };

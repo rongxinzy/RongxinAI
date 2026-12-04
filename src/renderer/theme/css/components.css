@@ -231,6 +231,13 @@ blockquote {
   line-height: var(--zy-style-body-leading);
   font-weight: 400;
 
+  /* Preserve DirectWrite/FreeType pixel-snapped hinting and bold fallback on Windows/Linux. */
+  font-synthesis: weight style;
+  text-rendering: auto;
+}
+
+/* macOS Retina optical tuning: prevents SF Pro / PingFang from over-bolding on 2x displays. */
+html.platform-darwin {
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
