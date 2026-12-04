@@ -91,19 +91,9 @@ export function MarketplaceSkillDossier({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-semibold text-foreground">{skill.name}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="font-mono">{skill.id}</span>
-              {skill.version && (
-                <>
-                  <span>·</span>
-                  <span className="font-mono">v{skill.version}</span>
-                </>
-              )}
-              {sourceSummary && (
-                <>
-                  <span>·</span>
-                  <span>{sourceSummary}</span>
-                </>
-              )}
+              {skill.version && <span className="font-mono">v{skill.version}</span>}
+              {skill.version && sourceSummary && <span aria-hidden="true">·</span>}
+              {sourceSummary && <span>{sourceSummary}</span>}
             </div>
           </div>
         </div>
@@ -163,7 +153,7 @@ export function MarketplaceSkillDossier({
                 type="button"
                 variant="link"
                 size="sm"
-                className="h-auto max-w-full justify-start gap-1 px-0 text-left font-mono"
+                className="max-w-full justify-start gap-1 text-left font-mono"
                 onClick={() => void window.electron.shell.openExternal(skill.source.url)}
               >
                 <span className="truncate">{skill.source.url}</span>
@@ -189,8 +179,7 @@ export function MarketplaceSkillDossier({
 
       <section className="min-w-0 py-5">
         <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>SKILL.md</span>
-          <span className="font-mono font-normal">UTF-8</span>
+          <span>{i18nService.t('skillGuideTitle')}</span>
         </div>
         {isLoadingContent ? (
           <div className="py-4 text-sm text-muted-foreground">{i18nService.t('loading')}</div>

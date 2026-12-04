@@ -745,7 +745,7 @@ const ModelRackRow = memo(function ModelRackRow({
         ) : (
           <Button
             type="button"
-            variant="default"
+            variant="outline"
             size="sm"
             className="min-w-16"
             disabled={buttonsDisabled}

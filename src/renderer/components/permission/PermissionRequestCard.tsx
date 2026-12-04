@@ -60,8 +60,8 @@ export const PermissionToolBody = ({ title, detail }: PermissionToolBodyProps) =
       <span>{title}</span>
     </div>
     {detail ? (
-      <div className="rounded-xl bg-background px-3 py-2.5">
-        <pre className="text-xs text-foreground whitespace-pre-wrap wrap-break-word font-mono max-h-24 overflow-y-auto">
+      <div className="rounded-xl border border-border bg-background px-3 py-2.5">
+        <pre className="max-h-40 overflow-y-auto font-mono text-xs break-words whitespace-pre-wrap text-foreground">
           {detail}
         </pre>
       </div>
@@ -103,6 +103,8 @@ export const PermissionRequestCard = ({
     ) : null}
     <div className="px-5 py-4 space-y-4 max-h-[42vh] overflow-y-auto">{children}</div>
     <PermissionDangerBanner level={dangerLevel} reasonText={dangerReasonText} />
-    <div className="flex items-center justify-end gap-3 px-5 py-3">{footer}</div>
+    <div className="flex items-center justify-end gap-3 px-5 py-3 border-t border-border">
+      {footer}
+    </div>
   </div>
 );

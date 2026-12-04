@@ -90,7 +90,7 @@ export function WeixinLoginPanel({
   };
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border-subtle p-4 text-center">
+    <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-muted/30 p-4 text-center">
       {(state === 'idle' || state === 'error') && (
         <>
           <Button type="button" onClick={() => void startLogin()}>

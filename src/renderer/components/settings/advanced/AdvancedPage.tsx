@@ -74,9 +74,9 @@ export function AdvancedPage({
     <div className="space-y-8">
       <section className="space-y-4">
         <div>
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('advancedGroupsTitle')}
-          </h3>
+          </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {i18nService.t('advancedGroupsDesc')}
           </p>
@@ -91,14 +91,14 @@ export function AdvancedPage({
 
       <section className="space-y-4">
         <div>
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('advancedHiddenModelsTitle')}
-          </h3>
+          </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {i18nService.t('advancedHiddenModelsDesc')}
           </p>
         </div>
-        <div className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <div className="flex flex-wrap items-center gap-2">
             <ModelPicker
               items={pickerItems}
@@ -139,6 +139,7 @@ export function AdvancedPage({
                   <button
                     type="button"
                     aria-label={i18nService.t('magpieRemove')}
+                    className="rounded-sm p-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     onClick={() =>
                       void update({
                         disabledModels: preferences.disabledModels.filter(item => item !== pattern),
@@ -155,10 +156,10 @@ export function AdvancedPage({
       </section>
 
       <section className="space-y-4">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('advancedNetworkTitle')}
-        </h3>
-        <div className="divide-y divide-border rounded-lg border border-border bg-card px-4">
+        </h2>
+        <div className="divide-y divide-border rounded-xl border border-border bg-card px-4">
           <SettingsToggleRow
             labelHeadingLevel={4}
             label={i18nService.t('useSystemProxy')}
@@ -167,7 +168,7 @@ export function AdvancedPage({
             onCheckedChange={checked => void handleToggleProxy(checked)}
           />
           {preferences && (
-            <div className="flex items-center justify-between gap-4 py-3.5">
+            <div className="flex items-center justify-between gap-4 py-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-foreground">
                   {i18nService.t('magpieBareIds')}
@@ -189,10 +190,10 @@ export function AdvancedPage({
 
       {preferences?.gateway && (
         <section className="space-y-4">
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('advancedLocalApiTitle')}
-          </h3>
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+          </h2>
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 text-sm">
             <code className="truncate text-xs text-foreground">{preferences.gateway}</code>
             <Button
               type="button"
@@ -213,9 +214,9 @@ export function AdvancedPage({
 
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('advancedDiagnosticsTitle')}
-          </h3>
+          </h2>
           {diagnostics && (diagnostics.recentErrors?.length ?? 0) > 0 && (
             <Button
               type="button"
@@ -229,7 +230,7 @@ export function AdvancedPage({
             </Button>
           )}
         </div>
-        <div className="space-y-3 rounded-lg border border-border bg-card p-4 text-sm">
+        <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-sm">
           {diagnostics ? (
             (diagnostics.recentErrors?.length ?? 0) === 0 ? (
               <p className="text-xs text-muted-foreground">
@@ -253,10 +254,10 @@ export function AdvancedPage({
       </section>
 
       <section className="space-y-4">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('advancedExperimentalTitle')}
-        </h3>
-        <div className="divide-y divide-border rounded-lg border border-border bg-card px-4">
+        </h2>
+        <div className="divide-y divide-border rounded-xl border border-border bg-card px-4">
           <SettingsToggleRow
             labelHeadingLevel={4}
             label={i18nService.t('codemodeEnabled')}
@@ -265,7 +266,7 @@ export function AdvancedPage({
             onCheckedChange={onCodemodeEnabledChange}
           />
           {status && (
-            <div className="py-3.5">
+            <div className="py-4">
               <MagpieSubscriptionControl
                 status={status}
                 disabled={!running}
@@ -273,7 +274,7 @@ export function AdvancedPage({
               />
             </div>
           )}
-          <div className="flex items-center justify-between gap-4 py-3.5">
+          <div className="flex items-center justify-between gap-4 py-4">
             <div className="flex items-center gap-2 text-sm text-foreground">
               <Terminal className="size-4 text-muted-foreground" />
               <span>{i18nService.t('advancedDevTitle')}</span>
@@ -284,7 +285,7 @@ export function AdvancedPage({
               size="sm"
               onClick={() => void window.electron?.window?.openDevTools?.()}
             >
-              DevTools
+              {i18nService.t('aboutOpenDevTools')}
             </Button>
           </div>
         </div>

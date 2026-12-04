@@ -1,6 +1,14 @@
 import { Alert, AlertDescription, AlertTitle } from '@shared/components/ui/alert';
 import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@shared/components/ui/empty';
 import { ScrollArea } from '@shared/components/ui/scroll-area';
 import { Spinner } from '@shared/components/ui/spinner';
 import { Switch } from '@shared/components/ui/switch';
@@ -219,13 +227,7 @@ const TaskListItem: React.FC<TaskListItemProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-          <span>{scheduleLabel}</span>
-          {rawCron && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{rawCron}</span>
-            </>
-          )}
+          <span title={rawCron || undefined}>{scheduleLabel}</span>
           {nextRunLabel && (
             <>
               <span aria-hidden="true">·</span>
@@ -373,44 +375,43 @@ const TaskList: React.FC<TaskListProps> = ({
             )}
 
             {tasks.length === 0 && !listError ? (
-              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-                <div className="mb-3 flex size-10 items-center justify-center rounded-xl bg-surface text-muted-foreground">
-                  <CalendarClock className="size-5" strokeWidth={1.75} />
-                </div>
-                <h3 className="mb-1 text-base font-semibold text-foreground">
-                  {i18nService.t('scheduledTasksEmptyState')}
-                </h3>
-                <p className="mb-5 max-w-md text-sm text-muted-foreground">
-                  {i18nService.t('scheduledTasksEmptyHint')}
-                </p>
-
-                <div className="mb-8 flex flex-wrap items-center justify-center gap-2">
-                  {onCreateTask && (
-                    <Button type="button" size="sm" onClick={onCreateTask} className="gap-1.5">
-                      <Plus className="size-4" strokeWidth={1.75} />
-                      <span>{i18nService.t('scheduledTasksNewTask')}</span>
-                    </Button>
-                  )}
-                  {onCreateByChat && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={onCreateByChat}
-                      className="gap-1.5"
-                    >
-                      <MessageCirclePlus className="size-4" strokeWidth={1.75} />
-                      <span>{i18nService.t('scheduledTasksCreateByChat')}</span>
-                    </Button>
-                  )}
-                </div>
+              <div className="flex flex-col items-center justify-center px-6 py-12">
+                <Empty className="gap-3 p-0">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <CalendarClock className="size-5" strokeWidth={1.75} />
+                    </EmptyMedia>
+                    <EmptyTitle>{i18nService.t('scheduledTasksEmptyState')}</EmptyTitle>
+                    <EmptyDescription>{i18nService.t('scheduledTasksEmptyHint')}</EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent className="mb-8 flex-row flex-wrap justify-center gap-2">
+                    {onCreateTask && (
+                      <Button type="button" size="sm" onClick={onCreateTask} className="gap-1.5">
+                        <Plus className="size-4" strokeWidth={1.75} />
+                        <span>{i18nService.t('scheduledTasksNewTask')}</span>
+                      </Button>
+                    )}
+                    {onCreateByChat && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={onCreateByChat}
+                        className="gap-1.5"
+                      >
+                        <MessageCirclePlus className="size-4" strokeWidth={1.75} />
+                        <span>{i18nService.t('scheduledTasksCreateByChat')}</span>
+                      </Button>
+                    )}
+                  </EmptyContent>
+                </Empty>
 
                 {onSelectTemplate && (
                   <div className="w-full max-w-xl border-t border-border pt-6 text-left">
                     <h4 className="mb-3 text-xs font-medium text-muted-foreground">
                       {i18nService.t('taskTemplateSectionTitle')}
                     </h4>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       {TASK_TEMPLATES.map(tpl => (
                         <button
                           type="button"
@@ -429,7 +430,7 @@ const TaskList: React.FC<TaskListProps> = ({
                               ),
                             })
                           }
-                          className="group flex flex-col justify-between rounded-lg border border-border bg-card p-3 text-left transition-colors hover:border-border-input hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="group flex flex-col justify-between rounded-xl border border-border bg-card p-4 text-left transition-colors hover:border-border-input hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <div className="mb-2 flex items-start gap-2.5">
                             <div className="flex size-7 shrink-0 items-center justify-center rounded-md bg-surface text-muted-foreground group-hover:text-foreground">
@@ -444,17 +445,17 @@ const TaskList: React.FC<TaskListProps> = ({
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-                            <span className="inline-flex items-center gap-1 truncate">
+                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <span
+                              className="inline-flex items-center gap-1 truncate"
+                              title={tpl.schedule.expr}
+                            >
                               <CalendarClock className="size-3.5 shrink-0" strokeWidth={1.75} />
                               <span className="truncate">
                                 {i18nService.t(
                                   tpl.scheduleLabelKey as Parameters<typeof i18nService.t>[0],
                                 )}
                               </span>
-                            </span>
-                            <span className="shrink-0 font-mono tabular-nums">
-                              {tpl.schedule.expr}
                             </span>
                           </div>
                         </button>

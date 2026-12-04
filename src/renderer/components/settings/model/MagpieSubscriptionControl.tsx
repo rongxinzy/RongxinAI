@@ -66,7 +66,7 @@ export function MagpieSubscriptionControl({
     }
   };
   return (
-    <div className="space-y-2 border-t border-border pt-4">
+    <div className="space-y-2">
       <p className="text-sm font-medium">
         {i18nService.t(enabled ? 'magpieSubscriptionsOn' : 'magpieSubscriptionsOff')}
       </p>

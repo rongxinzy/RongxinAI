@@ -1,3 +1,4 @@
+import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import { Spinner } from '@shared/components/ui/spinner';
 import {
@@ -51,7 +52,7 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
         className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-8 py-6"
       >
         <p className="text-sm text-muted-foreground">
-          {isZh ? '请从左侧名录选择一位专家。' : 'Select an expert from the roster.'}
+          {i18nService.t('expertSelectFromRoster')}
         </p>
       </section>
     );
@@ -110,9 +111,9 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 {roleLabel && <span className="truncate">{roleLabel}</span>}
                 {roleLabel && <span aria-hidden="true">·</span>}
-                <span className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                <Badge variant="secondary" className="font-normal">
                   {statusBadge}
-                </span>
+                </Badge>
               </div>
             </div>
           </div>
@@ -198,12 +199,9 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
               {presetTags.map(tag => {
                 const label = isZh ? tag.zh : tag.en;
                 return (
-                  <span
-                    key={`${tag.en}-${tag.zh}`}
-                    className="inline-flex items-center rounded-md border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-                  >
+                  <Badge key={`${tag.en}-${tag.zh}`} variant="secondary" className="font-normal">
                     {label}
-                  </span>
+                  </Badge>
                 );
               })}
             </div>
@@ -214,47 +212,38 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
         <div className="flex flex-col gap-3 border-b border-border py-5">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-medium text-muted-foreground">
-              {isZh ? '能力装配清单' : 'Capabilities Assembly'}
+              {i18nService.t('expertCapabilitiesTitle')}
             </h3>
-            <span className="font-mono text-xs tabular-nums text-muted-foreground">
-              {boundSkillIds.length} Skills · {boundMcpIds.length} MCP
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {i18nService
+                .t('expertCapabilitiesCount')
+                .replace('{skills}', String(boundSkillIds.length))
+                .replace('{mcps}', String(boundMcpIds.length))}
             </span>
           </div>
 
           {boundSkillIds.length > 0 || boundMcpIds.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {boundSkillIds.map(skillId => (
-                <span
-                  key={skillId}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-input bg-card px-2.5 text-xs text-foreground"
-                >
-                  <Sparkles className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+                <Badge key={skillId} variant="outline" className="gap-1.5 font-normal">
+                  <Sparkles className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                   <span>{skillNameById.get(skillId) ?? skillId}</span>
-                </span>
+                </Badge>
               ))}
               {boundMcpIds.map(mcpId => (
-                <span
-                  key={mcpId}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-dashed border-input bg-muted px-2.5 font-mono text-xs text-muted-foreground"
-                >
-                  <Cable className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+                <Badge key={mcpId} variant="secondary" className="gap-1.5 font-normal">
+                  <Cable className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={1.75} />
                   <span>{mcpNameById.get(mcpId) ?? mcpId}</span>
-                </span>
+                </Badge>
               ))}
             </div>
           ) : (
             <p className="text-xs text-muted-foreground">
               {isCustom
-                ? isZh
-                  ? '尚未绑定技能或连接器，可点击「编辑专家」按需装配。'
-                  : 'No skills or MCP connectors bound yet. Edit this expert to assemble capabilities.'
+                ? i18nService.t('expertNoCapabilitiesCustom')
                 : activeAgent
-                  ? isZh
-                    ? '该专家使用内置工作流与默认工具集。'
-                    : 'This expert uses its built-in workflow and default toolset.'
-                  : isZh
-                    ? '安装后自动装配内置技能与工作流能力。'
-                    : 'Install to assemble bundled skills and workflow capabilities.'}
+                  ? i18nService.t('expertNoCapabilitiesBuiltin')
+                  : i18nService.t('expertNoCapabilitiesPreset')}
             </p>
           )}
         </div>
@@ -264,11 +253,10 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
           <div className="flex flex-col gap-3 border-b border-border py-5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">
-                {i18nService.t('expertSystemPrompt')}
+                {i18nService.t('expertInstructionLabel')}
               </h3>
-              <span className="font-mono text-xs text-muted-foreground">SYSTEM PROMPT</span>
             </div>
-            <blockquote className="max-h-56 overflow-y-auto rounded-lg border border-border border-l-2 border-l-primary bg-muted px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+            <blockquote className="max-h-56 overflow-y-auto rounded-lg border border-border bg-muted px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
               {systemPrompt}
             </blockquote>
           </div>
@@ -309,7 +297,7 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
           <div className="flex flex-col gap-3 py-5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-medium text-muted-foreground">
-                {isZh ? '高频起手式' : 'Starter Prompts'}
+                {i18nService.t('expertQuickStartTitle')}
               </h3>
               <span className="text-xs text-muted-foreground">
                 {activeAgent
@@ -332,7 +320,7 @@ export const ExpertProfileDesk: React.FC<ExpertProfileDeskProps> = ({
                         void onInstallPreset(preset);
                       }
                     }}
-                    className="flex min-h-10 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors duration-120 hover:bg-accent disabled:opacity-50"
+                    className="flex min-h-10 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left transition-colors duration-120 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                   >
                     <span className="w-6 shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
                       {String(index + 1).padStart(2, '0')}

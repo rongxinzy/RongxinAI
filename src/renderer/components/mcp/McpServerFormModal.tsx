@@ -358,7 +358,7 @@ const McpServerFormModal: React.FC<McpServerFormModalProps> = ({
                 </SelectGroup>
               </SelectContent>
             </Select>
-            <span className="text-[11px] text-muted-foreground mt-1">
+            <span className="mt-1 text-xs text-muted-foreground">
               {transportType === 'stdio'
                 ? i18nService.t('localMcpDesc')
                 : i18nService.t('cloudMcpDesc')}

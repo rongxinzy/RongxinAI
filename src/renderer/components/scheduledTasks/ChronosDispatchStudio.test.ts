@@ -142,7 +142,7 @@ test('TaskList renders hairline row with cron schedule, 7-dot sparkline, and tri
   );
 
   expect(screen.getByText('Morning Briefing')).toBeVisible();
-  expect(screen.getByText('0 9 * * *')).toBeVisible();
+  expect(screen.getByTitle('0 9 * * *')).toBeVisible();
   expect(screen.getByLabelText('1/2 scheduledTasksStatusSuccess')).toBeVisible();
 
   await user.click(screen.getByRole('button', { name: /^Morning Briefing/ }));

@@ -63,9 +63,9 @@ export function ConfiguredProvidersSection({
     <section className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('modelsProvidersSectionTitle')}
-          </h3>
+          </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {i18nService.t('modelsProvidersSectionDesc')}
           </p>
@@ -82,13 +82,13 @@ export function ConfiguredProvidersSection({
         </Button>
       </div>
 
-      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {personalProviders.map(provider => {
           const err = providerErrors[provider.id];
           const paused = orgConnected && !provider.off;
           const displayName = neutralRuntimeName(provider.name);
           return (
-            <div key={provider.id} className="space-y-3 px-4 py-3.5">
+            <div key={provider.id} className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
@@ -169,7 +169,7 @@ export function ConfiguredProvidersSection({
         })}
 
         {showLocalModelsEntry && onOpenLocalModels && (
-          <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <ProviderAvatar providerKey="llamacpp" size="md" />
               <div className="min-w-0">
@@ -193,7 +193,7 @@ export function ConfiguredProvidersSection({
           </div>
         )}
 
-        <div className="space-y-2.5 px-4 py-3.5">
+        <div className="space-y-2.5 p-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <ProviderAvatar providerKey="subscription" size="md" />
@@ -229,7 +229,7 @@ export function ConfiguredProvidersSection({
         </div>
 
         {!orgConnected && (
-          <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-4 p-4">
             <div className="flex min-w-0 items-center gap-3">
               <ProviderAvatar providerKey="organization" size="md" />
               <div className="min-w-0">

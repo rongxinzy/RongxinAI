@@ -137,8 +137,8 @@ export function ModelRoutingCallsSection({
           <p>{i18nService.t('modelCallsEmpty')}</p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border-subtle">
-          <table className="w-full min-w-[36rem] text-left text-sm">
+        <div className="overflow-x-auto rounded-xl border border-border-subtle">
+          <table className="w-full min-w-xl text-left text-sm">
             <thead className="border-b border-border-subtle text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">{i18nService.t('modelCallsTime')}</th>
@@ -154,13 +154,13 @@ export function ModelRoutingCallsSection({
                   key={`${row.time}-${row.model}-${row.agentName}-${index}`}
                   className="border-b border-border-subtle/60"
                 >
-                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums text-muted-foreground">
                     {new Date(row.time).toLocaleString()}
                   </td>
-                  <td className="max-w-[8rem] truncate px-3 py-2">
+                  <td className="max-w-32 truncate px-3 py-2">
                     {neutralRuntimeName(row.agentName)}
                   </td>
-                  <td className="max-w-[10rem] truncate px-3 py-2">{row.model}</td>
+                  <td className="max-w-40 truncate px-3 py-2">{row.model}</td>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                     {(row.input + row.output).toLocaleString()}
                     {row.failed ? (
@@ -169,7 +169,7 @@ export function ModelRoutingCallsSection({
                       </Badge>
                     ) : null}
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2">
+                  <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                     {typeof row.cost === 'number' ? `$${row.cost.toFixed(2)}` : '—'}
                   </td>
                 </tr>

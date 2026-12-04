@@ -140,4 +140,7 @@ export const enModelProviders: Record<string, string> = {
   customCreate: 'Custom Create',
   apiKeyHint:
     'Get the API Key from your email service configuration source or administrator, then paste it here.',
+  providerShowKey: 'Show key',
+  providerHideKey: 'Hide key',
+  providerAddCustomModel: 'Add custom model',
 };

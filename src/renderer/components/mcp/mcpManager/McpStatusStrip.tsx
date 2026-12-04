@@ -2,8 +2,8 @@
  * Quiet Live Connection Status Strip for the MCP Patchbay Matrix.
  * Displays enabled/total server count, transport breakdown, and bridge sync state.
  */
+import { Spinner } from '@shared/components/ui/spinner';
 import { cn } from '@shared/lib/utils';
-import { LoaderCircle } from 'lucide-react';
 
 import { i18nService } from '../../../services/i18n';
 import type { McpServerConfig } from '../../../types/mcp';
@@ -16,11 +16,6 @@ interface McpStatusStripProps {
 
 export function McpStatusStrip({ servers, bridgeSyncing }: McpStatusStripProps) {
   const counts = summarizeMcpTransports(servers);
-  const transportParts: Array<{ label: string; count: number }> = [
-    { label: 'stdio', count: counts.stdio },
-    { label: 'SSE', count: counts.sse },
-    { label: 'HTTP', count: counts.http },
-  ];
 
   return (
     <div
@@ -42,23 +37,10 @@ export function McpStatusStrip({ servers, bridgeSyncing }: McpStatusStripProps) 
         </span>
       </div>
 
-      <span className="text-border" aria-hidden="true">
-        ·
-      </span>
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono tabular-nums">
-        {transportParts.map(part => (
-          <span key={part.label} className="inline-flex items-center gap-1">
-            <span>{part.label}</span>
-            <strong className="font-medium text-foreground">{part.count}</strong>
-          </span>
-        ))}
-      </div>
-
       {bridgeSyncing ? (
         <div className="ml-auto flex items-center gap-1.5 text-xs text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" strokeWidth={1.75} aria-hidden="true" />
-          <span>{i18nService.t('mcpBridgeSyncing') || 'Syncing MCP tools...'}</span>
+          <Spinner className="size-4" aria-hidden="true" />
+          <span>{i18nService.t('mcpBridgeSyncing') || 'Syncing tools...'}</span>
         </div>
       ) : null}
     </div>

@@ -19,16 +19,16 @@ export function PrivacyPage() {
     <div className="space-y-8">
       <section className="space-y-4">
         <div>
-          <h3 className="text-base font-medium text-foreground">
+          <h2 className="text-base font-semibold text-foreground">
             {i18nService.t('privacyRedactSectionTitle')}
-          </h3>
+          </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {i18nService.t('privacyPageDescription')}
           </p>
         </div>
 
-        <div className="divide-y divide-border rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
+          <div className="flex items-center justify-between gap-4 p-4">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-foreground">
                 {i18nService.t('privacyRedactSecretsLabel')}
@@ -45,7 +45,7 @@ export function PrivacyPage() {
             />
           </div>
 
-          <div className="space-y-3 px-4 py-3.5">
+          <div className="space-y-3 p-4">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-foreground">
@@ -93,7 +93,7 @@ export function PrivacyPage() {
                           <span className="block text-xs font-medium text-foreground">
                             {i18nService.t(`magpieRedactKind_${kind.id}`)}
                           </span>
-                          <span className="block text-[11px] text-muted-foreground">
+                          <span className="block text-xs text-muted-foreground">
                             {i18nService.t(`magpieRedactKindHint_${kind.id}`)}
                           </span>
                         </span>
@@ -105,7 +105,7 @@ export function PrivacyPage() {
             )}
           </div>
 
-          <div className="px-4 py-3.5">
+          <div className="p-4">
             <details className="text-sm">
               <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-foreground select-none">
                 <ChevronDown className="size-4 text-muted-foreground" />
@@ -130,11 +130,11 @@ export function PrivacyPage() {
       </section>
 
       <section className="space-y-4">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('privacyNetworkSectionTitle')}
-        </h3>
-        <div className="flex items-start gap-3 rounded-lg border border-border bg-card px-4 py-3.5 text-sm">
-          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+        </h2>
+        <div className="flex items-start gap-3 rounded-xl border border-border bg-card p-4 text-sm">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
           <div className="space-y-1">
             <div className="font-medium text-foreground">
               {i18nService.t('privacyServiceSectionTitle')}

@@ -395,7 +395,7 @@ export default function SettingsPage({
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <nav
           aria-label={i18nService.t('settings')}
-          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 px-2 py-2 lg:w-[220px] lg:flex-col lg:items-stretch lg:gap-4 lg:overflow-x-hidden lg:overflow-y-auto lg:px-2 lg:py-4"
+          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 px-2 py-2 lg:w-56 lg:flex-col lg:items-stretch lg:gap-4 lg:overflow-x-hidden lg:overflow-y-auto lg:px-2 lg:py-4"
         >
           {navGroups.map((group, groupIndex) => (
             <div

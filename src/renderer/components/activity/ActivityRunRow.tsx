@@ -96,8 +96,14 @@ const ActivityRunRow: React.FC<ActivityRunRowProps> = ({ run, currentTime }) => 
         <span className="theme-heading truncate" title={sourceLabel(run)}>
           {sourceLabel(run)}
         </span>
-        <Badge variant="ghost" className="gap-1">
-          {isRunning ? <Spinner /> : isFailed ? <AlertCircle /> : <Check />}
+        <Badge variant="ghost" className={cn('gap-1', isFailed && 'text-destructive')}>
+          {isRunning ? (
+            <Spinner className="text-primary" />
+          ) : isFailed ? (
+            <AlertCircle />
+          ) : (
+            <Check />
+          )}
           {i18nService.t(
             isRunning
               ? 'activityStatusRunning'

@@ -93,18 +93,16 @@ const ExpertView: React.FC<ExpertViewProps> = ({
           value={EXPERT_TAB.Skills}
           activeValue={activeTab}
           direction={tabDirection}
-          className="min-h-0 flex-1 overflow-hidden px-6 py-4"
+          className="min-h-0 flex-1 overflow-hidden"
           contentClassName="h-full"
         >
           <div ref={detailContainerRef} className="relative h-full min-h-0">
-            <div className="mx-auto h-full w-full max-w-4xl">
-              <SkillsManager
-                readOnly={readOnly}
-                onCreateByChat={onCreateSkillByChat}
-                onTrySkill={onTrySkill}
-                detailContainerRef={detailContainerRef}
-              />
-            </div>
+            <SkillsManager
+              readOnly={readOnly}
+              onCreateByChat={onCreateSkillByChat}
+              onTrySkill={onTrySkill}
+              detailContainerRef={detailContainerRef}
+            />
           </div>
         </LayeredTabsContent>
 

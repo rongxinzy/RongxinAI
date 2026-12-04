@@ -145,19 +145,23 @@ export function InstalledSkillDossier({
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-xl font-semibold text-foreground">{displayName}</h2>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="font-mono">{skill.id}</span>
+              <span>{categoryLabel}</span>
               {skill.version && (
                 <>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <span className="font-mono">v{skill.version}</span>
                 </>
               )}
               {(skill.isBuiltIn || skill.isOfficial) && (
                 <>
-                  <span>·</span>
+                  <span aria-hidden="true">·</span>
                   <Badge variant="secondary" className="gap-1">
                     <ShieldCheck className="size-3.5 text-success" strokeWidth={1.75} />
-                    <span>{skill.isBuiltIn ? i18nService.t('skillInstalled') : 'Official'}</span>
+                    <span>
+                      {skill.isBuiltIn
+                        ? i18nService.t('skillInstalled')
+                        : i18nService.t('skillOfficialBadge')}
+                    </span>
                   </Badge>
                 </>
               )}
@@ -217,9 +221,9 @@ export function InstalledSkillDossier({
           </dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-xs text-muted-foreground">{i18nService.t('skillsRoot')}</dt>
+          <dt className="text-xs text-muted-foreground">{i18nService.t('skillInstallLocation')}</dt>
           <dd
-            className="mt-0.5 truncate font-mono text-sm font-medium text-foreground"
+            className="mt-0.5 truncate font-mono text-xs text-muted-foreground"
             title={skill.skillPath}
           >
             {skill.skillPath || '—'}
@@ -252,8 +256,7 @@ export function InstalledSkillDossier({
 
       <section className="min-w-0 py-5">
         <div className="mb-3 flex items-center justify-between text-xs font-semibold text-muted-foreground">
-          <span>SKILL.md</span>
-          <span className="font-mono font-normal">UTF-8</span>
+          <span>{i18nService.t('skillGuideTitle')}</span>
         </div>
         {isLoadingContent ? (
           <div className="py-4 text-sm text-muted-foreground">{i18nService.t('loading')}</div>

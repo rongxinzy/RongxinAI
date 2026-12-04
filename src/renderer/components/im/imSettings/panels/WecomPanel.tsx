@@ -5,10 +5,10 @@
  * shares component-level mount tracking and quick-setup status state.
  */
 import { Button } from '@shared/components/ui/button';
+import { Plus } from 'lucide-react';
 import React from 'react';
 import { useDispatch } from 'react-redux';
 
-import { imPlatformLogo } from '../../../../assets/imLogos';
 import { i18nService } from '../../../../services/i18n';
 import { imService } from '../../../../services/im';
 import { setWecomInstanceConfig } from '../../../../store/slices/imSlice';
@@ -131,12 +131,7 @@ export const WecomPanel: React.FC<WecomPanelProps> = ({
   // No instance selected - show placeholder
   return (
     <div className="flex flex-col items-center justify-center py-12 text-center">
-      <img
-        src={imPlatformLogo('wecom')}
-        alt="WeCom"
-        className="size-12 object-contain rounded-md mb-4 opacity-50"
-      />
-      <p className="text-sm text-muted-foreground mb-4">
+      <p className="mb-4 text-sm text-muted-foreground">
         {instances.length === 0
           ? i18nService.t('imNoInstances').replace('{platform}', i18nService.t('wecom'))
           : i18nService.t('imSelectInstance').replace('{platform}', i18nService.t('wecom'))}
@@ -154,7 +149,8 @@ export const WecomPanel: React.FC<WecomPanelProps> = ({
             }
           }}
         >
-          + {i18nService.t('imWecomAddInstance')}
+          <Plus data-icon="inline-start" className="size-4" />
+          {i18nService.t('imWecomAddInstance')}
         </Button>
       )}
     </div>

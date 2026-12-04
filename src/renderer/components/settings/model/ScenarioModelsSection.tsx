@@ -76,17 +76,17 @@ export function ScenarioModelsSection({
   return (
     <section className="space-y-4">
       <div>
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('modelsScenarioSectionTitle')}
-        </h3>
+        </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
           {i18nService.t('modelsScenarioSectionDesc')}
         </p>
       </div>
 
-      <div className="divide-y divide-border rounded-lg border border-border bg-card">
+      <div className="divide-y divide-border rounded-xl border border-border bg-card">
         {effortItems.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-4 p-4">
             <div className="min-w-0 flex-1">
               <div className="text-sm font-medium text-foreground">
                 {i18nService.t('modelsScenarioReasoningLabel')}
@@ -106,7 +106,7 @@ export function ScenarioModelsSection({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-foreground">
               {i18nService.t('modelsScenarioVisionLabel')}
@@ -121,14 +121,14 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-60"
+            triggerClassName="w-72"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ vision: item.id })}
             onSelectFollowDefault={() => void onUpdate({ vision: '' })}
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-foreground">
               {i18nService.t('modelsScenarioWebSearchLabel')}
@@ -143,14 +143,14 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-60"
+            triggerClassName="w-72"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ searcher: item.id })}
             onSelectFollowDefault={() => void onUpdate({ searcher: '' })}
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium text-foreground">
               {i18nService.t('modelsScenarioImageGenLabel')}
@@ -165,7 +165,7 @@ export function ScenarioModelsSection({
             allowFollowDefault
             disabled={disabled}
             align="end"
-            triggerClassName="w-60"
+            triggerClassName="w-72"
             labels={pickerLabels}
             onSelect={item => void onUpdate({ imageGen: item.id })}
             onSelectFollowDefault={() => void onUpdate({ imageGen: '' })}

@@ -55,7 +55,12 @@ interface MarketplaceModelCardViewProps {
 
 const fitPresentation = {
   excellent: { icon: CheckCircle2, tone: 'text-success', bar: 'bg-success', fallbackPct: 35 },
-  good: { icon: ThumbsUp, tone: 'text-muted-foreground', bar: 'bg-primary', fallbackPct: 62 },
+  good: {
+    icon: ThumbsUp,
+    tone: 'text-muted-foreground',
+    bar: 'bg-muted-foreground/50',
+    fallbackPct: 62,
+  },
   limited: { icon: Gauge, tone: 'text-warning', bar: 'bg-warning', fallbackPct: 84 },
   unsupported: { icon: Ban, tone: 'text-destructive', bar: 'bg-destructive', fallbackPct: 100 },
   unknown: {
@@ -243,7 +248,7 @@ export function MarketplaceModelCardView({
         <div
           aria-hidden="true"
           data-marketplace-vram-fit-bar="true"
-          className="h-0.75 w-full overflow-hidden rounded-full bg-sidebar-accent"
+          className="h-1 w-full overflow-hidden rounded-full bg-sidebar-accent"
         >
           <div
             className={cn('h-full rounded-full transition-[width] duration-150 ease-out', bar)}

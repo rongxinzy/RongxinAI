@@ -60,7 +60,7 @@ export const WeixinPanel: React.FC<WeixinPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <ChannelWorkspaceField
         accountId={weixinConfig.accountId || 'weixin'}
         workspaceId={weixinConfig.workspaceId}

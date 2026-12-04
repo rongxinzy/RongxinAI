@@ -80,9 +80,9 @@ export function UsagePage() {
       </div>
 
       <section className="space-y-3">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('usageBudgetsTitle')}
-        </h3>
+        </h2>
         <ModelRoutingCostSection
           period={period}
           showPeriodSelect={false}
@@ -97,16 +97,16 @@ export function UsagePage() {
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('usageQuotasTitle')}
-        </h3>
+        </h2>
         <ModelRoutingQuotaSection quotas={quotas} />
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-base font-medium text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {i18nService.t('usageRecentCallsTitle')}
-        </h3>
+        </h2>
         <ModelRoutingCallsSection
           period={period}
           showPeriodSelect={false}

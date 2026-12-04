@@ -13,7 +13,7 @@ import { imService } from '../../../services/im';
 import { skillService } from '../../../services/skill';
 import type { RootState } from '../../../store';
 import { clearError, setWecomInstanceConfig } from '../../../store/slices/imSlice';
-import { ConnectivityResultModal } from '../../im/imSettings/ConnectivityResultModal';
+import { ConnectivityResultPanel } from '../../im/imSettings/ConnectivityResultModal';
 import { DingTalkPanel } from '../../im/imSettings/panels/DingTalkPanel';
 import { FeishuPanel } from '../../im/imSettings/panels/FeishuPanel';
 import { QQPanel } from '../../im/imSettings/panels/QQPanel';
@@ -138,7 +138,12 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
     }
     const connected = getIMPlatformConnected(status, channel);
     if (connected) {
-      return <Badge variant="default">{i18nService.t('channelStatusConnected')}</Badge>;
+      return (
+        <Badge variant="secondary" className="gap-1.5">
+          <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
+          {i18nService.t('channelStatusConnected')}
+        </Badge>
+      );
     }
     const configured = isIMPlatformEnabled(config, channel) || canStartIMPlatform(config, channel);
     return (
@@ -157,16 +162,16 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">{i18nService.t('channelsPageDescription')}</p>
 
-      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
+      <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
         {CHANNEL_ORDER.map(channel => {
           const configured =
             channel === 'email'
               ? emailConfigured
               : isIMPlatformEnabled(config, channel) || canStartIMPlatform(config, channel);
           return (
-            <div key={channel} className="flex items-center justify-between gap-4 px-4 py-3.5">
+            <div key={channel} className="flex items-center justify-between gap-4 p-4">
               <div className="flex min-w-0 items-center gap-3">
-                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-background p-1.5">
+                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/60 p-1.5">
                   {channel === 'email' ? (
                     <Mail className="size-4 text-muted-foreground" />
                   ) : (
@@ -201,14 +206,26 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
       <Sheet
         open={Boolean(activeChannel)}
         onOpenChange={open => {
-          if (!open) setActiveChannel(null);
+          if (!open) {
+            setActiveChannel(null);
+            setConnectivityModalPlatform(null);
+          }
         }}
       >
-        <SheetContent side="right" className="w-full sm:max-w-[480px]">
+        <SheetContent side="right" className="w-full sm:max-w-lg">
           <SheetHeader>
             <SheetTitle>{activeChannel ? getChannelTitle(activeChannel) : ''}</SheetTitle>
           </SheetHeader>
-          <div className="flex-1 overflow-y-auto px-4 pb-6">
+          <div className="flex-1 overflow-y-auto px-6 pb-6">
+            {connectivityModalPlatform && activeChannel === connectivityModalPlatform && (
+              <ConnectivityResultPanel
+                platform={connectivityModalPlatform}
+                result={connectivityResults[connectivityModalPlatform]}
+                failed={Boolean(connectivityFailures[connectivityModalPlatform])}
+                testing={testingPlatform === connectivityModalPlatform}
+                onClose={() => setConnectivityModalPlatform(null)}
+              />
+            )}
             {activeChannel === 'weixin' && (
               <WeixinPanel
                 weixinConfig={config.weixin}
@@ -282,16 +299,6 @@ export function ChannelsPage({ onAskAi }: { onAskAi: (prompt: string) => void })
           </div>
         </SheetContent>
       </Sheet>
-
-      {connectivityModalPlatform && (
-        <ConnectivityResultModal
-          platform={connectivityModalPlatform}
-          result={connectivityResults[connectivityModalPlatform]}
-          failed={Boolean(connectivityFailures[connectivityModalPlatform])}
-          testing={testingPlatform === connectivityModalPlatform}
-          onClose={() => setConnectivityModalPlatform(null)}
-        />
-      )}
     </div>
   );
 }

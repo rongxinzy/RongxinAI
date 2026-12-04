@@ -3,6 +3,7 @@ import { Button } from '@shared/components/ui/button';
 import {
   Empty,
   EmptyContent,
+  EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
@@ -164,7 +165,7 @@ const AllRunsHistory: React.FC<AllRunsHistoryProps> = ({
       </div>
 
       {/* Compact filter strip */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-surface px-4 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-4 py-2">
         <FluidTabs
           aria-label={i18nService.t('scheduledTasksFilterStatus')}
           value={filter.status ?? ''}
@@ -214,6 +215,11 @@ const AllRunsHistory: React.FC<AllRunsHistoryProps> = ({
                   ? i18nService.t('scheduledTasksFilterNoResults')
                   : i18nService.t('scheduledTasksHistoryEmpty')}
               </EmptyTitle>
+              <EmptyDescription>
+                {hasActiveFilter
+                  ? i18nService.t('scheduledTasksFilterNoResultsDesc')
+                  : i18nService.t('scheduledTasksHistoryEmptyDesc')}
+              </EmptyDescription>
             </EmptyHeader>
             {hasActiveFilter && (
               <EmptyContent>
@@ -322,7 +328,7 @@ const AllRunsHistory: React.FC<AllRunsHistoryProps> = ({
                         </Button>
 
                         {isExpanded && (
-                          <div className="flex w-full flex-col gap-2 rounded-lg border border-border border-l-2 border-l-destructive bg-surface p-3">
+                          <div className="flex w-full flex-col gap-2 rounded-lg border border-destructive/40 bg-surface p-3">
                             {run.taskPayload && (
                               <div className="flex flex-col gap-1">
                                 <span className="text-xs font-medium text-muted-foreground">

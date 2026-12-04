@@ -13,7 +13,7 @@ export const PlatformGuide: React.FC<{
   guideUrl?: string;
   guideLabel?: string;
 }> = ({ title, steps, guideUrl, guideLabel }) => (
-  <div className="mb-3 p-3 rounded-lg border border-dashed border-border-subtle">
+  <div className="mb-3 rounded-xl border border-border bg-muted/30 p-4">
     {title && <p className="text-xs text-foreground leading-relaxed mb-1.5 font-medium">{title}</p>}
     <ol className="text-xs text-muted-foreground flex flex-col gap-1 list-decimal list-inside">
       {steps.map((step, i) => (

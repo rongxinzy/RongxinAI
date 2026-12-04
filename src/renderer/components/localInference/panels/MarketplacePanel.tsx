@@ -269,7 +269,7 @@ export function MarketplacePanel({
               ]}
             />
           </div>
-          <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border-subtle bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground">
+          <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
             <span className="font-medium text-muted-foreground">
               {i18nService.t('marketplaceFilterFit')}
             </span>
@@ -282,7 +282,7 @@ export function MarketplacePanel({
               <SelectTrigger
                 size="sm"
                 aria-label={i18nService.t('marketplaceFilterFit')}
-                className="theme-page-marketplace-panel-select-trigger-1 h-7 min-w-28 border-0 bg-transparent px-2 text-xs shadow-none hover:bg-surface-raised"
+                className="theme-page-marketplace-panel-select-trigger-1 min-w-28"
               >
                 <SelectValue className="theme-part-marketplace-panel-select-value-1">
                   {fitFilterLabel}

@@ -171,7 +171,7 @@ export default function ShortcutsSettingsPanel({
   return (
     <div className="flex flex-col gap-4">
       <FieldGroup className="gap-4">
-        <Field orientation="horizontal" className="!items-center">
+        <Field orientation="horizontal" className="has-[>[data-slot=field-content]]:items-center">
           <FieldContent className="gap-0.5">
             <FieldLabel htmlFor="shortcut-companion">
               {i18nService.t('companionShortcutLabel')}
@@ -188,7 +188,7 @@ export default function ShortcutsSettingsPanel({
             value={formatShortcutLabel(COMPANION_SHORTCUT, isMacPlatform)}
           />
         </Field>
-        <Field orientation="horizontal" className="!items-center">
+        <Field orientation="horizontal">
           <FieldLabel htmlFor="shortcut-new-chat">{i18nService.t('newChat')}</FieldLabel>
           <ShortcutRecorder
             id="shortcut-new-chat"
@@ -196,7 +196,7 @@ export default function ShortcutsSettingsPanel({
             onChange={v => onShortcutChange('newChat', v)}
           />
         </Field>
-        <Field orientation="horizontal" className="!items-center">
+        <Field orientation="horizontal">
           <FieldLabel htmlFor="shortcut-search">{i18nService.t('search')}</FieldLabel>
           <ShortcutRecorder
             id="shortcut-search"
@@ -204,7 +204,7 @@ export default function ShortcutsSettingsPanel({
             onChange={v => onShortcutChange('search', v)}
           />
         </Field>
-        <Field orientation="horizontal" className="!items-center">
+        <Field orientation="horizontal">
           <FieldLabel htmlFor="shortcut-open-settings">{i18nService.t('openSettings')}</FieldLabel>
           <ShortcutRecorder
             id="shortcut-open-settings"
@@ -212,7 +212,7 @@ export default function ShortcutsSettingsPanel({
             onChange={v => onShortcutChange('settings', v)}
           />
         </Field>
-        <Field orientation="horizontal" className="!items-center">
+        <Field orientation="horizontal">
           <FieldLabel htmlFor="shortcut-send-message">
             {i18nService.t('sendMessageShortcut')}
           </FieldLabel>

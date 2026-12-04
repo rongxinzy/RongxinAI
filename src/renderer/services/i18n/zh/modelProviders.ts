@@ -126,4 +126,7 @@ export const zhModelProviders: Record<string, string> = {
   modelSelectorNoModels: '请先在设置中配置模型',
   customCreate: '自定义创建',
   apiKeyHint: '请从您的邮箱服务商或管理员处获取密码/授权码，然后粘贴到此处。',
+  providerShowKey: '显示密钥',
+  providerHideKey: '隐藏密钥',
+  providerAddCustomModel: '添加自定义模型',
 };

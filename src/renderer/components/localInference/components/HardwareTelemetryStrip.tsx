@@ -137,7 +137,7 @@ export function HardwareTelemetryStrip({
             </Badge>
           ) : null}
           {status?.runtimeBackend ? (
-            <Badge variant="secondary" className="font-mono text-xs font-normal uppercase">
+            <Badge variant="secondary" className="font-mono text-xs font-normal">
               {status.runtimeBackend}
             </Badge>
           ) : null}
@@ -148,8 +148,8 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+              size="xs"
+              className="gap-1.5"
               onClick={onOpenLibrarySettings}
             >
               <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
@@ -160,8 +160,8 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+              size="xs"
+              className="gap-1.5"
               onClick={onOpenMemorySettings}
             >
               <SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden="true" />
@@ -172,8 +172,8 @@ export function HardwareTelemetryStrip({
             <Button
               type="button"
               variant="ghost"
-              size="sm"
-              className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+              size="xs"
+              className="gap-1.5"
               onClick={onOpenRuntimeSettings}
             >
               <SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden="true" />

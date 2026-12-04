@@ -92,9 +92,9 @@ export function AppearanceSettingsPanel({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <section className="space-y-3" aria-label={i18nService.t('themeStyle')}>
-        <h4 className="text-base font-semibold">{i18nService.t('themeStyle')}</h4>
+        <h2 className="text-base font-semibold">{i18nService.t('themeStyle')}</h2>
         <div className="grid w-full grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-3">
           {themePresentations.map(plugin => {
             const isPending = pendingStyleId === plugin.id;
@@ -130,7 +130,7 @@ export function AppearanceSettingsPanel({
         </div>
       </section>
       <section className="space-y-3" aria-label={i18nService.t('appearanceMode')}>
-        <h4 className="text-base font-semibold">{i18nService.t('appearanceMode')}</h4>
+        <h2 className="text-base font-semibold">{i18nService.t('appearanceMode')}</h2>
         <FluidTabs<Appearance>
           className="theme-appearance-mode-tabs"
           aria-label={i18nService.t('appearanceMode')}

@@ -192,7 +192,7 @@ export default function AboutSettingsPanel({
                         : Math.min(100, Math.max(0, progress.percent * 100))
                     }
                   />
-                  <div className="flex justify-between text-xs text-muted-foreground">
+                  <div className="flex justify-between text-xs tabular-nums text-muted-foreground">
                     <span>
                       {isPaused
                         ? i18nService.t('updatePaused')

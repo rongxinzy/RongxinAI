@@ -1,11 +1,11 @@
 import { Button } from '@shared/components/ui/button';
+import { FluidTabs } from '@shared/components/ui/fluid-tabs';
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupInput,
 } from '@shared/components/ui/input-group';
-import { cn } from '@shared/lib/utils';
 import { Search, X } from 'lucide-react';
 import React, { useCallback, useRef } from 'react';
 
@@ -195,30 +195,16 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
         </InputGroup>
 
         {activeTab === SkillTab.Installed && (
-          <div
-            className="flex flex-wrap items-center gap-1.5"
-            role="group"
-            aria-label={i18nService.t('skillFilter')}
-          >
-            {skillCategories.map(item => {
-              const isSelected = category === item;
-              return (
-                <button
-                  key={item}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => onCategoryChange(item)}
-                  className={cn(
-                    'h-7 rounded-full border px-2.5 text-xs transition-colors',
-                    isSelected
-                      ? 'border-input bg-sidebar-accent font-medium text-foreground'
-                      : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
-                  )}
-                >
-                  {i18nService.t(SkillCategoryTranslationKey[item])}
-                </button>
-              );
-            })}
+          <div className="overflow-x-auto">
+            <FluidTabs
+              aria-label={i18nService.t('skillFilter')}
+              value={category}
+              onValueChange={val => onCategoryChange(val as SkillCategory)}
+              items={skillCategories.map(item => ({
+                value: item,
+                label: i18nService.t(SkillCategoryTranslationKey[item]),
+              }))}
+            />
           </div>
         )}
 
@@ -278,7 +264,7 @@ export const SkillIndexPane: React.FC<SkillIndexPaneProps> = ({
         tabIndex={0}
         aria-label={i18nService.t('skills')}
         onKeyDown={handleListKeyDown}
-        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5 outline-none"
+        className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         {activeTab === SkillTab.Installed ? (
           <InstalledSkillIndexRows
