@@ -54,6 +54,8 @@ test('report_artifact publishes a generated outside-workspace workbook and recor
   await recorder.flushDiffs();
   const workbook = path.join(outside, '销售数据.xlsx');
   await fs.writeFile(workbook, Buffer.from('xlsx'));
+  const justBeforeRun = new Date(Date.now() - 100);
+  await fs.utimes(workbook, justBeforeRun, justBeforeRun);
   const result = await tool.execute('call-1', { path: workbook, title: '销售数据' });
 
   expect(result).toMatchObject({
