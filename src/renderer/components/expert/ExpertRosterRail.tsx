@@ -127,14 +127,14 @@ export const ExpertRosterRail: React.FC<ExpertRosterRailProps> = ({
               onChange={event => onSearchChange(event.target.value)}
               placeholder={i18nService.t('expertSearchPlaceholder')}
               aria-label={i18nService.t('expertSearchPlaceholder')}
-              className="h-8 pl-8 text-sm"
+              className="h-9 pl-8 text-sm"
             />
           </div>
 
           <Button
             type="button"
             variant="outline"
-            size="icon-sm"
+            size="icon"
             onClick={onImportPackage}
             title={i18nService.t('importExpertPackage')}
             aria-label={i18nService.t('importExpertPackage')}
