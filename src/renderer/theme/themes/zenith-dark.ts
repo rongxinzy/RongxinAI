@@ -3,22 +3,22 @@ import type { ThemeAppearance } from './types';
 import { quietStudioDarkTokens } from './quiet-studio-v4';
 
 /**
- * Zenith Dark - Quiet Winter v5.0 (Winter Eve Hearth)
+ * Zenith Dark - Quiet Winter v5.1 (Obsidian Studio)
  *
- * Deep winter-night slate palette with crisp specular top edges,
- * warm subtle accents, and high-contrast legible hierarchy.
+ * Pure obsidian canvas framed by a subtly lighter charcoal sidebar, crisp white
+ * specular top edges, and moonlight silver winter snow and frost.
  */
 export const zenithDark: ThemeAppearance = {
   meta: {
     id: 'zenith-dark',
     name: 'Zenith Dark',
-    description: 'Quiet Winter dark theme (Winter Eve Hearth)',
+    description: 'Quiet Winter dark theme (Obsidian Studio)',
     appearance: 'dark',
   },
   background: {
     ...DEFAULT_BACKGROUND,
     kind: BackgroundKind.Color,
-    color: '#0D1118',
+    color: '#111115',
     opacity: 0,
   },
   tokens: {

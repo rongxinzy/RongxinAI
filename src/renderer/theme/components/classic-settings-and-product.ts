@@ -204,7 +204,7 @@ function classicSupplementaryControls() {
         'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border))',
+        'border-color': 'var(--zy-border)',
         'background-color': 'var(--card)',
         'box-shadow': 'var(--zy-style-shadow-xs)',
       },

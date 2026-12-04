@@ -277,13 +277,13 @@ export function sidebarTaskAppearances() {
     }),
     'shell-sidebar-task-selected': recipe({
       base: {
-        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow': 'none',
       },
       hover: {
-        'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
       },
     }),
