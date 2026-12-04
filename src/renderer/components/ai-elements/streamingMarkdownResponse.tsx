@@ -196,8 +196,13 @@ const useThrottledStreamingContent = (content: string, isStreaming: boolean): st
   const lastUpdateAtRef = useRef(0);
   const wasThrottledRef = useRef(false);
   const previous = previousContentRef.current;
-  const isRewrite = !content.startsWith(previous);
-  const shouldThrottle = isStreaming && !isRewrite && content.length >= LARGE_STREAMING_CHARACTERS;
+  // Check length threshold before `startsWith` so normal (<32KB) streaming never
+  // flattens V8 cons strings or scans O(N) bytes on every frame.
+  const shouldThrottle =
+    isStreaming &&
+    content.length >= LARGE_STREAMING_CHARACTERS &&
+    content.length >= previous.length &&
+    content.startsWith(previous);
 
   useEffect(() => {
     previousContentRef.current = content;

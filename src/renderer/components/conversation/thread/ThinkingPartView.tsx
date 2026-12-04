@@ -1,6 +1,6 @@
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '../../ai-elements/reasoning';
 import { Shimmer } from '@shared/components/ai-elements/shimmer';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import { useLiveMessageText } from '../../../services/useLiveMessageText';
@@ -38,6 +38,34 @@ export const ThinkingPartView: React.FC<ThinkingPartViewProps> = React.memo(({ p
     return () => window.clearInterval(timer);
   }, [part.isStreaming, part.message.timestamp]);
 
+  const getThinkingMessage = useCallback(
+    (streaming: boolean, duration?: number) => {
+      const seconds = duration ?? part.durationSeconds;
+      if (streaming) {
+        return (
+          <span className="inline-flex items-center gap-2">
+            <Shimmer as="span" duration={1.8}>
+              {i18nService.t('codingAgentReasoningActive')}
+            </Shimmer>
+            {liveSeconds > 0 ? (
+              <span className="theme-conversation-meta tabular-nums">
+                {i18nService.t('coworkWorkingElapsed').replace('{seconds}', String(liveSeconds))}
+              </span>
+            ) : null}
+          </span>
+        );
+      }
+      const key =
+        part.isComplete && seconds
+          ? 'localInferenceThoughtForSeconds'
+          : part.isComplete
+            ? 'codingAgentReasoningComplete'
+            : 'reasoning';
+      return <span>{i18nService.t(key).replace('{seconds}', String(seconds ?? 0))}</span>;
+    },
+    [liveSeconds, part.durationSeconds, part.isComplete],
+  );
+
   if (!content.trim() && !part.isStreaming) return null;
 
   return (
@@ -48,34 +76,7 @@ export const ThinkingPartView: React.FC<ThinkingPartViewProps> = React.memo(({ p
       showConnector
       duration={part.durationSeconds}
     >
-      <ReasoningTrigger
-        getThinkingMessage={(streaming, duration) => {
-          const seconds = duration ?? part.durationSeconds;
-          if (streaming) {
-            return (
-              <span className="inline-flex items-center gap-2">
-                <Shimmer as="span" duration={1.8}>
-                  {i18nService.t('codingAgentReasoningActive')}
-                </Shimmer>
-                {liveSeconds > 0 ? (
-                  <span className="theme-conversation-meta tabular-nums">
-                    {i18nService
-                      .t('coworkWorkingElapsed')
-                      .replace('{seconds}', String(liveSeconds))}
-                  </span>
-                ) : null}
-              </span>
-            );
-          }
-          const key =
-            part.isComplete && seconds
-              ? 'localInferenceThoughtForSeconds'
-              : part.isComplete
-                ? 'codingAgentReasoningComplete'
-                : 'reasoning';
-          return <span>{i18nService.t(key).replace('{seconds}', String(seconds ?? 0))}</span>;
-        }}
-      />
+      <ReasoningTrigger getThinkingMessage={getThinkingMessage} />
       <ReasoningContent>{content}</ReasoningContent>
     </Reasoning>
   );
