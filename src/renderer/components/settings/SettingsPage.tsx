@@ -60,6 +60,7 @@ export default function SettingsPage({
   const [theme, setTheme] = useState<'light' | 'dark' | 'system'>('system');
   const [language, setLanguage] = useState<LanguageType>('zh');
   const [useSystemProxy, setUseSystemProxy] = useState(false);
+  const [useSystemProxySaving, setUseSystemProxySaving] = useState(false);
   const [autoLaunch, setAutoLaunch] = useState(false);
   const [preventSleep, setPreventSleep] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -87,10 +88,21 @@ export default function SettingsPage({
   const persistConfig = useCallback(async (patch: Partial<AppConfig>) => {
     try {
       await configService.updateConfig(patch);
+      return true;
     } catch {
       setError(i18nService.t('settingsSaveFailed'));
+      return false;
     }
   }, []);
+
+  const handleUseSystemProxyChange = async (next: boolean) => {
+    const previous = useSystemProxy;
+    setUseSystemProxy(next);
+    setUseSystemProxySaving(true);
+    const saved = await persistConfig({ useSystemProxy: next });
+    if (!saved) setUseSystemProxy(previous);
+    setUseSystemProxySaving(false);
+  };
 
   useEffect(() => {
     let active = true;
@@ -272,10 +284,8 @@ export default function SettingsPage({
             shortcuts={shortcuts}
             onShortcutChange={handleShortcutChange}
             useSystemProxy={useSystemProxy}
-            onUseSystemProxyChange={next => {
-              setUseSystemProxy(next);
-              void persistConfig({ useSystemProxy: next });
-            }}
+            useSystemProxySaving={useSystemProxySaving}
+            onUseSystemProxyChange={next => void handleUseSystemProxyChange(next)}
           />
         );
 

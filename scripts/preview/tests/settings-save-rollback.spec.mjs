@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { home } from '../shared/harness.mjs';
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`automatic backup rolls back failed saves and permits retry in ${colorScheme}`, async ({
+  test(`settings save rolls back failed writes and permits retry in ${colorScheme}`, async ({
     page,
     baseURL,
   }) => {
@@ -42,12 +42,16 @@ for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await home(page, baseURL, '?previewSkipBoot=1');
     const openSettings = async () => {
-      await page.getByText('Login', { exact: true }).first().click();
+      await page
+        .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
+        .first()
+        .click();
       await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await page.getByText('Use System Proxy', { exact: true }).first().click();
     };
     await openSettings();
     const toggle = page.getByRole('switch', {
-      name: 'Automatic Data Backup & Recovery',
+      name: 'Use System Proxy',
       exact: true,
     });
     await expect(toggle).not.toBeChecked();
@@ -77,7 +81,7 @@ for (const colorScheme of ['light', 'dark']) {
     });
     await expect(toggle).toBeEnabled();
     await expect(toggle).toBeChecked();
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('button', { name: /^New Task/ }).click();
     await openSettings();
     await expect(toggle).toBeChecked();
     for (const [width, height] of [
