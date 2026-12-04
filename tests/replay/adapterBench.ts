@@ -38,6 +38,8 @@ export interface AdapterProbeOptions {
   workDir: string;
   prompt: string;
   hardCapMs: number;
+  contextWindow?: number;
+  seedWorkspace?: (workDir: string) => void;
 }
 
 export interface AdapterProbeResult {
@@ -45,6 +47,7 @@ export interface AdapterProbeResult {
   errors: string[];
   counts: { total: number; byType: Record<string, number> };
   workbenchTaskStatus: string | null;
+  successfulCompactions: number;
   fileExists: (name: string) => boolean;
 }
 
@@ -56,6 +59,7 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
     '探针文件内容：混沌测试。',
     'utf8',
   );
+  options.seedWorkspace?.(options.workDir);
 
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'aimock-probe-store-'));
   const store = await SqliteStore.create(userData);
@@ -80,7 +84,7 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
               name: PROBE_MODEL_ID,
               supportsImage: false,
               capabilities: { imageInput: ModelCapabilityStatus.Unsupported },
-              contextWindow: 65_536,
+              contextWindow: options.contextWindow ?? 65_536,
               maxTokens: 4096,
             },
           ],
@@ -97,7 +101,7 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
       acceptUnknownModels: false,
     });
     gateway.upsert(PROBE_MODEL_ID, {
-      context_window: 65_536,
+      context_window: options.contextWindow ?? 65_536,
       max_output_tokens: 4096,
     });
 
@@ -114,9 +118,18 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
 
     const counts: AdapterProbeResult['counts'] = { total: 0, byType: {} };
     const errors: string[] = [];
+    let successfulCompactions = 0;
     adapter.on('executionEvent', (_sessionId, event) => {
       counts.total += 1;
       counts.byType[event.type] = (counts.byType[event.type] ?? 0) + 1;
+      if (
+        event.type === 'compaction_end' &&
+        event.result &&
+        !event.errorMessage &&
+        !event.aborted
+      ) {
+        successfulCompactions += 1;
+      }
     });
     adapter.on('permissionRequest', (_sessionId, request) => {
       adapter?.respondToPermission(request.requestId, { behavior: 'allow' });
@@ -189,6 +202,7 @@ export async function runAdapterProbe(options: AdapterProbeOptions): Promise<Ada
       errors,
       counts,
       workbenchTaskStatus: workbenchTaskService.getCurrent(session.id)?.task.status ?? null,
+      successfulCompactions,
       fileExists: name => fs.existsSync(path.join(options.workDir, name)),
     };
   } finally {
