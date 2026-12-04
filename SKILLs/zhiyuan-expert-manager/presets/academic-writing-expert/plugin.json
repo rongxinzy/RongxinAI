@@ -11,10 +11,7 @@
     "./agents/academic-writing-expert.md"
   ],
   "skillIds": [
-    "deep-research",
-    "humanizer-zh",
-    "copy-editor",
-    "content-research-writer"
+    "deep-research"
   ],
   "mcpIds": [
     "tavily",

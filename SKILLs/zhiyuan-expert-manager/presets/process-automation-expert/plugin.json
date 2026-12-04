@@ -10,12 +10,7 @@
   "agents": [
     "./agents/process-automation-expert.md"
   ],
-  "skillIds": [
-    "process-doc",
-    "smart-commit-gen",
-    "log-diagnostic",
-    "database-inspector"
-  ],
+  "skillIds": [],
   "mcpIds": [
     "playwright",
     "chrome-devtools-mcp",

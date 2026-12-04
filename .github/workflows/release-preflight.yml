@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           for lockfile in \
-            SKILLs/presentation-studio/package-lock.json \
+            SKILLs/zhiyuan-ppt/package-lock.json \
             SKILLs/web-search/package-lock.json \
             scripts/release/package-lock.json; do
             directory="$(dirname "$lockfile")"
@@ -96,7 +96,7 @@ jobs:
         env:
           VITE_SKIP_ELECTRON: '1'
       - name: Test Presentation Studio compiler
-        run: npm test --prefix SKILLs/presentation-studio
+        run: npm test --prefix SKILLs/zhiyuan-ppt
       - name: Typecheck Electron without rebuilding native modules or emitting duplicate application code
         run: bun run typecheck:electron
       - name: Install Electron for native ABI integration tests

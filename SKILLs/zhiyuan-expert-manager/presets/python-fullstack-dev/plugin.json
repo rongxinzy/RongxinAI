@@ -11,10 +11,6 @@
     "./agents/python-fullstack-dev.md"
   ],
   "skillIds": [
-    "code-safety-audit",
-    "code-arch-optimizer",
-    "smart-commit-gen",
-    "log-diagnostic",
     "web-search"
   ],
   "mcpIds": [

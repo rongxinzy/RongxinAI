@@ -37,7 +37,7 @@ function buildBundledSkills(root = projectRoot) {
   try {
     const skills = [
       ['web-search', npmLockfile, ['node_modules', 'dist']],
-      ['presentation-studio', npmLockfile, ['node_modules']],
+      ['zhiyuan-ppt', npmLockfile, ['node_modules']],
       ['imap-smtp-email', 'bun.lock', ['node_modules']],
     ];
     for (const [name, lockfile] of skills) {

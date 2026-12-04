@@ -133,7 +133,7 @@ describe('promptFor', () => {
 
   test('opens each recipe with its skill-specific instruction', () => {
     const keywords = {
-      pptx: 'presentation-studio',
+      pptx: 'zhiyuan-ppt',
       excel: 'xlsx',
       website: 'frontend-design',
       research: 'deep-research',

@@ -5,7 +5,7 @@
       "id": "pptx",
       "icon": "Presentation",
       "color": "#F59E0B",
-      "skillMapping": "presentation-studio",
+      "skillMapping": "zhiyuan-ppt",
       "prompts": [
         {
           "id": "pptx-work-report",

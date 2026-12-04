@@ -11,10 +11,7 @@
     "./agents/local-inference-guide.md"
   ],
   "skillIds": [
-    "code-arch-optimizer",
-    "log-diagnostic",
-    "web-search",
-    "database-inspector"
+    "web-search"
   ],
   "mcpIds": [
     "context7",

@@ -135,15 +135,15 @@ describe('skillRuntimeRunner', () => {
   it('checks the Node Skill script once before running it without a shell command string', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-runtime-'));
     roots.push(root);
-    fs.mkdirSync(path.join(root, 'presentation-studio', 'scripts'), { recursive: true });
-    const script = path.join(root, 'presentation-studio', 'scripts', 'probe.mjs');
+    fs.mkdirSync(path.join(root, 'zhiyuan-ppt', 'scripts'), { recursive: true });
+    const script = path.join(root, 'zhiyuan-ppt', 'scripts', 'probe.mjs');
     fs.writeFileSync(script, 'process.stdout.write(process.argv.slice(2).join("|"));\n');
     const canonicalScript = await fs.promises.realpath(script);
     const realpath = vi.spyOn(fs.promises, 'realpath');
 
     const result = await runManagedSkillScript({
       skillsRoot: root,
-      skillId: 'presentation-studio',
+      skillId: 'zhiyuan-ppt',
       script: 'scripts/probe.mjs',
       args: ['a b', 'c'],
       workspaceRoot: root,
@@ -405,7 +405,7 @@ describe('skillRuntimeRunner', () => {
 
   it('compiles a PowerPoint deck directly through the managed Electron Node path', async () => {
     const skillsRoot = path.resolve(process.cwd(), 'SKILLs');
-    const presentationRoot = path.join(skillsRoot, 'presentation-studio');
+    const presentationRoot = path.join(skillsRoot, 'zhiyuan-ppt');
     if (!fs.existsSync(path.join(presentationRoot, 'node_modules', 'pptxgenjs'))) return;
 
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-runtime-ppt-'));
@@ -445,7 +445,7 @@ describe('skillRuntimeRunner', () => {
 
     const compile = await runManagedSkillScript({
       skillsRoot,
-      skillId: 'presentation-studio',
+      skillId: 'zhiyuan-ppt',
       script: 'scripts/compile-deck.mjs',
       args: [path.join(root, 'deck.json'), path.join(outputDir, 'presentation.pptx')],
       workspaceRoot: root,
