@@ -440,7 +440,10 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           )}
           aria-hidden={isTranscriptHidden || undefined}
         >
-          {isHome ? <WinterAtmosphereLayer /> : null}
+          <WinterAtmosphereLayer
+            mode={isHome ? 'home' : 'session'}
+            paused={!isHome && isStreaming}
+          />
 
           {isHome ? (
             <div className="relative z-[2] w-full shrink-0">
