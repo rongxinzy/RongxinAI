@@ -33,7 +33,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-export function setWinterAtmosphereEnabled(next: boolean): void {
+function setWinterAtmosphereEnabled(next: boolean): void {
   enabledState = next;
   try {
     window.localStorage.setItem(STORAGE_KEY, next ? '1' : '0');

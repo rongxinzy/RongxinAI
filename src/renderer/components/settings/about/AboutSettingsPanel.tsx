@@ -1,5 +1,6 @@
 import { getBranding } from '@shared/branding';
 import { Button } from '@shared/components/ui/button';
+import { Card } from '@shared/components/ui/card';
 import { Progress } from '@shared/components/ui/progress';
 import { Switch } from '@shared/components/ui/switch';
 import { cn } from '@shared/lib/utils';
@@ -199,7 +200,7 @@ export default function AboutSettingsPanel({
       <span className="text-xs text-muted-foreground mt-0.5">{i18nService.t('aboutTagline')}</span>
 
       {/* Info Card */}
-      <div className="w-full mt-8 rounded-xl border border-border overflow-hidden">
+      <Card className="w-full mt-8 py-0 gap-0">
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm text-foreground">{i18nService.t('aboutVersion')}</span>
           <div className="flex items-center gap-2">
@@ -422,7 +423,7 @@ export default function AboutSettingsPanel({
               : i18nService.t('aboutExportLogs')}
           </Button>
         </div>
-      </div>
+      </Card>
     </div>
   );
 }
