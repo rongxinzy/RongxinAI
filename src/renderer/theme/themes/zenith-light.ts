@@ -3,22 +3,22 @@ import type { ThemeAppearance } from './types';
 import { quietStudioLightTokens } from './quiet-studio-v4';
 
 /**
- * Zenith Light - Quiet Winter v5.0 (First Snow Morning)
+ * Zenith Light - Quiet Winter v5.1 (Alabaster & Pure Monochrome)
  *
- * Crisp cool-aired daylight palette with editorial serif display contrast,
- * subtle specular top edges, and calm neutral hierarchy.
+ * Pure achromatic paper-and-ink palette with zero chrome tinting, crisp hairline
+ * borders, and soft ice-blue reserved exclusively for winter snow and frost.
  */
 export const zenithLight: ThemeAppearance = {
   meta: {
     id: 'zenith-light',
     name: 'Zenith Light',
-    description: 'Quiet Winter light theme (First Snow Morning)',
+    description: 'Quiet Winter light theme (Alabaster Studio)',
     appearance: 'light',
   },
   background: {
     ...DEFAULT_BACKGROUND,
     kind: BackgroundKind.Color,
-    color: '#EEF2F7',
+    color: '#FAFAFA',
     opacity: 0,
   },
   tokens: {

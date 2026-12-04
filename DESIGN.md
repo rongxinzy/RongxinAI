@@ -1,10 +1,10 @@
 # DESIGN.md - 知远智能体 (ZhiYuan Agent) 前端设计规范
 
-> **版本**：v5.0（Quiet Winter · 冬日静谧）
+> **版本**：v5.1（Quiet Winter · 素雪与黑曜）
 > **更新日期**：2026-12-04
 > **定位**：P0 强制约束，所有新增和修改的前端界面都必须遵守，与 `AGENTS.md` 的工程规则配套使用。
-> **参考实现**：[docs/design/reference/quiet-winter/index.html](docs/design/reference/quiet-winter/index.html)（v5.0 Quiet Winter 视觉北极星；v4.0 旧基准保留于 [docs/design/reference/index.html](docs/design/reference/index.html)）。
-> **设计主张**：安静、微冷、清澈，带着期待节日到来的温柔微光——以 90% 克制留白承托 10% 极致边缘工艺与自然氛围。
+> **参考实现**：[docs/design/reference/quiet-winter/index.html](docs/design/reference/quiet-winter/index.html)（v5.0 原始原型；v4.0 旧基准保留于 [docs/design/reference/index.html](docs/design/reference/index.html)）。
+> **设计主张**：极致无彩中性骨架承托克制冬日工艺——99% 纯中性黑白灰画布与控件（零蓝灰染色），仅将冰蓝与银白留给输入岛上沿的静置积雪与角落微霜。
 
 **规范目标与实现状态分开记录。** 更新本文件不代表界面已经改造完成。现有 token、recipe 或组件与本文件不一致时，后续实现必须同步修改主题契约、共享组件和全部主题，验证通过后才能声明落地，不得在页面局部补样式。参考实现与本文件冲突时，以本文件为准。
 
@@ -20,7 +20,8 @@
 | v4.2.0 | 2026-11-16 | 用户授权彻底重构对话页（一步跨向绿地架构）：单一 `ConversationStage`（首页与会话共享常驻 Composer）、Pi 原生 `Turn / Part[]` 投影（RTK `createSelector` 分层派生）、原生 Streamdown 流式排版 + TanStack Virtual 原生聊天模式（`anchorTo: 'end'` / `followOnAppend: true`）与静态导出全量渲染、`Steps` 只读工具聚合、语义化工具卡片（含 `@pierre/diffs`）、Tiptap 富文本/提及输入核。 |
 | v4.2.1 | 2026-11-17 | 用户授权将 `Steps` 连续聚合扩展为基于 `assistant-ui` `groupPartByType` 的「思考 + 工具联合归并」：单条直接平铺，≥2 条默认折叠且标题优先展示当前/最后一步摘要，组内报错时自动展开（可手动收起）、待审批权限或导出时强制展开；中间正文、提问卡与系统通知保持原序独立呈现。 |
 | v4.3.0 | 2026-12-01 | 用户授权启用「瑞士石墨（Swiss Monochrome）」全局色板：消除蓝灰冷调，改用纯粹中性灰阶与石墨主强调（Light `#111214` / Dark `#F4F4F6`）、中性投影与低饱和状态色，并修正深色模式圆角刻度与浅色对齐（按钮 `8px` / 面板 `12px` / 输入岛 `20px`）。 |
-| v5.0 Quiet Winter | 2026-12-04 | 用户审阅 Quiet Winter 交互原型后明确授权升级美学体系：保留 v4 的克制结构与工程门禁，打破「无菌冷灰」平庸感。确立「初雪晨窗（浅色）」与「冬夜暖灯（深色）」有温度的清冷色阶、衬线展示字体与无衬线功能体的性格反差、多层物理阴影与 1px 顶部微光内描边（Specular Edge）、双层冰雾托壳输入岛 + 四角径向渐隐分形冰晶霜花、首页极淡天光/壁炉氛围层与可一键收起的极细慢速飘雪（尊重 `prefers-reduced-motion`）。 |
+| v5.0 Quiet Winter | 2026-12-04 | 用户审阅 Quiet Winter 交互原型后明确授权升级美学体系：确立冬日氛围与微光内描边、双层输入岛、角落霜花、飘雪开关。 |
+| v5.1 Quiet Winter · 素雪与黑曜 | 2026-12-04 | 用户提供明暗参考图并授权重校准配色与细节：全面去除界面骨架（侧栏、画布、边框、投影、按钮、分段滑块）的蓝灰染色与首页径向脏光晕，回归纯无彩中性色阶（浅色 `#FAFAFA` 侧栏 + `#FFFFFF` 纯白画布 + `#F8F8F8/#FFFFFF` 双层输入岛；深色 `#111115` 侧栏 + `#070708` 黑曜石深画布 + `#0D0D10/#15151A` 双层输入岛）；展示标题统一为干脆的现代无衬线字体；仅在输入岛上方窄带与对角边缘呈现淡冰蓝（浅色）与月光银白（深色）的细雪、柔积雪脊与有机窗霜。 |
 
 ## 一、诊断：v3 主界面为什么不像大厂作品
 
@@ -73,24 +74,25 @@
 
 HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名沿用现有契约，实施时同步修改 `zenith-light.ts` / `zenith-dark.ts` 的取值以及相应的 shadcn 映射（`--background`、`--sidebar`、`--muted-foreground` 等）。
 
-| 角色 | 变量 | Light（初雪晨窗） | Dark（冬夜暖灯） | 用途 |
+| 角色 | 变量 | Light（素雪纸白） | Dark（黑曜静夜） | 用途 |
 | --- | --- | --- | --- | --- |
-| 窗口底 | `--zy-surface` / `--sidebar` | `#EEF2F7` | `#0D1118` | 窗口底色、侧栏（带清透冬晨/冬夜冷调） |
-| 内容画布 | `--zy-background` / `--background` | `#FCFDFE` | `#121722` | 主内容面板（暖瓷雪白 / 星夜深蓝） |
-| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#171D2B` | 输入岛、新建按钮、卡片、分段滑块 |
-| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#1E2536` | 菜单、Popover、Dialog、Toast，必须带 1px 边框 |
-| hover 填充 | `--accent` | `rgba(22,42,74,.045)` | `rgba(214,228,255,.055)` | 行、芯片、图标按钮的 hover |
-| 选中填充 | `--sidebar-accent` | `rgba(22,42,74,.07)` | `rgba(214,228,255,.09)` | selected、pressed、分段轨道、禁用发送键底 |
-| 主文字 | `--zy-text-primary` / `--foreground` | `#172030` | `#EAEFF8` | 标题、正文、选中项 |
-| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#4E5A6D` | `#A1AEC2` | 控件文字、导航常态、说明 |
-| 元信息 | `--zy-text-muted` | `#6E7B8E` | `#7C8A9F` | 时间、分组标签、占位符、行内图标 |
-| 边框 | `--zy-border` / `--border` | `rgba(24,42,72,.07)` | `rgba(210,226,255,.07)` | 面板描边、分隔线、胶囊描边 |
-| 强边框 | `--zy-input-border` / `--input` | `rgba(24,42,72,.11)` | `rgba(210,226,255,.12)` | 输入岛、输入框、浮层 |
-| 品牌蓝 | `--zy-primary` / `--primary` | `#366BE0` | `#3D70E0` | 可执行的主动作、链接、运行点（白字对比度 ≥4.5:1） |
-| 品牌弱底 | `--zy-primary-muted` | `rgba(54,107,224,.10)` | `rgba(61,112,224,.18)` | 已定义强调语义的轻背景，不铺满选中项 |
-| 焦点环 | `--ring` | `rgba(54,107,224,.38)` | `rgba(114,162,248,.50)` | focus-visible |
+| 窗口底 | `--zy-surface` / `--sidebar` | `#FAFAFA` | `#111115` | 窗口底色、侧栏（纯中性微差，零蓝灰偏色） |
+| 内容画布 | `--zy-background` / `--background` | `#FFFFFF` | `#070708` | 主内容面板（纯白纸面 / 黑曜深舞台，深色较侧栏更深以凸显正文与雪光） |
+| 输入外托壳 | `--zy-surface-tertiary` | `#F8F8F8` | `#0D0D10` | 输入岛外层中性托壳、次级凹槽 |
+| 抬升表面 | `--zy-surface-raised` / `--card` | `#FFFFFF` | `#15151A` | 输入岛内层、卡片、分段滑块 |
+| 浮层 | `--zy-surface-overlay` / `--popover` | `#FFFFFF` | `#1A1A20` | 菜单、Popover、Dialog、Toast，必须带 1px 纯中性边框 |
+| hover 填充 | `--accent` | `rgba(0,0,0,.04)` | `rgba(255,255,255,.055)` | 行、芯片、图标按钮的 hover |
+| 选中填充 | `--sidebar-accent` | `rgba(0,0,0,.06)` | `rgba(255,255,255,.09)` | selected、pressed、分段轨道、禁用发送键底 |
+| 主文字 | `--zy-text-primary` / `--foreground` | `#0A0A0B` | `#F5F5F7` | 标题、正文、选中项、主执行按钮填充 |
+| 次文字 | `--zy-text-muted-foreground` / `--muted-foreground` | `#52525B` | `#A1A1AA` | 控件文字、导航常态、说明 |
+| 元信息 | `--zy-text-muted` | `#71717A` | `#84848E` | 时间、分组标签、占位符、行内图标（全画布 ≥4.5:1 AA） |
+| 边框 | `--zy-border` / `--border` | `rgba(0,0,0,.07)` | `rgba(255,255,255,.08)` | 面板描边、分隔线、胶囊描边（严禁混入品牌蓝） |
+| 强边框 | `--zy-input-border` / `--input` | `rgba(0,0,0,.11)` | `rgba(255,255,255,.13)` | 输入岛、输入框、浮层、悬停强化边 |
+| 品牌蓝 | `--zy-primary` / `--primary` | `#2563EB` | `#366BE0` | 仅用于焦点环、链接、运行中状态点与确认勾选（白字对比度 ≥4.5:1） |
+| 品牌弱底 | `--zy-primary-muted` | `rgba(37,99,235,.09)` | `rgba(54,107,224,.18)` | 已定义强调语义的轻背景，不铺满选中项或中性边框 |
+| 焦点环 | `--ring` | `rgba(37,99,235,.38)` | `rgba(96,165,250,.48)` | focus-visible |
 | 成功 | `--zy-success` | `#13935C` | `#47CD89` | 成功、运行正常 |
-| 警告 / 暖点 | `--zy-warning` | `#D48942` | `#EAB06D` | 需要注意；并作冬日节气铭牌微弱暖灯点缀 |
+| 警告 / 暖点 | `--zy-warning` | `#D48942` | `#EAB06D` | 需要注意的状态 |
 | 危险 | `--zy-destructive` | `#D93829` | `#F97066` | 错误、删除、窗口关闭 hover |
 
 > v3 的 `--zy-primary` 蓝紫渐变、`--zy-primary-glow`、`--zy-border-glow` 废止，不得再用。
@@ -109,22 +111,21 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 6. **对比度**：正文和重要辅助信息至少 4.5:1；控件边界、状态和焦点标识至少 3:1。上表三级文字色在对应画布上均满足 4.5:1；透明叠加、hover、选中后也要检查实际对比度。
 7. 搜索无匹配等紧凑空态用 14px 次文字加下一步指引，不加警报色或额外卡片。
 
-### 3. 透明度、微光工艺与自然氛围（v5.0 Quiet Winter）
+### 3. 透明度、微光工艺与自然氛围（v5.1 Quiet Winter）
 
-- **禁止廉价毛玻璃与数码霓虹**：不滥用 `backdrop-filter`，禁止蓝紫渐变主按钮、外发光与彩色弥散阴影。Dialog 遮罩保留 20% 黑 + 6px blur。
-- **允许微观材质工艺**：允许 1px 顶部微光内描边（Specular Edge）、多层物理接触阴影、以及首页输入岛的双层冰雾托壳（外层 4px 轻托壳 + 内层顶部冰蓝高光边）。
-- **允许克制的自然氛围层与边缘微雕**：
-  - 首页背景层允许极淡的顶部天光 + 中央暖意径向光晕（`theme-home-atmosphere`）与低对比、慢速、极细（1–2.4px）的飘雪 Canvas；
-  - 首页与静置会话的输入岛顶沿允许闲置时缓慢堆积的柔和积雪脊（会话态仅在输入岛上方窄带柔和淡入，不进入正文阅读区；用户开始输入时轻融并暂停堆积，流式输出期间自动暂停 rAF 动画，零性能开销）；
-  - 输入岛内层边缘允许四角径向渐隐的分形冰晶霜花（中心文字区 100% 干净零干扰）；
-  - 必须提供右上角键盘可达的「隐藏飘雪 / 开启飘雪」轻胶囊开关（`theme-home-snow-toggle`），状态持久化，并尊重 `prefers-reduced-motion: reduce`。
+- **禁止廉价毛玻璃、彩色背景光晕与数码霓虹**：主画布保持纯净无染（`#FFFFFF` / `#070708`），禁止在首页或欢迎页叠加蓝黄径向渐变光晕；禁止给中性按钮、边框、分段滑块、菜单或输入岛混入品牌蓝描边或彩色弥散阴影。Dialog 遮罩保留 20% 黑 + 6px blur。
+- **允许微观材质工艺**：允许纯中性 1px 顶部微光内描边（Specular Edge）、克制的纯中性接触阴影、以及输入岛的双层中性托壳（外层 `#F8F8F8` / `#0D0D10` + 内层 `#FFFFFF` / `#15151A`）。
+- **允许克制的自然冬日微雕**：
+  - 首页与静置会话的飘雪统一收束在输入岛上方约 200px 的低空柔光带中，向上自然淡出，保证问候语、顶栏与正文阅读区 100% 洁净；雪粒细微克制（浅色为淡冰蓝雪尘，深色为月光银白微尘）；
+  - 输入岛顶沿在闲置时缓慢堆积柔和、无硬描边的低矮积雪脊（浅色淡冰蓝 `#C5DEF7` 质感、深色柔白月雪质感）；当积雪增厚超过阈值后，输入岛内层右上与左下对角才会缓慢结出羽状窗霜与冰霜微粒（Frost & Snow Dust，非大号雪花贴图，中心文字区 100% 干净零干扰）；仅点击聚焦不消雪，键盘逐键输入时像敲击积雪屋顶一样震飞少量细雪并按字敲减积雪（约 5–8 次按键清完满雪，积雪回落到阈值以下时窗霜随之消退），流式输出期间自动暂停 rAF 动画，零性能开销；
+  - 必须提供键盘可达的「隐藏飘雪 / 开启飘雪」轻胶囊开关（`theme-home-snow-toggle`），状态持久化，并尊重 `prefers-reduced-motion: reduce`。
 
 ## 四、字体与排版
 
 ### 字体栈
 
 - 界面：`-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`。
-- 展示标题（`--zy-style-font-heading`，用于首页问候语）：`"New York", "Iowan Old Style", Georgia, "Songti SC", STSong, "Noto Serif SC", serif`（用本地衬线展示体与无衬线功能体形成性格反差，不引入网络字体文件）。
+- 展示标题（`--zy-style-font-heading`，用于首页问候语与页面标题）：`-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif`（与功能体保持统一现代无衬线家族，靠 `-0.022em` 紧凑字距与字阶形成克制的高级感）。
 - 代码与终端：`"SF Mono", "Fira Code", Menlo, Monaco, Consolas, monospace`。
 - 字体栈由主题角色提供，组件中不设置 `font-family`，不新增网络字体文件。数字统一使用 `tabular-nums`，避免计数、时间跳动。
 

@@ -1,114 +1,150 @@
 import React, { useEffect, useRef } from 'react';
 
-import { isDarkAppearance, readThemeTokenColor, useWinterAtmosphere } from './useWinterAtmosphere';
+import {
+  getWinterFrostLevel,
+  isDarkAppearance,
+  readThemeTokenColor,
+  subscribeWinterFrostLevel,
+  useWinterAtmosphere,
+} from './useWinterAtmosphere';
+
+/** Deterministic PRNG so window frost crystal veins stay identical across resizes and theme switches. */
+function createSeededRandom(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 0x100000000;
+  };
+}
 
 /**
- * Draw a crisp 6-fold hexagonal snowflake crystal (strict 60-degree lattice
- * symmetry) rather than random branching, so corner frost reads unmistakably
- * as delicate winter ice crystals instead of cobwebs.
+ * Draw an organic feathery frost fern/plume growing inward from a cold glass frame edge
+ * (window-pane dendritic rime frost, not a symmetrical snowflake icon).
  */
-function drawSnowflakeCrystal(
+function drawFrostFern(
   ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  radius: number,
-  rotation: number,
+  startX: number,
+  startY: number,
+  angle: number,
+  length: number,
+  curve: number,
   alpha: number,
-  detailed: boolean,
+  rand: () => number,
 ) {
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.rotate(rotation);
+  const steps = Math.max(10, Math.round(length / 4));
+  let x = startX;
+  let y = startY;
+  let heading = angle;
+  const segLen = length / steps;
+
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Delicate inner hexagonal ice core.
-  const coreR = radius * 0.17;
-  ctx.globalAlpha = alpha * 0.72;
-  ctx.lineWidth = 0.6;
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    const x = Math.cos(a) * coreR;
-    const y = Math.sin(a) * coreR;
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  }
-  ctx.closePath();
-  ctx.stroke();
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    const taper = 1 - t * 0.85;
+    heading += curve / steps + (rand() - 0.5) * 0.06;
+    const nx = x + Math.cos(heading) * segLen;
+    const ny = y + Math.sin(heading) * segLen;
 
-  // Six primary arms at exact 60-degree intervals with symmetric chevron barbs.
-  const barbAngle = Math.PI / 3;
-  const tiers = detailed
-    ? [
-        { t: 0.36, len: 0.26, w: 0.62, a: 0.85 },
-        { t: 0.6, len: 0.32, w: 0.56, a: 0.8 },
-        { t: 0.81, len: 0.18, w: 0.48, a: 0.7 },
-      ]
-    : [
-        { t: 0.46, len: 0.28, w: 0.56, a: 0.8 },
-        { t: 0.76, len: 0.18, w: 0.48, a: 0.68 },
-      ];
-
-  for (let i = 0; i < 6; i++) {
-    ctx.save();
-    ctx.rotate((i * Math.PI) / 3);
-
-    // Primary arm
-    ctx.globalAlpha = alpha;
-    ctx.lineWidth = detailed ? 0.8 : 0.68;
+    // Primary frost vein
+    ctx.globalAlpha = alpha * taper * 0.9;
+    ctx.lineWidth = Math.max(0.35, 1.05 * taper);
     ctx.beginPath();
-    ctx.moveTo(coreR * 0.5, 0);
-    ctx.lineTo(radius, 0);
+    ctx.moveTo(x, y);
+    ctx.lineTo(nx, ny);
     ctx.stroke();
 
-    // Symmetric 60-degree crystalline barbs along the arm
-    for (const tier of tiers) {
-      const bx = radius * tier.t;
-      const bLen = radius * tier.len;
-      ctx.globalAlpha = alpha * tier.a;
-      ctx.lineWidth = tier.w;
-      ctx.beginPath();
-      ctx.moveTo(bx, 0);
-      ctx.lineTo(bx + Math.cos(barbAngle) * bLen, Math.sin(barbAngle) * bLen);
-      ctx.moveTo(bx, 0);
-      ctx.lineTo(bx + Math.cos(-barbAngle) * bLen, Math.sin(-barbAngle) * bLen);
-      ctx.stroke();
+    // Feathery asymmetric side needles fanning off the crystal vein
+    if (i >= 1 && i < steps - 1) {
+      const needleLen = (5 + rand() * 11) * taper * (0.65 + 0.55 * Math.sin(t * Math.PI));
+      for (const side of [-1, 1] as const) {
+        if (rand() < 0.22) continue;
+        const spread = 0.52 + rand() * 0.34;
+        const nAngle = heading + side * spread;
+        const ex = nx + Math.cos(nAngle) * needleLen;
+        const ey = ny + Math.sin(nAngle) * needleLen;
+        ctx.globalAlpha = alpha * taper * (0.42 + rand() * 0.32);
+        ctx.lineWidth = Math.max(0.3, 0.65 * taper);
+        ctx.beginPath();
+        ctx.moveTo(nx, ny);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        // Occasional fine secondary frost barb
+        if (needleLen > 8 && rand() > 0.55) {
+          const midX = (nx + ex) * 0.58;
+          const midY = (ny + ey) * 0.58;
+          const subAngle = nAngle + side * (0.4 + rand() * 0.25);
+          const subLen = needleLen * 0.38;
+          ctx.globalAlpha = alpha * taper * 0.32;
+          ctx.lineWidth = 0.35;
+          ctx.beginPath();
+          ctx.moveTo(midX, midY);
+          ctx.lineTo(midX + Math.cos(subAngle) * subLen, midY + Math.sin(subAngle) * subLen);
+          ctx.stroke();
+        }
+      }
     }
 
-    ctx.restore();
+    x = nx;
+    y = ny;
   }
-
-  ctx.restore();
 }
 
 /**
- * Draw a tiny 4-point ice glint dot along the frosted edge.
+ * Scatter fine frosted-glass rime grain (crystalline stippling) anchored near a corner.
  */
-function drawIceGlint(
+function drawRimeGrain(
   ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  size: number,
-  alpha: number,
+  anchorX: number,
+  anchorY: number,
+  spreadX: number,
+  spreadY: number,
+  dirX: number,
+  dirY: number,
+  count: number,
+  maxAlpha: number,
+  rand: () => number,
 ) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.beginPath();
-  ctx.arc(x, y, size, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
+  for (let i = 0; i < count; i++) {
+    // Power distribution concentrates frost densely at the glass rim and feathers gently inward.
+    const ux = Math.pow(rand(), 1.9);
+    const uy = Math.pow(rand(), 1.7);
+    const px = anchorX + dirX * ux * spreadX;
+    const py = anchorY + dirY * uy * spreadY;
+    const dist = Math.hypot(ux, uy);
+    if (dist > 1.05) continue;
+    const falloff = Math.pow(Math.max(0, 1 - dist), 1.45);
+    const radius = 0.45 + rand() * 0.85;
+    ctx.globalAlpha = maxAlpha * falloff * (0.35 + rand() * 0.65);
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 /**
- * Refined Quiet Winter frost overlay along the composer corners and edges:
- * - Soft, airy frost mist hugging the rim (never muddy)
- * - Crisp 60-degree hexagonal snowflake crystals partially clipped by corners
- * - Radially cleared center so typing and controls remain 100% crisp
+ * Diagonal window-pane frost overlay inside the composer inner card (Frost & Snow Dust):
+ * - Top-right primary frost plume + bottom-left subtle companion corner (center stays spotless)
+ * - Combines soft frosted-glass rime mist, feathery dendritic ice veins, and fine rime grain
+ * - Opacity is driven live by `WinterAtmosphereLayer` so frost only crystallizes after snowdrift
+ *   thickens past the onset threshold, and clears smoothly whenever the user types
  */
 export const ComposerFrostOverlay: React.FC = () => {
   const { enabled } = useWinterAtmosphere();
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !enabled) return;
+
+    const applyFrostLevel = (level: number) => {
+      canvas.style.opacity = String(level);
+    };
+    applyFrostLevel(getWinterFrostLevel());
+    return subscribeWinterFrostLevel(applyFrostLevel);
+  }, [enabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -130,76 +166,156 @@ export const ComposerFrostOverlay: React.FC = () => {
       ctx.clearRect(0, 0, rect.width, rect.height);
 
       const dark = isDarkAppearance();
-      const frostColor = readThemeTokenColor(dark ? '--zy-text-primary' : '--zy-primary');
-      const baseAlpha = dark ? 0.24 : 0.3;
-
+      const frostColor = readThemeTokenColor(
+        dark ? '--zy-text-primary' : '--zy-component-palette-blue-400',
+      );
       const w = rect.width;
       const h = rect.height;
+      const rand = createSeededRandom(20261204);
 
-      // 1. Ultra-subtle top rim ice sheen + corner frost mist.
-      const topSheen = ctx.createLinearGradient(0, 0, 0, 18);
-      topSheen.addColorStop(0, frostColor);
-      topSheen.addColorStop(1, 'transparent');
-      ctx.globalAlpha = dark ? 0.05 : 0.055;
-      ctx.fillStyle = topSheen;
-      ctx.fillRect(0, 0, w, 18);
+      // 1. Soft frosted-glass rime haze concentrated in top-right and bottom-left corners.
+      const trRadius = Math.min(w * 0.34, 210);
+      const trHaze = ctx.createRadialGradient(w, 0, 4, w - 16, 14, trRadius);
+      trHaze.addColorStop(0, frostColor);
+      trHaze.addColorStop(0.45, frostColor);
+      trHaze.addColorStop(1, 'transparent');
+      ctx.globalAlpha = dark ? 0.14 : 0.16;
+      ctx.fillStyle = trHaze;
+      ctx.fillRect(0, 0, w, h);
 
-      const mistZones: [number, number, number, number][] = [
-        [w - 4, 4, 138, baseAlpha * 0.24],
-        [w - 6, h - 4, 118, baseAlpha * 0.18],
-        [4, 4, 108, baseAlpha * 0.16],
-        [4, h - 4, 96, baseAlpha * 0.14],
-      ];
-      for (const [cx, cy, r, a] of mistZones) {
-        const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, r);
-        g.addColorStop(0, frostColor);
-        g.addColorStop(0.55, frostColor);
-        g.addColorStop(1, 'transparent');
-        ctx.globalAlpha = a * 0.45;
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, w, h);
-      }
+      const blRadius = Math.min(w * 0.18, 118);
+      const blHaze = ctx.createRadialGradient(0, h, 2, 10, h - 8, blRadius);
+      blHaze.addColorStop(0, frostColor);
+      blHaze.addColorStop(0.5, frostColor);
+      blHaze.addColorStop(1, 'transparent');
+      ctx.globalAlpha = dark ? 0.11 : 0.14;
+      ctx.fillStyle = blHaze;
+      ctx.fillRect(0, 0, w, h);
 
-      // 2. Asymmetric, crisp 6-fold snowflake crystals peeking from corners.
+      // 2. Feathery window-pane frost ferns growing inward from top-right & bottom-left rims.
       ctx.strokeStyle = frostColor;
       ctx.fillStyle = frostColor;
+      const veinAlpha = dark ? 0.42 : 0.38;
 
-      // Right-top cluster (primary focal ornament, softly cropped by corner radius)
-      drawSnowflakeCrystal(ctx, w - 10, 10, 56, 0.26, baseAlpha * 0.95, true);
-      drawSnowflakeCrystal(ctx, w - 66, 8, 22, 0.62, baseAlpha * 0.55, false);
-      drawSnowflakeCrystal(ctx, w - 14, 68, 19, 0.12, baseAlpha * 0.48, false);
+      // Top-right corner primary frost ferns (fanning inward from top edge and right edge)
+      drawFrostFern(ctx, w - 4, 2, Math.PI * 0.76, Math.min(82, h * 0.82), 0.24, veinAlpha, rand);
+      drawFrostFern(
+        ctx,
+        w - 2,
+        16,
+        Math.PI * 0.92,
+        Math.min(72, h * 0.72),
+        -0.28,
+        veinAlpha * 0.85,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        w - 26,
+        0,
+        Math.PI * 0.62,
+        Math.min(64, h * 0.64),
+        0.18,
+        veinAlpha * 0.78,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        w - 64,
+        0,
+        Math.PI * 0.56,
+        Math.min(46, h * 0.48),
+        0.14,
+        veinAlpha * 0.56,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        w - 104,
+        0,
+        Math.PI * 0.54,
+        Math.min(34, h * 0.36),
+        -0.12,
+        veinAlpha * 0.38,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        w,
+        44,
+        Math.PI * 1.05,
+        Math.min(54, h * 0.54),
+        -0.22,
+        veinAlpha * 0.65,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        w,
+        h - 24,
+        Math.PI * 1.12,
+        Math.min(44, h * 0.44),
+        0.2,
+        veinAlpha * 0.45,
+        rand,
+      );
 
-      // Right-bottom gentle crystal
-      drawSnowflakeCrystal(ctx, w - 8, h - 8, 36, 0.44, baseAlpha * 0.62, true);
+      // Bottom-left companion corner frost ferns (delicate, tucked behind bottom-left rim)
+      drawFrostFern(
+        ctx,
+        2,
+        h - 2,
+        -Math.PI * 0.24,
+        Math.min(52, h * 0.52),
+        -0.2,
+        veinAlpha * 0.72,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        18,
+        h,
+        -Math.PI * 0.42,
+        Math.min(40, h * 0.42),
+        0.18,
+        veinAlpha * 0.52,
+        rand,
+      );
+      drawFrostFern(
+        ctx,
+        0,
+        h - 24,
+        -Math.PI * 0.08,
+        Math.min(36, h * 0.38),
+        -0.16,
+        veinAlpha * 0.48,
+        rand,
+      );
 
-      // Left-top & left-bottom lighter balance
-      drawSnowflakeCrystal(ctx, 8, 10, 38, 0.35, baseAlpha * 0.55, true);
-      drawSnowflakeCrystal(ctx, 54, 10, 16, 0.78, baseAlpha * 0.35, false);
-      drawSnowflakeCrystal(ctx, 10, h - 8, 28, 0.18, baseAlpha * 0.46, false);
+      // 3. Stippled frosted-glass rime grain across both diagonal corners.
+      const grainAlpha = dark ? 0.48 : 0.44;
+      drawRimeGrain(ctx, w, 0, Math.min(w * 0.34, 210), h * 0.96, -1, 1, 210, grainAlpha, rand);
+      drawRimeGrain(
+        ctx,
+        0,
+        h,
+        Math.min(w * 0.18, 118),
+        h * 0.62,
+        1,
+        -1,
+        95,
+        grainAlpha * 0.82,
+        rand,
+      );
 
-      // 3. Tiny ice-dust glints strictly along the left & right rim bands.
-      const glints: [number, number, number, number][] = [
-        [w - 42, 26, 1.1, baseAlpha * 0.75],
-        [w - 86, 16, 0.9, baseAlpha * 0.48],
-        [w - 28, 48, 0.85, baseAlpha * 0.6],
-        [w - 52, h - 20, 1.0, baseAlpha * 0.52],
-        [w - 24, h - 36, 0.8, baseAlpha * 0.58],
-        [34, 24, 0.95, baseAlpha * 0.5],
-        [22, 46, 0.8, baseAlpha * 0.42],
-        [44, h - 18, 0.9, baseAlpha * 0.44],
-      ];
-      for (const [gx, gy, gr, ga] of glints) {
-        drawIceGlint(ctx, gx, gy, gr, ga);
-      }
-
-      // 4. Gently clear the center band so text input stays 100% unobstructed.
+      // 4. Keep the central typing lane 100% crisp and clear.
       ctx.save();
       ctx.globalCompositeOperation = 'destination-out';
       ctx.globalAlpha = 1;
-      ctx.translate(w / 2, h / 2);
+      ctx.translate(w * 0.44, h * 0.48);
       ctx.scale(1, Math.max(0.28, h / Math.max(1, w)));
-      const clearRadius = w * 0.44;
-      const maskGrad = ctx.createRadialGradient(0, 0, clearRadius * 0.52, 0, 0, clearRadius);
+      const clearRadius = w * 0.4;
+      const maskGrad = ctx.createRadialGradient(0, 0, clearRadius * 0.55, 0, 0, clearRadius);
       maskGrad.addColorStop(0, frostColor);
       maskGrad.addColorStop(1, 'transparent');
       ctx.fillStyle = maskGrad;

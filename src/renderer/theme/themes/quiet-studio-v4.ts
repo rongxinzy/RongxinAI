@@ -5,11 +5,11 @@ import { sidebarTaskAppearances } from '../components/shell-sidebar';
 export { quietStudioDarkTokens, quietStudioLightTokens } from './quiet-studio-tokens';
 
 /**
- * v5.0 Quiet Winter appearance overrides.
+ * v5.1 Quiet Winter appearance overrides.
  *
- * Implements DESIGN.md v5.0: cool-aired winter palettes (First Snow Morning /
- * Winter Eve Hearth), editorial serif display contrast, specular top edges,
- * double-shell frosted composer halo, and subtle ambient winter surfaces.
+ * Implements DESIGN.md v5.1: pure achromatic Alabaster Light & Obsidian Dark
+ * studio chrome with zero primary-blue border/shadow leakage, crisp neutral
+ * double-shell composer, and delicate winter snow/frost reserved for the stage.
  */
 
 const transition = {
@@ -119,8 +119,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     'welcome-screen': recipe({
       base: {
         'background-color': 'var(--background)',
-        'background-image':
-          'radial-gradient(68% 42% at 50% 0%, color-mix(in oklab, var(--zy-primary) 12%, transparent) 0%, color-mix(in oklab, var(--zy-primary) 3%, transparent) 55%, transparent 100%), radial-gradient(36% 28% at 50% 42%, color-mix(in oklab, var(--zy-warning) 7%, transparent) 0%, transparent 100%)',
+        'background-image': 'none',
         color: 'var(--foreground)',
         'transition-property': 'opacity',
         'transition-duration': '360ms',
@@ -133,7 +132,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'font-size': 'var(--zy-component-text-2xl)',
         'line-height': 'var(--zy-component-text-2xl--line-height)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'letter-spacing': '-0.015em',
+        'letter-spacing': '-0.022em',
         color: 'var(--zy-text-primary)',
       },
     }),
@@ -143,14 +142,13 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'font-size': 'var(--zy-component-text-3xl)',
         'line-height': 'var(--zy-component-text-3xl--line-height)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'letter-spacing': '-0.015em',
+        'letter-spacing': '-0.022em',
         color: 'var(--zy-text-primary)',
       },
     }),
     'home-atmosphere': recipe({
       base: {
-        'background-image':
-          'radial-gradient(68% 42% at 50% 0%, color-mix(in oklab, var(--zy-primary) 14%, transparent) 0%, color-mix(in oklab, var(--zy-primary) 4%, transparent) 55%, transparent 100%), radial-gradient(36% 28% at 50% 42%, color-mix(in oklab, var(--zy-warning) 9%, transparent) 0%, transparent 100%)',
+        'background-image': 'none',
         'transition-property': 'opacity',
         'transition-duration': '400ms',
         'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -158,14 +156,14 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'home-snow-toggle': recipe({
       base: {
-        height: '2rem',
-        'padding-inline': '0.875rem',
-        gap: '0.4375rem',
-        'border-radius': 'var(--zy-style-radius-lg)',
+        height: '1.75rem',
+        'padding-inline': '0.75rem',
+        gap: '0.375rem',
+        'border-radius': '9999px',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-border)',
-        'background-color': 'color-mix(in oklab, var(--card) 92%, transparent)',
+        'background-color': 'var(--card)',
         color: 'var(--zy-text-secondary)',
         'font-size': 'var(--zy-component-text-xs)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
@@ -267,22 +265,22 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'shell-sidebar-nav-selected': recipe({
       base: {
-        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow': 'none',
       },
       hover: {
-        'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
       },
       selected: {
-        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow': 'none',
       },
-      pressed: { 'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)' },
+      pressed: { 'background-color': 'var(--sidebar-accent)' },
     }),
     ...sidebarTaskAppearances(),
     'shell-sidebar-caption': recipe({
@@ -305,10 +303,10 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       selected: {
-        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow': 'none',
       },
     }),
     'shell-sidebar-workspace-main': recipe({
@@ -350,7 +348,6 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-input-border)',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 20%, var(--zy-input-border))',
         'background-color': 'var(--popover)',
         color: 'var(--popover-foreground)',
         padding: '0.25rem',
@@ -375,9 +372,8 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         height: '1.75rem',
         width: 'calc(50% - 4px)',
         'border-radius': 'var(--zy-style-radius-md)',
-        'background-color': 'var(--card)',
-        'box-shadow':
-          '0 0 0 1px color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border)), var(--zy-style-shadow-xs)',
+        'background-color': 'var(--zy-style-work-chat-thumb)',
+        'box-shadow': '0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
         'transition-property': 'translate',
         'transition-duration': '200ms',
         'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -498,19 +494,18 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
     }),
     'button-secondary': recipe({
       base: {
-        'background-color': 'var(--card)',
+        'background-color': 'var(--secondary)',
         color: 'var(--zy-text-primary)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border))',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 24%, var(--zy-border))',
+        'border-color': 'var(--zy-border)',
         'box-shadow': 'var(--zy-style-shadow-xs)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
       },
       hover: {
-        'background-color': 'var(--card)',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
-        'box-shadow': 'var(--zy-style-shadow-sm)',
+        'background-color': 'var(--sidebar-accent)',
+        'border-color': 'var(--zy-input-border)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
         color: 'var(--zy-text-primary)',
       },
       pressed: { translate: '0 1px' },
@@ -519,21 +514,20 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       base: {
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-input-border))',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 24%, var(--zy-input-border))',
+        'border-color': 'var(--zy-input-border)',
         'background-color': 'var(--card)',
         color: 'var(--zy-text-primary)',
         'box-shadow': 'var(--zy-style-shadow-xs)',
       },
       hover: {
         'background-color': 'var(--accent)',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
-        'box-shadow': 'var(--zy-style-shadow-sm)',
+        'border-color': 'var(--zy-input-border)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
         color: 'var(--zy-text-primary)',
       },
       expanded: {
         'background-color': 'var(--accent)',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 28%, var(--zy-input-border))',
+        'border-color': 'var(--zy-input-border)',
         color: 'var(--zy-text-primary)',
       },
     }),
@@ -585,10 +579,10 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       selected: {
-        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
+        'background-color': 'var(--sidebar-accent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+        'box-shadow': 'none',
       },
     }),
     'button-size-default': recipe({
@@ -695,23 +689,21 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
 
     'composer-surface': recipe({
       base: {
-        padding: '3px',
-        'border-radius': 'calc(var(--zy-style-radius-3xl) + 3px)',
-        'background-color': 'color-mix(in oklab, var(--zy-primary) 3.5%, var(--zy-background))',
+        padding: '4px',
+        'border-radius': 'calc(var(--zy-style-radius-3xl) + 4px)',
+        'background-color': 'color-mix(in oklab, var(--zy-surface-tertiary) 72%, transparent)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 13%, var(--zy-border))',
-        'box-shadow':
-          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, transparent), var(--zy-style-shadow-sm)',
+        'border-color': 'color-mix(in oklab, var(--zy-border) 55%, transparent)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
         'transition-property': 'box-shadow, border-color, background-color',
         'transition-duration': '220ms',
         'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       composerFocus: {
-        'background-color': 'color-mix(in oklab, var(--zy-primary) 5%, var(--zy-background))',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 32%, var(--zy-border))',
-        'box-shadow':
-          'var(--zy-style-shadow-md), 0 0 0 2px color-mix(in oklab, var(--zy-primary) 12%, transparent)',
+        'background-color': 'color-mix(in oklab, var(--zy-surface-tertiary) 85%, transparent)',
+        'border-color': 'color-mix(in oklab, var(--zy-input-border) 65%, transparent)',
+        'box-shadow': 'var(--zy-style-shadow-sm)',
       },
     }),
     'composer-input-surface': recipe({
@@ -720,22 +712,16 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'background-color': 'var(--card)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-input-border) 82%, var(--zy-primary) 18%)',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 42%, var(--zy-input-border))',
-        'box-shadow':
-          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 80%, var(--zy-primary) 20%)',
+        'border-color': 'var(--zy-border)',
+        'box-shadow': 'var(--zy-style-shadow-subtle)',
       },
       groupFocus: {
-        'border-color': 'color-mix(in oklab, var(--zy-input-border) 62%, var(--zy-primary) 38%)',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 56%, var(--zy-input-border))',
-        'box-shadow':
-          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, var(--zy-primary) 30%)',
+        'border-color': 'var(--zy-input-border)',
+        'box-shadow': 'var(--zy-style-shadow-subtle)',
       },
       composerFocus: {
-        'border-color': 'color-mix(in oklab, var(--zy-input-border) 62%, var(--zy-primary) 38%)',
-        'border-top-color': 'color-mix(in oklab, var(--zy-primary) 56%, var(--zy-input-border))',
-        'box-shadow':
-          'inset 0 1px 0 color-mix(in oklab, var(--zy-background) 70%, var(--zy-primary) 30%)',
+        'border-color': 'var(--zy-input-border)',
+        'box-shadow': 'var(--zy-style-shadow-subtle)',
       },
     }),
     'input-submit': recipe({
@@ -790,7 +776,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       },
       hover: {
         'background-color': 'var(--zy-state-page-pill-hover)',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 26%, var(--zy-input-border))',
+        'border-color': 'var(--zy-input-border)',
         'box-shadow': 'var(--zy-style-shadow-sm)',
         color: 'var(--zy-text-primary)',
       },

@@ -2,7 +2,15 @@ import { Sparkles, X } from 'lucide-react';
 import React, { useEffect, useRef } from 'react';
 
 import { i18nService } from '../../../services/i18n';
-import { isDarkAppearance, readThemeTokenColor, useWinterAtmosphere } from './useWinterAtmosphere';
+import {
+  computeFrostTargetFromSnow,
+  isDarkAppearance,
+  isSnowMeltingKey,
+  KEYSTROKE_MELT_FRACTION,
+  readThemeTokenColor,
+  setWinterFrostLevel,
+  useWinterAtmosphere,
+} from './useWinterAtmosphere';
 
 interface SnowFlake {
   x: number;
@@ -12,7 +20,16 @@ interface SnowFlake {
   vx: number;
   phase: number;
   alpha: number;
-  warm: boolean;
+}
+
+interface ShakenPuff {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  r: number;
+  life: number;
+  maxLife: number;
 }
 
 interface LedgeRect {
@@ -23,11 +40,13 @@ interface LedgeRect {
   inset: number;
 }
 
-const HOME_FLAKE_COUNT = 44;
+const HOME_FLAKE_COUNT = 42;
 const SESSION_FLAKE_COUNT = 32;
-const SESSION_SNOW_BAND_PX = 240;
+const MAX_SHAKEN_PUFFS = 48;
+const SNOW_BAND_PX = 196;
 const BUCKET_PX = 4;
-const MAX_DRIFT_PX = 10;
+const MAX_DRIFT_PX = 6.5;
+const INITIAL_DRIFT_RATIO = 0.36;
 const IDLE_RESUME_MS = 5_000;
 
 export interface WinterAtmosphereLayerProps {
@@ -38,21 +57,27 @@ export interface WinterAtmosphereLayerProps {
 
 /** Organic multi-frequency snowbank height cap along [0, 1], tapering smoothly to 0 at rounded corners. */
 const computeDriftCap = (u: number): number => {
-  const edgeTaper = Math.pow(Math.sin(u * Math.PI), 0.72);
+  const edgeTaper = Math.pow(Math.sin(u * Math.PI), 0.55);
   const undulation =
-    0.64 +
-    0.22 * Math.sin(u * Math.PI * 3.4 + 0.5) +
-    0.14 * Math.cos(u * Math.PI * 7.2 - 0.8) +
-    0.08 * Math.sin(u * Math.PI * 13.0 + 1.4);
+    0.66 +
+    0.2 * Math.sin(u * Math.PI * 3.8 + 0.4) +
+    0.13 * Math.cos(u * Math.PI * 8.2 - 0.7) +
+    0.07 * Math.sin(u * Math.PI * 14.5 + 1.2);
   return Math.max(0, edgeTaper * undulation * MAX_DRIFT_PX);
 };
 
 /**
- * Quiet Winter ambient layer for Home and idle Session stages:
- * - Home: skylight + warm hearth atmosphere, full-stage snowfall, snowdrift on composer, toggle pill
- * - Session: subtle lower-band snowfall fading out above the composer (transcript stays 100% clean),
- *   idle-driven snowbank accumulation on the composer top rim that gently melts while typing and
- *   pauses rAF while streaming (zero frame competition)
+ * Frost & Snow Dust ambient layer for Home and idle Session stages:
+ * - Fine snow dust drifts gently within a low ~196px band directly above the composer
+ *   (upper greeting and transcript stay 100% clean)
+ * - Snow settles into a smooth borderless snowdrift on the composer's top edge
+ *   (soft sky-ice blue in light mode, crisp moonlight white in dark mode)
+ * - Once the snowbank thickens past the frost threshold, diagonal window-pane frost
+ *   gradually crystallizes inside the composer corners via `setWinterFrostLevel`
+ * - Clicking to focus does NOT clear snow; each typing keystroke knocks off a
+ *   discrete share of the snowbank (~5–8 keystrokes clear a full drift, taking
+ *   corner frost with it as snow drops below the frost threshold); accumulation
+ *   resumes after IDLE_RESUME_MS; streaming pauses rAF completely
  */
 export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
   mode = 'home',
@@ -64,7 +89,10 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !enabled) return;
+    if (!canvas || !enabled) {
+      setWinterFrostLevel(0);
+      return;
+    }
 
     const parent = canvas.parentElement;
     if (!parent) return;
@@ -76,57 +104,74 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
     let width = 0;
     let height = 0;
     let rafId = 0;
+    let frameCount = 0;
     const flakes: SnowFlake[] = [];
+    const puffs: ShakenPuff[] = [];
     let ledge: LedgeRect | null = null;
     let drift = new Float32Array(0);
     let driftScratch = new Float32Array(0);
+    let driftCapSum = 0;
     // Start idle so empty windows & idle sessions begin gently gathering snow right away.
-    let lastComposerActivityAt = -IDLE_RESUME_MS;
+    let lastTypingAt = -IDLE_RESUME_MS;
+    let pendingMeltRatio = 0;
     let activityFade = 1;
+    let currentFrost = 0;
 
-    let snowFill = 'currentColor';
-    let driftFill = 'currentColor';
-    let driftBaseFill = 'currentColor';
-    let driftRimFill = 'currentColor';
-    let warmFill = 'currentColor';
-    let alphaScale = 0.55;
+    let snowDustFill = 'currentColor';
+    let driftDarkFill = 'currentColor';
     let darkMode = false;
 
     const samplePalette = () => {
       darkMode = isDarkAppearance();
-      snowFill = readThemeTokenColor(darkMode ? '--zy-text-primary' : '--zy-primary');
-      driftFill = readThemeTokenColor(darkMode ? '--zy-text-primary' : '--card');
-      driftBaseFill = readThemeTokenColor(darkMode ? '--zy-surface-subtle' : '--zy-accent');
-      driftRimFill = readThemeTokenColor(darkMode ? '--zy-text-primary' : '--zy-primary');
-      warmFill = readThemeTokenColor('--zy-warning');
-      alphaScale = darkMode ? 0.62 : 0.52;
+      // Light mode uses soft glacier sky-blue token so snow & frost glow cleanly on #FFFFFF.
+      snowDustFill = readThemeTokenColor(
+        darkMode ? '--zy-text-primary' : '--zy-component-palette-blue-400',
+      );
+      driftDarkFill = readThemeTokenColor('--zy-text-primary');
     };
 
     const seedGentleDrift = (bucketCount: number) => {
       drift = new Float32Array(bucketCount);
       driftScratch = new Float32Array(bucketCount);
-      // Begin with a natural light dusting (~42% of full idle snowbank) that grows while idle.
+      driftCapSum = 0;
       for (let i = 0; i < bucketCount; i++) {
         const u = bucketCount > 1 ? i / (bucketCount - 1) : 0.5;
-        drift[i] = computeDriftCap(u) * 0.42;
+        const cap = computeDriftCap(u);
+        driftCapSum += cap;
+        drift[i] = cap * INITIAL_DRIFT_RATIO;
       }
+      currentFrost = computeFrostTargetFromSnow(INITIAL_DRIFT_RATIO);
+      setWinterFrostLevel(currentFrost);
+    };
+
+    const computeAverageSnowRatio = (): number => {
+      if (drift.length === 0 || driftCapSum <= 0) return 0;
+      let sum = 0;
+      for (let i = 0; i < drift.length; i++) sum += drift[i];
+      return Math.min(1, Math.max(0, sum / driftCapSum));
     };
 
     const getSnowBandTop = (): number => {
-      if (isHome) return 0;
       const viewTop = ledge ? ledge.top - parent.scrollTop : height;
-      return Math.max(0, viewTop - SESSION_SNOW_BAND_PX);
+      return Math.max(0, viewTop - SNOW_BAND_PX);
     };
 
     const respawnFlake = (f: SnowFlake, randomY = false) => {
       const bandTop = getSnowBandTop();
       const viewTop = ledge ? ledge.top - parent.scrollTop : height;
-      f.x = Math.random() * width;
+      if (ledge) {
+        const margin = 28;
+        const minX = Math.max(4, ledge.left - margin);
+        const maxX = Math.min(width - 4, ledge.right + margin);
+        f.x = minX + Math.random() * Math.max(24, maxX - minX);
+      } else {
+        f.x = Math.random() * width;
+      }
       if (randomY) {
-        const maxY = isHome ? height : Math.max(bandTop + 20, viewTop - 6);
+        const maxY = Math.max(bandTop + 16, viewTop - 4);
         f.y = bandTop + Math.random() * Math.max(12, maxY - bandTop);
       } else {
-        f.y = isHome ? -6 : bandTop - Math.random() * 12;
+        f.y = bandTop - Math.random() * 14;
       }
     };
 
@@ -138,7 +183,7 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       }
       const pRect = parent.getBoundingClientRect();
       const cRect = composer.getBoundingClientRect();
-      const inset = 18;
+      const inset = 22;
       const span = Math.max(0, cRect.width - inset * 2);
       if (span < 40) {
         ledge = null;
@@ -163,80 +208,75 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       const span = ledge.right - ledge.left - ledge.inset * 2;
       if (span <= 0) return;
       const centerIdx = Math.round(((x - startX) / span) * (drift.length - 1));
-      const spread = 5;
+      const spread = 8;
       for (let d = -spread; d <= spread; d++) {
         const idx = centerIdx + d;
-        if (idx < 0 || idx >= drift.length) continue;
+        if (idx <= 0 || idx >= drift.length - 1) continue;
         const u = drift.length > 1 ? idx / (drift.length - 1) : 0.5;
         const edgeCap = computeDriftCap(u);
-        const weight = Math.exp(-(d * d) / 7.5);
+        const weight = Math.exp(-(d * d) / 18);
         drift[idx] = Math.min(edgeCap, drift[idx] + amount * weight);
       }
+      // Smooth only around the deposit window (never drain globally at 60Hz).
+      const lo = Math.max(1, centerIdx - spread - 1);
+      const hi = Math.min(drift.length - 2, centerIdx + spread + 1);
+      for (let i = lo; i <= hi; i++) {
+        driftScratch[i] = drift[i] * 0.84 + (drift[i - 1] + drift[i + 1]) * 0.08;
+      }
+      for (let i = lo; i <= hi; i++) {
+        const u = drift.length > 1 ? i / (drift.length - 1) : 0.5;
+        drift[i] = Math.min(computeDriftCap(u), driftScratch[i]);
+      }
+      drift[0] = 0;
+      drift[drift.length - 1] = 0;
     };
 
-    const drawSnowDrift = (diffuse: boolean) => {
+    const drawSnowDrift = () => {
       if (!ledge || drift.length < 3) return;
       const startX = ledge.left + ledge.inset;
       const span = ledge.right - ledge.left - ledge.inset * 2;
-      const baseY = ledge.top - parent.scrollTop + 1.5;
+      const baseY = ledge.top - parent.scrollTop + 1;
       if (baseY < -24 || baseY > height + 24) return;
-
-      if (diffuse) {
-        // Gentle diffusion keeps the snow ridge pillowy while preserving organic peaks.
-        for (let i = 1; i < drift.length - 1; i++) {
-          driftScratch[i] = drift[i] * 0.94 + (drift[i - 1] + drift[i + 1]) * 0.03;
-        }
-        driftScratch[0] = 0;
-        driftScratch[drift.length - 1] = 0;
-        drift.set(driftScratch);
-      }
 
       let maxHeight = 0;
       for (let i = 0; i < drift.length; i++) {
         if (drift[i] > maxHeight) maxHeight = drift[i];
       }
-      if (maxHeight < 0.25) return;
+      if (maxHeight < 0.2) return;
 
       const stepX = span / (drift.length - 1);
 
-      const traceRidge = () => {
-        ctx.beginPath();
-        ctx.moveTo(startX, baseY);
-        for (let i = 0; i < drift.length - 1; i++) {
-          const x0 = startX + i * stepX;
-          const y0 = baseY - drift[i];
-          const x1 = startX + (i + 1) * stepX;
-          const y1 = baseY - drift[i + 1];
-          const mx = (x0 + x1) * 0.5;
-          const my = (y0 + y1) * 0.5;
-          ctx.quadraticCurveTo(x0, y0, mx, my);
-        }
-        ctx.lineTo(startX + span, baseY);
-        ctx.closePath();
-      };
+      ctx.beginPath();
+      ctx.moveTo(startX, baseY);
+      for (let i = 0; i < drift.length - 1; i++) {
+        const x0 = startX + i * stepX;
+        const y0 = baseY - drift[i];
+        const x1 = startX + (i + 1) * stepX;
+        const y1 = baseY - drift[i + 1];
+        const mx = (x0 + x1) * 0.5;
+        const my = (y0 + y1) * 0.5;
+        ctx.quadraticCurveTo(x0, y0, mx, my);
+      }
+      ctx.lineTo(startX + span, baseY);
+      ctx.closePath();
 
-      // Sculpted rim contour so the snowbank separates cleanly on both dark & light canvases.
-      traceRidge();
-      ctx.globalAlpha = darkMode ? 0.34 : 0.36;
-      ctx.strokeStyle = driftRimFill;
-      ctx.lineWidth = darkMode ? 1.0 : 1.3;
-      ctx.stroke();
-
-      // Pillowy snow body with a subtle vertical gradient (bright crest → cool settled base).
-      const bodyGrad = ctx.createLinearGradient(0, baseY - maxHeight, 0, baseY);
-      bodyGrad.addColorStop(0, driftFill);
-      bodyGrad.addColorStop(1, darkMode ? driftFill : driftBaseFill);
-      traceRidge();
-      ctx.globalAlpha = darkMode ? 0.92 : 0.98;
-      ctx.fillStyle = bodyGrad;
-      ctx.fill();
+      // Soft, borderless snowbank: powdery ice-blue on pure white, luminous snow-white on obsidian.
+      if (darkMode) {
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = driftDarkFill;
+        ctx.fill();
+      } else {
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = snowDustFill;
+        ctx.fill();
+      }
       ctx.globalAlpha = 1;
     };
 
     const renderStaticDrift = () => {
       if (!width || !height) return;
       ctx.clearRect(0, 0, width, height);
-      drawSnowDrift(false);
+      drawSnowDrift();
     };
 
     const resize = () => {
@@ -254,23 +294,13 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
           const flake: SnowFlake = {
             x: 0,
             y: 0,
-            r: 0.85 + Math.random() * 1.35,
-            vy: 0.22 + Math.random() * 0.32,
-            vx: (Math.random() - 0.5) * 0.14,
+            r: 0.65 + Math.random() * 0.9,
+            vy: 0.24 + Math.random() * 0.26,
+            vx: (Math.random() - 0.5) * 0.12,
             phase: Math.random() * Math.PI * 2,
-            alpha: 0.26 + Math.random() * 0.48,
-            warm: isHome && Math.random() < 0.08,
+            alpha: 0.3 + Math.random() * 0.52,
           };
           respawnFlake(flake, true);
-          if (
-            ledge &&
-            flake.x > ledge.left &&
-            flake.x < ledge.right &&
-            flake.y > ledge.top &&
-            flake.y < ledge.bottom
-          ) {
-            flake.y = Math.max(getSnowBandTop(), ledge.top - 10 - Math.random() * 80);
-          }
           flakes.push(flake);
         }
       }
@@ -280,11 +310,53 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       }
     };
 
-    const noteComposerActivity = (event: Event) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('.theme-composer-surface')) {
-        lastComposerActivityAt = performance.now();
+    const spawnShakenSnow = (count: number) => {
+      if (!ledge || drift.length < 3) return;
+      const startX = ledge.left + ledge.inset;
+      const span = ledge.right - ledge.left - ledge.inset * 2;
+      if (span <= 0) return;
+      const stepX = span / (drift.length - 1);
+      const viewTop = ledge.top - parent.scrollTop;
+
+      for (let k = 0; k < count; k++) {
+        if (puffs.length >= MAX_SHAKEN_PUFFS) break;
+        // Sample a bucket along the snowbank; only pop snow where snow actually sits.
+        const idx = 1 + Math.floor(Math.random() * (drift.length - 2));
+        const depth = drift[idx];
+        if (depth < 0.3) continue;
+        const maxLife = 26 + Math.floor(Math.random() * 18);
+        puffs.push({
+          x: startX + idx * stepX + (Math.random() - 0.5) * 6,
+          y: viewTop - depth,
+          vx: (Math.random() - 0.5) * 1.45,
+          vy: -(0.55 + Math.random() * 1.15),
+          r: 0.75 + Math.random() * 1.05,
+          life: maxLife,
+          maxLife,
+        });
       }
+    };
+
+    const onComposerKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (!isSnowMeltingKey(event.key)) return;
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.theme-composer-surface')) return;
+      lastTypingAt = performance.now();
+      pendingMeltRatio = Math.min(1.1, pendingMeltRatio + KEYSTROKE_MELT_FRACTION);
+      spawnShakenSnow(7);
+    };
+
+    const onComposerPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.theme-composer-surface')) return;
+      const textLen = event.clipboardData?.getData('text')?.length ?? 1;
+      lastTypingAt = performance.now();
+      pendingMeltRatio = Math.min(
+        1.1,
+        pendingMeltRatio + Math.min(1, Math.max(KEYSTROKE_MELT_FRACTION, textLen * 0.1)),
+      );
+      spawnShakenSnow(Math.min(16, Math.max(7, textLen)));
     };
 
     samplePalette();
@@ -293,16 +365,18 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
     const ro = new ResizeObserver(resize);
     ro.observe(parent);
     const composerEl = parent.querySelector<HTMLElement>('.theme-composer-surface');
-    if (composerEl) ro.observe(composerEl);
+    if (composerEl) {
+      ro.observe(composerEl);
+      if (composerEl.parentElement) ro.observe(composerEl.parentElement);
+    }
 
     const onScroll = () => {
       measureLedge();
       if (paused) renderStaticDrift();
     };
     parent.addEventListener('scroll', onScroll, { passive: true });
-    parent.addEventListener('keydown', noteComposerActivity, true);
-    parent.addEventListener('input', noteComposerActivity, true);
-    parent.addEventListener('pointerdown', noteComposerActivity, true);
+    parent.addEventListener('keydown', onComposerKeyDown, true);
+    parent.addEventListener('paste', onComposerPaste, true);
 
     const mo = new MutationObserver(() => {
       samplePalette();
@@ -317,15 +391,25 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       rafId = window.requestAnimationFrame(tick);
       if (document.hidden || !width || !height) return;
 
-      const isIdle = t - lastComposerActivityAt >= IDLE_RESUME_MS;
-      const targetFade = isIdle ? 1 : 0.14;
+      // Re-sync composer vertical position periodically so async layout settles (e.g. lazy session
+      // transcript or footer stats) never leave the snowbank offset inside the composer.
+      if (frameCount === 0 || frameCount % 20 === 0) {
+        measureLedge();
+      }
+      frameCount++;
+
+      const isIdle = t - lastTypingAt >= IDLE_RESUME_MS;
+      const targetFade = isIdle ? 1 : 0.35;
       activityFade += (targetFade - activityFade) * 0.06;
 
-      if (!isIdle && drift.length > 0) {
-        // Gently melt accumulated snow while the user is actively typing in the composer.
+      if (pendingMeltRatio > 0 && drift.length > 0) {
+        // Ease each keystroke's snow-knock impulse over ~6 frames so typing feels tactile & progressive.
+        const meltStep = Math.min(pendingMeltRatio, 0.026);
+        pendingMeltRatio = Math.max(0, pendingMeltRatio - meltStep);
         for (let i = 0; i < drift.length; i++) {
           if (drift[i] > 0) {
-            drift[i] = Math.max(0, drift[i] - 0.045);
+            const u = drift.length > 1 ? i / (drift.length - 1) : 0.5;
+            drift[i] = Math.max(0, drift[i] - computeDriftCap(u) * meltStep);
           }
         }
       }
@@ -335,10 +419,11 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       const bandTop = getSnowBandTop();
       const viewTop = ledge ? ledge.top - parent.scrollTop : -1;
       const viewBottom = ledge ? ledge.bottom - parent.scrollTop : -1;
+      const alphaScale = darkMode ? 0.58 : 0.48;
 
       for (const f of flakes) {
         f.y += f.vy;
-        f.x += f.vx + Math.sin(t * 0.00045 + f.phase) * 0.15;
+        f.x += f.vx + Math.sin(t * 0.00045 + f.phase) * 0.12;
 
         if (ledge) {
           const onLedgeX = f.x >= ledge.left + ledge.inset && f.x <= ledge.right - ledge.inset;
@@ -357,39 +442,70 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
 
           if (onLedgeX && f.y >= surfaceY - f.r && f.y <= viewTop + 10) {
             if (isIdle) {
-              depositSnow(f.x, 0.34 + f.r * 0.18);
+              depositSnow(f.x, 0.78 + f.r * 0.38);
             }
             respawnFlake(f);
             continue;
           }
 
-          // Never let a drifting flake pass through the composer interior.
+          // Never let snow dust pass through the composer interior.
           if (f.x > ledge.left - 2 && f.x < ledge.right + 2 && f.y > viewTop && f.y < viewBottom) {
             respawnFlake(f);
             continue;
           }
         }
 
-        if (f.y > height + 6) {
+        if (f.y > (ledge ? viewTop + 12 : height + 6)) {
           respawnFlake(f);
         }
-        if (f.x < -8) f.x = width + 8;
-        if (f.x > width + 8) f.x = -8;
 
-        const fadeTop = isHome ? 1 : Math.min(1, Math.max(0, (f.y - bandTop) / 100));
-        const fadeBottom = Math.min(1, Math.max(0, (height - f.y) / 96));
+        const fadeTop = Math.min(1, Math.max(0, (f.y - bandTop) / 96));
+        const fadeBottom = ledge
+          ? Math.min(1, Math.max(0, (viewTop + 4 - f.y) / 14))
+          : Math.min(1, Math.max(0, (height - f.y) / 64));
         const flakeAlpha = f.alpha * alphaScale * fadeTop * fadeBottom * activityFade;
         if (flakeAlpha <= 0.01) continue;
 
         ctx.globalAlpha = flakeAlpha;
-        ctx.fillStyle = f.warm ? warmFill : snowFill;
+        ctx.fillStyle = snowDustFill;
         ctx.beginPath();
         ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      drawSnowDrift(isIdle);
+      drawSnowDrift();
+
+      // Render tiny snow particles shaken loose off the composer roof by keystrokes.
+      if (puffs.length > 0) {
+        ctx.fillStyle = darkMode ? driftDarkFill : snowDustFill;
+        const baseAlpha = darkMode ? 0.88 : 0.62;
+        for (let i = puffs.length - 1; i >= 0; i--) {
+          const p = puffs[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.985;
+          p.vy += 0.048;
+          p.life--;
+          if (p.life <= 0) {
+            puffs.splice(i, 1);
+            continue;
+          }
+          const tLife = p.life / p.maxLife;
+          ctx.globalAlpha = baseAlpha * tLife * tLife;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
       ctx.globalAlpha = 1;
+
+      // Corner frost tracks actual snowbank thickness: crystallizes above threshold and recedes as keys knock snow down.
+      const targetFrost = computeFrostTargetFromSnow(computeAverageSnowRatio());
+      const frostStep = targetFrost < currentFrost ? 0.1 : 0.025;
+      currentFrost += (targetFrost - currentFrost) * frostStep;
+      if (currentFrost < 0.005 && targetFrost === 0) currentFrost = 0;
+      setWinterFrostLevel(currentFrost);
     };
 
     if (paused) {
@@ -403,10 +519,10 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       ro.disconnect();
       mo.disconnect();
       parent.removeEventListener('scroll', onScroll);
-      parent.removeEventListener('keydown', noteComposerActivity, true);
-      parent.removeEventListener('input', noteComposerActivity, true);
-      parent.removeEventListener('pointerdown', noteComposerActivity, true);
+      parent.removeEventListener('keydown', onComposerKeyDown, true);
+      parent.removeEventListener('paste', onComposerPaste, true);
       ctx.clearRect(0, 0, width, height);
+      setWinterFrostLevel(0);
     };
   }, [enabled, isHome, paused]);
 
@@ -416,7 +532,7 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
         <div
           aria-hidden="true"
           className="theme-home-atmosphere pointer-events-none absolute inset-0 z-0"
-          style={{ opacity: enabled ? 1 : 0.45 }}
+          style={{ opacity: enabled ? 1 : 0 }}
         />
       ) : null}
       {enabled ? (
@@ -434,9 +550,9 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
         >
           <span>{i18nService.t(enabled ? 'winterHideSnow' : 'winterShowSnow')}</span>
           {enabled ? (
-            <X className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <X className="size-3" strokeWidth={1.75} aria-hidden="true" />
           ) : (
-            <Sparkles className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+            <Sparkles className="size-3" strokeWidth={1.75} aria-hidden="true" />
           )}
         </button>
       ) : null}

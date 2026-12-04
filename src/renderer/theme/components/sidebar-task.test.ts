@@ -9,7 +9,7 @@ test.each(allThemes)(
       'var(--sidebar-accent)',
     );
     expect(components['shell-sidebar-task-selected'].base['background-color']).toBe(
-      'color-mix(in oklab, var(--card) 74%, transparent)',
+      'var(--sidebar-accent)',
     );
     expect(components['shell-sidebar-task-main'].pressed['background-color']).toBe('transparent');
     expect(components['shell-sidebar-task-main'].focus['outline-style']).toBe('solid');
