@@ -394,7 +394,6 @@ export async function createPiRuntimeResourceLoader(
                     >[0]['streamFn'],
                     customInstructions: event.customInstructions,
                     signal: event.signal,
-                    thinkingLevel: active.piSession.thinkingLevel,
                     retry: active.settingsManager?.getRetrySettings?.() as RetryPolicy | undefined,
                   });
                   return { compaction };
