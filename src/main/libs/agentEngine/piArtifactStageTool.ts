@@ -23,6 +23,7 @@ export const PiArtifactStageToolName = 'artifact_stage';
 
 const PiArtifactStagePromptGuidelines: readonly string[] = [
   'Optional `artifact_stage` controls user-facing deliverables in the right-hand stage. Only `add` or `present` final deliverables (not intermediate scripts, temp files, or JSON specs); use `remove` to drop mistaken entries without deleting files on disk, and `collapse` to fold the panel.',
+  'For generated files outside the workspace, call `report_artifact` directly instead of `artifact_stage`; its path must be absolute.',
 ];
 
 const PiArtifactStageAnnotations: ToolAnnotations = {
