@@ -44,6 +44,7 @@ import {
   shouldClearQuickActionSelection,
 } from '../quick-actions/quickActionSelection';
 import type { SettingsOpenOptions } from '../settings/types';
+import { WinterAtmosphereLayer } from './atmosphere/WinterAtmosphereLayer';
 import { StageComposer } from './composer/StageComposer';
 import { runStageViewTransition } from './stageViewTransition';
 
@@ -398,11 +399,17 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           )}
           aria-hidden={isTranscriptHidden || undefined}
         >
+          {isHome ? <WinterAtmosphereLayer /> : null}
+
           {isHome ? (
-            <div className="w-full shrink-0">
-              <div aria-hidden className="min-h-[max(24px,calc(36vh-9.5rem))]" />
+            <div className="relative z-[2] w-full shrink-0">
+              <div aria-hidden className="min-h-[max(24px,calc(36vh-10rem))]" />
               <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col items-center px-6 pb-8 pt-2">
                 <div className="flex flex-col items-center justify-center gap-3 text-center">
+                  <div className="theme-home-season-note mb-1 inline-flex items-center">
+                    <span className="theme-home-season-ember" aria-hidden="true" />
+                    <span>{i18nService.t('winterSeasonNote')}</span>
+                  </div>
                   <h1 className="theme-home-greeting max-w-2xl text-balance">
                     {i18nService.t(homeGreetingKey())}
                   </h1>
@@ -434,7 +441,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           {/* Single persistent StageComposer anchored at a stable React child index */}
           <div
             className={cn(
-              'stage-composer-shell shrink-0',
+              'stage-composer-shell relative z-[2] shrink-0',
               isHome
                 ? 'mx-auto w-full max-w-[calc(44rem+3rem)] px-6'
                 : 'mx-auto w-full max-w-[calc(46rem+2rem)] min-w-[320px] px-4',
@@ -463,7 +470,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
           </div>
 
           {isHome ? (
-            <div className="mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8">
+            <div className="relative z-[2] mx-auto mt-8 flex w-full max-w-4xl shrink-0 flex-col gap-4 px-6 pb-8">
               {!selectedAction ? (
                 <QuickActionBar actions={quickActions} onActionSelect={handleActionSelect} />
               ) : (

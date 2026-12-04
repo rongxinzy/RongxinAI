@@ -1,0 +1,252 @@
+/* =====================================================================
+ * 知远智能体 · Quiet Winter（冬日静谧）高表现力原型
+ * 美学主张：安静、微冷、清晰、带着期待节日的温柔微光
+ * ===================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --font-display: 'New York', 'Iowan Old Style', 'Georgia', 'Songti SC',
+    'STSong', 'Noto Serif SC', serif;
+  --font-mono: 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace;
+
+  --sp-1: 4px; --sp-1h: 6px; --sp-2: 8px; --sp-2h: 10px; --sp-3: 12px;
+  --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 20px;
+  --radius-3xl: 24px;
+  --radius-full: 9999px;
+
+  --size-sidebar: 260px;
+  --size-header: 48px;
+  --size-control: 32px;
+  --size-control-sm: 28px;
+  --size-control-lg: 36px;
+  --size-composer: 760px;
+  --size-icon: 16px;
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --dur-fast: 150ms;
+  --dur-med: 260ms;
+
+  /* ---- 浅色：初雪晨窗 (First Snow Morning) ---- */
+  --stage-backdrop: linear-gradient(160deg, #dde4ee 0%, #e7ecf3 52%, #e3e7ee 100%);
+  --surface-shell: #eef2f7;
+  --surface-canvas: #fcfdfe;
+  --surface-canvas-top-glow: radial-gradient(
+    68% 42% at 50% 0%,
+    rgba(182, 212, 248, 0.24) 0%,
+    rgba(220, 234, 252, 0.08) 54%,
+    transparent 100%
+  );
+  --surface-canvas-warm-glow: radial-gradient(
+    34% 26% at 50% 42%,
+    rgba(246, 214, 178, 0.14) 0%,
+    transparent 100%
+  );
+  --surface-card: #ffffff;
+  --surface-elevated: rgba(255, 255, 255, 0.94);
+  --surface-composer-shell: rgba(232, 241, 252, 0.56);
+  --surface-composer-shell-border: rgba(140, 176, 224, 0.34);
+  --surface-hover: rgba(22, 42, 74, 0.045);
+  --surface-active: rgba(22, 42, 74, 0.07);
+  --surface-pill: rgba(255, 255, 255, 0.82);
+
+  --text-primary: #172030;
+  --text-secondary: #4e5a6d;
+  --text-muted: #768396;
+  --text-faint: #98a4b5;
+
+  --border-subtle: rgba(24, 42, 72, 0.07);
+  --border-strong: rgba(24, 42, 72, 0.11);
+  --border-ice-top: rgba(126, 174, 242, 0.58);
+  --specular-top: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+
+  /* 清冷主蓝 + 节日前夕壁炉暖点 */
+  --accent-blue: #366be0;
+  --accent-blue-hover: #2a5ccf;
+  --accent-blue-soft: rgba(54, 107, 224, 0.10);
+  --accent-ice: #8bb8f2;
+  --accent-warm: #d48942;
+  --accent-warm-soft: rgba(212, 137, 66, 0.14);
+  --ring: rgba(54, 107, 224, 0.38);
+
+  --status-ok: #13935c;
+  --status-danger: #d93829;
+
+  --shadow-xs: 0 1px 2px rgba(18, 32, 56, 0.04);
+  --shadow-sm:
+    0 1px 2px rgba(18, 32, 56, 0.04),
+    0 8px 22px -6px rgba(24, 46, 82, 0.08);
+  --shadow-composer:
+    0 1px 2px rgba(18, 32, 56, 0.04),
+    0 10px 30px -8px rgba(42, 78, 134, 0.11),
+    0 2px 6px rgba(42, 78, 134, 0.04);
+  --shadow-composer-focus:
+    0 2px 6px rgba(18, 32, 56, 0.05),
+    0 16px 40px -10px rgba(54, 107, 224, 0.18),
+    0 0 0 3px rgba(139, 184, 242, 0.22);
+  --shadow-float:
+    0 1px 3px rgba(18, 32, 56, 0.06),
+    0 10px 26px -6px rgba(18, 32, 56, 0.12);
+
+  --send-ready-bg: #172030;
+  --send-ready-fg: #ffffff;
+  --send-ready-hover: #25344d;
+
+  /* Canvas 渲染变量（JS 读取） */
+  --snow-rgb: 118, 166, 232;
+  --snow-warm-rgb: 224, 174, 118;
+  --frost-rgb: 108, 158, 226;
+  --frost-highlight-rgb: 255, 255, 255;
+  --frost-alpha: 0.48;
+}
+
+/* 遵循 modern-web-guidance dark-mode-toggle：系统优先，meta 显式覆盖 */
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(:has(> head > meta[name='color-scheme'][content='light'])) {
+    --stage-backdrop: linear-gradient(160deg, #07090e 0%, #0a0e16 55%, #090c12 100%);
+    --surface-shell: #0d1118;
+    --surface-canvas: #121722;
+    --surface-canvas-top-glow: radial-gradient(
+      66% 42% at 50% 0%,
+      rgba(122, 168, 238, 0.13) 0%,
+      rgba(78, 114, 178, 0.04) 55%,
+      transparent 100%
+    );
+    --surface-canvas-warm-glow: radial-gradient(
+      34% 26% at 50% 44%,
+      rgba(232, 168, 102, 0.07) 0%,
+      transparent 100%
+    );
+    --surface-card: #171d2b;
+    --surface-elevated: rgba(24, 31, 46, 0.94);
+    --surface-composer-shell: rgba(132, 174, 240, 0.08);
+    --surface-composer-shell-border: rgba(154, 192, 248, 0.16);
+    --surface-hover: rgba(214, 228, 255, 0.055);
+    --surface-active: rgba(214, 228, 255, 0.09);
+    --surface-pill: rgba(255, 255, 255, 0.035);
+
+    --text-primary: #eaeff8;
+    --text-secondary: #a1aec2;
+    --text-muted: #707e94;
+    --text-faint: #515d71;
+
+    --border-subtle: rgba(210, 226, 255, 0.07);
+    --border-strong: rgba(210, 226, 255, 0.12);
+    --border-ice-top: rgba(164, 202, 255, 0.34);
+    --specular-top: inset 0 1px 0 rgba(220, 236, 255, 0.09);
+
+    --accent-blue: #6596f6;
+    --accent-blue-hover: #7ca7fa;
+    --accent-blue-soft: rgba(101, 150, 246, 0.16);
+    --accent-ice: #9ec4fb;
+    --accent-warm: #eab06d;
+    --accent-warm-soft: rgba(234, 176, 109, 0.15);
+    --ring: rgba(114, 162, 248, 0.5);
+
+    --status-ok: #47cd89;
+    --status-danger: #f97066;
+
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-sm: 0 10px 26px -10px rgba(0, 0, 0, 0.55);
+    --shadow-composer:
+      0 2px 6px rgba(0, 0, 0, 0.35),
+      0 16px 40px -12px rgba(0, 0, 0, 0.68);
+    --shadow-composer-focus:
+      0 4px 12px rgba(0, 0, 0, 0.4),
+      0 20px 48px -12px rgba(0, 0, 0, 0.78),
+      0 0 0 3px rgba(126, 174, 248, 0.16);
+    --shadow-float: 0 12px 30px -8px rgba(0, 0, 0, 0.65);
+
+    --send-ready-bg: #eaeff8;
+    --send-ready-fg: #111622;
+    --send-ready-hover: #ffffff;
+
+    --snow-rgb: 196, 220, 255;
+    --snow-warm-rgb: 245, 200, 140;
+    --frost-rgb: 174, 208, 255;
+    --frost-highlight-rgb: 230, 242, 255;
+    --frost-alpha: 0.34;
+  }
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  --stage-backdrop: linear-gradient(160deg, #07090e 0%, #0a0e16 55%, #090c12 100%);
+  --surface-shell: #0d1118;
+  --surface-canvas: #121722;
+  --surface-canvas-top-glow: radial-gradient(
+    66% 42% at 50% 0%,
+    rgba(122, 168, 238, 0.13) 0%,
+    rgba(78, 114, 178, 0.04) 55%,
+    transparent 100%
+  );
+  --surface-canvas-warm-glow: radial-gradient(
+    34% 26% at 50% 44%,
+    rgba(232, 168, 102, 0.07) 0%,
+    transparent 100%
+  );
+  --surface-card: #171d2b;
+  --surface-elevated: rgba(24, 31, 46, 0.94);
+  --surface-composer-shell: rgba(132, 174, 240, 0.08);
+  --surface-composer-shell-border: rgba(154, 192, 248, 0.16);
+  --surface-hover: rgba(214, 228, 255, 0.055);
+  --surface-active: rgba(214, 228, 255, 0.09);
+  --surface-pill: rgba(255, 255, 255, 0.035);
+
+  --text-primary: #eaeff8;
+  --text-secondary: #a1aec2;
+  --text-muted: #707e94;
+  --text-faint: #515d71;
+
+  --border-subtle: rgba(210, 226, 255, 0.07);
+  --border-strong: rgba(210, 226, 255, 0.12);
+  --border-ice-top: rgba(164, 202, 255, 0.34);
+  --specular-top: inset 0 1px 0 rgba(220, 236, 255, 0.09);
+
+  --accent-blue: #6596f6;
+  --accent-blue-hover: #7ca7fa;
+  --accent-blue-soft: rgba(101, 150, 246, 0.16);
+  --accent-ice: #9ec4fb;
+  --accent-warm: #eab06d;
+  --accent-warm-soft: rgba(234, 176, 109, 0.15);
+  --ring: rgba(114, 162, 248, 0.5);
+
+  --status-ok: #47cd89;
+  --status-danger: #f97066;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-sm: 0 10px 26px -10px rgba(0, 0, 0, 0.55);
+  --shadow-composer:
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 16px 40px -12px rgba(0, 0, 0, 0.68);
+  --shadow-composer-focus:
+    0 4px 12px rgba(0, 0, 0, 0.4),
+    0 20px 48px -12px rgba(0, 0, 0, 0.78),
+    0 0 0 3px rgba(126, 174, 248, 0.16);
+  --shadow-float: 0 12px 30px -8px rgba(0, 0, 0, 0.65);
+
+  --send-ready-bg: #eaeff8;
+  --send-ready-fg: #111622;
+  --send-ready-hover: #ffffff;
+
+  --snow-rgb: 196, 220, 255;
+  --snow-warm-rgb: 245, 200, 140;
+  --frost-rgb: 174, 208, 255;
+  --frost-highlight-rgb: 230, 242, 255;
+  --frost-alpha: 0.34;
+}
