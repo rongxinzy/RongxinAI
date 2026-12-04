@@ -5,6 +5,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { clearResolvedLocalPathCache } from '../../services/useResolvedLocalPath';
+import RichMessageResponse from './richMessageResponse';
 import { StreamingMarkdownResponse } from './streamingMarkdownResponse';
 
 const installElectronMock = (resolvedPath: string | null) => {
@@ -203,5 +204,41 @@ describe('StreamingMarkdownResponse rendering stability', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test('preserves Streamdown block memoization for completed blocks when RichMessageResponse streams', () => {
+    const inlineCodeSpy = vi.fn(({ children }: { children?: React.ReactNode }) => (
+      <code>{children}</code>
+    ));
+    const stableComponents = { inlineCode: inlineCodeSpy };
+    const prefix = 'See `report.ts` first.\n\n```ts\nconst x = 1;\n```\n\nStreaming: ';
+
+    const { rerender } = render(
+      <RichMessageResponse
+        mode="streaming"
+        parseIncompleteMarkdown
+        isAnimating
+        components={stableComponents}
+      >
+        {`${prefix}a`}
+      </RichMessageResponse>,
+    );
+    expect(inlineCodeSpy).toHaveBeenCalledTimes(1);
+
+    for (const chunk of ['ab', 'abc', 'abcd', 'abcde']) {
+      rerender(
+        <RichMessageResponse
+          mode="streaming"
+          parseIncompleteMarkdown
+          isAnimating
+          components={stableComponents}
+        >
+          {`${prefix}${chunk}`}
+        </RichMessageResponse>,
+      );
+    }
+
+    // Earlier completed paragraph containing `report.ts` must stay memoized across streaming frames.
+    expect(inlineCodeSpy).toHaveBeenCalledTimes(1);
   });
 });

@@ -4,7 +4,7 @@ import { cn } from '@shared/lib/utils';
 import { cjk } from '@streamdown/cjk';
 import type { ComponentProps } from 'react';
 
-import React, { memo } from 'react';
+import React, { memo, useRef } from 'react';
 
 import { Streamdown, type StreamdownProps } from 'streamdown';
 
@@ -31,6 +31,31 @@ const linkSafety: StreamdownProps['linkSafety'] = {
 
 export const MessageResponse = memo(
   ({ className, children, ...props }: MessageResponseProps) => {
+    const text = typeof children === 'string' ? children : '';
+    const hasRichRef = useRef(false);
+    const prevLenRef = useRef(0);
+    // Latch rich-content detection while streaming grows so we avoid re-running
+    // the full-text regex on every frame; reset on shrink or settled render.
+    if (!props.isAnimating || text.length < prevLenRef.current) {
+      hasRichRef.current = false;
+    }
+    prevLenRef.current = text.length;
+    if (!hasRichRef.current && hasRichMessageContent(text)) {
+      hasRichRef.current = true;
+    }
+    const isRich = hasRichRef.current;
+
+    if (isRich) {
+      const LoadedRichMessageResponse = getLoadedRichMessageResponse();
+      if (LoadedRichMessageResponse) {
+        return (
+          <LoadedRichMessageResponse className={className} {...props} linkSafety={linkSafety}>
+            {children}
+          </LoadedRichMessageResponse>
+        );
+      }
+    }
+
     const base = (
       <Streamdown
         className={cn('size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0', className)}
@@ -41,17 +66,8 @@ export const MessageResponse = memo(
         {children}
       </Streamdown>
     );
-    const text = typeof children === 'string' ? children : '';
-    if (!hasRichMessageContent(text)) {
+    if (!isRich) {
       return base;
-    }
-    const LoadedRichMessageResponse = getLoadedRichMessageResponse();
-    if (LoadedRichMessageResponse) {
-      return (
-        <LoadedRichMessageResponse className={className} {...props} linkSafety={linkSafety}>
-          {children}
-        </LoadedRichMessageResponse>
-      );
     }
     return (
       <React.Suspense fallback={base}>

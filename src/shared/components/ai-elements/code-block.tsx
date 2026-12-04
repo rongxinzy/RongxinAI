@@ -129,11 +129,13 @@ const highlighterCache = new Map<
   Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
 >();
 
-// Token cache
+// Token cache (bounded LRU)
+const MAX_TOKENS_CACHE_ENTRIES = 256;
 const tokensCache = new Map<string, TokenizedCode>();
 
-// Subscribers for async token updates
+// Subscribers and in-flight dedup for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
+const inFlightHighlights = new Set<string>();
 
 const LANGUAGE_ALIASES: Record<string, BundledLanguage> = {
   pyt: 'python',
@@ -205,68 +207,101 @@ const createRawTokens = (code: string): TokenizedCode => ({
   ),
 });
 
-// Synchronous highlight with callback for async results
-const highlightCode = (
-  code: string,
-  language: string,
-  callback?: (result: TokenizedCode) => void,
-): TokenizedCode | null => {
+const cacheTokens = (key: string, value: TokenizedCode): void => {
+  if (tokensCache.has(key)) {
+    tokensCache.delete(key);
+  }
+  tokensCache.set(key, value);
+  while (tokensCache.size > MAX_TOKENS_CACHE_ENTRIES) {
+    const oldest = tokensCache.keys().next().value;
+    if (oldest === undefined) break;
+    tokensCache.delete(oldest);
+  }
+};
+
+/** Pure synchronous cache lookup safe to call during render (no side effects). */
+const getCachedTokens = (code: string, language: string): TokenizedCode | null => {
   const normalizedLanguage = normalizeCodeLanguage(language);
   if (!normalizedLanguage) return null;
+  const key = getTokensCacheKey(code, normalizedLanguage);
+  const cached = tokensCache.get(key);
+  if (!cached) return null;
+  // Refresh LRU order
+  tokensCache.delete(key);
+  tokensCache.set(key, cached);
+  return cached;
+};
+
+// Deduplicated async highlight: runs Shiki once per uncached key and notifies all subscribers.
+const requestHighlightCode = (
+  code: string,
+  language: string,
+  callback: (result: TokenizedCode) => void,
+): (() => void) => {
+  const normalizedLanguage = normalizeCodeLanguage(language);
+  if (!normalizedLanguage) return () => {};
   const tokensCacheKey = getTokensCacheKey(code, normalizedLanguage);
 
-  // Return cached result if available
   const cached = tokensCache.get(tokensCacheKey);
   if (cached) {
-    return cached;
+    callback(cached);
+    return () => {};
   }
 
-  // Subscribe callback if provided
-  if (callback) {
-    if (!subscribers.has(tokensCacheKey)) {
-      subscribers.set(tokensCacheKey, new Set());
-    }
-    subscribers.get(tokensCacheKey)?.add(callback);
+  let bucket = subscribers.get(tokensCacheKey);
+  if (!bucket) {
+    bucket = new Set();
+    subscribers.set(tokensCacheKey, bucket);
   }
+  bucket.add(callback);
 
-  // Start highlighting in background - fire-and-forget async pattern
-  getHighlighter(normalizedLanguage)
-    .then(highlighter => {
-      const availableLangs = highlighter.getLoadedLanguages();
-      const langToUse = availableLangs.includes(normalizedLanguage) ? normalizedLanguage : 'text';
+  if (!inFlightHighlights.has(tokensCacheKey)) {
+    inFlightHighlights.add(tokensCacheKey);
+    getHighlighter(normalizedLanguage)
+      .then(highlighter => {
+        const availableLangs = highlighter.getLoadedLanguages();
+        const langToUse = availableLangs.includes(normalizedLanguage) ? normalizedLanguage : 'text';
 
-      const result = highlighter.codeToTokens(code, {
-        lang: langToUse,
-        themes: {
-          dark: 'zhiyuan',
-          light: 'zhiyuan',
-        },
-      });
+        const result = highlighter.codeToTokens(code, {
+          lang: langToUse,
+          themes: {
+            dark: 'zhiyuan',
+            light: 'zhiyuan',
+          },
+        });
 
-      const tokenized: TokenizedCode = {
-        bg: result.bg ?? 'transparent',
-        fg: result.fg ?? 'inherit',
-        tokens: result.tokens,
-      };
+        const tokenized: TokenizedCode = {
+          bg: result.bg ?? 'transparent',
+          fg: result.fg ?? 'inherit',
+          tokens: result.tokens,
+        };
 
-      // Cache the result
-      tokensCache.set(tokensCacheKey, tokenized);
+        cacheTokens(tokensCacheKey, tokenized);
+        inFlightHighlights.delete(tokensCacheKey);
 
-      // Notify all subscribers
-      const subs = subscribers.get(tokensCacheKey);
-      if (subs) {
-        for (const sub of subs) {
-          sub(tokenized);
+        const subs = subscribers.get(tokensCacheKey);
+        if (subs) {
+          for (const sub of subs) {
+            sub(tokenized);
+          }
+          subscribers.delete(tokensCacheKey);
         }
+      })
+      .catch(error => {
+        console.error('Failed to highlight code:', error);
+        inFlightHighlights.delete(tokensCacheKey);
         subscribers.delete(tokensCacheKey);
-      }
-    })
-    .catch(error => {
-      console.error('Failed to highlight code:', error);
-      subscribers.delete(tokensCacheKey);
-    });
+      });
+  }
 
-  return null;
+  return () => {
+    const current = subscribers.get(tokensCacheKey);
+    if (!current) return;
+    current.delete(callback);
+    if (current.size === 0) {
+      subscribers.delete(tokensCacheKey);
+    }
+  };
 };
 
 const CodeBlockBody = memo(
@@ -405,11 +440,12 @@ const CodeBlockContent = ({
   // Memoized raw tokens for immediate display
   const rawTokens = useMemo(() => createRawTokens(code), [code]);
 
-  // Synchronous cache lookup — avoids setState in effect for cached results
-  const syncTokens = useMemo(
-    () => (skipHighlight ? rawTokens : (highlightCode(code, language) ?? rawTokens)),
-    [code, language, rawTokens, skipHighlight],
+  // Synchronous cache lookup — pure read, never starts async Shiki work during render
+  const cachedTokens = useMemo(
+    () => (skipHighlight ? null : getCachedTokens(code, language)),
+    [code, language, skipHighlight],
   );
+  const syncTokens = cachedTokens ?? rawTokens;
 
   // Async highlighting result (populated after shiki loads)
   const [asyncTokens, setAsyncTokens] = useState<TokenizedCode | null>(null);
@@ -422,10 +458,10 @@ const CodeBlockContent = ({
   }
 
   useEffect(() => {
-    if (skipHighlight) return;
+    if (skipHighlight || cachedTokens) return;
     let cancelled = false;
 
-    highlightCode(code, language, result => {
+    const unsubscribe = requestHighlightCode(code, language, result => {
       if (!cancelled) {
         setAsyncTokens(result);
       }
@@ -433,8 +469,9 @@ const CodeBlockContent = ({
 
     return () => {
       cancelled = true;
+      unsubscribe();
     };
-  }, [code, language, skipHighlight]);
+  }, [code, language, skipHighlight, cachedTokens]);
 
   const tokenized = skipHighlight ? rawTokens : (asyncTokens ?? syncTokens);
 

@@ -25,10 +25,11 @@ import React, {
 import { Streamdown, type StreamdownProps } from 'streamdown';
 
 import { LinkSafetyModal } from './linkSafetyModal';
+import { getLoadedRichMessageResponse, loadRichMessageResponse } from './richMessageResponseLoader';
 
 // Same on-demand pipeline as MessageResponse: plain reasoning text never
 // pays for the Shiki/KaTeX/Mermaid runtimes (issue #141).
-const RichMessageResponse = React.lazy(() => import('./richMessageResponse'));
+const RichMessageResponse = React.lazy(loadRichMessageResponse);
 
 interface ReasoningContextValue {
   isStreaming: boolean;
@@ -221,8 +222,19 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
   const { isStreaming, showConnector } = useReasoning();
   const scrollRef = useRef<HTMLDivElement>(null);
   const userScrolledUpRef = useRef(false);
+  const scrollRafRef = useRef<number | null>(null);
+  const hasRichRef = useRef(false);
+  const prevLenRef = useRef(0);
 
   const text = typeof children === 'string' ? children : '';
+  if (!isStreaming || text.length < prevLenRef.current) {
+    hasRichRef.current = false;
+  }
+  prevLenRef.current = text.length;
+  if (!hasRichRef.current && RICH_CONTENT_PATTERN.test(text)) {
+    hasRichRef.current = true;
+  }
+  const isRich = hasRichRef.current;
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -244,41 +256,70 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
   }, [isStreaming]);
 
   useEffect(() => {
-    if (isStreaming && scrollRef.current && !userScrolledUpRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    if (!isStreaming || userScrolledUpRef.current) return;
+    if (scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (scrollRef.current && !userScrolledUpRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    });
   }, [text, isStreaming]);
+
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    },
+    [],
+  );
 
   const proseClassName =
     'size-full text-inherit [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&>p+p]:mt-2';
 
-  const base = (
-    <Streamdown
-      className={proseClassName}
-      mode="streaming"
-      parseIncompleteMarkdown={isStreaming}
-      isAnimating={isStreaming}
-      plugins={basePlugins}
-      linkSafety={linkSafety}
-    >
-      {text}
-    </Streamdown>
-  );
-
-  const content = RICH_CONTENT_PATTERN.test(text) ? (
-    <React.Suspense fallback={base}>
-      <RichMessageResponse
+  const LoadedRichMessageResponse = isRich ? getLoadedRichMessageResponse() : null;
+  let content: ReactNode;
+  if (LoadedRichMessageResponse) {
+    content = (
+      <LoadedRichMessageResponse
         className={proseClassName}
         mode="streaming"
         parseIncompleteMarkdown={isStreaming}
         isAnimating={isStreaming}
       >
         {text}
-      </RichMessageResponse>
-    </React.Suspense>
-  ) : (
-    base
-  );
+      </LoadedRichMessageResponse>
+    );
+  } else {
+    const base = (
+      <Streamdown
+        className={proseClassName}
+        mode="streaming"
+        parseIncompleteMarkdown={isStreaming}
+        isAnimating={isStreaming}
+        plugins={basePlugins}
+        linkSafety={linkSafety}
+      >
+        {text}
+      </Streamdown>
+    );
+    content = isRich ? (
+      <React.Suspense fallback={base}>
+        <RichMessageResponse
+          className={proseClassName}
+          mode="streaming"
+          parseIncompleteMarkdown={isStreaming}
+          isAnimating={isStreaming}
+        >
+          {text}
+        </RichMessageResponse>
+      </React.Suspense>
+    ) : (
+      base
+    );
+  }
 
   return (
     <CollapsibleContent
