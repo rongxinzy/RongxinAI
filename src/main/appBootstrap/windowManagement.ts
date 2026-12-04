@@ -3,7 +3,7 @@ import { Menu, screen, type WebContents } from 'electron';
 import { isMac, isWindows, TITLEBAR_COLORS, TITLEBAR_HEIGHT } from './appEnv';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { getStore } from './runtimeServices';
-import { AppWindowStoreKey, type WindowRectangle } from '../windowState';
+import { AppWindowStoreKey, normalizeAppZoomFactor, type WindowRectangle } from '../windowState';
 import type { AppConfigSettings } from './appConfigSettings';
 import { resolveThemeFromConfig } from './appConfigSettings';
 
@@ -30,7 +30,7 @@ export const updateTitleBarOverlay = () => {
   // Also update the window background color to match the theme
   const config = getStore().get<AppConfigSettings>('app_config');
   const theme = resolveThemeFromConfig(config);
-  lifecycleRuntime.mainWindow.setBackgroundColor(theme === 'dark' ? '#0F1117' : '#F8F9FB');
+  lifecycleRuntime.mainWindow.setBackgroundColor(theme === 'dark' ? '#070708' : '#FFFFFF');
 };
 
 export const emitWindowState = () => {
@@ -62,6 +62,7 @@ const getCurrentAppWindowState = () => {
     width: bounds.width,
     height: bounds.height,
     isMaximized: lifecycleRuntime.mainWindow.isMaximized(),
+    zoomFactor: normalizeAppZoomFactor(lifecycleRuntime.mainWindow.webContents.getZoomFactor()),
   };
 };
 

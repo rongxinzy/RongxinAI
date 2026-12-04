@@ -1,12 +1,19 @@
 import { expect, test } from 'vitest';
 
 import {
+  AppZoomAction,
   DEFAULT_APP_WINDOW_HEIGHT,
   DEFAULT_APP_WINDOW_WIDTH,
+  DEFAULT_APP_ZOOM_FACTOR,
+  MAX_APP_ZOOM_FACTOR,
   MIN_APP_WINDOW_HEIGHT,
   MIN_APP_WINDOW_WIDTH,
+  MIN_APP_ZOOM_FACTOR,
   normalizeAppWindowState,
+  normalizeAppZoomFactor,
+  resolveAppZoomAction,
   resolveInitialAppWindowState,
+  stepAppZoomFactor,
 } from './windowState';
 
 test('resolveInitialAppWindowState uses the 16:10 default size on large displays', () => {
@@ -20,21 +27,31 @@ test('resolveInitialAppWindowState uses the 16:10 default size on large displays
     width: DEFAULT_APP_WINDOW_WIDTH,
     height: DEFAULT_APP_WINDOW_HEIGHT,
     isMaximized: false,
+    zoomFactor: DEFAULT_APP_ZOOM_FACTOR,
   });
 });
 
-test('resolveInitialAppWindowState scales the default size to fit smaller displays', () => {
-  const state = resolveInitialAppWindowState(undefined, [{ x: 0, y: 0, width: 1000, height: 650 }]);
+test('resolveInitialAppWindowState fits 14-inch 1080p@150% work areas without overflowing', () => {
+  const state = resolveInitialAppWindowState(undefined, [{ x: 0, y: 0, width: 1280, height: 672 }]);
 
-  expect(state.width).toBe(1024);
-  expect(state.height).toBe(740);
-  expect(state.x).toBe(-12);
-  expect(state.y).toBe(-45);
+  expect(state.width).toBe(1232);
+  expect(state.height).toBe(624);
+  expect(state.x).toBe(24);
+  expect(state.y).toBe(24);
 });
 
-test('resolveInitialAppWindowState restores stored bounds on their matching display', () => {
+test('resolveInitialAppWindowState never overflows displays smaller than the minimum bounds', () => {
+  const state = resolveInitialAppWindowState(undefined, [{ x: 0, y: 0, width: 600, height: 500 }]);
+
+  expect(state.width).toBe(600);
+  expect(state.height).toBe(500);
+  expect(state.x).toBe(0);
+  expect(state.y).toBe(0);
+});
+
+test('resolveInitialAppWindowState restores stored bounds and zoom on their matching display', () => {
   const state = resolveInitialAppWindowState(
-    { x: 2100, y: 100, width: 1180, height: 760, isMaximized: true },
+    { x: 2100, y: 100, width: 1180, height: 760, isMaximized: true, zoomFactor: 0.9 },
     [
       { x: 0, y: 0, width: 1920, height: 1080 },
       { x: 1920, y: 0, width: 1920, height: 1080 },
@@ -47,6 +64,7 @@ test('resolveInitialAppWindowState restores stored bounds on their matching disp
     width: 1180,
     height: 760,
     isMaximized: true,
+    zoomFactor: 0.9,
   });
 });
 
@@ -61,6 +79,7 @@ test('resolveInitialAppWindowState scales stale large-display bounds into the vi
     width: 1283,
     height: 852,
     isMaximized: false,
+    zoomFactor: DEFAULT_APP_ZOOM_FACTOR,
   });
 });
 
@@ -71,7 +90,7 @@ test('normalizeAppWindowState rejects invalid stored values', () => {
 });
 
 test('normalizeAppWindowState rounds stored values before later fitting', () => {
-  expect(normalizeAppWindowState({ x: 1.4, y: 2.6, width: 1023.5, height: 739.5 })).toEqual({
+  expect(normalizeAppWindowState({ x: 1.4, y: 2.6, width: 639.5, height: 539.5 })).toEqual({
     x: 1,
     y: 3,
     width: MIN_APP_WINDOW_WIDTH,
@@ -81,10 +100,26 @@ test('normalizeAppWindowState rounds stored values before later fitting', () => 
 });
 
 test('resolveInitialAppWindowState raises older saved bounds to the minimum size', () => {
-  const state = resolveInitialAppWindowState({ x: 10, y: 20, width: 960, height: 640 }, [
+  const state = resolveInitialAppWindowState({ x: 10, y: 20, width: 500, height: 400 }, [
     { x: 0, y: 0, width: 1920, height: 1080 },
   ]);
 
   expect(state.width).toBe(MIN_APP_WINDOW_WIDTH);
   expect(state.height).toBe(MIN_APP_WINDOW_HEIGHT);
+});
+
+test('zoom helpers clamp and step cleanly and map Ctrl/Cmd +, -, 0 shortcuts', () => {
+  expect(normalizeAppZoomFactor(undefined)).toBe(DEFAULT_APP_ZOOM_FACTOR);
+  expect(normalizeAppZoomFactor(0.4)).toBe(MIN_APP_ZOOM_FACTOR);
+  expect(normalizeAppZoomFactor(2.0)).toBe(MAX_APP_ZOOM_FACTOR);
+  expect(stepAppZoomFactor(1, AppZoomAction.Out)).toBe(0.9);
+  expect(stepAppZoomFactor(0.9, AppZoomAction.In)).toBe(1);
+  expect(stepAppZoomFactor(0.8, AppZoomAction.Reset)).toBe(1);
+
+  const base = { type: 'keyDown', control: true, meta: false, alt: false, shift: false };
+  expect(resolveAppZoomAction({ ...base, key: '=', code: 'Equal' })).toBe(AppZoomAction.In);
+  expect(resolveAppZoomAction({ ...base, key: '-', code: 'Minus' })).toBe(AppZoomAction.Out);
+  expect(resolveAppZoomAction({ ...base, key: '0', code: 'Digit0' })).toBe(AppZoomAction.Reset);
+  expect(resolveAppZoomAction({ ...base, shift: true, key: '0', code: 'Digit0' })).toBeNull();
+  expect(resolveAppZoomAction({ ...base, alt: true, key: '-', code: 'Minus' })).toBeNull();
 });

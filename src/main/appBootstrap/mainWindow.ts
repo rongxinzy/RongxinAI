@@ -19,7 +19,9 @@ import {
   AppWindowStoreKey,
   MIN_APP_WINDOW_HEIGHT,
   MIN_APP_WINDOW_WIDTH,
+  resolveAppZoomAction,
   resolveInitialAppWindowState,
+  stepAppZoomFactor,
 } from '../windowState';
 import { registerContextMenu } from '../contextMenu';
 import { setLanguage } from '../i18n';
@@ -59,7 +61,11 @@ export const createMainWindow = (): void => {
       getStore().get(AppWindowStoreKey.State),
       getDisplayWorkAreas(),
     );
-    const { isMaximized: shouldRestoreMaximized, ...initialWindowBounds } = initialWindowState;
+    const {
+      isMaximized: shouldRestoreMaximized,
+      zoomFactor: initialZoomFactor,
+      ...initialWindowBounds
+    } = initialWindowState;
 
     lifecycleRuntime.mainWindow = new BrowserWindow({
       ...initialWindowBounds,
@@ -95,8 +101,9 @@ export const createMainWindow = (): void => {
         autoplayPolicy: 'document-user-activation-required',
         disableDialogs: true,
         navigateOnDragDrop: false,
+        zoomFactor: initialZoomFactor,
       },
-      backgroundColor: getInitialTheme() === 'dark' ? '#0F1117' : '#F8F9FB',
+      backgroundColor: getInitialTheme() === 'dark' ? '#070708' : '#FFFFFF',
       show: isLinuxRendererSmoke,
       autoHideMenuBar: true,
       enableLargerThanScreen: false,
@@ -174,7 +181,27 @@ export const createMainWindow = (): void => {
       clearTimeout(loadTimeout);
     });
     lifecycleRuntime.mainWindow.webContents.on('did-finish-load', () => {
+      if (lifecycleRuntime.mainWindow && !lifecycleRuntime.mainWindow.isDestroyed()) {
+        lifecycleRuntime.mainWindow.webContents.setVisualZoomLevelLimits(1, 1).catch(() => {});
+      }
       emitWindowState();
+    });
+
+    // Global UI zoom shortcuts (Ctrl/Cmd +, -, 0) with persisted zoomFactor.
+    lifecycleRuntime.mainWindow.webContents.on('before-input-event', (event, input) => {
+      const zoomAction = resolveAppZoomAction(input);
+      if (
+        !zoomAction ||
+        !lifecycleRuntime.mainWindow ||
+        lifecycleRuntime.mainWindow.isDestroyed()
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const contents = lifecycleRuntime.mainWindow.webContents;
+      const nextZoom = stepAppZoomFactor(contents.getZoomFactor(), zoomAction);
+      contents.setZoomFactor(nextZoom);
+      schedulePersistAppWindowState();
     });
 
     // 处理窗口关闭

@@ -15,6 +15,8 @@ type ThemeTokens = Record<TokenName, string>;
 export interface ThemeAppearance {
   meta: ThemeMeta;
   tokens: ThemeTokens;
+  /** Optional clarity overrides emitted under `@media (max-resolution: 1.6dppx)` for 1x–1.5x displays. */
+  lowDprTokens?: Partial<ThemeTokens>;
   background?: ThemeBackground;
 }
 

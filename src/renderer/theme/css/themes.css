@@ -210,8 +210,8 @@
   --zy-style-switch-thumb: #FFFFFF;
   --zy-style-work-chat-thumb-radius: 8px;
   --zy-style-work-chat-thumb: #FFFFFF;
-  --zy-style-font-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
-  --zy-style-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --zy-style-font-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Display', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --zy-style-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
   --zy-style-font-mono: 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace;
   --zy-style-radius-sm: 6px;
   --zy-style-radius-md: 8px;
@@ -518,8 +518,8 @@
   --zy-style-switch-thumb: #070708;
   --zy-style-work-chat-thumb-radius: 8px;
   --zy-style-work-chat-thumb: #1F1F24;
-  --zy-style-font-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
-  --zy-style-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --zy-style-font-heading: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Display', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
+  --zy-style-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Text', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif;
   --zy-style-font-mono: 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace;
   --zy-style-radius-sm: 6px;
   --zy-style-radius-md: 8px;
@@ -614,6 +614,41 @@
   --zy-state-page-pill-bg: rgba(255, 255, 255, 0.05);
   --zy-state-page-pill-hover: rgba(255, 255, 255, 0.09);
   --zy-state-session-tint: rgba(255, 255, 255, 0.04);
+}
+
+@media (max-resolution: 1.6dppx) {
+  :root, [data-theme="zenith-light"], [data-theme-preview="zenith-light"] {
+    --zy-component-editor-gutter: #F5F5F6;
+    --muted-foreground: #484851;
+    --border: rgba(0, 0, 0, 0.11);
+    --input: rgba(0, 0, 0, 0.16);
+    --sidebar: #F5F5F6;
+    --sidebar-border: rgba(0, 0, 0, 0.11);
+    --zy-surface: #F5F5F6;
+    --zy-model-tag-neutral-foreground: #484851;
+    --zy-model-tag-neutral-border: rgba(0, 0, 0, 0.12);
+    --zy-text-secondary: #484851;
+    --zy-text-muted: #5F5F68;
+    --zy-border: rgba(0, 0, 0, 0.11);
+    --zy-border-subtle: rgba(0, 0, 0, 0.11);
+    --zy-input-border: rgba(0, 0, 0, 0.16);
+    --zy-state-input-border: rgba(0, 0, 0, 0.16);
+    --zy-state-tab-selected-border: rgba(0, 0, 0, 0.12);
+    --zy-state-muted-tab-text: #484851;
+  }
+
+  [data-theme="zenith-dark"], [data-theme-preview="zenith-dark"] {
+    --border: rgba(255, 255, 255, 0.12);
+    --input: rgba(255, 255, 255, 0.18);
+    --sidebar-border: rgba(255, 255, 255, 0.12);
+    --zy-model-tag-neutral-border: rgba(255, 255, 255, 0.14);
+    --zy-text-muted: #91919C;
+    --zy-border: rgba(255, 255, 255, 0.12);
+    --zy-border-subtle: rgba(255, 255, 255, 0.12);
+    --zy-input-border: rgba(255, 255, 255, 0.18);
+    --zy-state-input-border: rgba(255, 255, 255, 0.18);
+    --zy-state-tab-selected-border: rgba(255, 255, 255, 0.18);
+  }
 }
 
 @layer components {

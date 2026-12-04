@@ -1,0 +1,8 @@
+MiSans Font Notice
+
+This application embeds unmodified official MiSans static WOFF2 font files
+(MiSans-Regular.woff2, MiSans-Medium.woff2, MiSans-Semibold.woff2) created by
+Xiaomi Inc. (https://hyperos.mi.com/font/zh/).
+
+MiSans is licensed by Xiaomi Inc. for free commercial and non-commercial use
+subject to the MiSans Font Intellectual Property License Agreement.

@@ -2,10 +2,24 @@ export const AppWindowStoreKey = {
   State: 'app_window_state',
 } as const;
 
+export const AppZoomAction = {
+  In: 'in',
+  Out: 'out',
+  Reset: 'reset',
+} as const;
+
+export type AppZoomAction = (typeof AppZoomAction)[keyof typeof AppZoomAction];
+
 export const DEFAULT_APP_WINDOW_WIDTH = 1280;
 export const DEFAULT_APP_WINDOW_HEIGHT = 800;
-export const MIN_APP_WINDOW_WIDTH = 1024;
-export const MIN_APP_WINDOW_HEIGHT = 740;
+// Sized to fit 14" 1080p@150% work areas (1280x672) and 50/50 split-screen (640px wide).
+export const MIN_APP_WINDOW_WIDTH = 640;
+export const MIN_APP_WINDOW_HEIGHT = 540;
+
+export const DEFAULT_APP_ZOOM_FACTOR = 1;
+export const MIN_APP_ZOOM_FACTOR = 0.8;
+export const MAX_APP_ZOOM_FACTOR = 1.3;
+const APP_ZOOM_STEP = 0.1;
 
 const DEFAULT_WINDOW_SCREEN_MARGIN = 24;
 
@@ -22,10 +36,12 @@ export type AppWindowState = {
   width: number;
   height: number;
   isMaximized?: boolean;
+  zoomFactor?: number;
 };
 
 export type ResolvedAppWindowState = WindowRectangle & {
   isMaximized: boolean;
+  zoomFactor: number;
 };
 
 const FALLBACK_WORK_AREA: WindowRectangle = {
@@ -42,6 +58,51 @@ const toFiniteNumber = (value: unknown): number | undefined => {
 const clamp = (value: number, min: number, max: number): number => {
   if (max < min) return min;
   return Math.min(Math.max(value, min), max);
+};
+
+export const normalizeAppZoomFactor = (value: unknown): number => {
+  const numeric = toFiniteNumber(value);
+  if (numeric === undefined) return DEFAULT_APP_ZOOM_FACTOR;
+  return Math.round(clamp(numeric, MIN_APP_ZOOM_FACTOR, MAX_APP_ZOOM_FACTOR) * 100) / 100;
+};
+
+export const stepAppZoomFactor = (current: number, action: AppZoomAction): number => {
+  if (action === AppZoomAction.Reset) return DEFAULT_APP_ZOOM_FACTOR;
+  const base = normalizeAppZoomFactor(current);
+  const delta = action === AppZoomAction.In ? APP_ZOOM_STEP : -APP_ZOOM_STEP;
+  return normalizeAppZoomFactor(base + delta);
+};
+
+export const resolveAppZoomAction = (input: {
+  type: string;
+  key: string;
+  code: string;
+  control: boolean;
+  meta: boolean;
+  alt: boolean;
+  shift: boolean;
+}): AppZoomAction | null => {
+  if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return null;
+  if (
+    input.key === '+' ||
+    input.key === '=' ||
+    input.code === 'Equal' ||
+    input.code === 'NumpadAdd'
+  ) {
+    return AppZoomAction.In;
+  }
+  if (
+    input.key === '-' ||
+    input.key === '_' ||
+    input.code === 'Minus' ||
+    input.code === 'NumpadSubtract'
+  ) {
+    return AppZoomAction.Out;
+  }
+  if (!input.shift && (input.key === '0' || input.code === 'Digit0' || input.code === 'Numpad0')) {
+    return AppZoomAction.Reset;
+  }
+  return null;
 };
 
 const normalizeWorkAreas = (workAreas: WindowRectangle[]): WindowRectangle[] => {
@@ -67,6 +128,7 @@ export const normalizeAppWindowState = (value: unknown): AppWindowState | undefi
 
   const x = toFiniteNumber(candidate.x);
   const y = toFiniteNumber(candidate.y);
+  const zoomFactor = toFiniteNumber(candidate.zoomFactor);
 
   return {
     ...(x === undefined ? {} : { x: Math.round(x) }),
@@ -74,6 +136,7 @@ export const normalizeAppWindowState = (value: unknown): AppWindowState | undefi
     width: Math.round(width),
     height: Math.round(height),
     isMaximized: candidate.isMaximized === true,
+    ...(zoomFactor === undefined ? {} : { zoomFactor: normalizeAppZoomFactor(zoomFactor) }),
   };
 };
 
@@ -88,23 +151,21 @@ const centerBounds = (
 });
 
 const resolveDefaultBounds = (workArea: WindowRectangle): WindowRectangle => {
-  const maxWidth = Math.max(
-    MIN_APP_WINDOW_WIDTH,
-    workArea.width - DEFAULT_WINDOW_SCREEN_MARGIN * 2,
+  const effectiveMinWidth = Math.min(MIN_APP_WINDOW_WIDTH, workArea.width);
+  const effectiveMinHeight = Math.min(MIN_APP_WINDOW_HEIGHT, workArea.height);
+  const maxWidth = Math.min(
+    workArea.width,
+    Math.max(effectiveMinWidth, workArea.width - DEFAULT_WINDOW_SCREEN_MARGIN * 2),
   );
-  const maxHeight = Math.max(
-    MIN_APP_WINDOW_HEIGHT,
-    workArea.height - DEFAULT_WINDOW_SCREEN_MARGIN * 2,
-  );
-  const scale = Math.min(
-    1,
-    maxWidth / DEFAULT_APP_WINDOW_WIDTH,
-    maxHeight / DEFAULT_APP_WINDOW_HEIGHT,
+  const maxHeight = Math.min(
+    workArea.height,
+    Math.max(effectiveMinHeight, workArea.height - DEFAULT_WINDOW_SCREEN_MARGIN * 2),
   );
 
+  // Clamp axes independently so short 16:9 laptop displays keep generous horizontal width.
   const size = {
-    width: Math.max(MIN_APP_WINDOW_WIDTH, Math.round(DEFAULT_APP_WINDOW_WIDTH * scale)),
-    height: Math.max(MIN_APP_WINDOW_HEIGHT, Math.round(DEFAULT_APP_WINDOW_HEIGHT * scale)),
+    width: clamp(DEFAULT_APP_WINDOW_WIDTH, effectiveMinWidth, maxWidth),
+    height: clamp(DEFAULT_APP_WINDOW_HEIGHT, effectiveMinHeight, maxHeight),
   };
 
   return centerBounds(size, workArea);
@@ -143,28 +204,28 @@ const selectWorkArea = (stored: AppWindowState, workAreas: WindowRectangle[]): W
 };
 
 const fitStoredBounds = (stored: AppWindowState, workArea: WindowRectangle): WindowRectangle => {
+  const effectiveMinWidth = Math.min(MIN_APP_WINDOW_WIDTH, workArea.width);
+  const effectiveMinHeight = Math.min(MIN_APP_WINDOW_HEIGHT, workArea.height);
   const originalBounds = {
     x: stored.x ?? workArea.x,
     y: stored.y ?? workArea.y,
-    width: Math.max(MIN_APP_WINDOW_WIDTH, Math.round(stored.width)),
-    height: Math.max(MIN_APP_WINDOW_HEIGHT, Math.round(stored.height)),
+    width: Math.max(effectiveMinWidth, Math.round(stored.width)),
+    height: Math.max(effectiveMinHeight, Math.round(stored.height)),
   };
-  const maxWidth = Math.max(
-    MIN_APP_WINDOW_WIDTH,
-    workArea.width - DEFAULT_WINDOW_SCREEN_MARGIN * 2,
+  const maxWidth = Math.min(
+    workArea.width,
+    Math.max(effectiveMinWidth, workArea.width - DEFAULT_WINDOW_SCREEN_MARGIN * 2),
   );
-  const maxHeight = Math.max(
-    MIN_APP_WINDOW_HEIGHT,
-    workArea.height - DEFAULT_WINDOW_SCREEN_MARGIN * 2,
+  const maxHeight = Math.min(
+    workArea.height,
+    Math.max(effectiveMinHeight, workArea.height - DEFAULT_WINDOW_SCREEN_MARGIN * 2),
   );
   const scale = Math.min(1, maxWidth / originalBounds.width, maxHeight / originalBounds.height);
-  const width = Math.min(
-    Math.max(MIN_APP_WINDOW_WIDTH, Math.round(originalBounds.width * scale)),
-    Math.max(MIN_APP_WINDOW_WIDTH, workArea.width),
-  );
-  const height = Math.min(
-    Math.max(MIN_APP_WINDOW_HEIGHT, Math.round(originalBounds.height * scale)),
-    Math.max(MIN_APP_WINDOW_HEIGHT, workArea.height),
+  const width = clamp(Math.round(originalBounds.width * scale), effectiveMinWidth, workArea.width);
+  const height = clamp(
+    Math.round(originalBounds.height * scale),
+    effectiveMinHeight,
+    workArea.height,
   );
   const fallback = centerBounds({ width, height }, workArea);
   const hasVisiblePosition =
@@ -196,11 +257,13 @@ export const resolveInitialAppWindowState = (
     return {
       ...resolveDefaultBounds(normalizedWorkAreas[0]),
       isMaximized: false,
+      zoomFactor: DEFAULT_APP_ZOOM_FACTOR,
     };
   }
 
   return {
     ...fitStoredBounds(stored, selectWorkArea(stored, normalizedWorkAreas)),
     isMaximized: stored.isMaximized === true,
+    zoomFactor: normalizeAppZoomFactor(stored.zoomFactor),
   };
 };

@@ -30,6 +30,16 @@ test('rejects incomplete, duplicate and unsafe theme definitions before generati
   expect(() =>
     validateTheme({ ...light, tokens: { ...light.tokens, primary: 'red; } body { display:none' } }),
   ).toThrow();
+  expect(() =>
+    validateTheme({ ...light, lowDprTokens: { border: 'red; } body { display:none' } }),
+  ).toThrow();
   expect(() => defineThemePlugins([plugin, plugin])).toThrow();
   expect(() => defineThemePlugins([{ ...plugin, appearances: { light, dark: light } }])).toThrow();
+});
+
+test('emits low-DPR clarity overrides scoped to max-resolution: 1.6dppx', () => {
+  const css = generateAllThemesCSS(allThemes);
+  expect(css).toContain('@media (max-resolution: 1.6dppx)');
+  expect(css).toContain('--zy-border: rgba(0, 0, 0, 0.11);');
+  expect(css).toContain('--zy-border: rgba(255, 255, 255, 0.12);');
 });

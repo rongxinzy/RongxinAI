@@ -42,9 +42,8 @@ export const reloadOnChildProcessGone =
   process.env.ELECTRON_RELOAD_ON_CHILD_PROCESS_GONE === 'true';
 export const TITLEBAR_HEIGHT = 48;
 export const TITLEBAR_COLORS = {
-  dark: { color: '#0F1117', symbolColor: '#E4E5E9' },
-  // Align light title bar with app light surface-muted tone to reduce visual contrast.
-  light: { color: '#F3F4F6', symbolColor: '#1A1D23' },
+  dark: { color: '#070708', symbolColor: '#F5F5F7' },
+  light: { color: '#FAFAFA', symbolColor: '#0A0A0B' },
 } as const;
 
 // 2026/09/21 lixiang  开发态用独立 AUMID，并配套开始菜单快捷方式（见 prepareWindowsTaskbarIdentity），

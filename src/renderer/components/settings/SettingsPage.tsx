@@ -305,23 +305,23 @@ export default function SettingsPage({
         onNewChat={onNewChat}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
         <nav
           aria-label={i18nService.t('settings')}
-          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 px-2 py-2 lg:w-56 lg:flex-col lg:items-stretch lg:gap-4 lg:overflow-x-hidden lg:overflow-y-auto lg:px-2 lg:py-4"
+          className="theme-shell-sidebar flex w-full shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-2 xl:w-56 xl:flex-col xl:items-stretch xl:gap-4 xl:overflow-x-hidden xl:overflow-y-auto xl:border-b-0 xl:px-2 xl:py-4"
         >
           {navGroups.map((group, groupIndex) => (
             <div
               key={group.title ?? groupIndex}
-              className="flex max-w-full shrink-0 flex-row flex-wrap gap-1 lg:w-full lg:flex-col lg:gap-1"
+              className="flex max-w-full shrink-0 flex-row flex-wrap gap-1 xl:w-full xl:flex-col xl:gap-1"
             >
               {group.title ? (
-                <div className="theme-shell-sidebar-section hidden items-center lg:flex">
+                <div className="theme-shell-sidebar-section hidden items-center xl:flex">
                   {group.title}
                 </div>
               ) : null}
               {group.tabs.map(tab => (
-                <div key={tab.key} className="shrink-0 lg:w-full">
+                <div key={tab.key} className="shrink-0 xl:w-full">
                   <Button
                     type="button"
                     variant="navigation"

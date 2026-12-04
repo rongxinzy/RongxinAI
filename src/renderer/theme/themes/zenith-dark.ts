@@ -1,6 +1,6 @@
 import { BackgroundKind, DEFAULT_BACKGROUND } from '../background/background';
 import type { ThemeAppearance } from './types';
-import { quietStudioDarkTokens } from './quiet-studio-v4';
+import { quietStudioDarkLowDprTokens, quietStudioDarkTokens } from './quiet-studio-v4';
 
 /**
  * Zenith Dark - Quiet Winter v5.1 (Obsidian Studio)
@@ -395,4 +395,5 @@ export const zenithDark: ThemeAppearance = {
     // ── v4.0 Quiet Studio overrides ──
     ...quietStudioDarkTokens,
   },
+  lowDprTokens: quietStudioDarkLowDprTokens,
 };
