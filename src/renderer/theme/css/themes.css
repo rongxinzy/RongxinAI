@@ -617,7 +617,7 @@
 }
 
 @media (max-resolution: 1.6dppx) {
-  :root, [data-theme="zenith-light"], [data-theme-preview="zenith-light"] {
+  :root:not([data-theme]):not([data-theme-preview]), [data-theme="zenith-light"], [data-theme-preview="zenith-light"] {
     --zy-component-editor-gutter: #F5F5F6;
     --muted-foreground: #484851;
     --border: rgba(0, 0, 0, 0.11);

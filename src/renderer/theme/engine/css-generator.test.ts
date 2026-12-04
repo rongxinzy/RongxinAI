@@ -42,4 +42,7 @@ test('emits low-DPR clarity overrides scoped to max-resolution: 1.6dppx', () => 
   expect(css).toContain('@media (max-resolution: 1.6dppx)');
   expect(css).toContain('--zy-border: rgba(0, 0, 0, 0.11);');
   expect(css).toContain('--zy-border: rgba(255, 255, 255, 0.12);');
+  expect(css).toContain(
+    ':root:not([data-theme]):not([data-theme-preview]), [data-theme="zenith-light"]',
+  );
 });
