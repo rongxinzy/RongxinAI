@@ -246,7 +246,7 @@ export const zhCoding: Record<string, string> = {
   codingAgentDurationSeconds: '秒',
   codingAgentDurationMinutes: '分',
   codingAgentDurationHours: '小时',
-  codingAgentPermissionEvent: '等待许可',
+  codingAgentPermissionEvent: '需要您确认',
   codingAgentPermissionApproved: '已批准',
   codingAgentPermissionRejected: '已拒绝',
   codingAgentPermissionResponded: '已响应',

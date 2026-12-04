@@ -181,20 +181,11 @@ const PendingMessageQueue = ({
           return (
             <div
               key={item.id}
-              role={queueActions ? 'button' : undefined}
-              tabIndex={queueActions ? 0 : undefined}
               className={cn(
                 'theme-surface-pending-row flex min-w-0 items-center gap-2 px-3 py-2.5',
                 queueActions && selectedItemId === item.id && 'theme-surface-pending-selected',
                 isFailed && 'theme-surface-pending-failed',
               )}
-              onClick={queueActions ? () => setSelectedItemId(item.id) : undefined}
-              onKeyDown={event => {
-                if (!queueActions || event.target !== event.currentTarget) return;
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                setSelectedItemId(item.id);
-              }}
             >
               {isEditing ? (
                 <Input
@@ -211,14 +202,19 @@ const PendingMessageQueue = ({
                   className="theme-control-sizing-14 min-w-0 flex-1"
                 />
               ) : (
-                <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedItemId(item.id)}
+                  aria-pressed={selectedItemId === item.id}
+                  className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   <ListTodo className="size-4 shrink-0 text-muted-foreground" />
-                  <div
+                  <span
                     className="min-w-0 flex-1 truncate font-medium text-foreground"
                     title={item.text}
                   >
                     {item.text}
-                  </div>
+                  </span>
                   {(isFailed || isSending) && (
                     <span
                       className={cn(
@@ -231,7 +227,7 @@ const PendingMessageQueue = ({
                         : i18nService.t('coworkQueueStatusSending')}
                     </span>
                   )}
-                </>
+                </button>
               )}
               {queueActions ? (
                 <div className="flex shrink-0 items-center gap-0.5">

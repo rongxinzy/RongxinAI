@@ -93,7 +93,9 @@ test('shared fluid tabs retain Codex geometry and hover feedback in theme recipe
   const c = zenithLight.components;
   expect(c['fluid-tab-default'].base.height).toBe('2rem');
   expect(c['fluid-tab'].base['font-weight']).toBe('var(--zy-component-font-weight-normal)');
-  expect(c['fluid-hover-indicator'].base['background-color']).toBe('var(--zy-surface)');
+  expect(c['fluid-indicator'].base['border-radius']).toBe('var(--zy-style-radius-md)');
+  expect(c['fluid-indicator'].base['background-color']).toBe('var(--card)');
+  expect(c['fluid-hover-indicator'].base['background-color']).toBe('var(--accent)');
   expect(c['fluid-hover-indicator'].base.opacity).toBe('0');
   expect(c['fluid-hover-visible'].parentHover.opacity).toBe('1');
   expect(c['fluid-hover-visible'].parentFocus.opacity).toBe('1');

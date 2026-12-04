@@ -120,9 +120,11 @@ export const TerminalCopyButton = ({
 
   return (
     <Button
+      aria-label="Copy output"
       className={cn('theme-page-terminal-button-variant-1 shrink-0', className)}
       onClick={copyToClipboard}
       size="icon-xs"
+      title="Copy output"
       variant="ghost"
       {...props}
     >
@@ -142,9 +144,11 @@ const TerminalClearButton = ({ children, className, ...props }: TerminalClearBut
 
   return (
     <Button
+      aria-label="Clear output"
       className={cn('theme-page-terminal-button-variant-2 shrink-0', className)}
       onClick={onClear}
       size="icon"
+      title="Clear output"
       variant="ghost"
       {...props}
     >

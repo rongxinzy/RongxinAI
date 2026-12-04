@@ -31,7 +31,7 @@ interface PageTabsProps<Value extends string> {
 /**
  * Unified underline tabs (the single tab implementation for the app). The
  * active indicator is one element shared across triggers via layoutId, so
- * switching tabs slides it with a transform-only spring: no layout
+ * switching tabs slides it smoothly with a transform-only transition: no layout
  * measurement per frame, fully GPU-composited. State is expressed with text
  * color only, never color blocks, per DESIGN.md.
  */
@@ -67,7 +67,7 @@ export function PageTabs<Value extends string>({
               transition={
                 prefersReducedMotion
                   ? { duration: 0 }
-                  : { type: 'spring', stiffness: 500, damping: 40, mass: 0.8 }
+                  : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }
               }
               aria-hidden="true"
             />

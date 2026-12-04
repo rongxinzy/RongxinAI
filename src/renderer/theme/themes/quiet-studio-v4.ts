@@ -85,8 +85,10 @@ export const quietStudioLightTokens: Record<string, string> = {
     'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 1px 2px rgba(18, 32, 56, 0.04)',
   'style-shadow-elevated':
     'inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 6px rgba(18, 32, 56, 0.05), 0 14px 36px -8px rgba(42, 82, 148, 0.14)',
-  'style-shadow-modal': '0 16px 48px -12px rgba(18, 32, 56, 0.16)',
-  'style-shadow-popover': '0 16px 48px -12px rgba(18, 32, 56, 0.16)',
+  'style-shadow-modal':
+    'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 16px 48px -12px rgba(18, 32, 56, 0.16)',
+  'style-shadow-popover':
+    'inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 16px 48px -12px rgba(18, 32, 56, 0.16)',
   'style-shadow-glow-accent': 'none',
   'style-shadow-inset': 'none',
   'style-ease-smooth': 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -322,7 +324,14 @@ export const quietStudioDarkTokens: Record<string, string> = {
   'state-page-pill-hover': 'rgba(214, 228, 255, 0.08)',
   'state-muted-tab-text': '#A1AEC2',
   'state-tab-selected-border': 'rgba(210, 226, 255, 0.12)',
+  'state-input-tint-percent': '30%',
+  'state-input-disabled-tint-percent': '50%',
+  'state-destructive-tint-percent': '14%',
   'state-destructive-border': '#F97066',
+  'state-destructive-focus-ring': '28%',
+  'state-destructive-hover-tint-percent': '20%',
+  'state-primary-border-tint-percent': '32%',
+  'state-primary-fill-tint-percent': '12%',
 
   'style-work-chat-thumb': '#171D2B',
   'style-work-chat-track': 'rgba(214, 228, 255, 0.08)',
@@ -377,8 +386,8 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         opacity: '0',
         'font-variant-numeric': 'tabular-nums',
         'transition-property': 'opacity',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       parentHover: { opacity: '1' },
       parentFocus: { opacity: '1' },
@@ -421,6 +430,27 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         width: '0.375rem',
         'border-radius': '9999px',
         'background-color': 'var(--zy-warning)',
+      },
+    }),
+    'welcome-screen': recipe({
+      base: {
+        'background-color': 'var(--background)',
+        'background-image':
+          'radial-gradient(68% 42% at 50% 0%, color-mix(in oklab, var(--zy-primary) 12%, transparent) 0%, color-mix(in oklab, var(--zy-primary) 3%, transparent) 55%, transparent 100%), radial-gradient(36% 28% at 50% 42%, color-mix(in oklab, var(--zy-warning) 7%, transparent) 0%, transparent 100%)',
+        color: 'var(--foreground)',
+        'transition-property': 'opacity',
+        'transition-duration': '360ms',
+      },
+      exiting: { opacity: '0' },
+    }),
+    'welcome-title': recipe({
+      base: {
+        'font-family': 'var(--zy-style-font-heading)',
+        'font-size': 'var(--zy-component-text-2xl)',
+        'line-height': 'var(--zy-component-text-2xl--line-height)',
+        'font-weight': 'var(--zy-component-font-weight-medium)',
+        'letter-spacing': '-0.015em',
+        color: 'var(--zy-text-primary)',
       },
     }),
     'home-greeting': recipe({
@@ -800,6 +830,23 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
       expanded: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
     }),
+    'button-destructive': recipe({
+      base: {
+        'background-color': 'var(--zy-destructive)',
+        color: 'var(--zy-destructive-foreground)',
+        'border-width': '0px',
+      },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--zy-destructive) 88%, black)',
+        color: 'var(--zy-destructive-foreground)',
+      },
+      focus: focusRing,
+      disabled: {
+        'background-color': 'var(--sidebar-accent)',
+        color: 'var(--zy-text-muted)',
+        opacity: '1',
+      },
+    }),
     'button-appearance': recipe({
       base: {
         'border-color': 'var(--zy-border)',
@@ -910,8 +957,8 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'font-size': 'var(--zy-component-text-xs)',
         color: 'var(--zy-text-muted)',
         'transition-property': 'opacity',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'home-status-icon': recipe({
@@ -971,8 +1018,8 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'background-color': 'var(--zy-primary)',
         color: 'var(--zy-primary-foreground)',
         'transition-property': 'background-color, color, translate',
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       hover: { 'background-color': 'var(--zy-primary-hover)' },
       pressed: { translate: '0 1px' },

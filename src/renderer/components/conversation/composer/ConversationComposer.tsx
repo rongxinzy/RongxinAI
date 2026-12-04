@@ -370,6 +370,8 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
               variant="ghost"
               size="icon-xs"
               className="ml-auto shrink-0"
+              aria-label={i18nService.t('close')}
+              title={i18nService.t('close')}
               onClick={() => setImageVisionHint(false)}
             >
               <X className="theme-conversation-icon" />

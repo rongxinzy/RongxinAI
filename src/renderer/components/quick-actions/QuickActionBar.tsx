@@ -50,7 +50,7 @@ const QuickActionBar: React.FC<QuickActionBarProps> = ({ actions, onActionSelect
               onClick={() => onActionSelect(action.id)}
               className="theme-page-quick-action-bar-button-1 flex items-center justify-center whitespace-nowrap"
             >
-              {IconComponent && <IconComponent className="size-4" strokeWidth={1.5} />}
+              {IconComponent && <IconComponent className="size-4" strokeWidth={1.75} />}
               <span>{action.label}</span>
             </Button>
           );

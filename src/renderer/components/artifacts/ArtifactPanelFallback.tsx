@@ -1,3 +1,5 @@
+import { Skeleton } from '@shared/components/ui/skeleton';
+import { cn } from '@shared/lib/utils';
 import { useSelector } from 'react-redux';
 
 import { ArtifactLayoutMode, selectPanelWidth } from '@/store/slices/artifactSlice';
@@ -27,8 +29,8 @@ export const ArtifactPanelFallback: React.FC<ArtifactPanelFallbackProps> = ({
     ? '100%'
     : clampArtifactPanelWidth(storedWidth, minPanelWidth, maxPanelWidth);
   return (
-    <div
-      className={`h-full animate-pulse bg-muted/30 ${isWorkspace ? 'flex-1' : 'shrink-0'}`}
+    <Skeleton
+      className={cn('h-full rounded-none', isWorkspace ? 'flex-1' : 'shrink-0')}
       style={{ width }}
     />
   );

@@ -196,9 +196,9 @@ function classicNativeControls() {
     }),
     'native-sidebar-rail': recipe({
       base: {
-        'transition-property': 'all',
+        'transition-property': 'background-color, opacity',
         'transition-duration': '150ms',
-        'transition-timing-function': 'linear',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
     }),
     'native-sidebar-rail-line': recipe({ hover: { 'background-color': 'var(--sidebar-border)' } }),
@@ -280,7 +280,7 @@ function classicLocalControls() {
     'local-delete-action': recipe({ hover: { 'box-shadow': 'none' } }),
     'local-delete-cancel': recipe({
       hover: {
-        'background-color': 'var(--zy-surface-raised)',
+        'background-color': 'var(--accent)',
         'border-color': 'transparent',
         color: 'var(--zy-foreground)',
       },
@@ -331,13 +331,14 @@ function classicTabs() {
         'outline-color': 'var(--ring)',
       },
       selected: {
-        'background-color': 'var(--zy-state-input-field)',
+        'background-color': 'var(--card)',
         color: 'var(--foreground)',
         'border-color': 'var(--zy-state-input-border)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
       },
       disabled: { opacity: '0.5' },
     }),
-    'tabs-default-trigger': recipe({ selected: { 'box-shadow': 'var(--zy-style-shadow-sm)' } }),
+    'tabs-default-trigger': recipe({ selected: { 'box-shadow': 'var(--zy-style-shadow-xs)' } }),
     'tabs-line-trigger': recipe({
       base: { 'background-color': 'transparent' },
       selected: { ...clear, 'border-color': 'var(--zy-state-tab-selected-border)' },

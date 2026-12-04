@@ -268,7 +268,6 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
         description={i18nService.t('deleteTaskConfirmMessage')}
         cancelLabel={i18nService.t('cancel')}
         confirmLabel={i18nService.t('deleteSession')}
-        confirmVariant="outline"
         onCancel={() => setShowConfirmDelete(false)}
         onConfirm={() => {
           setShowConfirmDelete(false);

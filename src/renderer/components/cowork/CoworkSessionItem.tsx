@@ -41,6 +41,7 @@ const statusLabels: Record<CoworkSessionStatus, string> = {
 const formatRelativeTime = (timestamp: number): { compact: string; full: string } => {
   const now = Date.now();
   const diff = Math.max(0, now - timestamp);
+  const isZh = i18nService.getLanguage() === 'zh';
 
   const minutes = Math.max(1, Math.floor(diff / 60000));
   const hours = Math.floor(diff / 3600000);
@@ -48,22 +49,22 @@ const formatRelativeTime = (timestamp: number): { compact: string; full: string 
 
   if (minutes <= 60) {
     return {
-      compact: `${minutes}m`,
+      compact: isZh ? `${minutes} 分钟` : `${minutes}m`,
       full: `${minutes} ${i18nService.t('minutesAgo')}`,
     };
   } else if (hours < 24) {
     return {
-      compact: `${hours}h`,
+      compact: isZh ? `${hours} 小时` : `${hours}h`,
       full: `${hours} ${i18nService.t('hoursAgo')}`,
     };
   } else if (days === 1) {
     return {
-      compact: '1d',
+      compact: isZh ? '1 天' : '1d',
       full: i18nService.t('yesterday'),
     };
   } else {
     return {
-      compact: `${days}d`,
+      compact: isZh ? `${days} 天` : `${days}d`,
       full: `${days} ${i18nService.t('daysAgo')}`,
     };
   }

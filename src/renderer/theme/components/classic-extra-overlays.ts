@@ -15,16 +15,16 @@ function classicExtraOverlays(): ExtraAppearances {
     'border-radius': 'var(--zy-style-radius-lg)',
     'border-width': '1px',
     'border-style': 'solid',
-    'border-color': 'var(--border)',
+    'border-color': 'var(--zy-input-border)',
     'background-color': 'var(--popover)',
     color: 'var(--popover-foreground)',
-    'box-shadow': 'var(--zy-style-shadow-md)',
+    'box-shadow': 'var(--zy-style-shadow-popover)',
     'outline-style': 'none',
     opacity: '1',
     scale: '1',
     'transition-property': 'opacity, scale',
-    'transition-duration': '100ms',
-    'transition-timing-function': 'ease-out',
+    'transition-duration': '150ms',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   };
   const hidden = { opacity: '0', scale: '0.95' };
   const title = {
@@ -138,11 +138,11 @@ function classicExtraOverlays(): ExtraAppearances {
     'confirm-button': recipe({ base: { ...confirm, ...danger }, hover: dangerHover }),
     'confirm-cancel': recipe({
       base: { ...confirm, 'border-width': '0px', color: 'var(--muted-foreground)' },
-      hover: { 'background-color': 'var(--zy-surface-raised)', color: 'var(--foreground)' },
+      hover: { 'background-color': 'var(--accent)', color: 'var(--foreground)' },
     }),
     'confirm-secondary': recipe({
       base: { ...confirm, 'border-width': '0px', color: 'var(--destructive)' },
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
+      hover: { 'background-color': 'var(--accent)' },
     }),
   };
 }

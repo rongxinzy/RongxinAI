@@ -20,7 +20,7 @@ export function PageHeaderLayout({
   divider = true,
 }: PageHeaderLayoutProps) {
   return (
-    <header className="shrink-0 bg-background">
+    <header className={cn('shrink-0', divider && 'bg-background')}>
       <div
         className={cn(
           'draggable flex h-12 items-center justify-between gap-3 pl-4 pr-2',

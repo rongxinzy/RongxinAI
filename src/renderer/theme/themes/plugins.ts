@@ -51,11 +51,10 @@ export function defineThemePlugins(plugins: ThemePlugin[]): ThemePlugin[] {
 }
 
 /**
- * Zenith - Premium Futuristic Design System
+ * Zenith - Quiet Winter v5.0 Theme Pair
  *
- * Consolidated to a single world-class theme pair for stronger brand identity.
- * Traditional themes (Daming, Changan, Weiyang, Xiaoruan) removed to focus on
- * premium, tech-forward aesthetic.
+ * Consolidated to a single light/dark theme pair (First Snow Morning /
+ * Winter Eve Hearth) implementing DESIGN.md v5.0.
  */
 export const themePlugins: ThemePlugin[] = [
   {

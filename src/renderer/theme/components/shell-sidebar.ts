@@ -257,8 +257,8 @@ export function shellSidebarAppearances() {
 export function sidebarTaskAppearances() {
   const transition = {
     'transition-property': 'color, background-color, border-color, box-shadow, opacity, translate',
-    'transition-duration': '120ms',
-    'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+    'transition-duration': '150ms',
+    'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
   } as const;
   return {
     'shell-sidebar-task': recipe({
@@ -276,13 +276,18 @@ export function sidebarTaskAppearances() {
     }),
     'shell-sidebar-task-selected': recipe({
       base: {
-        'background-color': 'var(--sidebar-accent)',
+        'background-color': 'color-mix(in oklab, var(--card) 74%, transparent)',
         color: 'var(--zy-text-primary)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
+        'box-shadow': 'inset 0 0 0 1px var(--zy-border), var(--zy-style-shadow-xs)',
+      },
+      hover: {
+        'background-color': 'color-mix(in oklab, var(--card) 86%, transparent)',
+        color: 'var(--zy-text-primary)',
       },
     }),
     'shell-sidebar-task-idle': recipe({
-      base: { 'background-color': 'transparent', color: 'var(--zy-text-primary)' },
+      base: { 'background-color': 'transparent', color: 'var(--zy-text-secondary)' },
       hover: { 'background-color': 'var(--accent)', color: 'var(--zy-text-primary)' },
     }),
     'shell-sidebar-task-main': recipe({

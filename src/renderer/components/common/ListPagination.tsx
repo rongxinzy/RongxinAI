@@ -49,7 +49,9 @@ export function ListPagination({
       >
         <ChevronLeft />
       </Button>
-      <span className="min-w-20 text-center text-xs text-muted-foreground">{pageLabel}</span>
+      <span className="min-w-20 text-center text-xs tabular-nums text-muted-foreground">
+        {pageLabel}
+      </span>
       <Button
         type="button"
         variant="ghost"

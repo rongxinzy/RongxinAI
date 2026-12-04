@@ -17,7 +17,8 @@ function classicControlModifiers() {
         'border-radius': 'var(--zy-style-radius-lg)',
         color: 'var(--muted-foreground)',
       },
-      hover: { color: 'var(--foreground)', 'background-color': 'var(--zy-surface)' },
+      hover: { color: 'var(--foreground)', 'background-color': 'var(--accent)' },
+      selected: { color: 'var(--foreground)', 'background-color': 'var(--accent)' },
     }),
     'action-inline-underlined': recipe({
       base: {

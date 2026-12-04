@@ -3,16 +3,16 @@ import type { ThemeAppearance } from './types';
 import { quietStudioDarkTokens } from './quiet-studio-v4';
 
 /**
- * Zenith Dark - Premium Futuristic Design
+ * Zenith Dark - Quiet Winter v5.0 (Winter Eve Hearth)
  *
- * Philosophy: 清新 (fresh) · 轻盈 (light/airy) · 畅快 (smooth, fluid) · 科技感 (tech-forward)
- * Features: Glassmorphism, generous spacing, fluid motion, luminous gradients
+ * Deep winter-night slate palette with crisp specular top edges,
+ * warm subtle accents, and high-contrast legible hierarchy.
  */
 export const zenithDark: ThemeAppearance = {
   meta: {
     id: 'zenith-dark',
     name: 'Zenith Dark',
-    description: 'Premium futuristic dark theme with glassmorphism',
+    description: 'Quiet Winter dark theme (Winter Eve Hearth)',
     appearance: 'dark',
   },
   background: {

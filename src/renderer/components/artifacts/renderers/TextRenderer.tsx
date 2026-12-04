@@ -1,22 +1,10 @@
 import { Button } from '@shared/components/ui/button';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 
 import { i18nService } from '@/services/i18n';
 import type { Artifact } from '@/types/artifact';
 
 const t = (key: string) => i18nService.t(key);
-
-function useIsDark() {
-  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
-  useEffect(() => {
-    const observer = new MutationObserver(() => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    });
-    observer.observe(document.documentElement, { attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
-  return isDark;
-}
 
 function detectCsv(content: string, fileName?: string): boolean {
   if (fileName?.endsWith('.csv')) return true;
@@ -41,7 +29,6 @@ interface TextRendererProps {
 }
 
 const TextRenderer: React.FC<TextRendererProps> = ({ artifact }) => {
-  const isDark = useIsDark();
   const [showTable, setShowTable] = useState(false);
 
   const isCsv = useMemo(
@@ -101,7 +88,7 @@ const TextRenderer: React.FC<TextRendererProps> = ({ artifact }) => {
             </thead>
             <tbody>
               {csvData.slice(1).map((row, ri) => (
-                <tr key={ri} className={ri % 2 === 0 ? '' : isDark ? 'bg-white/2' : 'bg-black/2'}>
+                <tr key={ri} className={ri % 2 === 0 ? '' : 'bg-accent/50'}>
                   {row.map((cell, ci) => (
                     <td key={ci} className="px-3 py-1 border-b border-border/50 whitespace-nowrap">
                       {cell}

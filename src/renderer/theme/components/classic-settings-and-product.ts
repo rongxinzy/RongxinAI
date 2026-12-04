@@ -2,7 +2,7 @@ import { recipe } from './recipe';
 import type { ComponentAppearances } from './contract';
 
 function classicPromptActions() {
-  const raised = { 'background-color': 'var(--zy-surface-raised)', 'box-shadow': 'none' };
+  const accentBg = { 'background-color': 'var(--accent)', 'box-shadow': 'none' };
   const compact = { 'padding-inline': '0.5rem', 'font-size': 'var(--zy-component-text-sm)' };
   const sidebar = {
     'background-color': 'color-mix(in srgb, var(--zy-text-primary) 4%, transparent)',
@@ -58,11 +58,11 @@ function classicPromptActions() {
     }),
     'prompt-compact-action': recipe({
       base: compact,
-      hover: { 'background-color': 'var(--zy-surface-raised)' },
+      hover: { 'background-color': 'var(--accent)' },
     }),
-    'prompt-raised-action': recipe({ hover: raised, expanded: raised }),
-    'prompt-hover-action': recipe({ hover: raised }),
-    'prompt-folder-action': recipe({ base: compact, hover: raised, expanded: raised }),
+    'prompt-raised-action': recipe({ hover: accentBg, expanded: accentBg }),
+    'prompt-hover-action': recipe({ hover: accentBg }),
+    'prompt-folder-action': recipe({ base: compact, hover: accentBg, expanded: accentBg }),
     'prompt-folder-warning': recipe({
       base: { 'box-shadow': '0 0 0 1px var(--zy-warning)', color: 'var(--zy-warning)' },
       hover: { 'box-shadow': '0 0 0 1px var(--zy-warning)' },
@@ -84,7 +84,7 @@ function classicPromptActions() {
     }),
     'prompt-skills-action': recipe({
       base: { color: 'var(--muted-foreground)' },
-      hover: { 'background-color': 'var(--zy-surface-raised)', color: 'var(--primary)' },
+      hover: { 'background-color': 'var(--accent)', color: 'var(--primary)' },
     }),
     'sidebar-common-surface': recipe({ hover: sidebar, expanded: sidebar }),
     'sidebar-common-active': recipe({ base: sidebar }),
@@ -168,8 +168,8 @@ function classicSupplementaryControls() {
     'fluid-tab': recipe({
       base: {
         ...transition,
-        'transition-duration': '120ms',
-        'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
         'border-radius': 'var(--zy-style-radius-md)',
         'padding-inline': '0.75rem',
         'font-size': 'var(--zy-component-text-sm)',
@@ -188,7 +188,7 @@ function classicSupplementaryControls() {
       focus: {
         'outline-style': 'solid',
         'outline-width': '2px',
-        'outline-color': 'var(--primary)',
+        'outline-color': 'var(--ring)',
         'outline-offset': '1px',
         'box-shadow': 'none',
         opacity: '1',
@@ -201,23 +201,23 @@ function classicSupplementaryControls() {
         'transition-property': 'transform',
         'transition-duration': '200ms',
         'transition-timing-function': 'var(--zy-style-ease-smooth)',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--zy-border-subtle)',
-        'background-color': 'var(--zy-surface)',
-        'box-shadow': 'var(--zy-style-shadow-subtle)',
+        'border-color': 'color-mix(in oklab, var(--zy-primary) 12%, var(--zy-border))',
+        'background-color': 'var(--card)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
       },
     }),
     'fluid-hover-indicator': recipe({
       base: {
         ...transition,
         opacity: '0',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-md)',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'transparent',
-        'background-color': 'var(--zy-surface)',
+        'background-color': 'var(--accent)',
         'box-shadow': 'none',
       },
     }),
@@ -268,14 +268,19 @@ function classicSupplementaryControls() {
         'border-width': '2px',
         'border-style': 'solid',
         'border-color': 'var(--primary)',
-        'background-color': 'var(--zy-surface)',
-        'box-shadow': 'var(--zy-style-shadow-sm)',
+        'background-color': 'var(--card)',
+        'box-shadow': 'var(--zy-style-shadow-xs)',
         'outline-style': 'none',
-        'transition-property': 'scale',
-        'transition-duration': '100ms',
+        'transition-property': 'border-color, box-shadow, background-color',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
-      parentHover: { scale: '1.05' },
-      focus: { 'box-shadow': '0 0 0 2px var(--zy-primary-muted)' },
+      focus: {
+        'outline-color': 'var(--ring)',
+        'outline-style': 'solid',
+        'outline-width': '2px',
+        'outline-offset': '1px',
+      },
     }),
     'progress-track': recipe({
       base: {

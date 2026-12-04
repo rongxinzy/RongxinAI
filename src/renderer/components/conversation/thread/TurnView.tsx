@@ -68,7 +68,7 @@ const NoticePartView: React.FC<{ part: NoticeTurnPart }> = ({ part }) => {
   if (!text.trim()) return null;
 
   return (
-    <Alert>
+    <Alert variant={part.isError ? 'destructive' : 'default'}>
       {part.isError ? <TriangleAlert /> : <Info />}
       <AlertDescription className="flex flex-wrap items-center gap-2">
         <span className="whitespace-pre-wrap">{text}</span>

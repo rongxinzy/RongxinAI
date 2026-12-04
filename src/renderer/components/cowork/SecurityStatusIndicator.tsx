@@ -20,7 +20,7 @@ const SecurityStatusIndicator: React.FC<SecurityStatusIndicatorProps> = ({ permi
 
   return (
     <div
-      className="group/status flex h-7 items-center gap-1.5 rounded-lg px-2 transition-colors duration-120 hover:bg-accent"
+      className="group/status flex h-7 items-center gap-1.5 rounded-full px-2 transition-colors duration-120 hover:bg-accent"
       title={description}
     >
       <span

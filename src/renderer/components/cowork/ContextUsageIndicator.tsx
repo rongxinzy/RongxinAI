@@ -138,7 +138,9 @@ export function ContextUsageIndicator({
         className="theme-control-sizing-10 w-72 max-w-[calc(100vw-2rem)] gap-3"
       >
         <div className="flex items-center justify-between gap-3 text-sm">
-          <span className={`font-medium ${usageStateClassName}`}>{percent.toFixed(1)}%</span>
+          <span className={`font-medium tabular-nums ${usageStateClassName}`}>
+            {percent.toFixed(1)}%
+          </span>
           <span className="shrink-0 tabular-nums text-muted-foreground">
             {formatTokenCount(usedTokens)} / {formatTokenCount(totalTokens)}
           </span>

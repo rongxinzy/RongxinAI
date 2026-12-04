@@ -11,7 +11,7 @@ type ButtonAppearances = Pick<
 
 function classicButtons(): ButtonAppearances {
   const hover = { 'background-color': 'var(--muted)', color: 'var(--foreground)' };
-  const raised = { 'background-color': 'var(--zy-surface-raised)' };
+  const accentBg = { 'background-color': 'var(--accent)' };
   const small = { 'border-radius': 'var(--zy-style-radius-md)' };
   return {
     button: recipe({
@@ -63,8 +63,8 @@ function classicButtons(): ButtonAppearances {
     }),
     'button-prompt-selector': recipe({
       base: { 'transition-duration': '150ms' },
-      hover: { ...raised, color: 'var(--foreground)' },
-      expanded: { ...raised, color: 'var(--foreground)' },
+      hover: { ...accentBg, color: 'var(--foreground)' },
+      expanded: { ...accentBg, color: 'var(--foreground)' },
     }),
     'button-navigation': recipe({
       base: {
@@ -85,8 +85,8 @@ function classicButtons(): ButtonAppearances {
 
     'button-toolbar': recipe({
       base: { color: 'var(--muted-foreground)' },
-      hover: { ...raised, color: 'var(--foreground)' },
-      expanded: { ...raised, color: 'var(--foreground)' },
+      hover: { ...accentBg, color: 'var(--foreground)' },
+      expanded: { ...accentBg, color: 'var(--foreground)' },
     }),
     'button-destructive': recipe({
       base: {
@@ -222,7 +222,9 @@ function classicBadges(): BadgeAppearances {
       base: { color: 'var(--primary)', 'text-underline-offset': '4px' },
       hover: { 'text-decoration': 'underline' },
     }),
-    'badge-default-link': recipe({ hover: { 'background-color': mix('primary', 80) } }),
+    'badge-default-link': recipe({
+      hover: { 'background-color': 'var(--zy-primary)', color: 'var(--primary-foreground)' },
+    }),
     'badge-secondary-link': recipe({ hover: { 'background-color': mix('secondary', 80) } }),
     'badge-destructive-link': recipe({ hover: { 'background-color': mix('destructive', 20) } }),
     'badge-outline-link': recipe({
@@ -249,19 +251,19 @@ function classicSelect(): SelectAppearances {
         'border-radius': 'var(--zy-style-radius-lg)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--zy-text-muted)',
+        'border-color': 'var(--zy-input-border)',
         'background-color': 'var(--zy-state-input-solid)',
         'outline-style': 'none',
         'transition-property': 'color, background-color, border-color, box-shadow',
         'transition-duration': '150ms',
       },
       hover: {
-        'border-color': 'var(--zy-text-muted)',
+        'border-color': 'var(--zy-input-border)',
         'background-color': 'var(--zy-state-input-hover)',
       },
       focus: {
-        'border-color': 'var(--primary)',
-        'outline-color': 'var(--primary)',
+        'border-color': 'var(--ring)',
+        'outline-color': 'var(--ring)',
         'outline-width': '2px',
         'outline-style': 'solid',
         'outline-offset': '1px',
@@ -308,15 +310,15 @@ function classicSelect(): SelectAppearances {
         'border-radius': 'var(--zy-style-radius-lg)',
         'border-width': '1px',
         'border-style': 'solid',
-        'border-color': 'var(--border)',
-        'background-color': 'var(--zy-surface)',
+        'border-color': 'var(--zy-input-border)',
+        'background-color': 'var(--popover)',
         color: 'var(--popover-foreground)',
-        'box-shadow': 'var(--zy-style-shadow-md)',
+        'box-shadow': 'var(--zy-style-shadow-popover)',
         opacity: '1',
         scale: '1',
         'transition-property': 'opacity, scale',
-        'transition-duration': '100ms',
-        'transition-timing-function': 'ease-out',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
       },
       entering: { opacity: '0', scale: '0.95' },
       exiting: { opacity: '0', scale: '0.95' },

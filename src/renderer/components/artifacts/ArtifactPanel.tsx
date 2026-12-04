@@ -121,10 +121,8 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
       size="icon"
       onClick={() => setShowIntermediateArtifacts(value => !value)}
       aria-pressed={showIntermediateArtifacts}
-      className={cn(
-        'theme-action-icon-muted',
-        showIntermediateArtifacts && 'bg-sidebar-accent text-foreground',
-      )}
+      data-active={showIntermediateArtifacts ? 'true' : undefined}
+      className="theme-action-icon-muted"
       title={t(showIntermediateArtifacts ? 'artifactHideIntermediate' : 'artifactShowIntermediate')}
       aria-label={t(
         showIntermediateArtifacts ? 'artifactHideIntermediate' : 'artifactShowIntermediate',
@@ -357,7 +355,7 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
             {/* Render area */}
             <div
               key={`${selectedArtifact.id}-${displayedTab}`}
-              className="flex-1 min-h-0 overflow-hidden animate-fade-in"
+              className="flex-1 min-h-0 overflow-hidden animate-fade-in motion-reduce:animate-none"
             >
               <HtmlPreviewFrame
                 enabled={selectedArtifact.type === 'html' && !isCodeView}

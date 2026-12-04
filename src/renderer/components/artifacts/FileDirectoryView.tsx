@@ -1,4 +1,3 @@
-import { Button } from '@shared/components/ui/button';
 import { Input } from '@shared/components/ui/input';
 import { cn } from '@shared/lib/utils';
 import React, { useMemo, useState } from 'react';
@@ -86,7 +85,7 @@ const FileDirectoryView: React.FC<FileDirectoryViewProps> = ({
       </div>
       <div className="flex-1 overflow-y-auto">
         {sortedAndFiltered.length === 0 ? (
-          <div className="flex items-center justify-center text-muted-foreground text-xs p-4">
+          <div className="flex items-center justify-center text-muted-foreground text-sm p-4">
             {t('artifactEmptyFiles')}
           </div>
         ) : (
@@ -102,12 +101,11 @@ const FileDirectoryView: React.FC<FileDirectoryViewProps> = ({
                     {t(typeMeta.labelKey)}
                   </div>
                 )}
-                <Button
+                <button
                   type="button"
-                  variant="ghost"
                   onClick={() => onSelect(artifact.id)}
                   className={cn(
-                    'theme-surface-file-row h-auto w-full justify-start gap-2 px-3 py-2 text-left font-normal',
+                    'theme-surface-file-row flex w-full items-center gap-2 px-3 py-2 text-left',
                     artifact.id === selectedId
                       ? 'theme-surface-file-selected'
                       : 'theme-surface-file-idle',
@@ -139,7 +137,7 @@ const FileDirectoryView: React.FC<FileDirectoryViewProps> = ({
                       {t(typeMeta.labelKey)}
                     </span>
                   )}
-                </Button>
+                </button>
               </React.Fragment>
             );
           })

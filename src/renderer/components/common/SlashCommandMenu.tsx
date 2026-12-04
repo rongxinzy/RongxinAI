@@ -60,7 +60,7 @@ export const SlashCommandMenu = ({
       shouldFilter={false}
       value={selectedKey}
       onValueChange={onSelectedKeyChange}
-      className="absolute inset-x-0 bottom-full mb-2 h-auto! w-full! rounded-xl border border-border bg-popover p-1 shadow-md"
+      className="theme-popover-content absolute inset-x-0 bottom-full mb-2 h-auto w-full"
     >
       <PromptInputCommandList className="max-h-72">
         {items.length === 0 ? (
@@ -71,8 +71,8 @@ export const SlashCommandMenu = ({
               <PromptInputCommandItem
                 key={item.key}
                 value={item.key}
+                variant="selector"
                 onSelect={() => onSelect(item.key)}
-                className="items-center gap-2 bg-transparent px-3 py-2 transition-colors data-[selected=true]:bg-muted data-[selected=true]:text-foreground"
               >
                 <code className="shrink-0 text-sm text-foreground group-data-[selected=true]/command-item:font-semibold">
                   {item.token}
