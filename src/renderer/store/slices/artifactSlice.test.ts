@@ -1,12 +1,15 @@
 import { describe, expect, test } from 'vitest';
 
+import { ArtifactStageAction } from '../../../shared/cowork/artifacts';
 import { ArtifactRole, type Artifact } from '../../types/artifact';
 import {
   addArtifact,
   activateSessionArtifactView,
+  applyArtifactStageEvent,
   ArtifactLayoutMode,
   ArtifactPanelView,
   closePanel,
+  resetArtifactStageUserOverride,
   selectArtifact,
   selectSessionSelectedArtifact,
   selectSelectedArtifact,
@@ -667,5 +670,159 @@ describe('artifact reducer', () => {
     state = artifactReducer(state, togglePanel());
     expect(state.isPanelOpen).toBe(true);
     expect(state.selectedArtifactId).toBe('script-1');
+  });
+
+  test('user manual collapse prevents model present from reopening until next user turn', () => {
+    let state = artifactReducer(undefined, activateSessionArtifactView('session-1'));
+    const first = makeArtifact({
+      id: 'doc-1',
+      filePath: 'D:/workspace/doc-1.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+    const second = makeArtifact({
+      id: 'doc-2',
+      filePath: 'D:/workspace/doc-2.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: first }));
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Present,
+        activePath: first.filePath,
+        activeArtifactId: first.id,
+      }),
+    );
+    expect(state.isPanelOpen).toBe(true);
+    expect(state.selectedArtifactId).toBe('doc-1');
+
+    // User manually collapses the panel during the turn.
+    state = artifactReducer(state, closePanel());
+    expect(state.isPanelOpen).toBe(false);
+
+    // Subsequent model present updates the artifact list silently without reopening.
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: second }));
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Present,
+        activePath: second.filePath,
+        activeArtifactId: second.id,
+      }),
+    );
+    expect(state.artifactsBySession['session-1']).toHaveLength(2);
+    expect(state.isPanelOpen).toBe(false);
+
+    // New user turn resets the override so model present works again.
+    state = artifactReducer(state, resetArtifactStageUserOverride('session-1'));
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Present,
+        activePath: second.filePath,
+        activeArtifactId: second.id,
+      }),
+    );
+    expect(state.isPanelOpen).toBe(true);
+    expect(state.selectedArtifactId).toBe('doc-2');
+  });
+
+  test('user manual artifact selection prevents model present from stealing focus during the turn', () => {
+    let state = artifactReducer(undefined, activateSessionArtifactView('session-1'));
+    const first = makeArtifact({
+      id: 'doc-1',
+      filePath: 'D:/workspace/doc-1.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+    const second = makeArtifact({
+      id: 'doc-2',
+      filePath: 'D:/workspace/doc-2.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+    const third = makeArtifact({
+      id: 'doc-3',
+      filePath: 'D:/workspace/doc-3.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: first }));
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: second }));
+    // User explicitly switches to doc-1.
+    state = artifactReducer(state, selectArtifact('doc-1'));
+    expect(state.selectedArtifactId).toBe('doc-1');
+
+    // Model adds and presents doc-3: list updates silently, focus stays on doc-1.
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: third }));
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Present,
+        activePath: third.filePath,
+        activeArtifactId: third.id,
+      }),
+    );
+    expect(state.artifactsBySession['session-1']).toHaveLength(3);
+    expect(state.selectedArtifactId).toBe('doc-1');
+
+    // Model collapse is also ignored while user manual override is active.
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Collapse,
+      }),
+    );
+    expect(state.isPanelOpen).toBe(true);
+  });
+
+  test('stage remove drops matching artifacts and clears selection if selected artifact was removed', () => {
+    let state = artifactReducer(undefined, activateSessionArtifactView('session-1'));
+    const keep = makeArtifact({
+      id: 'keep-1',
+      filePath: 'D:/workspace/keep.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+    const drop = makeArtifact({
+      id: 'drop-1',
+      filePath: 'D:/workspace/drop.html',
+      role: ArtifactRole.Deliverable,
+      declared: true,
+    });
+
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: keep }));
+    state = artifactReducer(state, addArtifact({ sessionId: 'session-1', artifact: drop }));
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Present,
+        activePath: drop.filePath,
+        activeArtifactId: drop.id,
+      }),
+    );
+    expect(state.selectedArtifactId).toBe('drop-1');
+
+    state = artifactReducer(
+      state,
+      applyArtifactStageEvent({
+        scopeId: 'session-1',
+        action: ArtifactStageAction.Remove,
+        filePaths: ['D:/workspace/drop.html'],
+      }),
+    );
+    expect(state.artifactsBySession['session-1'].map(a => a.id)).toEqual(['keep-1']);
+    expect(state.selectedArtifactId).toBeNull();
+    expect(state.panelView).toBe(ArtifactPanelView.Files);
   });
 });

@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction } from '@reduxjs/toolkit';
 
+import { ArtifactStageAction, type ArtifactStageEvent } from '../../../shared/cowork/artifacts';
 import { normalizeFilePathForDedup } from '../../services/artifactPaths';
 import { ArtifactRole, type Artifact } from '../../types/artifact';
 import type { RootState } from '../index';
@@ -25,6 +26,10 @@ interface ArtifactSessionViewState {
   /** The user closed the panel explicitly in this session; only a newly added
    *  artifact may open it again by itself. */
   panelSuppressed: boolean;
+  /** The user manually collapsed the panel or switched the active artifact
+   *  during the current turn; subsequent model `present` calls update the list
+   *  silently until the next user turn resets this flag. */
+  userManualOverride: boolean;
   activeTab: ArtifactActiveTab;
   panelView: ArtifactPanelView;
   layoutMode: ArtifactLayoutMode;
@@ -38,6 +43,7 @@ interface ArtifactState {
   selectedArtifactId: string | null;
   isPanelOpen: boolean;
   panelSuppressed: boolean;
+  userManualOverride: boolean;
   activeTab: ArtifactActiveTab;
   panelView: ArtifactPanelView;
   panelWidth: number;
@@ -52,6 +58,7 @@ const initialState: ArtifactState = {
   selectedArtifactId: null,
   isPanelOpen: false,
   panelSuppressed: false,
+  userManualOverride: false,
   activeTab: 'preview',
   panelView: ArtifactPanelView.Files,
   panelWidth: DEFAULT_PANEL_WIDTH,
@@ -62,6 +69,7 @@ const DEFAULT_SESSION_VIEW_STATE: ArtifactSessionViewState = {
   selectedArtifactId: null,
   isPanelOpen: false,
   panelSuppressed: false,
+  userManualOverride: false,
   activeTab: 'preview',
   panelView: ArtifactPanelView.Files,
   layoutMode: ArtifactLayoutMode.Split,
@@ -78,6 +86,7 @@ function saveActiveSessionView(state: ArtifactState) {
     selectedArtifactId: state.selectedArtifactId,
     isPanelOpen: state.isPanelOpen,
     panelSuppressed: state.panelSuppressed,
+    userManualOverride: state.userManualOverride,
     activeTab: state.activeTab,
     panelView: state.panelView,
     layoutMode: state.layoutMode,
@@ -88,6 +97,7 @@ function restoreSessionView(state: ArtifactState, viewState: ArtifactSessionView
   state.selectedArtifactId = viewState.selectedArtifactId;
   state.isPanelOpen = viewState.isPanelOpen;
   state.panelSuppressed = viewState.panelSuppressed;
+  state.userManualOverride = viewState.userManualOverride;
   state.activeTab = viewState.activeTab;
   state.panelView = viewState.panelView;
   state.layoutMode = viewState.layoutMode;
@@ -307,6 +317,7 @@ const artifactSlice = createSlice({
       state.selectedArtifactId = action.payload;
       if (action.payload) {
         state.panelSuppressed = false;
+        state.userManualOverride = true;
         state.panelView = ArtifactPanelView.Preview;
         state.isPanelOpen = true;
         state.activeTab = 'preview';
@@ -318,6 +329,7 @@ const artifactSlice = createSlice({
       if (!state.isPanelOpen) {
         state.layoutMode = ArtifactLayoutMode.Split;
         state.panelSuppressed = true;
+        state.userManualOverride = true;
         return;
       }
 
@@ -339,7 +351,106 @@ const artifactSlice = createSlice({
     closePanel(state) {
       state.isPanelOpen = false;
       state.panelSuppressed = true;
+      state.userManualOverride = true;
       state.layoutMode = ArtifactLayoutMode.Split;
+    },
+
+    resetArtifactStageUserOverride(state, action: PayloadAction<string>) {
+      const sessionId = action.payload;
+      if (state.activeSessionId === sessionId) {
+        state.userManualOverride = false;
+        state.panelSuppressed = false;
+      }
+      const saved = state.viewStateBySession[sessionId];
+      if (saved) {
+        saved.userManualOverride = false;
+        saved.panelSuppressed = false;
+      }
+    },
+
+    applyArtifactStageEvent(state, action: PayloadAction<ArtifactStageEvent>) {
+      const event = action.payload;
+      const sessionId = event.scopeId;
+      switch (event.action) {
+        case ArtifactStageAction.Present: {
+          if (state.activeSessionId !== sessionId) return;
+          if (state.userManualOverride) return;
+          const artifacts = state.artifactsBySession[sessionId] ?? [];
+          if (artifacts.length === 0) return;
+
+          let target: Artifact | undefined;
+          if (event.activeArtifactId) {
+            target = artifacts.find(a => a.id === event.activeArtifactId);
+          }
+          if (!target && event.activePath) {
+            const normalizedTarget = normalizeFilePathForDedup(event.activePath);
+            target = artifacts.find(
+              a => a.filePath && normalizeFilePathForDedup(a.filePath) === normalizedTarget,
+            );
+          }
+          if (!target) {
+            const deliverables = artifacts.filter(a => a.role === ArtifactRole.Deliverable);
+            target = deliverables[deliverables.length - 1] ?? artifacts[artifacts.length - 1];
+          }
+          if (!target) return;
+
+          const wasOpen = state.isPanelOpen;
+          state.panelSuppressed = false;
+          state.selectedArtifactId = target.id;
+          state.isPanelOpen = true;
+          if (!wasOpen) {
+            state.panelView = ArtifactPanelView.Preview;
+            state.activeTab = 'preview';
+          }
+          return;
+        }
+
+        case ArtifactStageAction.Remove: {
+          const existing = state.artifactsBySession[sessionId];
+          if (!existing || existing.length === 0 || event.filePaths.length === 0) return;
+          const removeKeys = new Set(event.filePaths.map(normalizeFilePathForDedup));
+          const removedIds = new Set<string>();
+          const remaining = existing.filter(artifact => {
+            if (artifact.filePath && removeKeys.has(normalizeFilePathForDedup(artifact.filePath))) {
+              removedIds.add(artifact.id);
+              return false;
+            }
+            return true;
+          });
+          if (removedIds.size === 0) return;
+          state.artifactsBySession[sessionId] = remaining;
+
+          if (
+            state.activeSessionId === sessionId &&
+            state.selectedArtifactId &&
+            removedIds.has(state.selectedArtifactId)
+          ) {
+            state.selectedArtifactId = null;
+            state.panelView = ArtifactPanelView.Files;
+          }
+          const saved = state.viewStateBySession[sessionId];
+          if (saved?.selectedArtifactId && removedIds.has(saved.selectedArtifactId)) {
+            saved.selectedArtifactId = null;
+            saved.panelView = ArtifactPanelView.Files;
+          }
+          return;
+        }
+
+        case ArtifactStageAction.Collapse: {
+          if (state.activeSessionId === sessionId) {
+            if (state.userManualOverride) return;
+            state.isPanelOpen = false;
+            state.layoutMode = ArtifactLayoutMode.Split;
+            return;
+          }
+          const saved = state.viewStateBySession[sessionId];
+          if (saved && !saved.userManualOverride) {
+            saved.isPanelOpen = false;
+            saved.layoutMode = ArtifactLayoutMode.Split;
+          }
+          return;
+        }
+      }
     },
 
     setActiveTab(state, action: PayloadAction<ArtifactActiveTab>) {
@@ -373,10 +484,12 @@ const artifactSlice = createSlice({
 export const {
   activateSessionArtifactView,
   addArtifact,
+  applyArtifactStageEvent,
   setActiveArtifactProjection,
   selectArtifact,
   togglePanel,
   closePanel,
+  resetArtifactStageUserOverride,
   setActiveTab,
   setPanelView,
   setPanelWidth,

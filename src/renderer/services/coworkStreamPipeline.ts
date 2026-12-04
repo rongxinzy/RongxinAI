@@ -35,6 +35,7 @@ import coworkReducer, {
   updateSessionStatus,
   updateToolActivity,
 } from '../store/slices/coworkSlice';
+import { resetArtifactStageUserOverride } from '../store/slices/artifactSlice';
 import { setModelServiceState } from '../store/slices/modelSlice';
 import { CoworkContentBuffer } from './coworkContentBuffer';
 import {
@@ -200,6 +201,7 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
         }
         case PiUiEventType.Started:
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'running' }));
+          deps.dispatch(resetArtifactStageUserOverride(event.sessionId));
           break;
         case PiUiEventType.ContentPatch:
           applyContentPatch(event.patch);

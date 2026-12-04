@@ -21,7 +21,6 @@ import {
   type CoworkPersistedArtifact,
 } from '../../shared/cowork/artifacts';
 import { resolveCoworkArtifactType } from '../../shared/cowork/artifactPreview';
-import { WorkspaceObservations } from './workspaceObservations';
 
 /** Normalize a resolved path for the artifact key: unified separators; case
  * folded only on Windows, where paths are case-insensitive. */
@@ -157,8 +156,6 @@ export interface ArtifactLedgerAnnotateInput {
 }
 
 export class ArtifactLedger {
-  readonly workspaceObservations = new WorkspaceObservations();
-
   constructor(private readonly db: Database.Database) {}
 
   /**
@@ -237,6 +234,14 @@ export class ArtifactLedger {
       )
       .all(scopeId, runId) as RowShape[];
     return rows.map(row => this.mapRow(row));
+  }
+
+  removeFile(scopeId: string, filePath: string): boolean {
+    const artifactKey = artifactKeyForPath(filePath);
+    const result = this.db
+      .prepare('DELETE FROM artifact_ledger WHERE scope_id = ? AND artifact_key = ?')
+      .run(scopeId, artifactKey);
+    return result.changes > 0;
   }
 
   deleteScope(scopeId: string): void {
