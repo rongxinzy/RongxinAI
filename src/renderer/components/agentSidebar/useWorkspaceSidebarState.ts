@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import { CoworkSessionSource } from '../../../shared/cowork/constants';
 import { coworkService } from '../../services/cowork';
@@ -70,6 +70,7 @@ export const useWorkspaceSidebarState = (
   searchCorpus: CoworkSessionSummary[] = [],
 ) => {
   const dispatch = useDispatch();
+  const store = useStore<RootState>();
   const workspaces = useSelector((state: RootState) => state.workspace.workspaces);
   const pendingExpansionIds = useSelector(
     (state: RootState) => state.workspace.pendingSidebarExpansionIds,
@@ -93,8 +94,7 @@ export const useWorkspaceSidebarState = (
   // the nodes instead of leaving the previous language's prefix on screen.
   const [language, setLanguage] = useState(i18nService.getLanguage());
   useEffect(() => i18nService.subscribe(() => setLanguage(i18nService.getLanguage())), []);
-  const loadingKeysRef = useRef(new Set<string>());
-  const loadedGroupsRef = useRef(new Set<string>());
+  const requestsByWorkspace = useRef(new Map<string, Set<string>>());
   const hasStoredPreferenceRef = useRef(false);
 
   const setLoading = useCallback((key: string, loading: boolean) => {
@@ -172,8 +172,9 @@ export const useWorkspaceSidebarState = (
     async (workspaceId: string, scheduled: boolean, offset = 0, replace = offset === 0) => {
       const groupKey = workspaceGroupKey(workspaceId, scheduled);
       const requestKey = `${groupKey}:${offset}`;
-      if (loadingKeysRef.current.has(requestKey)) return;
-      loadingKeysRef.current.add(requestKey);
+      const requests = requestsByWorkspace.current.get(workspaceId);
+      if (!requests || requests.has(requestKey)) return;
+      requests.add(requestKey);
       setLoading(groupKey, true);
       setFailedKeys(current => current.filter(key => key !== groupKey));
       try {
@@ -183,6 +184,7 @@ export const useWorkspaceSidebarState = (
           offset,
           sourcesForGroup(scheduled),
         );
+        if (requestsByWorkspace.current.get(workspaceId) !== requests) return;
         if (!result.success) {
           setFailedKeys(current => (current.includes(groupKey) ? current : [...current, groupKey]));
           return;
@@ -200,23 +202,57 @@ export const useWorkspaceSidebarState = (
         }));
         setHasMore(current => ({ ...current, [groupKey]: result.hasMore ?? false }));
       } finally {
-        loadingKeysRef.current.delete(requestKey);
-        setLoading(groupKey, false);
+        if (requestsByWorkspace.current.get(workspaceId) === requests) {
+          requests.delete(requestKey);
+          setLoading(groupKey, false);
+        }
       }
     },
     [setLoading],
   );
 
   useEffect(() => {
-    workspaces.forEach(workspace => {
-      for (const scheduled of [false, true]) {
-        const groupKey = workspaceGroupKey(workspace.id, scheduled);
-        if (loadedGroupsRef.current.has(groupKey)) continue;
-        loadedGroupsRef.current.add(groupKey);
-        void loadWorkspaceTasks(workspace.id, scheduled);
+    let previousWorkspaces: RootState['workspace']['workspaces'] | undefined;
+    const syncWorkspaces = () => {
+      const { workspaces } = store.getState().workspace;
+      if (workspaces === previousWorkspaces) return;
+      previousWorkspaces = workspaces;
+
+      const requests = requestsByWorkspace.current;
+      const activeIds = new Set(workspaces.map(workspace => workspace.id));
+      const removedIds = new Set<string>();
+      const removedGroups = new Set<string>();
+      for (const id of requests.keys()) {
+        if (activeIds.has(id)) continue;
+        requests.delete(id);
+        removedIds.add(id);
+        removedGroups.add(workspaceGroupKey(id, false));
+        removedGroups.add(workspaceGroupKey(id, true));
       }
-    });
-  }, [loadWorkspaceTasks, workspaces]);
+      if (removedIds.size) {
+        setPreviews(current =>
+          Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))),
+        );
+        setHasMore(current =>
+          Object.fromEntries(Object.entries(current).filter(([key]) => !removedGroups.has(key))),
+        );
+        setLoadingKeys(current => current.filter(key => !removedGroups.has(key)));
+        setFailedKeys(current => current.filter(key => !removedGroups.has(key)));
+      }
+
+      for (const id of activeIds) {
+        if (requests.has(id)) continue;
+        requests.set(id, new Set());
+        void loadWorkspaceTasks(id, false);
+        void loadWorkspaceTasks(id, true);
+      }
+    };
+
+    // Observe removals even when Redux updates are batched into one React render.
+    const unsubscribe = store.subscribe(syncWorkspaces);
+    syncWorkspaces();
+    return unsubscribe;
+  }, [loadWorkspaceTasks, store]);
 
   useEffect(() => {
     setPreviews(current => mergeSessionsIntoWorkspacePreviews(current, sessions));

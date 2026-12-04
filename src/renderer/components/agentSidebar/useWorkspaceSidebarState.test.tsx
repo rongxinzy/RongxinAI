@@ -13,6 +13,7 @@ import type { Workspace } from '../../../shared/workspace';
 import { coworkService } from '../../services/cowork';
 import coworkReducer, {
   addSession,
+  deleteSessions,
   setCurrentSession,
   setSessions,
 } from '../../store/slices/coworkSlice';
@@ -224,6 +225,95 @@ const renderHarness = () => {
     view,
   };
 };
+
+test('reloads both session groups when a removed workspace is reopened with the same ID', async () => {
+  const oldSession = {
+    ...makeSummary('old-work', CoworkSessionMode.Work, 'Old task', 100),
+    source: CoworkSessionSource.Manual,
+  };
+  const oldScheduled = {
+    ...oldSession,
+    id: 'old-scheduled',
+    source: CoworkSessionSource.Scheduled,
+  };
+  const keptSession = { ...oldSession, id: 'kept-work', workspaceId: otherWorkspace.id };
+  serviceStore = createTestStore([oldSession, oldScheduled, keptSession]);
+  serviceStore.dispatch(setWorkspaces([otherWorkspace, workspace]));
+  let removed = false;
+  mocks.listSessionsForWorkspacePreview.mockImplementation(
+    async (id: string, _limit: number, _offset: number, sources: CoworkSessionSource[]) => {
+      const sessions = id === otherWorkspace.id ? [keptSession] : [oldSession, oldScheduled];
+      const isRemoved = id === workspace.id && removed;
+      return {
+        success: true,
+        sessions: isRemoved ? [] : sessions.filter(session => sources.includes(session.source)),
+        hasMore: id === workspace.id && !removed,
+      };
+    },
+  );
+  const sidebar = renderHarness();
+  await waitFor(() => {
+    expect(sidebar.target?.tasks.map(task => task.id)).toEqual([oldSession.id]);
+    expect(sidebar.target?.canExpandTasks).toBe(true);
+    expect(sidebar.state.scheduledWorkspaceNodes[0]?.tasks.map(task => task.id)).toEqual([
+      oldScheduled.id,
+    ]);
+  });
+
+  removed = true;
+  mocks.listSessionsForWorkspacePreview.mockClear();
+  await act(async () => {
+    serviceStore.dispatch(deleteSessions([oldSession.id, oldScheduled.id]));
+    serviceStore.dispatch(setWorkspaces([otherWorkspace]));
+    serviceStore.dispatch(setWorkspaces([otherWorkspace, workspace]));
+  });
+
+  expect(
+    mocks.listSessionsForWorkspacePreview.mock.calls.map(([id, , offset, sources]) => [
+      id,
+      offset,
+      sources,
+    ]),
+  ).toEqual([
+    [workspace.id, 0, [CoworkSessionSource.Manual, CoworkSessionSource.Im]],
+    [workspace.id, 0, [CoworkSessionSource.Scheduled]],
+  ]);
+  expect(sidebar.target?.tasks).toEqual([]);
+  expect(sidebar.target?.canExpandTasks).toBe(false);
+  expect(sidebar.state.scheduledWorkspaceNodes).toEqual([]);
+  const other = sidebar.state.workspaceNodes.find(node => node.id === otherWorkspace.id);
+  expect(other?.tasks.map(task => task.id)).toEqual([keptSession.id]);
+  expect(other?.isExpanded).toBe(true);
+
+  act(() => serviceStore.dispatch(addSession(makeWorkSession('new-work'))));
+  expect(sidebar.target?.tasks.map(task => task.id)).toEqual(['new-work']);
+});
+
+test('ignores an old preview response while the reopened workspace is loading', async () => {
+  const oldSession = makeSummary('old-work', CoworkSessionMode.Work, 'Old task', 100);
+  const newSession = makeSummary('new-work', CoworkSessionMode.Work, 'New task', 200);
+  const oldPreview = Promise.withResolvers<{ success: true; sessions: CoworkSessionSummary[] }>();
+  const newPreview = Promise.withResolvers<{ success: true; sessions: CoworkSessionSummary[] }>();
+  mocks.listSessionsForWorkspacePreview
+    .mockReturnValueOnce(oldPreview.promise)
+    .mockResolvedValueOnce({ success: true, sessions: [] })
+    .mockReturnValueOnce(newPreview.promise);
+  serviceStore = createTestStore([]);
+  const sidebar = renderHarness();
+  expect(sidebar.target?.isLoadingTasks).toBe(true);
+
+  await act(async () => serviceStore.dispatch(setWorkspaces([])));
+  await act(async () => serviceStore.dispatch(setWorkspaces([workspace])));
+  expect(mocks.listSessionsForWorkspacePreview).toHaveBeenCalledTimes(4);
+
+  await act(async () => oldPreview.resolve({ success: true, sessions: [oldSession] }));
+  expect(sidebar.target?.isLoadingTasks).toBe(true);
+  expect(sidebar.target?.tasks).toEqual([]);
+
+  await act(async () => newPreview.resolve({ success: true, sessions: [newSession] }));
+  expect(sidebar.target?.isLoadingTasks).toBe(false);
+  expect(sidebar.target?.tasks.map(task => task.id)).toEqual([newSession.id]);
+});
 
 test('reveals the new session in its own workspace after sidebar preferences load', async () => {
   serviceStore = createTestStore([]);
