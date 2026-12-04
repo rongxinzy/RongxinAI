@@ -26,7 +26,12 @@ const isPlainCandidate = (candidate: string): boolean => {
   if (trimmed.length > MAX_LOCAL_PATH_CANDIDATE_LENGTH) return false;
   if (trimmed.includes('\0') || /[\r\n]/.test(trimmed)) return false;
   // Scheme-bearing candidates other than file: URLs are not local paths.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !FILE_URL_PATTERN.test(trimmed)) return false;
+  if (
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) &&
+    !FILE_URL_PATTERN.test(trimmed) &&
+    !/^[A-Za-z]:[/\\]/.test(trimmed)
+  )
+    return false;
   return true;
 };
 
