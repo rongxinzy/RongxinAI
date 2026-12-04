@@ -28,6 +28,7 @@ import { buildPiSkillDiscoveryTools } from './piSkillDiscoveryTools';
 import { buildPiCadViewerTool } from './piCadViewerTool';
 import { buildPiSkillRuntimeCapabilitiesTool } from './piSkillRuntimeCapabilitiesTool';
 import { buildPiDocumentReaderTool } from './piDocumentReaderTool';
+import { buildPiArtifactReportTool } from '../../artifactLedger/piArtifactReportTool';
 import { buildSessionSummaryTool } from '../../sessionSummary/tool';
 import { HarnessActivationType } from '../../../shared/harness/constants';
 import { buildPiPythonTools } from './piPythonTools';
@@ -175,6 +176,15 @@ export async function buildPiSessionCustomTools(
     );
   }
   if (!resourceState.chatMode && resourceState.fileToolsEnabled) {
+    if (!options.planMode && !options.readOnlyWorkspace) {
+      customTools.push(
+        buildPiArtifactReportTool({
+          getRecorder: () => host.activeSessions.get(sessionId)?.artifactRecorder ?? null,
+          getMessageId: toolCallId =>
+            host.activeSessions.get(sessionId)?.assistantMessageId ?? toolCallId,
+        }),
+      );
+    }
     customTools.push(buildPiDocumentReaderTool({ workspaceRoot }));
     customTools.push(
       ...buildPiPythonTools({

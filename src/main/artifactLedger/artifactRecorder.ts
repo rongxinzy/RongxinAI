@@ -18,8 +18,13 @@ import {
   isBinaryArtifactFile,
 } from '../../shared/cowork/artifactPreview';
 import { getRecordedArtifactClassification } from '../../shared/cowork/artifactClassification';
-import type { CoworkArtifactRole, CoworkArtifactType } from '../../shared/cowork/artifacts';
+import {
+  CoworkArtifactRole,
+  type CoworkArtifactType,
+  type CoworkPersistedArtifact,
+} from '../../shared/cowork/artifacts';
 import { NATIVE_READ_ONLY_TOOLS } from '../workbenchTask/riskClassifier';
+import { isPathInside } from '../pathContainment';
 import {
   artifactKeyForPath,
   ArtifactLedger,
@@ -76,6 +81,7 @@ export class ArtifactRecorder {
   private recordedKeys = new Set<string>();
   private readonly recordedMtimes = new Map<string, number>();
   private readonly pendingMtimeReads = new Set<Promise<void>>();
+  private runStartedAt = 0;
   private workVersion = 0;
   private latest: WorkspaceSnapshot | null = null;
   private baselinePromise: Promise<WorkspaceSnapshot | null> | null = null;
@@ -101,6 +107,7 @@ export class ArtifactRecorder {
     // Pi can start another loop while recovering the same Workbench run.
     if (runId !== null && this.runId === runId) return;
     this.runId = runId;
+    this.runStartedAt = Date.now();
     this.runGeneration += 1;
     this.recordedKeys = new Set();
     this.recordedMtimes.clear();
@@ -248,6 +255,47 @@ export class ArtifactRecorder {
       declared,
     });
     this.rememberRecordedMtime(input.absolutePath);
+  }
+
+  async reportFile(input: {
+    filePath: string;
+    title?: string;
+    role?: CoworkArtifactRole;
+    toolCallId: string;
+    messageId: string;
+  }): Promise<CoworkPersistedArtifact> {
+    const absolutePath = resolveArtifactInputPath(input.filePath, this.workspaceRoot);
+    const type = getArtifactTypeByExtension(absolutePath);
+    if (!type || type === 'unsupported') {
+      throw new Error(`Unsupported artifact file type: ${absolutePath}`);
+    }
+    const info = await stat(absolutePath).catch((): null => null);
+    if (!info?.isFile()) throw new Error(`Artifact file does not exist: ${absolutePath}`);
+    if (!isPathInside(absolutePath, this.workspaceRoot) && info.mtimeMs < this.runStartedAt) {
+      throw new Error(
+        'Outside-workspace artifacts must be created or modified during the current run.',
+      );
+    }
+    const role =
+      input.role ??
+      getRecordedArtifactClassification(
+        type,
+        isInternalWorkflowStatePath(absolutePath, this.workspaceRoot),
+      ).role;
+    const artifact = this.ledger.annotate(this.sessionId, {
+      filePath: absolutePath,
+      title: input.title,
+      kind: type,
+      role,
+      messageId: input.messageId,
+      toolCallId: input.toolCallId,
+      runId: this.runId,
+    });
+    this.recordedKeys.add(artifactKeyForPath(absolutePath));
+    this.recordedMtimes.set(artifactKeyForPath(absolutePath), info.mtimeMs);
+    if (!isInternalWorkflowStatePath(absolutePath, this.workspaceRoot)) this.workVersion += 1;
+    publishArtifactUpsert(this.sessionId, artifact);
+    return artifact;
   }
 
   hasRecordedFiles(): boolean {
