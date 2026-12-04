@@ -23,14 +23,17 @@ test('application exit joins Skill script cleanup after stopping Pi', async () =
   expect(mocks.close).toHaveBeenCalledBefore(mocks.exit);
 });
 
-test('application quit stops the desktop pet before draining its sensors', async () => {
+test('application quit waits for companion sensors without blocking SQLite close on sensor failure', async () => {
   const sensors = Promise.withResolvers<void>();
-  mocks.drainDesktopPetSensors.mockReturnValue(sensors.promise);
+  mocks.disposeCompanionHost.mockReturnValue({
+    drained: undefined,
+    sensorsDrained: sensors.promise,
+  });
   await register();
 
   mocks.on.mock.calls[0][1]({ preventDefault: vi.fn() });
   await vi.advanceTimersByTimeAsync(0);
-  expect(mocks.disposeDesktopPet).toHaveBeenCalledBefore(mocks.drainDesktopPetSensors);
+  expect(mocks.disposeCompanionHost).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.exit).not.toHaveBeenCalled();
 
   sensors.reject(new Error('sensor exit missing'));
@@ -40,12 +43,15 @@ test('application quit stops the desktop pet before draining its sensors', async
 
 test('SQLite stays open until admitted companion requests finish', async () => {
   const requests = Promise.withResolvers<void>();
-  mocks.disposeCompanionWindow.mockReturnValue(requests.promise);
+  mocks.disposeCompanionHost.mockReturnValue({
+    drained: requests.promise,
+    sensorsDrained: Promise.resolve(),
+  });
   await register();
 
   mocks.on.mock.calls[0][1]({ preventDefault: vi.fn() });
   await vi.advanceTimersByTimeAsync(0);
-  expect(mocks.disposeCompanionWindow).toHaveBeenCalledBefore(mocks.interruptCompanion);
+  expect(mocks.disposeCompanionHost).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.close).not.toHaveBeenCalled();
   expect(mocks.exit).not.toHaveBeenCalled();
 
@@ -65,7 +71,7 @@ test('orderly quit stops admissions before Pi and closes SQLite before exit', as
   expect(mocks.persistWindowState).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.stopChannel).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   expect(mocks.stopChannel).toHaveBeenCalledBefore(mocks.stopChannelProcesses);
-  expect(mocks.interruptCompanion).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
+  expect(mocks.disposeCompanionHost).toHaveBeenCalledBefore(mocks.stopSessionRuntime);
   mocks.on.mock.calls[0][1]({ preventDefault: vi.fn() });
   expect(mocks.stopUpdates).toHaveBeenCalledOnce();
   expect(mocks.shutdownMemory).toHaveBeenCalledBefore(mocks.stopEngram);

@@ -14,11 +14,16 @@ import {
   CoworkSubmissionErrorCode,
   type CoworkSessionSource,
 } from '../../shared/cowork/constants';
-import type { CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
+import type { ArtifactStageEvent, CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
 import { store } from '../store';
 import { setCurrentAgentId } from '../store/slices/agentSlice';
 import { setModelServiceState } from '../store/slices/modelSlice';
-import { clearSessionArtifacts, addArtifact } from '../store/slices/artifactSlice';
+import {
+  clearSessionArtifacts,
+  addArtifact,
+  applyArtifactStageEvent,
+  resetArtifactStageUserOverride,
+} from '../store/slices/artifactSlice';
 import {
   addMessage,
   addSession,
@@ -70,19 +75,22 @@ import { createCoworkStreamPipeline, type CoworkStreamPipeline } from './coworkS
 type ArtifactUpsertPayload = { scopeId: string; artifact: CoworkPersistedArtifact };
 
 /**
- * Lands one ledger upsert in the artifact store. The reveal flag is the
- * delivery signal: only a declared deliverable recorded during a run the user
- * may be watching opens the panel by itself; everything else just joins the
- * list. The slice's path dedupe makes repeated upserts idempotent.
+ * Lands one ledger upsert in the artifact store silently. Panel expansion is
+ * explicitly controlled via `dispatchArtifactStage` (`artifact_stage` tool).
  */
 export function dispatchArtifactUpsert(event: ArtifactUpsertPayload): void {
   store.dispatch(
     addArtifact({
       sessionId: event.scopeId,
       artifact: { ...event.artifact, sessionId: event.scopeId },
-      reveal: event.artifact.declared && event.artifact.role === 'deliverable',
+      reveal: false,
     }),
   );
+}
+
+/** Applies a model-driven `artifact_stage` control event (present, remove, collapse). */
+export function dispatchArtifactStage(event: ArtifactStageEvent): void {
+  store.dispatch(applyArtifactStageEvent(event));
 }
 
 const classifyError = (error: string | CoworkError): string => {
@@ -213,6 +221,9 @@ class CoworkService {
     if (typeof artifactsApi?.onUpsert === 'function') {
       this.streamListenerCleanups.push(artifactsApi.onUpsert(dispatchArtifactUpsert));
     }
+    if (typeof artifactsApi?.onStage === 'function') {
+      this.streamListenerCleanups.push(artifactsApi.onStage(dispatchArtifactStage));
+    }
     void recovery
       .bootstrap()
       .catch(error =>
@@ -336,6 +347,7 @@ class CoworkService {
     if (result.success && result.session) {
       const { session } = result;
       store.dispatch(addSession(session, temporarySessionId));
+      store.dispatch(resetArtifactStageUserOverride(session.id));
       workspaceService.promoteWorkspace(session.workspaceId);
       if (session.workspaceId && session.mode !== CoworkSessionMode.Chat) {
         store.dispatch(requestSidebarWorkspaceExpansion(session.workspaceId));
@@ -368,6 +380,7 @@ class CoworkService {
     }
 
     store.dispatch(expectRunStart({ sessionId: options.sessionId, startedAt: Date.now() }));
+    store.dispatch(resetArtifactStageUserOverride(options.sessionId));
 
     const result = await cowork.continueSession({
       sessionId: options.sessionId,

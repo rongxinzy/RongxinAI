@@ -21,13 +21,10 @@ const mocks = vi.hoisted(() => ({
   shutdownMcpOAuthRefreshes: vi.fn<() => Promise<void>>(),
   shutdownMcp: vi.fn<() => Promise<void>>(),
   destroyTray: vi.fn(),
-  disposeDesktopPet: vi.fn(),
-  disposeCompanionWindow: vi.fn<typeof import('../companion/window').disposeCompanionWindow>(),
-  drainDesktopPetSensors: vi.fn<() => Promise<void>>(),
+  disposeCompanionHost: vi.fn<typeof import('../companion/companionHost').disposeCompanionHost>(),
   shutdownMemory: vi.fn<() => Promise<void>>(),
   stopEngram: vi.fn<() => Promise<void>>(),
   stopTodoReminders: vi.fn(),
-  interruptCompanion: vi.fn(),
   stopSessionRuntime: vi.fn<typeof import('./sessionServices').shutdownSessionRuntime>(),
   stopLocalInference: vi.fn<
     (readyToStop: Promise<void>) => {
@@ -57,7 +54,6 @@ vi.mock('./runtimeServices', () => ({
   shutdownAppUpdates: mocks.stopUpdates,
   shutdownSkillManager: mocks.stopSkillWatcher,
 }));
-vi.mock('./companionTasks', () => ({ interruptCompanionChat: mocks.interruptCompanion }));
 vi.mock('./mcpBootstrap', () => ({ shutdownMcpBridge: mocks.shutdownMcp }));
 vi.mock('./mcpOAuthHeaders', () => ({
   shutdownMcpOAuthRefreshes: mocks.shutdownMcpOAuthRefreshes,
@@ -69,11 +65,9 @@ vi.mock('./sessionServices', () => ({
   shutdownSessionRuntime: mocks.stopSessionRuntime,
 }));
 vi.mock('../trayManager', () => ({ destroyTray: mocks.destroyTray }));
-vi.mock('../desktopPet/controller', () => ({ disposeDesktopPet: mocks.disposeDesktopPet }));
-vi.mock('../desktopPet/windows/observer', () => ({
-  drainDesktopPetSensors: mocks.drainDesktopPetSensors,
+vi.mock('../companion/companionHost', () => ({
+  disposeCompanionHost: mocks.disposeCompanionHost,
 }));
-vi.mock('../companion/window', () => ({ disposeCompanionWindow: mocks.disposeCompanionWindow }));
 vi.mock('../enterpriseExtension/host', () => ({
   disposeZhiyuanEnterpriseExtension: async () => {},
 }));
@@ -101,7 +95,10 @@ beforeEach(() => {
   mocks.stopSkillScripts.mockResolvedValue(undefined);
   mocks.stopUpdates.mockResolvedValue(undefined);
   mocks.shutdownMcp.mockResolvedValue(undefined);
-  mocks.drainDesktopPetSensors.mockResolvedValue(undefined);
+  mocks.disposeCompanionHost.mockReturnValue({
+    drained: undefined,
+    sensorsDrained: Promise.resolve(),
+  });
   mocks.shutdownMemory.mockResolvedValue(undefined);
   mocks.stopEngram.mockResolvedValue(undefined);
   mocks.drainPromotions.mockReturnValue({

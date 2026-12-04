@@ -13,6 +13,7 @@ const LEGACY_READ_ONLY_TOOLS = new Set([
   'web_search',
   'askuserquestion',
   'session_summary',
+  'artifact_stage',
   'plan_write',
   // Delegation itself is internal; every child tool retains its own authorization.
   'subagent',

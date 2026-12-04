@@ -2,6 +2,7 @@ import { configureStore, type UnknownAction } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import {
+  ArtifactStageAction,
   CoworkArtifactRole,
   CoworkArtifactSource,
   type CoworkPersistedArtifact,
@@ -11,7 +12,7 @@ import artifactReducer, {
   activateSessionArtifactView,
   selectSessionArtifacts,
 } from '../store/slices/artifactSlice';
-import { coworkService, dispatchArtifactUpsert } from './cowork';
+import { coworkService, dispatchArtifactStage, dispatchArtifactUpsert } from './cowork';
 import { agentService } from './agent';
 
 vi.mock('../store', () => ({
@@ -69,16 +70,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test('a live declared deliverable upsert reveals, an intermediate row lands silently', () => {
+test('ledger upserts land silently while stage present/remove/collapse control the panel', () => {
   state.dispatch(activateSessionArtifactView('session-1'));
-
-  dispatchArtifactUpsert({
-    scopeId: 'session-1',
-    artifact: ledgerRow({ role: CoworkArtifactRole.Intermediate, declared: false }),
-  });
-  let artifactState = state.getState().artifact;
-  expect(artifactState.isPanelOpen).toBe(false);
-  expect(selectSessionArtifacts({ artifact: artifactState } as never, 'session-1')).toHaveLength(1);
 
   dispatchArtifactUpsert({
     scopeId: 'session-1',
@@ -89,9 +82,34 @@ test('a live declared deliverable upsert reveals, an intermediate row lands sile
       declared: true,
     }),
   });
+  let artifactState = state.getState().artifact;
+  expect(artifactState.isPanelOpen).toBe(false);
+  expect(selectSessionArtifacts({ artifact: artifactState } as never, 'session-1')).toHaveLength(1);
+
+  dispatchArtifactStage({
+    scopeId: 'session-1',
+    action: ArtifactStageAction.Present,
+    activePath: 'D:/workspace/slides.html',
+    activeArtifactId: 'row-2',
+  });
   artifactState = state.getState().artifact;
   expect(artifactState.isPanelOpen).toBe(true);
   expect(artifactState.selectedArtifactId).toBe('row-2');
+
+  dispatchArtifactStage({
+    scopeId: 'session-1',
+    action: ArtifactStageAction.Collapse,
+  });
+  expect(state.getState().artifact.isPanelOpen).toBe(false);
+
+  dispatchArtifactStage({
+    scopeId: 'session-1',
+    action: ArtifactStageAction.Remove,
+    filePaths: ['D:/workspace/slides.html'],
+  });
+  expect(
+    selectSessionArtifacts({ artifact: state.getState().artifact } as never, 'session-1'),
+  ).toHaveLength(0);
 });
 
 test('repeated ledger upserts for the same row stay idempotent', () => {

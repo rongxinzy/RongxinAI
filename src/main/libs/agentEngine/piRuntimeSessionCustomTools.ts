@@ -20,6 +20,7 @@ import type { BundledPresetMember } from '../../presetExpertSnapshot';
 import { buildPiProjectMemoryTool } from '../../memory/piMemoryTool';
 import { getPythonRuntimeService } from '../../pythonRuntime/host';
 import { createPiAskUserQuestionTool } from './piAskUserQuestion';
+import { buildPiArtifactStageTool } from './piArtifactStageTool';
 import { createPiCodingElicitationTool } from './piCodingElicitation';
 import { createPiPlanTool } from './piPlanTool';
 import { buildPiSubagentTool } from './piSubagentTool';
@@ -175,6 +176,26 @@ export async function buildPiSessionCustomTools(
     );
   }
   if (!resourceState.chatMode && resourceState.fileToolsEnabled) {
+    const artifactLedger = host.getArtifactLedger?.() ?? null;
+    if (artifactLedger && workspaceRoot) {
+      customTools.push(
+        buildPiArtifactStageTool({
+          sessionId,
+          workspaceRoot,
+          ledger: artifactLedger,
+          getExecutionIdentity: toolCallId => {
+            const active = host.activeSessions.get(sessionId);
+            return {
+              messageId: active?.assistantMessageId ?? toolCallId,
+              runId: active?.workbenchRunId ?? workbenchRunId,
+            };
+          },
+          onDeclaredWork: filePath => {
+            host.activeSessions.get(sessionId)?.artifactRecorder?.recordDeclaredWork(filePath);
+          },
+        }),
+      );
+    }
     customTools.push(buildPiDocumentReaderTool({ workspaceRoot }));
     customTools.push(
       ...buildPiPythonTools({

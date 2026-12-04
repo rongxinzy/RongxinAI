@@ -1,5 +1,5 @@
 import type Database from 'better-sqlite3';
-import { resolveCompanionTaskOwner } from '../companion/taskOwnership';
+import { companionSessionScopeFilter, resolveCompanionTaskOwner } from '../companion/database';
 
 import type { ProjectIdentity } from '../memory/projectIdentity';
 import { resolveProjectIdentity } from '../memory/projectIdentity';
@@ -94,10 +94,7 @@ export class ConversationHistoryService {
     const termPredicates = terms
       .map(() => "LOWER(m.content) LIKE LOWER(?) ESCAPE '\\'")
       .join(' OR ');
-    const ownershipPredicate = owner
-      ? `EXISTS (SELECT 1 FROM companion_task_admissions a
-          WHERE a.session_id = s.id AND a.pet_id = ?)`
-      : `NOT EXISTS (SELECT 1 FROM companion_task_admissions a WHERE a.session_id = s.id)`;
+    const scope = companionSessionScopeFilter('s.id', owner);
     return this.db
       .prepare(
         `SELECT m.id, m.session_id, s.title AS session_title, m.type, m.content,
@@ -105,7 +102,7 @@ export class ConversationHistoryService {
          FROM cowork_messages m
          INNER JOIN cowork_sessions s ON s.id = m.session_id
          WHERE s.cwd IN (${directoryPlaceholders})
-           AND ${ownershipPredicate}
+           AND ${scope.sql}
            AND m.type IN (?, ?)
            AND (${termPredicates})
            AND (CASE WHEN json_valid(m.metadata) THEN json_type(m.metadata, '$.isThinking') END) IS NOT 'true'
@@ -114,7 +111,7 @@ export class ConversationHistoryService {
       )
       .all(
         ...directories,
-        ...(owner ? [owner] : []),
+        ...scope.params,
         ConversationHistoryRole.User,
         ConversationHistoryRole.Assistant,
         ...terms.map(term => `%${escapeLikePattern(term)}%`),

@@ -147,22 +147,7 @@ vi.mock('./runtimeServices', () => ({
 }));
 vi.mock('../contextMenu', () => ({ registerContextMenu: mocks.registerContextMenu }));
 vi.mock('../trayManager', () => ({ createTray: mocks.createTray, updateTrayMenu: vi.fn() }));
-vi.mock('../desktopPet/controller', () => ({
-  initializeDesktopPet: vi.fn(),
-  openDesktopPetSession: vi.fn(),
-  getDesktopPetWindow: vi.fn(() => null),
-  refreshDesktopPetState: vi.fn(),
-}));
-vi.mock('../companion/window', () => ({ initializeCompanionWindow: vi.fn() }));
-vi.mock('./companionTasks', () => ({
-  getCompanionServices: () => ({ companions: {}, tasks: {} }),
-}));
-vi.mock('./sessionServices', () => ({
-  getPiRuntimeAdapter: () => ({
-    getRunningSessionIds: () => [],
-    getPendingModalPermissionSessionId: () => undefined,
-  }),
-}));
+vi.mock('../companion/companionHost', () => ({ startCompanionHost: vi.fn() }));
 vi.mock('./appConfigSettings', () => ({ getInitialTheme: () => 'light' }));
 
 import { BrowserWindow } from 'electron';

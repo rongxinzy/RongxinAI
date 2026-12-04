@@ -24,6 +24,32 @@ export const CoworkArtifactRole = {
 
 export type CoworkArtifactRole = (typeof CoworkArtifactRole)[keyof typeof CoworkArtifactRole];
 
+export const ArtifactStageAction = {
+  Present: 'present',
+  Add: 'add',
+  Remove: 'remove',
+  Collapse: 'collapse',
+} as const;
+
+export type ArtifactStageAction = (typeof ArtifactStageAction)[keyof typeof ArtifactStageAction];
+
+export type ArtifactStageEvent =
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Present;
+      activePath?: string;
+      activeArtifactId?: string;
+    }
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Remove;
+      filePaths: string[];
+    }
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Collapse;
+    };
+
 export interface CoworkPersistedArtifact {
   id: string;
   messageId: string;
