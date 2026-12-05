@@ -45,6 +45,10 @@ function estimateTextChars(text: string): { div4Chars: number; weightedTokens: n
   };
 }
 
+export function estimateWeightedTokens(text: string): number {
+  return estimateTextChars(text).weightedTokens;
+}
+
 export function estimateMessageTokenMetrics(message: unknown): {
   div4Tokens: number;
   weightedTokens: number;
@@ -130,6 +134,22 @@ export function estimateProjectedDiv4Tokens(projection: SessionProjection): numb
   let total = 0;
   for (const message of projection.messages) {
     total += estimateMessageTokenMetrics(message).div4Tokens;
+  }
+  return total;
+}
+
+export function estimateProjectedWeightedTokens(projection: SessionProjection): number {
+  const usageInfo = getLastValidUsageTokens(projection.messages);
+  if (usageInfo) {
+    let trailing = 0;
+    for (let i = usageInfo.index + 1; i < projection.messages.length; i++) {
+      trailing += estimateMessageTokenMetrics(projection.messages[i]).weightedTokens;
+    }
+    return usageInfo.tokens + trailing;
+  }
+  let total = 0;
+  for (const message of projection.messages) {
+    total += estimateMessageTokenMetrics(message).weightedTokens;
   }
   return total;
 }

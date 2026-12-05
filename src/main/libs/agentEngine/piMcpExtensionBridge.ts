@@ -81,6 +81,9 @@ const MCP_BRIDGE_SOURCE = 'zhiyuan-store';
 
 const DEFAULT_MCP_EXPOSURE: PiMcpExposure = 'deferred';
 
+/** Default per-request MCP timeout in seconds when the server record omits or disables it. */
+export const DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS = 60;
+
 const normalizeExposure = (value: unknown): PiMcpExposure | undefined =>
   value === 'codemode' || value === 'deferred' || value === 'direct' || value === 'hidden'
     ? value
@@ -208,8 +211,12 @@ export function buildPiLoadedMcpConfig(records: readonly McpServerRecord[]): PiL
     const exposure =
       normalizeExposure((record as { exposure?: unknown }).exposure) ?? DEFAULT_MCP_EXPOSURE;
     const { timeout } = record;
-    const configuredTimeout =
-      timeout !== undefined && Number.isFinite(timeout) && timeout > 0 ? { timeout } : {};
+    const configuredTimeout = {
+      timeout:
+        timeout !== undefined && Number.isFinite(timeout) && timeout > 0
+          ? timeout
+          : DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS,
+    };
 
     if (record.transportType === 'stdio') {
       if (!record.command) {

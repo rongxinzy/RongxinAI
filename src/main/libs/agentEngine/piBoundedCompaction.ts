@@ -28,9 +28,11 @@ import {
 import {
   computePiCompactionDefaults,
   estimateMessageTokenMetrics,
-  estimateProjectedDiv4Tokens,
+  estimateProjectedWeightedTokens,
+  estimateWeightedTokens,
   installPiCompactionSettingsGuard,
 } from './piBoundedCompactionBudgets';
+import { truncateToolTextHeadTail } from './piToolOutputLimit';
 
 export {
   computePiCompactionDefaults,
@@ -190,6 +192,54 @@ export async function completeBoundedSummary(
   return { ...result, usage: usage ?? result.usage };
 }
 
+/**
+ * Zero-LLM deterministic structural check for a generated compaction summary:
+ * verifies it is non-empty and strictly shrinks below `tokensBefore` and
+ * `targetBudget`. If oversized, applies a deterministic head-tail truncation
+ * fallback so corrupted/runaway summaries never inflate the session.
+ */
+export function enforcePostCompactionSummaryIntegrity(
+  summary: string,
+  params: { tokensBefore?: number; targetBudget?: number } = {},
+): { summary: string; shrunk: boolean; truncated: boolean } {
+  const trimmed = summary.trim();
+  if (!trimmed) {
+    throw new Error('Post-compaction check failed: summary is empty');
+  }
+
+  const summaryTokens = estimateWeightedTokens(trimmed);
+  const tokensBeforeLimit =
+    typeof params.tokensBefore === 'number' && params.tokensBefore > 0
+      ? Math.max(1, params.tokensBefore - 1)
+      : Number.POSITIVE_INFINITY;
+  const targetBudgetLimit =
+    typeof params.targetBudget === 'number' && params.targetBudget > 0
+      ? params.targetBudget
+      : Number.POSITIVE_INFINITY;
+  const ceiling = Math.min(tokensBeforeLimit, targetBudgetLimit);
+
+  if (!Number.isFinite(ceiling) || summaryTokens <= ceiling) {
+    return { summary, shrunk: true, truncated: false };
+  }
+
+  console.warn(
+    `[PiCompaction] post-compaction summary exceeded budget (summaryTokens=${summaryTokens}, ceiling=${ceiling}, tokensBefore=${params.tokensBefore ?? 'unknown'}); applying deterministic head-tail fallback`,
+  );
+
+  // Conservative char budget using worst-case CJK weight (1.25 tokens/char).
+  let maxChars = Math.max(1, Math.floor(ceiling / 1.25));
+  let fallback = truncateToolTextHeadTail(trimmed, maxChars).text;
+  while (fallback.length > 1 && estimateWeightedTokens(fallback) > ceiling) {
+    maxChars = Math.max(1, Math.floor(maxChars * 0.8));
+    fallback = truncateToolTextHeadTail(trimmed, maxChars).text;
+  }
+  return {
+    summary: fallback || trimmed.slice(0, 1),
+    shrunk: estimateWeightedTokens(fallback) <= ceiling,
+    truncated: true,
+  };
+}
+
 export async function runBoundedCompaction(params: {
   preparation: CompactionPreparation;
   model: Model<any>;
@@ -308,8 +358,19 @@ export async function runBoundedCompaction(params: {
 
   const fileSections = formatFileOperationsFromPreparation(fileOps);
   summary += fileSections.formatted;
+  const targetBudget =
+    typeof model.contextWindow === 'number' && model.contextWindow > 0
+      ? Math.max(
+          1,
+          model.contextWindow - computePiCompactionDefaults(model.contextWindow).reserveTokens,
+        )
+      : undefined;
+  const checked = enforcePostCompactionSummaryIntegrity(summary, {
+    tokensBefore,
+    targetBudget,
+  });
   return {
-    summary,
+    summary: checked.summary,
     firstKeptEntryId,
     tokensBefore,
     usage,
@@ -371,7 +432,7 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
     return;
   }
   const projectedTokens =
-    estimateProjectedDiv4Tokens(projection) + Math.ceil(promptText.length / 4);
+    estimateProjectedWeightedTokens(projection) + estimateWeightedTokens(promptText);
   const reserveTokens =
     settings?.reserveTokens ?? computePiCompactionDefaults(contextWindow).reserveTokens;
   if (projectedTokens <= contextWindow - reserveTokens) {
@@ -382,7 +443,7 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
   for (let i = firstCutPointIndex + 1; i < activeEntries.length; i++) {
     for (const message of activeEntries[i]!.messages) {
       if ((message as { role?: unknown }).role === 'system') continue;
-      tokensAfterFirstCutPoint += estimateMessageTokenMetrics(message).div4Tokens;
+      tokensAfterFirstCutPoint += estimateMessageTokenMetrics(message).weightedTokens;
     }
   }
   const keepRecentTokens =
@@ -410,5 +471,13 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
     const realError = active.lastCompactionError;
     active.lastCompactionError = undefined;
     throw realError;
+  }
+  const postProjection = typedManager.buildSessionProjection();
+  const postProjectedTokens =
+    estimateProjectedWeightedTokens(postProjection) + estimateWeightedTokens(promptText);
+  if (postProjectedTokens >= projectedTokens) {
+    console.warn(
+      `[PiCompaction] pre-flight compaction did not shrink projected tokens (before=${projectedTokens}, after=${postProjectedTokens})`,
+    );
   }
 }

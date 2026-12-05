@@ -15,9 +15,11 @@ import {
   compactPiSessionIfOversizedBeforePrompt,
   completeBoundedSummary,
   computePiCompactionDefaults,
+  enforcePostCompactionSummaryIntegrity,
   installPiCompactionSettingsGuard,
   installPiSessionManagerGuards,
 } from './piBoundedCompaction';
+import { estimateWeightedTokens } from './piBoundedCompactionBudgets';
 
 function makeModel(contextWindow: number, maxTokens = 4096): Model<'openai-completions'> {
   return {
@@ -424,4 +426,78 @@ test('installPiCompactionSettingsGuard lowers keepRecentTokens to 0 when a post-
     active: {},
   });
   expect(compact).toHaveBeenCalledTimes(1);
+});
+
+test('compactPiSessionIfOversizedBeforePrompt triggers compaction for CJK-heavy history that div4 would underestimate', async () => {
+  // 32,768 window -> reserveTokens = 8,192 -> threshold = 24,576 tokens.
+  // 24,000 Chinese chars = 6,000 div4 tokens (would NOT trigger under div4),
+  // but 30,000 weighted tokens (> 24,576, MUST trigger under weightedTokens).
+  const model = makeModel(32_768) as unknown as Record<string, unknown>;
+  const manager = SessionManager.inMemory(process.cwd());
+  for (let i = 0; i < 4; i++) {
+    manager.appendMessage({
+      role: 'user',
+      content: '中文测试内容'.repeat(500),
+      timestamp: i * 2 + 1,
+    });
+    manager.appendMessage(
+      makeAssistantMessage('回复摘要内容'.repeat(500), {
+        timestamp: i * 2 + 2,
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+      }),
+    );
+  }
+  const settings = SettingsManager.inMemory();
+  installPiCompactionSettingsGuard(settings, () => manager);
+  const compact = vi.fn(async () => ({}));
+  await compactPiSessionIfOversizedBeforePrompt({
+    session: { compact },
+    sessionManager: manager,
+    settingsManager: settings,
+    model,
+    promptText: '请继续总结所有章节内容。',
+    active: {},
+  });
+  expect(compact).toHaveBeenCalledTimes(1);
+});
+
+test('enforcePostCompactionSummaryIntegrity validates non-empty summaries and deterministically truncates oversized ones', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    expect(() => enforcePostCompactionSummaryIntegrity('   \n  ', { tokensBefore: 1000 })).toThrow(
+      /summary is empty/i,
+    );
+
+    const ok = enforcePostCompactionSummaryIntegrity('Concise summary of decisions.', {
+      tokensBefore: 10_000,
+      targetBudget: 8_000,
+    });
+    expect(ok).toEqual({
+      summary: 'Concise summary of decisions.',
+      shrunk: true,
+      truncated: false,
+    });
+
+    const bloated = '这是一段失控的超长摘要内容。'.repeat(1_000);
+    const fallback = enforcePostCompactionSummaryIntegrity(bloated, {
+      tokensBefore: 2_000,
+      targetBudget: 1_500,
+    });
+    expect(fallback.truncated).toBe(true);
+    expect(fallback.shrunk).toBe(true);
+    expect(fallback.summary.length).toBeGreaterThan(0);
+    expect(estimateWeightedTokens(fallback.summary)).toBeLessThanOrEqual(1_500);
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[PiCompaction] post-compaction summary exceeded budget'),
+    );
+  } finally {
+    warnSpy.mockRestore();
+  }
 });

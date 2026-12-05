@@ -64,6 +64,7 @@ import { bindPiWorkbenchRuntimeForwarder, subscribePiUiEvents } from './piUiForw
 import { ensureBuiltInMcpDefaultsDisabled } from './mcpBootstrap';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
 import { ensureEmbeddedPiAgentDir } from '../libs/agentEngine/piAgentDir';
+import { notifyPiHttpSystemResume } from '../libs/agentEngine/piHttpIdleTimeout';
 import { handleDeepLink } from './communityAuth';
 import type { MagpieRuntime } from './magpieRuntime';
 import type { LocalInferenceRuntime } from './localInferenceRuntime';
@@ -502,6 +503,7 @@ export const initApp = async (
 
     powerMonitor.on('resume', () => {
       if (lifecycleRuntime.isQuitting) return;
+      notifyPiHttpSystemResume();
       resumeMemoryOutbox();
       const recoverMagpie = () => {
         if (lifecycleRuntime.isQuitting) return;
