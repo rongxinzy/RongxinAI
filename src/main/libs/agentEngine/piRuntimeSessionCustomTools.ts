@@ -20,7 +20,7 @@ import type { BundledPresetMember } from '../../presetExpertSnapshot';
 import { buildPiProjectMemoryTool } from '../../memory/piMemoryTool';
 import { getPythonRuntimeService } from '../../pythonRuntime/host';
 import { createPiAskUserQuestionTool } from './piAskUserQuestion';
-import { buildPiArtifactStageTool } from './piArtifactStageTool';
+import { buildPiArtifactStageTool } from '../../artifactLedger/piArtifactStageTool';
 import { buildPiSubagentTool } from './piSubagentTool';
 import { buildPiSkillScriptTool } from './piSkillScriptTool';
 import { buildPiSkillDiscoveryTools } from './piSkillDiscoveryTools';

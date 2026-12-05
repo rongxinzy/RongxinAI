@@ -4,20 +4,15 @@ import path from 'path';
 import type { ToolAnnotations, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { Type, type Static } from 'typebox';
 
-import { resolveCoworkArtifactType } from '../../../shared/cowork/artifactPreview';
 import {
   ArtifactStageAction,
   CoworkArtifactRole,
-  CoworkArtifactSource,
   type CoworkPersistedArtifact,
-} from '../../../shared/cowork/artifacts';
-import {
-  getArtifactFileName,
-  normalizeArtifactKeyPath,
-  type ArtifactLedger,
-} from '../../artifactLedger/artifactLedger';
-import { publishArtifactStage, publishArtifactUpsert } from '../../artifactLedger/publisher';
-import { resolveWorkspaceFile } from './workspaceFile';
+} from '../../shared/cowork/artifacts';
+import { normalizeArtifactKeyPath, type ArtifactLedger } from './artifactLedger';
+import { stageArtifactFile, type ArtifactHashFn } from './artifactStaging';
+import { publishArtifactStage } from './publisher';
+import { resolveWorkspaceFile } from '../libs/agentEngine/workspaceFile';
 
 export const PiArtifactStageToolName = 'artifact_stage';
 
@@ -73,6 +68,7 @@ export interface PiArtifactStageToolOptions {
     runId: string | null;
   };
   onDeclaredWork?: (filePath: string) => void;
+  hashFile?: ArtifactHashFn;
 }
 
 type ArtifactStageToolResult = {
@@ -138,19 +134,19 @@ async function resolveWorkspacePathForRemove(
 }
 
 export function buildPiArtifactStageTool(options: PiArtifactStageToolOptions): ToolDefinition {
-  const { sessionId, workspaceRoot, ledger, getExecutionIdentity, onDeclaredWork } = options;
+  const { sessionId, workspaceRoot, ledger, getExecutionIdentity, onDeclaredWork, hashFile } =
+    options;
 
-  const recordDeliverables = (
+  const recordDeliverables = async (
     toolCallId: string,
     filePaths: string[],
-  ): CoworkPersistedArtifact[] => {
+  ): Promise<CoworkPersistedArtifact[]> => {
     const identity = getExecutionIdentity?.(toolCallId) ?? {
       messageId: toolCallId,
       runId: null,
     };
     const recorded: CoworkPersistedArtifact[] = [];
     const seen = new Set<string>();
-    const now = Date.now();
 
     for (let index = 0; index < filePaths.length; index += 1) {
       const filePath = filePaths[index];
@@ -158,25 +154,19 @@ export function buildPiArtifactStageTool(options: PiArtifactStageToolOptions): T
       if (seen.has(key)) continue;
       seen.add(key);
 
-      const artifact = ledger.recordFile(sessionId, {
+      const artifact = await stageArtifactFile({
+        ledger,
+        sessionId,
         filePath,
         id: `artifact-stage-${toolCallId}-${index}`,
         messageId: identity.messageId,
         toolCallId,
         runId: identity.runId,
-        type: resolveCoworkArtifactType(filePath) ?? 'unsupported',
-        title: getArtifactFileName(filePath),
-        content: '',
-        source: CoworkArtifactSource.Tool,
         role: CoworkArtifactRole.Deliverable,
-        declared: true,
-        createdAt: now,
+        onDeclaredWork,
+        hashFile,
       });
-      if (artifact) {
-        onDeclaredWork?.(filePath);
-        publishArtifactUpsert(sessionId, artifact);
-        recorded.push(artifact);
-      }
+      if (artifact) recorded.push(artifact);
     }
     return recorded;
   };
@@ -219,7 +209,7 @@ export function buildPiArtifactStageTool(options: PiArtifactStageToolOptions): T
             );
           }
 
-          const recorded = recordDeliverables(toolCallId, resolvedPaths);
+          const recorded = await recordDeliverables(toolCallId, resolvedPaths);
           return {
             content: [
               {
@@ -282,7 +272,7 @@ export function buildPiArtifactStageTool(options: PiArtifactStageToolOptions): T
             );
           }
 
-          const recorded = recordDeliverables(toolCallId, resolvedPaths);
+          const recorded = await recordDeliverables(toolCallId, resolvedPaths);
           const targetKey = resolvedActivePath
             ? normalizeArtifactKeyPath(resolvedActivePath)
             : null;

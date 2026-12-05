@@ -11,6 +11,7 @@ import { pathToFileURL } from 'url';
 import { app, dialog, net, powerMonitor, protocol } from 'electron';
 
 import { ZHIYUAN_ENTERPRISE_RENDERER_SCHEME } from '../enterpriseExtension/rendererBridge';
+import { isEnterprise } from './appEnv';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import {
   AppConfigSettings,
@@ -382,6 +383,7 @@ export const initApp = async (
       focusOrCreateMainWindow,
       onPetEnabledChanged: () => updateTrayMenu(focusOrCreateMainWindow),
       subscribeUiEvents: subscribePiUiEvents,
+      isEnterprise,
     });
     registerShellIpc({
       getCoworkStore,

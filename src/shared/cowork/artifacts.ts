@@ -67,4 +67,8 @@ export interface CoworkPersistedArtifact {
   role: CoworkArtifactRole;
   declared: boolean;
   createdAt: number;
+  /** SHA-256 hex digest of file content at staging time, when computed. */
+  contentSha256?: string;
+  /** Previous artifact id when re-staged at the same path or title. */
+  parentArtifactId?: string;
 }

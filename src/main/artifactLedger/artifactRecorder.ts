@@ -15,14 +15,10 @@ import {
   WRITE_TOOL_NAMES,
 } from '../../shared/cowork/artifactToolShapes';
 import { getArtifactTypeByExtension } from '../../shared/cowork/artifactPreview';
-import {
-  ArtifactStageAction,
-  CoworkArtifactRole,
-  type CoworkPersistedArtifact,
-} from '../../shared/cowork/artifacts';
+import { CoworkArtifactRole, type CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
 import { isPathInside } from '../pathContainment';
 import { ArtifactLedger, resolveArtifactInputPath } from './artifactLedger';
-import { publishArtifactStage, publishArtifactUpsert } from './publisher';
+import { stageArtifactFile } from './artifactStaging';
 import { isInternalWorkflowStatePath } from './summaryWork';
 
 const EDIT_TOOL_NAME = normalizeToolName('edit');
@@ -135,7 +131,9 @@ export class ArtifactRecorder {
         'Outside-workspace artifacts must be created or modified during the current run.',
       );
     }
-    const artifact = this.ledger.annotate(this.sessionId, {
+    const artifact = await stageArtifactFile({
+      ledger: this.ledger,
+      sessionId: this.sessionId,
       filePath: absolutePath,
       title: input.title,
       kind: type,
@@ -143,15 +141,12 @@ export class ArtifactRecorder {
       messageId: input.messageId,
       toolCallId: input.toolCallId,
       runId: this.runId,
+      present: true,
+      onDeclaredWork: filePath => this.recordDeclaredWork(filePath),
     });
-    this.recordDeclaredWork(absolutePath);
-    publishArtifactUpsert(this.sessionId, artifact);
-    publishArtifactStage({
-      scopeId: this.sessionId,
-      action: ArtifactStageAction.Present,
-      activePath: artifact.filePath,
-      activeArtifactId: artifact.id,
-    });
+    if (!artifact) {
+      throw new Error(`Failed to record artifact: ${absolutePath}`);
+    }
     return artifact;
   }
 

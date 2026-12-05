@@ -38,6 +38,8 @@ const CoworkPersistedArtifactSchema = z.object({
   role: z.enum([CoworkArtifactRole.Intermediate, CoworkArtifactRole.Deliverable]),
   declared: z.boolean(),
   createdAt: z.number(),
+  contentSha256: z.string().optional(),
+  parentArtifactId: z.string().optional(),
 });
 
 export const artifactsContract = defineIpcContract({

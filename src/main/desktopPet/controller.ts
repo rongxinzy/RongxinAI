@@ -94,6 +94,7 @@ let ready = false;
 let visible = false;
 let requestSequence = 0;
 let pendingTask: (DesktopPetTaskOpen & { failureId?: string }) | null = null;
+let enterpriseDisabled = false;
 const eventDisposers: Array<() => void> = [];
 
 const currentState = (state = companionStatus.project(status.state)): DesktopPetState => {
@@ -200,7 +201,7 @@ function getDesktopPetSettings(): DesktopPetSettings {
       (savedAppearance && isDesktopPetReleased(savedAppearance)
         ? savedAppearance
         : DESKTOP_PET_DEFAULT_SETTINGS.characterId),
-    enabled: saved?.enabled === true,
+    enabled: !enterpriseDisabled && saved?.enabled === true,
     doNotDisturb: saved?.doNotDisturb === true,
     hideInFullscreen: saved?.hideInFullscreen !== false,
     roaming: saved?.roaming !== false,
@@ -437,9 +438,10 @@ export function isDesktopPetEnabled(): boolean {
 
 export function setDesktopPetEnabled(enabled: boolean): void {
   if (!store) return;
+  const effectiveEnabled = enterpriseDisabled ? false : enabled;
   const preferences = store.get<DesktopPetPreferences>(DESKTOP_PET_STORE_KEY);
-  store.set(DESKTOP_PET_STORE_KEY, { ...preferences, enabled });
-  if (!enabled) {
+  store.set(DESKTOP_PET_STORE_KEY, { ...preferences, enabled: effectiveEnabled });
+  if (!effectiveEnabled) {
     hideCompanionWindow();
     pet?.close();
     publishSettings();
@@ -577,9 +579,11 @@ export function initializeDesktopPet(
     chat: Pick<CompanionChat, 'hasPendingReply' | 'onActivity'>;
   },
   runtime: WorkRuntime,
+  options?: { enterpriseBuild?: boolean },
 ): void {
   if (store) return;
   store = preferences;
+  enterpriseDisabled = options?.enterpriseBuild === true;
   workRuntime = runtime;
   mainWindow = getMainWindow;
   onEnabledChanged = enabledChanged;
@@ -634,6 +638,7 @@ export function initializeDesktopPet(
       store!.set(DESKTOP_PET_STORE_KEY, {
         ...store!.get<DesktopPetPreferences>(DESKTOP_PET_STORE_KEY),
         ...settingsPatch,
+        ...(enterpriseDisabled ? { enabled: false } : {}),
       });
       const settings = getDesktopPetSettings();
       setDesktopPetEnabled(settings.enabled);
@@ -711,7 +716,9 @@ export function initializeDesktopPet(
   eventDisposers.push(() => screen.removeListener('display-removed', onDisplayChanged));
   screen.on('display-metrics-changed', onDisplayChanged);
   eventDisposers.push(() => screen.removeListener('display-metrics-changed', onDisplayChanged));
-  if (store.get<DesktopPetPreferences>(DESKTOP_PET_STORE_KEY)?.enabled) setDesktopPetEnabled(true);
+  if (!enterpriseDisabled && store.get<DesktopPetPreferences>(DESKTOP_PET_STORE_KEY)?.enabled) {
+    setDesktopPetEnabled(true);
+  }
 }
 
 export function observeDesktopPetEvent(event: PiUiEvent): void {
@@ -759,5 +766,6 @@ export function disposeDesktopPet(): void {
   unsubscribeProfiles = undefined;
   companionProfiles = undefined;
   companionChat = undefined;
+  enterpriseDisabled = false;
   store = undefined;
 }

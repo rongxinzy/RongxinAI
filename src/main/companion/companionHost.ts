@@ -32,6 +32,7 @@ export interface CompanionHostPorts {
   readonly focusOrCreateMainWindow: () => BrowserWindow | null;
   readonly onPetEnabledChanged: () => void;
   readonly subscribeUiEvents: (observer: (event: PiUiEvent) => void) => () => void;
+  readonly isEnterprise?: boolean;
 }
 
 export interface CompanionHostShutdown {
@@ -78,6 +79,7 @@ export function startCompanionHost(): void {
     ports.onPetEnabledChanged,
     currentServices.companions,
     ports.runtime,
+    { enterpriseBuild: Boolean(ports.isEnterprise) },
   );
   initializeCompanionWindow({
     store: ports.store,

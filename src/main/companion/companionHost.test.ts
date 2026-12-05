@@ -94,7 +94,14 @@ test('init, start, UI event observation, and ordered dispose', async () => {
   expect(mocks.observeDesktopPetEvent).toHaveBeenCalledWith({ type: 'started' });
 
   startCompanionHost();
-  expect(mocks.initializeDesktopPet).toHaveBeenCalledOnce();
+  expect(mocks.initializeDesktopPet).toHaveBeenCalledWith(
+    ports.store,
+    ports.focusOrCreateMainWindow,
+    ports.onPetEnabledChanged,
+    expect.any(Object),
+    ports.runtime,
+    { enterpriseBuild: false },
+  );
   expect(mocks.initializeCompanionWindow).toHaveBeenCalledOnce();
 
   const shutdown = disposeCompanionHost();
