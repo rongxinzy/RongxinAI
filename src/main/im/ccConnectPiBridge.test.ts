@@ -67,7 +67,6 @@ test('replays a committed reply without changing the current delivery route or r
   const workspaceLookup = vi.spyOn(imStore, 'getChannelAccountWorkspaceId');
   const runtime = new PiRuntimeAdapter();
   const listenersBefore = runtime.listenerCount('messageUpdate');
-  const registerInterest = vi.spyOn(runtime, 'registerStreamingTextInterestResolver');
   const startTurn = vi.spyOn(runtime, 'startSession');
   const continueTurn = vi.spyOn(runtime, 'continueSession');
   const bridge = new CcConnectPiBridge({
@@ -142,7 +141,6 @@ test('replays a committed reply without changing the current delivery route or r
     db.close();
   }
   expect(runtime.listenerCount('messageUpdate')).toBe(listenersBefore);
-  expect(registerInterest).not.toHaveBeenCalled();
 });
 
 test('reuses a Channel Pi transcript after the embedded runtime restarts', async () => {

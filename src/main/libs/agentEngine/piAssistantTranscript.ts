@@ -17,7 +17,6 @@ import { CoworkSessionStatus } from '../../../shared/cowork/constants';
 import { hasReportedTokenUsage } from '../../../shared/cowork/messageUsage';
 import type { ActivePiSession, PiStartupLatency, PiUsage } from './piRuntimeSessionState';
 import {
-  MESSAGE_UPDATE_THROTTLE_MS,
   STREAM_CHECKPOINT_GROWTH_CHARS,
   STREAM_CHECKPOINT_MIN_INTERVAL_MS,
 } from './piRuntimeSessionState';
@@ -38,8 +37,6 @@ export interface PiAssistantTranscriptHost {
   ): void;
   emitMessageRemoved(sessionId: string, messageId: string): void;
   getActiveSession(sessionId: string): ActivePiSession | undefined;
-  /** Whether non-final full-text updates have consumers for this session. */
-  hasStreamingTextSubscribers(sessionId: string): boolean;
 }
 
 export class PiAssistantTranscript {
@@ -47,12 +44,6 @@ export class PiAssistantTranscript {
   private readonly persistedContentLengthByMessageId = new Map<string, number>();
   /** Wall clock of the last checkpoint write; backs the interval floor. */
   private readonly lastCheckpointAtByMessageId = new Map<string, number>();
-  private readonly lastMessageUpdateEmitAt = new Map<string, number>();
-  private readonly pendingMessageUpdate = new Map<
-    string,
-    { content: string; metadata: Record<string, unknown> }
-  >();
-  private readonly pendingMessageUpdateTimer = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly throttleSessionByMessageId = new Map<string, string>();
   /** Latest in-memory stream body per message id (avoids stale DB reads on close). */
   private readonly lastStreamedContentByMessageId = new Map<string, string>();
@@ -260,9 +251,6 @@ export class PiAssistantTranscript {
     }
     this.rememberStreamedContent(messageId, content);
     this.checkpointStoreUpdate(sessionId, messageId, content, metadata);
-    if (this.host.hasStreamingTextSubscribers(sessionId)) {
-      this.throttledEmitMessageUpdate(sessionId, messageId, content, metadata);
-    }
   }
 
   /** Finalize the answer/thinking message: flush throttles, mark final, emit last update. */
@@ -279,7 +267,6 @@ export class PiAssistantTranscript {
         if (resolved.trim()) {
           return this.finalizeMessage(sessionId, active, kind, resolved);
         }
-        this.flushPendingMessageUpdate(sessionId, emptyId);
         this.removeEmptyAnswerPlaceholder(sessionId, emptyId, active);
         this.clearThrottleMapsForMessage(emptyId);
         active.assistantMessageId = null;
@@ -288,7 +275,6 @@ export class PiAssistantTranscript {
     }
     const messageId = this.ensureMessage(sessionId, active, kind, content);
     this.rememberStreamedContent(messageId, content);
-    this.flushPendingMessageUpdate(sessionId, messageId);
     this.clearThrottleMapsForMessage(messageId);
     const thinkingDurationMs = kind === 'thinking' ? active.thinkingLifecycle.finish() : undefined;
     const metadata =
@@ -353,7 +339,7 @@ export class PiAssistantTranscript {
               ...(active.turnExperts.length ? { experts: active.turnExperts } : {}),
             };
       const metadata = finalize ? finalMetadata : streamingMetadata;
-      this.flushPendingMessageUpdate(sessionId, entry.messageId, content, metadata);
+      this.host.emitMessageUpdate(sessionId, entry.messageId, content, metadata);
       if (!finalize) {
         if (this.host.getMessageStore(sessionId)) {
           this.host
@@ -577,103 +563,17 @@ export class PiAssistantTranscript {
       .updateMessage(sessionId, messageId, { content, metadata }, { touchUpdatedAt: false });
   }
 
-  /**
-   * Leading+trailing throttle for the in-process `messageUpdate` bus event
-   * (IM / coding-room consumers; the renderer stream path drops non-final
-   * messageUpdate). The leading call emits immediately; calls inside the
-   * window collapse into a single trailing emit of the latest content, and an
-   * armed trailing timer is never re-armed or duplicated.
-   */
-  private throttledEmitMessageUpdate(
-    sessionId: string,
-    messageId: string,
-    content: string,
-    metadata: Record<string, unknown>,
-  ): void {
-    this.noteThrottleMessage(sessionId, messageId);
-    const now = Date.now();
-    const lastEmit = this.lastMessageUpdateEmitAt.get(messageId) ?? 0;
-    const elapsed = now - lastEmit;
-
-    if (elapsed >= MESSAGE_UPDATE_THROTTLE_MS) {
-      this.clearPendingMessageUpdate(messageId);
-      this.lastMessageUpdateEmitAt.set(messageId, now);
-      this.host.emitMessageUpdate(sessionId, messageId, content, metadata);
-      return;
-    }
-
-    this.pendingMessageUpdate.set(messageId, { content, metadata });
-    if (this.pendingMessageUpdateTimer.has(messageId)) return;
-    this.pendingMessageUpdateTimer.set(
-      messageId,
-      setTimeout(() => {
-        this.pendingMessageUpdateTimer.delete(messageId);
-        const pending = this.pendingMessageUpdate.get(messageId);
-        this.pendingMessageUpdate.delete(messageId);
-        if (!pending) return;
-        this.lastMessageUpdateEmitAt.set(messageId, Date.now());
-        this.host.emitMessageUpdate(sessionId, messageId, pending.content, pending.metadata);
-      }, MESSAGE_UPDATE_THROTTLE_MS - elapsed),
-    );
-  }
-
-  private flushPendingMessageUpdate(
-    sessionId: string,
-    messageId: string,
-    content?: string,
-    metadata?: Record<string, unknown>,
-  ): void {
-    const timer = this.pendingMessageUpdateTimer.get(messageId);
-    if (timer) {
-      clearTimeout(timer);
-      this.pendingMessageUpdateTimer.delete(messageId);
-    }
-    const pending = this.pendingMessageUpdate.get(messageId);
-    this.pendingMessageUpdate.delete(messageId);
-    const body = content ?? pending?.content;
-    const meta = metadata ?? pending?.metadata;
-    if (body !== undefined && meta) {
-      this.lastMessageUpdateEmitAt.set(messageId, Date.now());
-      this.host.emitMessageUpdate(sessionId, messageId, body, meta);
-    }
-  }
-
-  private clearPendingMessageUpdate(messageId: string): void {
-    const timer = this.pendingMessageUpdateTimer.get(messageId);
-    if (timer) {
-      clearTimeout(timer);
-      this.pendingMessageUpdateTimer.delete(messageId);
-    }
-    this.pendingMessageUpdate.delete(messageId);
-  }
-
   private clearThrottleMapsForMessage(messageId: string): void {
-    this.clearPendingMessageUpdate(messageId);
-    this.lastMessageUpdateEmitAt.delete(messageId);
     this.throttleSessionByMessageId.delete(messageId);
     this.lastStreamedContentByMessageId.delete(messageId);
     this.persistedContentLengthByMessageId.delete(messageId);
     this.lastCheckpointAtByMessageId.delete(messageId);
   }
 
-  clearThrottleStateBySession(sessionId: string, flush: boolean): void {
+  clearThrottleStateBySession(sessionId: string, _flush: boolean): void {
     this.clearPendingContextUsage(sessionId);
     for (const [messageId, owner] of this.throttleSessionByMessageId) {
       if (owner !== sessionId) continue;
-      if (flush) {
-        const pendingMessage = this.pendingMessageUpdate.get(messageId);
-        if (pendingMessage) {
-          this.lastMessageUpdateEmitAt.set(messageId, Date.now());
-          this.host.emitMessageUpdate(
-            sessionId,
-            messageId,
-            pendingMessage.content,
-            pendingMessage.metadata,
-          );
-        }
-      }
-      this.clearPendingMessageUpdate(messageId);
-      this.lastMessageUpdateEmitAt.delete(messageId);
       this.throttleSessionByMessageId.delete(messageId);
       this.lastStreamedContentByMessageId.delete(messageId);
       this.persistedContentLengthByMessageId.delete(messageId);

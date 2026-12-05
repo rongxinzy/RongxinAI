@@ -21,8 +21,6 @@ import { buildPiProjectMemoryTool } from '../../memory/piMemoryTool';
 import { getPythonRuntimeService } from '../../pythonRuntime/host';
 import { createPiAskUserQuestionTool } from './piAskUserQuestion';
 import { buildPiArtifactStageTool } from './piArtifactStageTool';
-import { createPiCodingElicitationTool } from './piCodingElicitation';
-import { createPiPlanTool } from './piPlanTool';
 import { buildPiSubagentTool } from './piSubagentTool';
 import { buildPiSkillScriptTool } from './piSkillScriptTool';
 import { buildPiSkillDiscoveryTools } from './piSkillDiscoveryTools';
@@ -78,22 +76,6 @@ export async function buildPiSessionCustomTools(
   // Each call creates a distinct tool instance so sequential execution mode cannot block another session.
   const customTools: (ToolDefinition | any)[] = [];
   customTools.push(buildPiWebSearchTool());
-
-  if (options.planTool === true || options.planMode === true) {
-    // The plan tool never touches the workspace: it publishes the structured
-    // plan the coding lane renders. It stays registered for the session so a
-    // plan turn can reuse a live transcript instead of rebuilding the session.
-    customTools.push(createPiPlanTool(entries => host.emit('plan', sessionId, { entries })));
-  }
-
-  if (options.codingElicitation === true) {
-    // Coding-only free-text pause point: the agent asks, the lane waits.
-    customTools.push(
-      createPiCodingElicitationTool((toolCallId, input, signal) =>
-        host.recovery.requestCodingElicitation(sessionId, toolCallId, input, signal),
-      ),
-    );
-  }
 
   if (shouldExposeAskUserQuestionTool(resourceState.unattended)) {
     customTools.push(

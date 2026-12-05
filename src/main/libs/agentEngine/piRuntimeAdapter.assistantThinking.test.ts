@@ -293,39 +293,5 @@ describe('PiRuntimeAdapter', () => {
         ),
       ).toBe(true);
     });
-
-    it('should not lose intermediate updates during a fast stream (no burst-freeze)', async () => {
-      vi.useFakeTimers();
-      const unsubscribe = adapter.registerStreamingTextInterestResolver(
-        sessionId => sessionId === 'test',
-      );
-      try {
-        const updates: string[] = [];
-        adapter.on('messageUpdate', (_sid, _id, content) => updates.push(content));
-        await adapter.startSession('test', 'Hi');
-
-        listener!({ type: 'turn_start' });
-        // Rapid snapshots 50ms apart (faster than the 200ms throttle window).
-        const snaps = ['a', 'ab', 'abc', 'abcd', 'abcde'];
-        for (const s of snaps) {
-          listener!({
-            type: 'message_update',
-            message: { role: 'assistant', content: [{ type: 'text', text: s }] },
-          });
-          vi.advanceTimersByTime(50);
-        }
-        // Let any trailing throttle timer fire.
-        vi.advanceTimersByTime(250);
-
-        // Leading emit fires immediately; a trailing emit must deliver the latest
-        // content — the timer must NOT be perpetually re-armed (which would freeze
-        // the UI until the stream paused).
-        expect(updates.length).toBeGreaterThanOrEqual(2);
-        expect(updates[updates.length - 1]).toBe('abcde');
-      } finally {
-        unsubscribe();
-        vi.useRealTimers();
-      }
-    });
   });
 });

@@ -157,7 +157,7 @@ bun run dist:mac|dist:win|dist:linux
 
 ### 事实来源与优先级
 
-- 视觉规范唯一来源：[DESIGN.md](DESIGN.md)（v4.0 Quiet Studio，具体数值只在那里维护）；主界面参考实现与 CSS 标杆：[docs/design/reference/index.html](docs/design/reference/index.html)（不被 renderer 引用，与 DESIGN.md 冲突时以 DESIGN.md 为准）；1280×800 基准截图：[浅色](docs/theme-previews/main-interface-2026-10-22-light.png) / [深色](docs/theme-previews/main-interface-2026-10-22-dark.png)（`bun run preview:doc-screenshots` 再生）。弹窗密度验收对照 [EditProjectDialog.tsx](src/renderer/components/agentSidebar/EditProjectDialog.tsx) 与 DESIGN.md「密度与舒展度」。
+- 视觉规范唯一来源：[DESIGN.md](DESIGN.md)（v6.0 Quiet Winter，具体数值只在那里维护）；主界面参考实现与 CSS 标杆：[docs/design/reference/index.html](docs/design/reference/index.html)（不被 renderer 引用，与 DESIGN.md 冲突时以 DESIGN.md 为准）；1280×800 基准截图：[浅色](docs/theme-previews/main-interface-2026-10-22-light.png) / [深色](docs/theme-previews/main-interface-2026-10-22-dark.png)（`bun run preview:doc-screenshots` 再生）。弹窗密度验收对照 [EditProjectDialog.tsx](src/renderer/components/agentSidebar/EditProjectDialog.tsx) 与 DESIGN.md「密度与舒展度」。
 - **优先级**：AGENTS.md / DESIGN.md > 参考实现 > 项目 UI skills（`frontend-ui-change-strategy`、`rongxinai-ui-adapter`）> `design-taste-frontend`（仅 landing/营销/品牌页）> `high-end-visual-design`（仅明确需要高级视觉/复杂动效时）> 组件库默认、历史代码、个人审美。规范冲突时明确指出，不得自选较宽松一方。
 - **硬红线**：
   - 改 UI 前必读 DESIGN.md 相关章节、参考实现与受影响组件/recipe；「原来就是这么写的」不是理由。

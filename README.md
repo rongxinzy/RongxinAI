@@ -16,7 +16,7 @@
   <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/v/release/rongxinzy/RongxinAI?include_prereleases" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rongxinzy/RongxinAI" alt="AGPL-3.0"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/rongxinzy/RongxinAI/ci.yml?branch=main&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="Platforms">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey" alt="Platforms">
   <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/downloads/rongxinzy/RongxinAI/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white" alt="Electron 44">
   <img src="https://img.shields.io/badge/Bun-1.4-fbf0df?logo=bun&logoColor=black" alt="Bun 1.4">
@@ -40,13 +40,13 @@
 - 🆓 **Free to start** — built-in ZhiYuan free model, no third-party API key needed (network required; limits shown in app). Bring your own provider anytime.
 - 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime.
 - 🛠️ **Actually does the work** — reads & writes files, runs commands, operates a browser through the Playwright connector; creates PPT, Word, PDF, Excel outputs.
-- 💬 **Lives in your chat apps** — WeChat, WeCom, DingTalk, Feishu/Lark, QQ, Telegram, Discord; plus an email (IMAP/SMTP) skill.
+- 💬 **Lives in your chat apps** — WeChat, WeCom, DingTalk, Feishu/Lark, QQ; plus an email (IMAP/SMTP) skill.
 - 🧩 **Extensible** — Experts, Skills and MCP; scheduled recurring tasks.
 - 🔒 **Local first** — sessions, config and task metadata stored locally; approval modes for tool execution.
 
 ## Get started
 
-1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases): **Windows** x64 lite and CUDA installers (`.exe`); **macOS** Apple Silicon and Intel CPU builds (`.dmg` and `.zip`); **Linux** x64 CUDA packages (`.deb` and AppImage).
+1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases): **Windows** x64 lite and CUDA installers (`.exe`); **macOS** Apple Silicon and Intel CPU builds (`.dmg` and `.zip`).
 2. **Open the app** and chat with the built-in free model — no API key required.
 3. **Pick a project folder**, describe your task, then follow progress and approve actions as it works.
 
@@ -72,7 +72,7 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Assign tasks from WeChat / Feishu / DingTalk | ✅ (also WeCom, QQ, email) | ❌ (Slack, Gmail connectors) | ❌ (Slack connector) | ❌ | ❌ |
 | Open-source desktop app | ✅ AGPL-3.0 | ❌ closed source | ❌ closed source | ✅ AGPL-3.0 | ❌ Apache-2.0 terminal app; GUI is a separate project |
-| Installers for Windows, macOS, and Linux | ✅ | ❌ | ✅ | ✅ | ❌ |
+| Installers for Windows and macOS | ✅ | ❌ | ✅ | ✅ | ❌ |
 | Built-in GGUF model market (no Ollama needed) | ✅ llama.cpp runtime | ❌ cloud only | ❌ cloud only | ❌ via Ollama / LM Studio | ❌ via Ollama / LM Studio |
 | Free model + local model + fully open source | ✅ all three | ❌ free tier only (300 credits/day) | ❌ free tier only | ✅ CherryAI free (Qwen3-8B) + Ollama/LM Studio | ❌ no built-in free model |
 | Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | ? | ✅ (browser via QA skill) |
@@ -153,15 +153,14 @@ The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled 
 | Edition | Platforms | Bundled local inference |
 | --- | --- | --- |
 | `lite` | Windows x64 only | None (no llama.cpp) |
-| `cpu` | Windows x64, Linux x64, macOS arm64 and x64 | llama.cpp CPU + Vulkan on Windows/Linux; Metal on macOS |
-| `cuda` | Windows x64, Linux x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback |
+| `cpu` | Windows x64, macOS arm64 and x64 | llama.cpp CPU + Vulkan on Windows; Metal on macOS |
+| `cuda` | Windows x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback |
 
 | Command | Output |
 | --- | --- |
 | `bun run dist:win` / `dist:win:offline` / `dist:win:lite` | Unsigned Windows x64 lite build: the WebView2 installer `ZhiYuanAgent-Setup-<version>.exe` plus the NSIS updater |
 | `bun run dist:win:cpu` / `dist:win:cuda` | Same, cpu or cuda edition |
 | `bun run dist:win:signed` / `dist:win:signed:cuda` | Certum-signed lite / cuda; requires `CERTUM_CERT_THUMBPRINT`, used by the release workflow |
-| `ZHIYUAN_UPDATE_VARIANT=lite bun run dist:linux` / `bun run dist:linux:cuda` | Linux deb + AppImage, lite or cuda (`dist:linux:cuda` compiles the CUDA llama-server locally with `scripts/build-llamacpp-cuda-rtx40.sh`) |
 | `bun run dist:mac:arm64` / `dist:mac:x64` | macOS packages; the release workflow builds them as the cpu edition |
 
 Packaging also involves platform runtimes, resources, and signing configuration; see [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md), and [`package.json`](package.json).

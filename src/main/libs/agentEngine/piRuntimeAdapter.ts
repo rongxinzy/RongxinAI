@@ -56,7 +56,6 @@ import {
 } from './piToolPermissionGate';
 import { PiAssistantTranscript } from './piAssistantTranscript';
 import type { PiAskUserQuestionResponse } from './piAskUserQuestion';
-import type { PiCodingElicitationResponse } from './piCodingElicitation';
 import { PiCadViewerService } from './piCadViewerTool';
 import type { PiMcpServerSource } from './piMcpExtensionBridge';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
@@ -134,27 +133,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       this.emit('messageRemoved', sessionId, messageId);
     },
     getActiveSession: sessionId => this.activeSessions.get(sessionId),
-    hasStreamingTextSubscribers: sessionId => this.hasStreamingTextSubscribers(sessionId),
   });
-
-  /**
-   * Resolvers declaring which coding lane sessions consume non-final full-text
-   * `messageUpdate` events. Final messageUpdate events are never gated.
-   */
-  private readonly streamingTextInterestResolvers: Array<(sessionId: string) => boolean> = [];
-
-  registerStreamingTextInterestResolver(resolver: (sessionId: string) => boolean): () => void {
-    this.streamingTextInterestResolvers.push(resolver);
-    return () => {
-      const index = this.streamingTextInterestResolvers.indexOf(resolver);
-      if (index >= 0) this.streamingTextInterestResolvers.splice(index, 1);
-    };
-  }
-
-  hasStreamingTextSubscribers(sessionId: string): boolean {
-    if (isPiCompanionChatSession(sessionId)) return false;
-    return this.streamingTextInterestResolvers.some(resolver => resolver(sessionId));
-  }
 
   readonly getScheduledTaskDeliveryForSession: PiRuntimeDependencies['getScheduledTaskDeliveryForSession'];
 
@@ -199,15 +178,6 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       removeAbortListener?: () => void;
     }
   >();
-  readonly pendingCodingElicitations = new Map<
-    string,
-    {
-      sessionId: string;
-      requestedAt?: number;
-      resolve: (response: PiCodingElicitationResponse) => void;
-      removeAbortListener?: () => void;
-    }
-  >();
 
   readonly initializingSessions = new Map<string, InitializingPiSession>();
   readonly memoryInjectionDedup = new MemoryInjectionDedup();
@@ -222,7 +192,6 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       this.emit(event as 'started', ...(args as [string]));
     },
     pendingAskUserQuestions: this.pendingAskUserQuestions,
-    pendingCodingElicitations: this.pendingCodingElicitations,
   });
 
   constructor(deps: PiRuntimeDependencies = {}) {
@@ -615,21 +584,6 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       this.initializingSessions.size > 0 ||
       [...this.activeSessions.values()].some(session => session.isRunning && !session.aborted)
     );
-  }
-
-  respondToCodingElicitation(requestId: string, answer: string): boolean {
-    const normalized = answer.trim();
-    if (!normalized) return false;
-    const pending = this.pendingCodingElicitations.get(requestId);
-    if (!pending) return false;
-    this.recovery.finishCodingElicitation(requestId, { cancelled: false, answer: normalized });
-    return true;
-  }
-
-  cancelCodingElicitation(requestId: string, reason: string): boolean {
-    if (!this.pendingCodingElicitations.has(requestId)) return false;
-    this.recovery.finishCodingElicitation(requestId, { cancelled: true, reason });
-    return true;
   }
 
   /** Compacts an idle Pi session without turning the action into model input. */

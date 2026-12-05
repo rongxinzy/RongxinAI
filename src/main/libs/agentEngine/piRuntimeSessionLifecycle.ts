@@ -37,7 +37,6 @@ export function disposePiSessionForRecreation(
   host.queue.dropControlActions(sessionId);
   host.queue.discardRecreatedSessionFollowUps(sessionId);
   host.recovery.dismissAskUserQuestionsBySession(sessionId);
-  host.recovery.dismissCodingElicitationsBySession(sessionId, 'The session was recreated.');
   active.artifactRecorder?.dispose();
   host.transcript.clearThrottleStateBySession(sessionId, false);
   active.pendingError = null;
@@ -80,7 +79,6 @@ export function stopActivePiRuntimeSession(
   // carry them into a later session that reuses the same id.
   host.queue.dropControlActions(sessionId);
   host.recovery.dismissAskUserQuestionsBySession(sessionId);
-  host.recovery.dismissCodingElicitationsBySession(sessionId, reason);
   const initializing = host.initializingSessions.get(sessionId);
   if (initializing) {
     if (initializing.nativeAcquisition)

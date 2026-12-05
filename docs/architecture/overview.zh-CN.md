@@ -58,15 +58,13 @@
 
 **Pi First：** `src/main/libs/agentEngine/piRuntimeAdapter.ts` 是 Work / Chat / Channel / Cron 与伴侣聊天的**唯一**执行内核。新能力优先用 Pi 原生机制，不在 harness 层重造。
 
-启动时先恢复未结束的运行并应用企业与 MCP 配置，再装配 Pi 和事件转发。会话组合入口同时装配 Pi、定时任务服务及其执行器。启动层将 Magpie 持有的同一模型服务交给 Pi、伴侣服务、Coding Room 和集成就绪检查。Work 定时工具使用该任务服务，Cron 执行器直接使用同一个 Pi 实例。模型路由和 Channel 恢复后启用已保存的日程。Magpie 在创建时接收本地推理的模型读取入口。本地推理持有并关闭 llama.cpp 编排实例，Magpie 持有模型路由与组织网关。
+启动时先恢复未结束的运行并应用企业与 MCP 配置，再装配 Pi 和事件转发。会话组合入口同时装配 Pi、定时任务服务及其执行器。启动层将 Magpie 持有的同一模型服务交给 Pi、伴侣服务和集成就绪检查。Work 定时工具使用该任务服务，Cron 执行器直接使用同一个 Pi 实例。模型路由和 Channel 恢复后启用已保存的日程。Magpie 在创建时接收本地推理的模型读取入口。本地推理持有并关闭 llama.cpp 编排实例，Magpie 持有模型路由与组织网关。
 
 Windows 在创建首个窗口前异步检查开始菜单。只清理声明了本应用 AUMID、且指向遗留 Electron 可执行文件的快捷方式，开发版随后更新自己的快捷方式。
 
 Channel 边车由主进程拥有。已完成消息的重投递回执随主库初始化，Channel 启停只管理进程和连接。退出和重新配置共用同一停机操作，等待子进程退出，宽限超时后强制终止。
 
 伴侣聊天按宠物实例隔离 Pi 会话。首轮和后续轮次都从 `continueSession` 进入无工具的聊天模式，由 Pi 按需创建或恢复原生会话。主库保存气泡历史和请求回执，包括尚未送入 Pi 的已受理请求。重启时这些未完成的回复记为中断。Pi JSONL 保存模型续聊用的结构化上下文。伴侣档案负责活动身份、人格和外观。桌宠窗口呈现外观并管理运动与提醒，伴侣窗口呈现聊天。两个窗口订阅同一档案的变更。Windows 桌宠观察器负责停止传感器，应用退出等待所有尚未退出的传感器，包括所属窗口已经关闭的进程。旧版伴侣 SQLite 文件原地保留。
-
-Coding Room 的内置 Agent 也经 Pi 执行。用户在 Coding Room 选用外部 Agent 时，由该工作区的执行通道通过 ACP 管理所选外部进程及会话。这条入口承载现有的外部 Agent 功能。
 
 `CodingRoomService` 持有应用入口和事件出口。`CodingRoomState` 管理工作区快照、通道索引和驱动会话，`CodingRoomTurnExecution` 管理回合和待发送消息队列，两者由入口显式装配。
 
@@ -95,7 +93,7 @@ Work 回合的存储归属如下。
 | `cowork_sessions` / `cowork_messages` | 会话列表和用户可见消息，由 CoworkStore 提供 |
 | Pi JSONL | Pi 恢复模型上下文时使用的结构化历史，按会话生命周期隔离 |
 | `workbench_tasks` / `workbench_runs` / `workbench_run_events` | 任务尝试、结算、审批和测量。最终回复从结算事件传给记忆提炼 |
-| `artifact_ledger` | 会话或 Coding Room 执行通道的产物台账，用于展示、检查点范围判定，以及按运行 ID 提供记忆证据 |
+| `artifact_ledger` | 会话的产物台账，用于展示、检查点范围判定，以及按运行 ID 提供记忆证据 |
 | `memory_checkpoints`、记忆归属与 outbox | 检查点正文、原生会话身份和 Engram 同步状态。会话关闭摘要和项目归属由 `memory_session_finalizations` 持有，关闭投递项只保存会话标识 |
 | `zhiyuan_activity_runs` | 渠道活动快照及定时任务的展示信息。定时任务活动的状态从 Cron 运行记录读取 |
 | `channel_inbox` | 渠道成功回执，按平台、账号和消息 ID 去重。失败或中断的请求在传输侧重投时再次执行 |

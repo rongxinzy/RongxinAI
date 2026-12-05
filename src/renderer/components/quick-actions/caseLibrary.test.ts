@@ -12,12 +12,10 @@ import { describe, expect, test } from 'vitest';
  * 封面缩略图的契约见 casePreviews.test.ts。
  */
 const CASE_COUNTS: Record<string, number> = {
-  pptx: 12,
-  'data-analysis': 12,
-  website: 12,
-  'deep-research': 12,
-  'academic-research': 12,
-  docs: 12,
+  pptx: 4,
+  'data-analysis': 4,
+  docs: 4,
+  'deep-research': 4,
 };
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -68,7 +66,7 @@ const languages = ['zh', 'en'] as const;
 const allCases = catalogue.actions.flatMap(action => action.prompts ?? []);
 
 describe('quick action case library', () => {
-  test('keeps six quick skills with twelve examples each and assigns education to website', () => {
+  test('keeps the curated office and research quick skills with four examples each', () => {
     expect(catalogue.actions.map(action => action.id)).toEqual(Object.keys(CASE_COUNTS));
 
     const mismatched = catalogue.actions
@@ -76,9 +74,6 @@ describe('quick action case library', () => {
       .map(action => `${action.id}: ${(action.prompts ?? []).length}`);
 
     expect(mismatched).toEqual([]);
-    expect(catalogue.actions.find(action => action.id === 'website')?.prompts?.[0]?.id).toBe(
-      'web-learning-lab',
-    );
   });
 
   test('case ids are unique across the whole catalogue', () => {

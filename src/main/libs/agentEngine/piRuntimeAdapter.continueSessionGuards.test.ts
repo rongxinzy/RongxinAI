@@ -130,7 +130,7 @@ describe('PiRuntimeAdapter', () => {
       const sessionOptions = mockCreateAgentSession.mock.calls[0]?.[0] as {
         customTools?: Array<{ name: string }>;
       };
-      expect(sessionOptions.customTools?.map(tool => tool.name)).toContain('plan_write');
+      expect(sessionOptions.customTools?.map(tool => tool.name)).not.toContain('plan_write');
       expect(mockSession.prompt).toHaveBeenCalledWith('Plan the migration');
 
       const loaderOptions = mockDefaultResourceLoader.mock.calls[0]?.[0] as {
@@ -166,28 +166,9 @@ describe('PiRuntimeAdapter', () => {
     });
 
     it('injects plan_mode as custom message when a live session plans again without mutating system prompt or polluting user prompt', async () => {
-      const published: unknown[] = [];
-      adapter.on('plan', (_sessionId, plan) => published.push(plan));
       await adapter.startSession('plan-live', 'First task', {
         sessionMode: 'work',
-        planTool: true,
       });
-
-      const sessionOptions = mockCreateAgentSession.mock.calls[0]?.[0] as {
-        customTools?: Array<{
-          name: string;
-          execute: (toolCallId: string, params: unknown) => Promise<unknown>;
-        }>;
-      };
-      const planTool = sessionOptions.customTools?.find(tool => tool.name === 'plan_write');
-      await planTool?.execute('plan-call', {
-        entries: [{ content: 'Extract the auth module', priority: 'high' }],
-      });
-      expect(published).toEqual([
-        {
-          entries: [{ content: 'Extract the auth module', status: 'pending', priority: 'high' }],
-        },
-      ]);
 
       await adapter.continueSession('plan-live', 'Plan the next step', {
         sessionMode: 'work',

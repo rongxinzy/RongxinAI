@@ -21,7 +21,12 @@ import { buildPiLoadedMcpConfig, buildPiMcpTransportFactory } from './piMcpExten
 import type { McpServerRecord } from '../../mcpStore';
 import { getPiBashPythonEnvViolation } from './piBashToolGuidelines';
 import { PiBuiltinFileToolName } from './piToolConstants';
-import { PiPlanModePrompt } from './piPlanTool';
+const PLAN_MODE_PROMPT = [
+  '## Plan Mode',
+  'This turn is read-only planning.',
+  'Inspect the codebase with read-only tools only. Do not modify files or run shell commands.',
+  'Present a concise, actionable plan and end the turn before implementing.',
+].join('\n');
 import { PiSkillRuntimeCapabilitiesToolName } from './piSkillRuntimeCapabilitiesTool';
 import { PiSkillScriptToolName } from './piSkillScriptTool';
 import {
@@ -327,7 +332,7 @@ export async function createPiRuntimeResourceLoader(
                 }
 
                 const turnContextParts: string[] = [];
-                if (active.planMode === true) turnContextParts.push(PiPlanModePrompt);
+                if (active.planMode === true) turnContextParts.push(PLAN_MODE_PROMPT);
                 if (memoryDelta) turnContextParts.push(memoryDelta);
                 if (turnContextParts.length === 0) return undefined;
 
