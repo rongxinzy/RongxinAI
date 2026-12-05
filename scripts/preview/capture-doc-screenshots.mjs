@@ -80,7 +80,10 @@ async function home(page) {
 }
 
 async function openSettings(page, tabLabel) {
-  await page.getByText('Login', { exact: true }).first().click();
+  await page
+    .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
+    .first()
+    .click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   await page.getByRole('button', { name: tabLabel, exact: true }).first().click();
 }

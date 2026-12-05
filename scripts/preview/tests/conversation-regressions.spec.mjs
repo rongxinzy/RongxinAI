@@ -34,12 +34,15 @@ test('Email AI Diagnostics prefills and focuses after the first composer finishe
   try {
     await page.goto(`${baseURL}${previewSearch()}`, { waitUntil: 'domcontentloaded' });
     await expect(page).toHaveTitle('ZhiYuan Agent');
-    await page.getByText('Login', { exact: true }).first().click();
+    await page
+      .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
+      .first()
+      .click();
     await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Messaging', exact: true }).click();
     await page
       .getByText('Email Settings', { exact: true })
-      .locator('xpath=ancestor::div[button][1]')
+      .locator('xpath=ancestor::div[.//button][1]')
       .getByRole('button', { name: 'Configure', exact: true })
       .click();
     const email = page.getByRole('dialog', { name: 'Email Settings' });
@@ -59,7 +62,7 @@ test('Email AI Diagnostics prefills and focuses after the first composer finishe
     await email.getByLabel(/Email Address/).fill('diagnostics@example.test');
     const password = 'preview-fixture-password';
     await email.getByLabel(/^Password/).fill(password);
-    await email.getByRole('button', { name: 'Test Connectivity', exact: true }).click();
+    await email.getByRole('button', { name: 'Test Connection', exact: true }).click();
     await expect(email.getByText(failure, { exact: true })).toBeVisible();
     await expect(editor).toHaveCount(0);
 

@@ -299,7 +299,7 @@ async function verifyLayout() {
 
       // 5. Test Settings Center Footer Right Alignment
       // Open settings
-      const loginBtn = page.getByText('Login', { exact: true }).first();
+      const loginBtn = page.getByRole('button', { name: /^(Login|Zhiyuan Account)$/ }).first();
       if (await loginBtn.isVisible()) {
         await loginBtn.click();
         const settingsMenuItem = page.getByRole('menuitem', { name: 'Settings' });
