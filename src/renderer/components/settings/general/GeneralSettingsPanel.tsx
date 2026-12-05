@@ -25,6 +25,7 @@ interface GeneralSettingsPanelProps {
   shortcuts: ShortcutsSettings;
   onShortcutChange: (key: keyof ShortcutsSettings, value: string) => void;
   useSystemProxy: boolean;
+  useSystemProxySaving: boolean;
   onUseSystemProxyChange: (next: boolean) => void;
 }
 
@@ -40,6 +41,7 @@ export default function GeneralSettingsPanel({
   shortcuts,
   onShortcutChange,
   useSystemProxy,
+  useSystemProxySaving,
   onUseSystemProxyChange,
 }: GeneralSettingsPanelProps) {
   return (
@@ -111,6 +113,7 @@ export default function GeneralSettingsPanel({
               label={i18nService.t('useSystemProxy')}
               description={i18nService.t('useSystemProxyDescription')}
               checked={useSystemProxy}
+              disabled={useSystemProxySaving}
               onCheckedChange={onUseSystemProxyChange}
             />
           </div>
