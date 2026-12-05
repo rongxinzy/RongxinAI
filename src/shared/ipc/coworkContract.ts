@@ -251,8 +251,9 @@ export const coworkPiStreamContract = defineIpcContract({
   requestStreamResync: {
     channel: CoworkStreamIpc.StreamResync,
     // Empty ids have nothing to reseed; main treated them as a no-op false
-    // before the contract, min(1) keeps that boundary.
-    args: z.tuple([z.string().min(1)]),
+    // before the contract, min(1) keeps that boundary. Optional resyncId
+    // correlates the sequenced ResyncDone barrier on UiEvent.
+    args: z.tuple([z.string().min(1), z.string().min(1).optional()]),
     result: z.boolean(),
   },
 });

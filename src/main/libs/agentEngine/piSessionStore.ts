@@ -19,6 +19,7 @@ import fs from 'fs';
 import path from 'path';
 import { removeSessionDirectory } from '../../removeSessionDirectory';
 import { installPiSessionManagerGuards } from './piBoundedCompaction';
+import { repairPiSessionJsonlIfNeeded } from './piSessionJsonlRepair';
 
 /** Directory under the injected root holding every session's Pi JSONL. */
 export const PI_SESSIONS_ROOT_DIR = 'pi-sessions';
@@ -119,6 +120,21 @@ export async function openPersistentPiSessionManager(
   );
   signal.throwIfAborted();
   if (sessionFile) {
+    try {
+      const repair = await repairPiSessionJsonlIfNeeded(sessionFile, signal);
+      if (repair.repaired) {
+        console.warn(
+          `[PiSessionStore] repaired persisted session JSONL for ${coworkSessionId} (truncatedBytes=${repair.truncatedBytes}, orphanedToolCalls=${repair.orphanedToolCallIds.length})`,
+        );
+      }
+    } catch (error) {
+      if ((error as Error)?.name === 'AbortError' || signal.aborted) throw error;
+      console.warn(
+        `[PiSessionStore] failed to pre-repair persisted session JSONL for ${coworkSessionId}:`,
+        error,
+      );
+    }
+    signal.throwIfAborted();
     const manager = SessionManager.open(sessionFile, sessionDir, workspaceRoot);
     installPiSessionManagerGuards(manager);
     return {
