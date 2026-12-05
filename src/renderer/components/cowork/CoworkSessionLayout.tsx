@@ -1,5 +1,5 @@
 import { Button } from '@shared/components/ui/button';
-import { PageTabs } from '@shared/components/ui/page-tabs';
+import { FluidTabs, FluidTabsSize } from '@shared/components/ui/fluid-tabs';
 import { Tabs, TabsContent } from '@shared/components/ui/tabs';
 import { cn } from '@shared/lib/utils';
 import React, { useEffect, useState } from 'react';
@@ -96,7 +96,26 @@ export function CoworkSessionLayout({
         updateBadge={updateBadge}
         actions={
           isHome ? undefined : (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
+              <FluidTabs
+                aria-label={title || i18nService.t('coworkConversationTab')}
+                size={FluidTabsSize.Small}
+                value={effectiveView}
+                disabled={isSessionSwitching}
+                onValueChange={value => {
+                  if (isCoworkSessionView(value)) setActiveView(value);
+                }}
+                items={[
+                  {
+                    value: CoworkSessionView.Conversation,
+                    label: i18nService.t('coworkConversationTab'),
+                  },
+                  {
+                    value: CoworkSessionView.Trace,
+                    label: i18nService.t('coworkTraceTab'),
+                  },
+                ]}
+              />
               {runIndicator}
               <Button
                 variant="ghost"
@@ -115,31 +134,12 @@ export function CoworkSessionLayout({
             </div>
           )
         }
-        tabs={
-          isHome ? undefined : (
-            <PageTabs
-              bare
-              value={effectiveView}
-              items={[
-                {
-                  value: CoworkSessionView.Conversation,
-                  label: i18nService.t('coworkConversationTab'),
-                  disabled: isSessionSwitching,
-                },
-                {
-                  value: CoworkSessionView.Trace,
-                  label: i18nService.t('coworkTraceTab'),
-                  disabled: isSessionSwitching,
-                },
-              ]}
-            />
-          )
-        }
       />
 
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <TabsContent
           value={CoworkSessionView.Conversation}
+          aria-label={i18nService.t('coworkConversationTab')}
           keepMounted
           className={panelTransitionClassName}
         >
@@ -147,6 +147,7 @@ export function CoworkSessionLayout({
         </TabsContent>
         <TabsContent
           value={CoworkSessionView.Trace}
+          aria-label={i18nService.t('coworkTraceTab')}
           keepMounted
           className={panelTransitionClassName}
         >

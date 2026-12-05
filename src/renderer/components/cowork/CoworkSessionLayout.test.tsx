@@ -49,7 +49,7 @@ beforeEach(() => {
   (window as unknown as { electron: unknown }).electron = { platform: 'darwin' };
 });
 
-test('renders the title above tabs and preserves conversation state across tab switches', async () => {
+test('renders inline FluidTabs in a single-bar header and preserves conversation state across tab switches', async () => {
   const user = userEvent.setup();
 
   render(
@@ -87,6 +87,8 @@ test('renders the title above tabs and preserves conversation state across tab s
   const header = screen.getByRole('banner');
   expect(header).toHaveClass('shrink-0', 'bg-background');
   expect(header).not.toHaveClass('absolute');
+  // Single-bar header: tabs are inline in the main 48px row, no second tab bar row.
+  expect(header.children).toHaveLength(1);
 });
 
 test('overlays a transparent divider-less header in home mode so atmosphere flows behind it', () => {

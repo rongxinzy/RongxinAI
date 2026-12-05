@@ -36,9 +36,10 @@ function classicButtons(): ButtonAppearances {
       },
     }),
     'button-default': recipe({
-      base: { 'background-color': 'var(--zy-primary-strong)', color: 'var(--primary-foreground)' },
+      base: { 'background-color': 'var(--zy-primary-strong)', color: 'var(--zy-background)' },
       hover: {
-        'background-color': 'color-mix(in oklab, var(--zy-primary-strong) 90%, black)',
+        'background-color':
+          'color-mix(in oklab, var(--zy-primary-strong) 88%, var(--zy-background))',
       },
     }),
     'button-outline': recipe({

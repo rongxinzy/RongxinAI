@@ -159,24 +159,42 @@ export function conversationAppearances() {
     'conversation-actions-hover': recipe({ base: { opacity: '1' } }),
     'conversation-turn-marker': recipe({
       base: {
-        ...motion,
-        width: '0.5rem',
+        'transition-property': 'color, background-color, opacity, scale',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
+        width: '1rem',
         height: '0.125rem',
         'border-radius': '9999px',
         'background-color': 'var(--muted-foreground)',
+        opacity: '0.55',
+        scale: '0.5 1',
       },
     }),
     'conversation-turn-current': recipe({
-      base: { width: '1rem', 'background-color': 'var(--foreground)' },
+      base: { scale: '1 1', opacity: '1', 'background-color': 'var(--foreground)' },
     }),
     'conversation-turn-streaming': recipe({
-      base: { width: '1rem', 'background-color': 'var(--primary)' },
+      base: { scale: '1 1', opacity: '1', 'background-color': 'var(--primary)' },
     }),
     'conversation-turn-approval': recipe({
-      base: { width: '1rem', 'background-color': 'var(--zy-warning)' },
+      base: { scale: '1 1', opacity: '1', 'background-color': 'var(--zy-warning)' },
     }),
     'conversation-turn-error': recipe({
-      base: { width: '1rem', 'background-color': 'var(--destructive)' },
+      base: { scale: '1 1', opacity: '1', 'background-color': 'var(--destructive)' },
+    }),
+    'conversation-scroll-fade': recipe({
+      base: {
+        height: '1.5rem',
+        'transition-property': 'opacity',
+        'transition-duration': '150ms',
+        'transition-timing-function': 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    }),
+    'conversation-scroll-fade-top': recipe({
+      base: { 'background-image': 'linear-gradient(to bottom, var(--background), transparent)' },
+    }),
+    'conversation-scroll-fade-bottom': recipe({
+      base: { 'background-image': 'linear-gradient(to top, var(--background), transparent)' },
     }),
     'conversation-approval': recipe({
       base: {

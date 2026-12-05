@@ -1,5 +1,6 @@
 import { TurnNavigator, type TurnNavigatorItem } from '@shared/components/conversation';
 import { Button } from '@shared/components/ui/button';
+import { cn } from '@shared/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown } from 'lucide-react';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -70,6 +71,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
 }) => {
   const threadRootRef = useRef<HTMLDivElement>(null);
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const [hasTopScrollFade, setHasTopScrollFade] = useState(false);
   const initialPositionedKeyRef = useRef<string | null>(null);
 
   const attachScrollElement = useCallback(
@@ -92,6 +94,20 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
     scrollEndThreshold: CHAT_SCROLL_END_THRESHOLD,
     enabled: !isExporting,
   });
+
+  useEffect(() => {
+    if (isExporting || !scrollElement) {
+      setHasTopScrollFade(false);
+      return;
+    }
+    const updateTopFade = () => {
+      const next = scrollElement.scrollTop > 4;
+      setHasTopScrollFade(prev => (prev === next ? prev : next));
+    };
+    updateTopFade();
+    scrollElement.addEventListener('scroll', updateTopFade, { passive: true });
+    return () => scrollElement.removeEventListener('scroll', updateTopFade);
+  }, [isExporting, scrollElement, sessionId, turns.length]);
 
   useEffect(() => {
     initialPositionedKeyRef.current = null;
@@ -204,6 +220,25 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
           </div>
         )}
       </div>
+
+      {!isExporting && turns.length > 0 ? (
+        <>
+          <div
+            aria-hidden="true"
+            className={cn(
+              'theme-conversation-scroll-fade theme-conversation-scroll-fade-top pointer-events-none absolute inset-x-0 top-0 z-10',
+              hasTopScrollFade ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+          <div
+            aria-hidden="true"
+            className={cn(
+              'theme-conversation-scroll-fade theme-conversation-scroll-fade-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10',
+              showScrollToBottom ? 'opacity-100' : 'opacity-0',
+            )}
+          />
+        </>
+      ) : null}
 
       {unmatchedPermission && onRespondToPermission ? (
         <div className="shrink-0 px-3 pt-3">
