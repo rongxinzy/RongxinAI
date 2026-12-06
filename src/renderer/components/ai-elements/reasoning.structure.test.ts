@@ -14,7 +14,11 @@ test('renders streaming reasoning with native Streamdown streaming and a bounded
   expect(contentSource).toContain('mode="streaming"');
   expect(contentSource).toContain('parseIncompleteMarkdown={isStreaming}');
   expect(contentSource).toContain('isAnimating={isStreaming}');
-  expect(contentSource).toContain('max-h-64 overflow-y-auto');
+  expect(contentSource).toContain('overflow-y-auto');
+  expect(contentSource).toContain('max-h-[4.25rem]');
+  expect(contentSource).toContain('max-h-64');
+  expect(contentSource).toContain('theme-conversation-scroll-fade-top');
+  expect(contentSource).toContain('theme-conversation-scroll-fade-bottom');
   expect(contentSource).toContain('scrollbar-gutter-stable');
   expect(contentSource).toContain('[overflow-anchor:none]');
 });
