@@ -237,15 +237,16 @@ test('restart and session deletion preserve the original receipt and never repla
     expect(await restored.submit(f.profile, f.request)).toEqual(first);
     expect(restored.recent(f.profile.petId)[0]).toMatchObject({
       receipt,
-      status: WorkbenchExecutionStatus.Cancelled,
+      status: WorkbenchExecutionStatus.Interrupted,
       missing: false,
     });
     expect(tasks.repository.getRun(receipt.runId)?.failure).toEqual({
       reason: 'application_restart',
+      interruptedReason: 'application_restart',
     });
     expect(tasks.getDetail(receipt.taskId)?.events.map(event => event.type)).toEqual([
       WorkbenchRunEventType.RunCreated,
-      WorkbenchRunEventType.RunCancelled,
+      WorkbenchRunEventType.RunInterrupted,
     ]);
 
     tasks.repository.deleteSessionDomainData([receipt.sessionId]);

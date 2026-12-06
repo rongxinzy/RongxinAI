@@ -24,6 +24,7 @@ import { ZhiyuanModelPoolWorkload } from '../../../shared/modelPool/constants';
 import {
   WorkbenchApprovalMode,
   WorkbenchContractKind,
+  WorkbenchExecutionStatus,
   WorkbenchRunTrigger,
 } from '../../../shared/workbenchTask';
 import { isLocalProviderName, ModelCapabilityStatus } from '../../../shared/providers';
@@ -240,17 +241,23 @@ export async function startPiRuntimeSession(
     const workflowKind = chatMode ? WorkbenchContractKind.Chat : WorkbenchContractKind.GenericWork;
     const workbenchRunId = chatMode
       ? null
-      : (observeWorkbench(
-          sessionId,
-          () =>
-            host.getWorkbenchTaskService(sessionId)?.beginRun({
-              sessionId,
-              goal: prompt,
-              contract: { kind: workflowKind },
-              trigger: WorkbenchRunTrigger.Message,
-              reservation: options.workbenchReservation,
-            }).run.id,
-        ) ?? null);
+      : (observeWorkbench(sessionId, () => {
+          const workbenchTaskService = host.getWorkbenchTaskService(sessionId);
+          if (!workbenchTaskService) return undefined;
+          const resumingInterrupted =
+            !options.workbenchReservation &&
+            workbenchTaskService.repository.getLatestTaskForSession(sessionId)?.status ===
+              WorkbenchExecutionStatus.Interrupted;
+          return workbenchTaskService.beginRun({
+            sessionId,
+            goal: prompt,
+            contract: { kind: workflowKind },
+            trigger: resumingInterrupted
+              ? WorkbenchRunTrigger.Resume
+              : WorkbenchRunTrigger.Message,
+            reservation: options.workbenchReservation,
+          }).run.id;
+        }) ?? null);
     if (workbenchRunId) initialization.workbenchRunId = workbenchRunId;
 
     // Pi's createAgentSession does not accept a systemPrompt option. Its
