@@ -37,16 +37,24 @@ jobs:
         run: node scripts/ci/check-source-line-limit.mjs
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      - name: Restore cached workflow validator
+        id: actionlint-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/actionlint
+          key: actionlint-${{ runner.os }}-v1.7.12
       - name: Install checksum-pinned workflow validator
+        if: steps.actionlint-cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/actionlint"
+          mkdir -p "$HOME/.cache/actionlint"
           curl --fail --location --retry 3 --max-time 60 \
             https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
-            -o "$RUNNER_TEMP/actionlint/archive.tar.gz"
-          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint/archive.tar.gz" | sha256sum --check
-          tar -xzf "$RUNNER_TEMP/actionlint/archive.tar.gz" -C "$RUNNER_TEMP/actionlint" actionlint
+            -o "$HOME/.cache/actionlint/archive.tar.gz"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $HOME/.cache/actionlint/archive.tar.gz" | sha256sum --check
+          tar -xzf "$HOME/.cache/actionlint/archive.tar.gz" -C "$HOME/.cache/actionlint" actionlint
+          rm -f "$HOME/.cache/actionlint/archive.tar.gz"
       - name: Validate workflow syntax and job dependencies
-        run: '"$RUNNER_TEMP/actionlint/actionlint" -shellcheck='
+        run: '"$HOME/.cache/actionlint/actionlint" -shellcheck='
       - uses: ./.github/actions/setup-bun-workspace
         with:
           save-cache: 'true'
@@ -74,13 +82,22 @@ jobs:
       - name: Typecheck application and unit test sources
         run: bun run build:tsc
 
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup-bun-workspace
+      - name: Verify production renderer and main bundles
+        run: bun run build:vite && bun run check:electron-runtime-dependencies
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/setup-bun-workspace
@@ -88,15 +105,15 @@ jobs:
         with:
           save-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - name: Run unit tests without building the application
-        run: bun run test:unit -- --shard=${{ matrix.shard }}/2
+        run: bun run test:unit -- --shard=${{ matrix.shard }}/4
       - name: Run enterprise unit tests
-        if: matrix.shard == 2
+        if: matrix.shard == 4
         run: bun run test:enterprise
 
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [lint, typecheck, test]
+    needs: [lint, typecheck, build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

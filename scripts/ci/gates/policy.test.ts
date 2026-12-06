@@ -75,9 +75,9 @@ test('workflow dependency installs do not hardlink packages into the Bun cache',
   }
 });
 
-test('daily feature CI runs lint, typecheck, and parallel unit tests before its gate', () => {
+test('daily feature CI runs lint, typecheck, build smoke, and parallel unit tests before its gate', () => {
   const ci = workflow('ci.yml');
-  expect(Object.keys(ci.jobs).sort()).toEqual(['ci-gate', 'lint', 'test', 'typecheck']);
+  expect(Object.keys(ci.jobs).sort()).toEqual(['build', 'ci-gate', 'lint', 'test', 'typecheck']);
   const typecheckRuns = ci.jobs.typecheck.steps?.map(step => step.run ?? '').join('\n') ?? '';
   expect(typecheckRuns).toContain('bun run build:tsc');
   expect(
@@ -86,6 +86,10 @@ test('daily feature CI runs lint, typecheck, and parallel unit tests before its 
   expect(
     typecheckRuns.match(/compile:electron|rebuild:electron-native|build:vite|dist:/) ?? [],
   ).toHaveLength(0);
+  const buildRuns = ci.jobs.build.steps?.map(step => step.run ?? '').join('\n') ?? '';
+  expect(buildRuns).toContain('bun run build:vite');
+  expect(buildRuns).toContain('bun run check:electron-runtime-dependencies');
+  expect(buildRuns).not.toMatch(/dist:|rebuild:electron-native/);
   expect(ci.jobs.test.needs).toBeUndefined();
   expect(ci.jobs.test.strategy?.matrix?.shard).toEqual(
     Array.from({ length: TestShardCount }, (_, i) => i + 1),
