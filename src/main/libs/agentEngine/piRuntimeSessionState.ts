@@ -697,7 +697,6 @@ export const STREAM_CHECKPOINT_MIN_INTERVAL_MS = 3_000;
  * consumers only. It never reaches renderer IPC (piUiForwarder drops
  * non-final messageUpdate), so it is not a second UI throttle.
  */
-export const MESSAGE_UPDATE_THROTTLE_MS = 200;
 
 export const normalizeSkillIds = (skillIds: string[] | undefined): string[] | undefined =>
   skillIds === undefined

@@ -83,6 +83,7 @@ export interface ArtifactLedgerRecordInput {
   role: CoworkArtifactRoleValue;
   declared?: boolean;
   createdAt: number;
+  contentSha256?: string;
 }
 
 interface RowShape {
@@ -103,6 +104,8 @@ interface RowShape {
   declared: number;
   created_at: number;
   updated_at: number;
+  content_sha256: string | null;
+  parent_artifact_id: string | null;
 }
 
 /**
@@ -123,6 +126,11 @@ export function mergeLedgerRow(
   incoming: CoworkPersistedArtifact,
 ): CoworkPersistedArtifact {
   const isDeclaration = incoming.declared;
+  const contentSha256 = incoming.contentSha256 ?? existing.contentSha256;
+  const parentArtifactId =
+    incoming.id !== existing.id
+      ? existing.id
+      : (incoming.parentArtifactId ?? existing.parentArtifactId);
   return {
     id: incoming.id,
     messageId: incoming.messageId,
@@ -138,6 +146,8 @@ export function mergeLedgerRow(
     role: isDeclaration ? incoming.role : existing.role,
     declared: existing.declared || incoming.declared,
     createdAt: existing.createdAt,
+    ...(contentSha256 ? { contentSha256 } : {}),
+    ...(parentArtifactId ? { parentArtifactId } : {}),
   };
 }
 
@@ -153,6 +163,7 @@ export interface ArtifactLedgerAnnotateInput {
   messageId: string;
   toolCallId?: string | null;
   runId?: string | null;
+  contentSha256?: string;
 }
 
 export class ArtifactLedger {
@@ -179,10 +190,13 @@ export class ArtifactLedger {
       role: input.role,
       declared: input.declared === true,
       createdAt: input.createdAt,
+      ...(input.contentSha256 ? { contentSha256: input.contentSha256 } : {}),
     };
     return this.db.transaction(() => {
       const existingRow = this.readRow(scopeId, artifactKey);
-      const merged = existingRow ? mergeLedgerRow(existingRow, incoming) : incoming;
+      const merged = existingRow
+        ? mergeLedgerRow(existingRow, incoming)
+        : this.withTitleLineage(scopeId, incoming);
       this.writeRow(scopeId, artifactKey, merged, existingRow);
       return merged;
     })();
@@ -213,8 +227,11 @@ export class ArtifactLedger {
         role: input.role,
         declared: true,
         createdAt: Date.now(),
+        ...(input.contentSha256 ? { contentSha256: input.contentSha256 } : {}),
       };
-      const merged = existing ? mergeLedgerRow(existing, incoming) : incoming;
+      const merged = existing
+        ? mergeLedgerRow(existing, incoming)
+        : this.withTitleLineage(scopeId, incoming);
       this.writeRow(scopeId, artifactKey, merged, existing);
       return merged;
     })();
@@ -248,6 +265,22 @@ export class ArtifactLedger {
     this.db.prepare('DELETE FROM artifact_ledger WHERE scope_id = ?').run(scopeId);
   }
 
+  private withTitleLineage(
+    scopeId: string,
+    incoming: CoworkPersistedArtifact,
+  ): CoworkPersistedArtifact {
+    if (!incoming.declared || !incoming.title || incoming.parentArtifactId) return incoming;
+    const previous = this.db
+      .prepare(
+        `SELECT id FROM artifact_ledger
+         WHERE scope_id = ? AND declared = 1 AND title = ?
+         ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+      )
+      .get(scopeId, incoming.title) as { id: string } | undefined;
+    if (!previous || previous.id === incoming.id) return incoming;
+    return { ...incoming, parentArtifactId: previous.id };
+  }
+
   private readRow(scopeId: string, artifactKey: string): CoworkPersistedArtifact | null {
     const row = this.db
       .prepare('SELECT * FROM artifact_ledger WHERE scope_id = ? AND artifact_key = ?')
@@ -268,8 +301,8 @@ export class ArtifactLedger {
         `INSERT INTO artifact_ledger (
            scope_id, artifact_key, id, message_id, tool_call_id, run_id, type, title,
            content, language, file_name, file_path, source, role, declared,
-           created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           created_at, updated_at, content_sha256, parent_artifact_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(scope_id, artifact_key) DO UPDATE SET
            id = excluded.id,
            message_id = excluded.message_id,
@@ -285,7 +318,9 @@ export class ArtifactLedger {
            role = excluded.role,
            declared = excluded.declared,
            created_at = excluded.created_at,
-           updated_at = excluded.updated_at`,
+           updated_at = excluded.updated_at,
+           content_sha256 = excluded.content_sha256,
+           parent_artifact_id = excluded.parent_artifact_id`,
       )
       .run(
         scopeId,
@@ -305,6 +340,8 @@ export class ArtifactLedger {
         artifact.declared ? 1 : 0,
         artifact.createdAt,
         now,
+        artifact.contentSha256 ?? null,
+        artifact.parentArtifactId ?? null,
       );
   }
 
@@ -324,6 +361,8 @@ export class ArtifactLedger {
       role: row.role as CoworkArtifactRoleValue,
       declared: Boolean(row.declared),
       createdAt: row.created_at,
+      ...(row.content_sha256 ? { contentSha256: row.content_sha256 } : {}),
+      ...(row.parent_artifact_id ? { parentArtifactId: row.parent_artifact_id } : {}),
     };
   }
 }

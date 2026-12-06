@@ -1,3 +1,5 @@
+import { EventEmitter } from 'node:events';
+import type { ChildProcess } from 'node:child_process';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   createBashToolDefinition,
@@ -9,6 +11,7 @@ import {
 import { CoworkSessionMode } from '../../../shared/cowork/constants';
 import {
   buildGuardedPiShellTool,
+  createSupervisedShellOperations,
   DEFAULT_SHELL_TOOL_TIMEOUT_SECONDS,
   wrapShellOperationsWithTimeoutGuard,
 } from './piShellToolTimeout';
@@ -217,5 +220,87 @@ describe('piShellToolTimeout', () => {
       PiSubagentProfileId.Planner,
       PiSubagentProfileId.Scout,
     ]).toHaveLength(3);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'createSupervisedShellOperations kills entire POSIX process group on abort without leaking descendants',
+    async () => {
+      const ops = createSupervisedShellOperations({ platform: process.platform });
+      const controller = new AbortController();
+      let output = '';
+      let grandchildPid: number | undefined;
+
+      const execPromise = ops.exec('sleep 30 & echo "CHILD_PID=$!"; wait', process.cwd(), {
+        signal: controller.signal,
+        onData: chunk => {
+          output += chunk.toString('utf8');
+          const match = /CHILD_PID=(\d+)/.exec(output);
+          if (match && !grandchildPid) {
+            grandchildPid = Number(match[1]);
+            controller.abort();
+          }
+        },
+      });
+
+      await expect(execPromise).rejects.toThrow('aborted');
+      expect(grandchildPid).toBeGreaterThan(0);
+
+      // Wait briefly for OS process table reaping after SIGKILL.
+      let alive = true;
+      for (let i = 0; i < 20; i++) {
+        try {
+          process.kill(grandchildPid!, 0);
+          await new Promise(resolve => setTimeout(resolve, 25));
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+            alive = false;
+            break;
+          }
+        }
+      }
+      expect(alive).toBe(false);
+    },
+  );
+
+  test('createSupervisedShellOperations launches through Windows job-runner.exe and kills its Job handle on abort', async () => {
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 4242,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+      signalCode: null,
+      kill: vi.fn(() => {
+        fakeChild.emit('close', null, 'SIGTERM');
+        return true;
+      }),
+    });
+    const spawnFn = vi.fn(() => fakeChild as unknown as ChildProcess);
+
+    const ops = createSupervisedShellOperations({
+      platform: 'win32',
+      shellPath: 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      jobRunnerPath: 'C:\\app\\resources\\python-runtime\\job-runner.exe',
+      spawnFn,
+    });
+
+    const controller = new AbortController();
+    const promise = ops.exec('Start-Sleep 30', process.cwd(), {
+      signal: controller.signal,
+      onData: vi.fn(),
+    });
+
+    // Let access(cwd) resolve so spawnFn runs.
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(spawnFn).toHaveBeenCalledWith(
+      'C:\\app\\resources\\python-runtime\\job-runner.exe',
+      expect.arrayContaining([
+        String(process.pid),
+        'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
+      ]),
+      expect.objectContaining({ detached: false, shell: false, windowsHide: true }),
+    );
+
+    controller.abort();
+    await expect(promise).rejects.toThrow('aborted');
+    expect(fakeChild.kill).toHaveBeenCalled();
   });
 });

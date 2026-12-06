@@ -80,6 +80,13 @@ export interface PiRuntimeTurnHost {
   ): Promise<void>;
 }
 
+const MAGPIE_RECOVERY_ERROR_KINDS = new Set<CoworkErrorKind>([
+  CoworkErrorKind.NetworkError,
+  CoworkErrorKind.GatewayDisconnected,
+  CoworkErrorKind.GatewayDraining,
+  CoworkErrorKind.StreamInterrupted,
+]);
+
 export class PiRuntimeTurnEvents {
   constructor(private readonly host: PiRuntimeTurnHost) {}
 
@@ -671,10 +678,12 @@ export class PiRuntimeTurnEvents {
         if (active.assistantMessageId || active.thinkingMessageId) {
           active.retryStreamReusePending = true;
         }
-        // If a loopback Magpie request hit ECONNREFUSED (e.g. after system sleep),
-        // kick recovery now so Pi's retry backoff can connect to the restarted gateway.
+        // If a loopback Magpie request hit a transport/gateway interruption
+        // (e.g. after system sleep, gateway restart, or dropped stream), kick
+        // recovery now so Pi's retry backoff can connect to the healthy gateway.
         if (
-          active.pendingError?.classified.kind === CoworkErrorKind.NetworkError &&
+          active.pendingError !== null &&
+          MAGPIE_RECOVERY_ERROR_KINDS.has(active.pendingError.classified.kind) &&
           active.harnessModelProfile?.provider === ProviderName.Magpie
         ) {
           void this.host

@@ -96,17 +96,22 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
     }
   };
 
-  const requestStreamResync = (sessionId: string): boolean => {
+  const requestStreamResync = (sessionId: string, resyncId?: string): boolean => {
     coalescer.flush();
     for (const live of runtime.getLiveStreamTexts(sessionId)) {
       emitStreamSnapshot(sessionId, live.messageId, live.content, live.metadata);
     }
+    emitUiEvent({
+      type: PiUiEventType.ResyncDone,
+      sessionId,
+      resyncId: resyncId ?? crypto.randomUUID(),
+    });
     return true;
   };
 
   handleIpcContract(coworkPiStreamContract, {
     getRuntimeSnapshots: (_event, sessionId) => runtimeSnapshots.read(sessionId),
-    requestStreamResync: (_event, sessionId) => requestStreamResync(sessionId),
+    requestStreamResync: (_event, sessionId, resyncId) => requestStreamResync(sessionId, resyncId),
   });
 
   const publish = (channel: string, payload: unknown): void => {

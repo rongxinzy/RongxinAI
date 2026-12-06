@@ -18,6 +18,92 @@ export interface PiHttpIdleTimeoutSettingsManager {
 }
 
 let cachedLocalDispatcher: Agent | null = null;
+const activeResumeAbortControllers = new Set<AbortController>();
+const systemResumeListeners = new Set<() => void>();
+
+/**
+ * Subscribe an HTTP/SSE idle guard to OS wake-up notifications from
+ * `powerMonitor.on('resume')`. Returns an unsubscribe callback.
+ */
+export function onPiHttpSystemResume(listener: () => void): () => void {
+  systemResumeListeners.add(listener);
+  return () => {
+    systemResumeListeners.delete(listener);
+  };
+}
+
+/**
+ * Called on OS resume (`powerMonitor.on('resume')`) to abort stalled in-flight
+ * HTTP/SSE requests immediately instead of waiting 300-600s for TCP/idle
+ * timeouts, letting Pi's native retry reconnect right away.
+ */
+export function notifyPiHttpSystemResume(): number {
+  const controllers = [...activeResumeAbortControllers];
+  activeResumeAbortControllers.clear();
+  const reason = new Error('Connection interrupted by system resume');
+  for (const controller of controllers) {
+    if (!controller.signal.aborted) {
+      controller.abort(reason);
+    }
+  }
+  for (const listener of [...systemResumeListeners]) {
+    try {
+      listener();
+    } catch (error) {
+      console.warn('[PiRuntime] HTTP resume listener failed:', error);
+    }
+  }
+  if (controllers.length > 0) {
+    console.log(
+      `[PiRuntime] system resume detected; aborted ${controllers.length} in-flight HTTP/SSE stream(s) for immediate retry`,
+    );
+  }
+  return controllers.length;
+}
+
+function createResumeGuardedFetch(dispatcher: Agent): typeof fetch {
+  return async (input, init) => {
+    const resumeController = new AbortController();
+    activeResumeAbortControllers.add(resumeController);
+
+    const callerSignal = init?.signal ?? undefined;
+    const onCallerAbort = () => {
+      activeResumeAbortControllers.delete(resumeController);
+    };
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        activeResumeAbortControllers.delete(resumeController);
+      } else {
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+    }
+
+    const signal = callerSignal
+      ? AbortSignal.any([callerSignal, resumeController.signal])
+      : resumeController.signal;
+
+    let keepTrackedForSse = false;
+    try {
+      const response = (await undiciFetch(
+        input as Parameters<typeof undiciFetch>[0],
+        {
+          ...(init as Parameters<typeof undiciFetch>[1]),
+          signal,
+          dispatcher,
+        } as Parameters<typeof undiciFetch>[1],
+      )) as unknown as Response;
+      const contentType = response?.headers?.get?.('content-type') ?? '';
+      keepTrackedForSse =
+        contentType.toLowerCase().includes('text/event-stream') && !signal.aborted;
+      return response;
+    } finally {
+      if (!keepTrackedForSse) {
+        activeResumeAbortControllers.delete(resumeController);
+        callerSignal?.removeEventListener('abort', onCallerAbort);
+      }
+    }
+  };
+}
 
 function createLocalIdleDispatcher(): Agent {
   const dispatcher = new Agent({
@@ -35,33 +121,19 @@ function createLocalIdleDispatcher(): Agent {
 
 /**
  * Creates a fetch implementation backed by a scoped undici Agent with the 600s
- * local-inference idle timeout. Never mutates undici's process-wide global
- * dispatcher so remote cloud models and unrelated requests remain unaffected.
+ * local-inference idle timeout and OS-resume abort wiring. Never mutates
+ * undici's process-wide global dispatcher so remote cloud models and unrelated
+ * requests remain unaffected.
  */
 export function createLocalHttpIdleFetch(): typeof fetch {
   const dispatcher = createLocalIdleDispatcher();
-  return (input, init) =>
-    undiciFetch(
-      input as Parameters<typeof undiciFetch>[0],
-      {
-        ...(init as Parameters<typeof undiciFetch>[1]),
-        dispatcher,
-      } as Parameters<typeof undiciFetch>[1],
-    ) as unknown as Promise<Response>;
+  return createResumeGuardedFetch(dispatcher);
 }
 
 /** Shared scoped fetch for local inference models. */
 export function getLocalHttpIdleFetch(): typeof fetch {
   cachedLocalDispatcher ??= createLocalIdleDispatcher();
-  const dispatcher = cachedLocalDispatcher;
-  return (input, init) =>
-    undiciFetch(
-      input as Parameters<typeof undiciFetch>[0],
-      {
-        ...(init as Parameters<typeof undiciFetch>[1]),
-        dispatcher,
-      } as Parameters<typeof undiciFetch>[1],
-    ) as unknown as Promise<Response>;
+  return createResumeGuardedFetch(cachedLocalDispatcher);
 }
 
 /**

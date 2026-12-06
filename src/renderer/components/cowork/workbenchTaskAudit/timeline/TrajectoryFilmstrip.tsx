@@ -103,6 +103,7 @@ export function TrajectoryFilmstrip({
           {acts.map((act, actIdx) => {
             if (act.cues.length === 0) return null;
             const runFailed = act.run.status === WorkbenchExecutionStatus.Failed;
+            const runInterrupted = act.run.status === WorkbenchExecutionStatus.Interrupted;
             const runRunning = act.run.status === WorkbenchExecutionStatus.Running;
             return (
               <div
@@ -120,9 +121,11 @@ export function TrajectoryFilmstrip({
                       'inline-flex size-1.5 shrink-0 rounded-full',
                       runFailed
                         ? 'bg-destructive'
-                        : runRunning
-                          ? 'bg-primary'
-                          : 'bg-muted-foreground',
+                        : runInterrupted
+                          ? 'bg-warning'
+                          : runRunning
+                            ? 'bg-primary'
+                            : 'bg-muted-foreground',
                     )}
                   />
                   <span className="truncate font-mono tabular-nums">

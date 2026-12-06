@@ -10,10 +10,10 @@ export {
 } from './quiet-studio-tokens';
 
 /**
- * v5.1 Quiet Winter appearance overrides.
+ * v6.0 Quiet Winter appearance overrides.
  *
- * Implements DESIGN.md v5.1: pure achromatic Alabaster Light & Obsidian Dark
- * studio chrome with zero primary-blue border/shadow leakage, crisp neutral
+ * Implements DESIGN.md v6.0: pure achromatic Alabaster Light & Obsidian Dark
+ * studio chrome with unified Monochrome Ink primary CTA, crisp neutral
  * double-shell composer, and delicate winter snow/frost reserved for the stage.
  */
 
@@ -164,7 +164,7 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         height: '1.75rem',
         'padding-inline': '0.75rem',
         gap: '0.375rem',
-        'border-radius': '9999px',
+        'border-radius': 'var(--zy-style-radius-lg)',
         'border-width': '1px',
         'border-style': 'solid',
         'border-color': 'var(--zy-border)',

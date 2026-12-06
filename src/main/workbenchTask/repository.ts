@@ -34,6 +34,7 @@ const terminalRunEventTypes: Partial<
   [WorkbenchExecutionStatus.Settled]: WorkbenchRunEventType.RunSettled,
   [WorkbenchExecutionStatus.Failed]: WorkbenchRunEventType.RunFailed,
   [WorkbenchExecutionStatus.Cancelled]: WorkbenchRunEventType.RunCancelled,
+  [WorkbenchExecutionStatus.Interrupted]: WorkbenchRunEventType.RunInterrupted,
 };
 const executionStatuses = new Set<string>(Object.values(WorkbenchExecutionStatus));
 const currentStatuses = [...executionStatuses].map(status => `'${status}'`).join(', ');
@@ -265,7 +266,7 @@ export class WorkbenchTaskRepository {
         AND NOT EXISTS (SELECT 1 FROM workbench_runs r
           WHERE r.task_id = t.id AND r.status IN (${currentStatuses}))`)
       .run(
-        WorkbenchExecutionStatus.Cancelled,
+        WorkbenchExecutionStatus.Interrupted,
         now,
         now,
         WorkbenchExecutionStatus.Queued,
@@ -722,6 +723,7 @@ export class WorkbenchTaskRepository {
           break;
         case WorkbenchRunEventType.RunFailed:
         case WorkbenchRunEventType.RunCancelled:
+        case WorkbenchRunEventType.RunInterrupted:
           payload = run.failure ?? {};
           break;
       }

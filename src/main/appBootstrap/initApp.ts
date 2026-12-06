@@ -11,6 +11,7 @@ import { pathToFileURL } from 'url';
 import { app, dialog, net, powerMonitor, protocol } from 'electron';
 
 import { ZHIYUAN_ENTERPRISE_RENDERER_SCHEME } from '../enterpriseExtension/rendererBridge';
+import { isEnterprise } from './appEnv';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import {
   AppConfigSettings,
@@ -64,6 +65,7 @@ import { bindPiWorkbenchRuntimeForwarder, subscribePiUiEvents } from './piUiForw
 import { ensureBuiltInMcpDefaultsDisabled } from './mcpBootstrap';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
 import { ensureEmbeddedPiAgentDir } from '../libs/agentEngine/piAgentDir';
+import { notifyPiHttpSystemResume } from '../libs/agentEngine/piHttpIdleTimeout';
 import { handleDeepLink } from './communityAuth';
 import type { MagpieRuntime } from './magpieRuntime';
 import type { LocalInferenceRuntime } from './localInferenceRuntime';
@@ -381,6 +383,7 @@ export const initApp = async (
       focusOrCreateMainWindow,
       onPetEnabledChanged: () => updateTrayMenu(focusOrCreateMainWindow),
       subscribeUiEvents: subscribePiUiEvents,
+      isEnterprise,
     });
     registerShellIpc({
       getCoworkStore,
@@ -502,6 +505,7 @@ export const initApp = async (
 
     powerMonitor.on('resume', () => {
       if (lifecycleRuntime.isQuitting) return;
+      notifyPiHttpSystemResume();
       resumeMemoryOutbox();
       const recoverMagpie = () => {
         if (lifecycleRuntime.isQuitting) return;

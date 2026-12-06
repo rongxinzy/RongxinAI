@@ -8,14 +8,14 @@ import {
   ArtifactStageAction,
   CoworkArtifactRole,
   type ArtifactStageEvent,
-} from '../../../shared/cowork/artifacts';
-import { ArtifactLedger } from '../../artifactLedger/artifactLedger';
+} from '../../shared/cowork/artifacts';
+import { ArtifactLedger } from './artifactLedger';
 import {
   setArtifactStagePublisher,
   setArtifactUpsertPublisher,
   type ArtifactUpsertEvent,
-} from '../../artifactLedger/publisher';
-import { initializeArtifactLedgerSchema } from '../../artifactLedger/schema';
+} from './publisher';
+import { initializeArtifactLedgerSchema } from './schema';
 import { buildPiArtifactStageTool, PiArtifactStageToolName } from './piArtifactStageTool';
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -254,5 +254,40 @@ describe('piArtifactStageTool', () => {
     expect(stageEvents).toHaveLength(0);
     // Keep vi import used for cleanliness
     expect(vi.isMockFunction(execute)).toBe(false);
+  });
+
+  test('re-staging the same path records contentSha256 and parentArtifactId lineage', async () => {
+    const { root, ledger } = await setup();
+    const reportPath = path.join(root, 'report.md');
+    await fs.writeFile(reportPath, '# v1');
+
+    let hashValue = 'a'.repeat(64);
+    const tool = buildPiArtifactStageTool({
+      sessionId: 'session-lineage',
+      workspaceRoot: root,
+      ledger,
+      hashFile: async () => hashValue,
+    });
+    const run = (callId: string, params: Record<string, unknown>) =>
+      (
+        tool.execute as (
+          toolCallId: string,
+          params: Record<string, unknown>,
+        ) => Promise<{ isError?: boolean }>
+      )(callId, params);
+
+    await run('call-v1', { action: ArtifactStageAction.Add, paths: ['report.md'] });
+    const [v1] = ledger.list('session-lineage');
+    expect(v1.id).toBe('artifact-stage-call-v1-0');
+    expect(v1.contentSha256).toBe('a'.repeat(64));
+    expect(v1.parentArtifactId).toBeUndefined();
+
+    await fs.writeFile(reportPath, '# v2');
+    hashValue = 'b'.repeat(64);
+    await run('call-v2', { action: ArtifactStageAction.Present, paths: ['report.md'] });
+    const [v2] = ledger.list('session-lineage');
+    expect(v2.id).toBe('artifact-stage-call-v2-0');
+    expect(v2.contentSha256).toBe('b'.repeat(64));
+    expect(v2.parentArtifactId).toBe('artifact-stage-call-v1-0');
   });
 });

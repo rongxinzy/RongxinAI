@@ -16,11 +16,14 @@ import {
 } from '../../../../shared/workbenchTask';
 import { WorkbenchTaskRunFilter } from './constants';
 import {
+  eventLabel,
   filterTaskDetailByRun,
   formatJson,
   getProjectedRun,
   getRunAttempt,
   resolveArtifactFilePath,
+  statusBadgeVariant,
+  statusLabel,
 } from './utils';
 
 const createRun = (id: string, attempt: number): WorkbenchRun => ({
@@ -163,4 +166,14 @@ test('filters every audit collection by run', () => {
   expect(filtered.artifacts.map(artifact => artifact.runId)).toEqual([first.id]);
   expect(filtered.approvals.map(approval => approval.runId)).toEqual([first.id]);
   expect(filterTaskDetailByRun(detail, WorkbenchTaskRunFilter.All)).toBe(detail);
+});
+
+test('maps interrupted execution status and event labels cleanly', () => {
+  expect(statusBadgeVariant(WorkbenchExecutionStatus.Interrupted)).toBe('outline');
+  expect(statusLabel(WorkbenchExecutionStatus.Interrupted)).not.toBe(
+    WorkbenchExecutionStatus.Interrupted,
+  );
+  expect(eventLabel(WorkbenchRunEventType.RunInterrupted)).not.toBe(
+    WorkbenchRunEventType.RunInterrupted,
+  );
 });

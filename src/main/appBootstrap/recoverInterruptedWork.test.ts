@@ -1,5 +1,6 @@
+import { SessionManager } from '@earendil-works/pi-coding-agent';
 import Database from 'better-sqlite3';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -29,6 +30,10 @@ import {
 } from '../../shared/workbenchTask';
 import { initializeCompanionSchema, recoverInterruptedCompanionWork } from '../companion/database';
 import { CoworkMessageStore } from '../coworkStore/messageStore';
+import {
+  openPersistentPiSessionManager,
+  resolvePiSessionStoreFile,
+} from '../libs/agentEngine/piSessionStore';
 import { initializeWorkbenchTaskSchema } from '../workbenchTask/schema';
 import { WorkbenchTaskService } from '../workbenchTask/taskService';
 import { recoverInterruptedWork } from './recoverInterruptedWork';
@@ -157,7 +162,7 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     const reply = () => db.prepare('SELECT state FROM companion_chat_turns').get();
 
     db.exec(`CREATE TRIGGER fixture_block_recovery BEFORE UPDATE OF status ON workbench_runs
-      WHEN NEW.status = '${WorkbenchExecutionStatus.Cancelled}'
+      WHEN NEW.status = '${WorkbenchExecutionStatus.Interrupted}'
       BEGIN SELECT RAISE(ABORT, 'fixture terminal write failure'); END;`);
     expect(recover).toThrow('fixture terminal write failure');
     expect(status()).toEqual({ status: 'running', updated_at: 1 });
@@ -234,15 +239,15 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     for (const taskId of [work.task.id, companion.id, external.task.id]) {
       const detail = workbench.getDetail(taskId);
       expect(detail?.task).toMatchObject({
-        status: WorkbenchExecutionStatus.Cancelled,
+        status: WorkbenchExecutionStatus.Interrupted,
         activeRunId: null,
       });
       expect(detail?.runs[0]).toMatchObject({
-        status: WorkbenchExecutionStatus.Cancelled,
-        failure: { reason: 'application_restart' },
+        status: WorkbenchExecutionStatus.Interrupted,
+        failure: { reason: 'application_restart', interruptedReason: 'application_restart' },
       });
       expect(
-        detail?.events.filter(event => event.type === WorkbenchRunEventType.RunCancelled),
+        detail?.events.filter(event => event.type === WorkbenchRunEventType.RunInterrupted),
       ).toHaveLength(1);
     }
     const interrupted = workbench.getDetail(work.task.id);
@@ -269,6 +274,113 @@ test('reopening the database recovers Work, companion runs and replies, and exte
     expect(workbench.getDetail(work.task.id)).toEqual(interrupted);
   } finally {
     db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('interrupted runs stay distinct from user cancellation and resume cleanly after JSONL crash repair', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'work-crash-resume-'));
+  const dbPath = join(root, 'work.sqlite');
+  const piRoot = join(root, 'pi-store');
+  const workspaceRoot = join(root, 'workspace');
+  let db = new Database(dbPath);
+  try {
+    initializeWorkbenchTaskSchema(db);
+    const before = new WorkbenchTaskService(db);
+    const running = before.beginRun({ sessionId: 'crash-resume', goal: 'Long task' });
+    const cancelled = before.beginRun({ sessionId: 'user-cancelled', goal: 'Stopped by user' });
+    before.cancelRun('user-cancelled', cancelled.run.id, 'User stopped run');
+
+    const initial = await openPersistentPiSessionManager(
+      SessionManager,
+      piRoot,
+      'crash-resume',
+      workspaceRoot,
+      new AbortController().signal,
+    );
+    const manager = initial.manager as InstanceType<typeof SessionManager>;
+    manager.appendMessage({
+      role: 'user',
+      content: [{ type: 'text', text: 'Run diagnostics' }],
+      timestamp: new Date().toISOString(),
+    } as never);
+    manager.appendMessage({
+      role: 'assistant',
+      content: [{ type: 'toolCall', id: 'call_crashed_1', name: 'bash', arguments: { cmd: 'ls' } }],
+      provider: 'llamacpp',
+      model: 'qwen-local',
+      stopReason: 'toolUse',
+      timestamp: new Date().toISOString(),
+    } as never);
+    const { sessionFile } = await resolvePiSessionStoreFile(piRoot, 'crash-resume');
+    expect(sessionFile).not.toBeNull();
+    appendFileSync(sessionFile!, '{"type":"message","broken_tail":', 'utf8');
+    db.close();
+
+    db = new Database(dbPath);
+    const after = new WorkbenchTaskService(db);
+    expect(after.recoverInterruptedRuns()).toBe(1);
+
+    const interruptedDetail = after.getDetail(running.task.id);
+    expect(interruptedDetail?.task).toMatchObject({
+      status: WorkbenchExecutionStatus.Interrupted,
+      activeRunId: null,
+    });
+    expect(interruptedDetail?.runs[0]).toMatchObject({
+      status: WorkbenchExecutionStatus.Interrupted,
+      failure: { reason: 'application_restart', interruptedReason: 'application_restart' },
+    });
+    expect(
+      interruptedDetail?.events.filter(
+        event => event.type === WorkbenchRunEventType.RunInterrupted,
+      ),
+    ).toHaveLength(1);
+
+    const cancelledDetail = after.getDetail(cancelled.task.id);
+    expect(cancelledDetail?.task.status).toBe(WorkbenchExecutionStatus.Cancelled);
+    expect(cancelledDetail?.runs[0].status).toBe(WorkbenchExecutionStatus.Cancelled);
+
+    const reopened = await openPersistentPiSessionManager(
+      SessionManager,
+      piRoot,
+      'crash-resume',
+      workspaceRoot,
+      new AbortController().signal,
+    );
+    expect(reopened.reusedFile).toBe(true);
+    const reopenedManager = reopened.manager as InstanceType<typeof SessionManager>;
+    const restoredContext = reopenedManager.buildSessionContext();
+    expect(restoredContext.messages.map(message => message.role)).toEqual([
+      'user',
+      'assistant',
+      'toolResult',
+    ]);
+    expect(restoredContext.messages[2]).toMatchObject({
+      role: 'toolResult',
+      toolCallId: 'call_crashed_1',
+      isError: true,
+    });
+
+    reopenedManager.appendMessage({
+      role: 'user',
+      content: [{ type: 'text', text: 'Continue where you left off' }],
+      timestamp: new Date().toISOString(),
+    } as never);
+    expect(reopenedManager.buildSessionContext().messages).toHaveLength(4);
+
+    const resumed = after.beginRun({
+      sessionId: 'crash-resume',
+      goal: 'Continue where you left off',
+      trigger: WorkbenchRunTrigger.Resume,
+    });
+    expect(resumed.task.status).toBe(WorkbenchExecutionStatus.Running);
+    expect(resumed.run.status).toBe(WorkbenchExecutionStatus.Running);
+    expect(resumed.run.trigger).toBe(WorkbenchRunTrigger.Resume);
+    expect(after.getDetail(running.task.id)?.task.status).toBe(
+      WorkbenchExecutionStatus.Interrupted,
+    );
+  } finally {
+    if (db.open) db.close();
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -93,6 +93,7 @@ const getEntryTone = (entry: TimelineEntry): StageCueTone => {
         case WorkbenchRunEventType.HarnessFailure:
           return 'destructive';
         case WorkbenchRunEventType.RunCancelled:
+        case WorkbenchRunEventType.RunInterrupted:
         case WorkbenchRunEventType.ApprovalRequested:
           return 'warning';
         case WorkbenchRunEventType.RunSettled:

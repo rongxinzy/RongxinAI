@@ -578,7 +578,14 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
         });
       },
       getRuntimeSnapshots: () => Promise.resolve([]),
-      requestStreamResync: () => Promise.resolve(true),
+      requestStreamResync: (sessionId: string, resyncId?: string) => {
+        emitUi({
+          type: PiUiEventType.ResyncDone,
+          sessionId,
+          resyncId: resyncId ?? `mock-resync-${Date.now()}`,
+        });
+        return Promise.resolve(true);
+      },
       listPendingMessages: () => Promise.resolve({ success: true, items: [] }),
       startSession: (options: StartOptions) => {
         liveCount += 1;

@@ -364,7 +364,7 @@ export class StreamingHarness {
     // the fix (a fresh object literal with the extra key would fail excess
     // property checks against the current interface).
     const pipelineDeps: CoworkStreamPipelineDeps & {
-      requestStreamResync?: (sessionId: string) => void;
+      requestStreamResync?: (sessionId: string, resyncId?: string) => void;
     } = {
       dispatch: (action: UnknownAction) => this.store.dispatch(action),
       getCoworkState: () => this.store.getState().cowork,
@@ -382,7 +382,7 @@ export class StreamingHarness {
       onUnknownSession: () => {
         this.stats.unknownSessions += 1;
       },
-      requestStreamResync: sessionId => this.requestStreamResync(sessionId),
+      requestStreamResync: (sessionId, resyncId) => this.requestStreamResync(sessionId, resyncId),
     };
     this.pipeline = createCoworkStreamPipeline(pipelineDeps);
 
@@ -707,7 +707,7 @@ export class StreamingHarness {
    * revealed the gap), and the returned promise settles after the handler has
    * pushed its snapshots through webContents.send.
    */
-  private requestStreamResync(sessionId: string): Promise<unknown> {
+  private requestStreamResync(sessionId: string, resyncId?: string): Promise<unknown> {
     this.stats.resyncRequests += 1;
     return new Promise(resolve => {
       setTimeout(() => {
@@ -715,7 +715,7 @@ export class StreamingHarness {
           typeof streamResyncChannel === 'string'
             ? this.handlers.get(streamResyncChannel)
             : undefined;
-        resolve(handler ? handler({}, sessionId) : false);
+        resolve(handler ? handler({}, sessionId, resyncId) : false);
       }, 0);
     });
   }

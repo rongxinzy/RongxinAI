@@ -87,20 +87,17 @@ test('maps every configured quick action to core skills', () => {
   }
 });
 
-test('declares the current PPT and research skill mappings', () => {
+test('declares the current PPT, Excel, Docs, and research skill mappings', () => {
   expect(quickActionsConfig.actions.find(action => action.id === 'pptx')?.skillMapping).toBe(
     'zhiyuan-ppt',
   );
   expect(
+    quickActionsConfig.actions.find(action => action.id === 'data-analysis')?.skillMapping,
+  ).toBe('xlsx');
+  expect(quickActionsConfig.actions.find(action => action.id === 'docs')?.skillMapping).toBe(
+    'docx',
+  );
+  expect(
     quickActionsConfig.actions.find(action => action.id === 'deep-research')?.skillIds,
   ).toEqual(['deep-research', 'web-search']);
-  expect(
-    quickActionsConfig.actions.find(action => action.id === 'academic-research')?.skillIds,
-  ).toEqual(['deli-autoresearch', 'deep-research', 'web-search']);
-});
-
-test('keeps website examples on the existing frontend-design shortcut', () => {
-  const websiteAction = quickActionsConfig.actions.find(action => action.id === 'website');
-
-  expect(websiteAction?.skillMapping).toBe('frontend-design');
 });

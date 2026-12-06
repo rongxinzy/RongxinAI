@@ -79,6 +79,19 @@ test('message_removed validates session and message id', () => {
   expect(isPiUiEvent({ ...event, sessionId: '' })).toBe(false);
 });
 
+test('resync_done validates session and resync id', () => {
+  const sequencer = new PiUiEventSequencer(() => 'event-resync');
+  const event = sequencer.next({
+    type: PiUiEventType.ResyncDone,
+    sessionId: 'session-a',
+    resyncId: 'resync-1',
+  });
+  expect(isPiUiEvent(event)).toBe(true);
+  expect(isPiUiEvent({ ...event, resyncId: '' })).toBe(false);
+  expect(isPiUiEvent({ ...event, sessionId: '' })).toBe(false);
+  expect(isPiUiEvent({ ...event, sessionId: null })).toBe(false);
+});
+
 test('event validation rejects unversioned or incomplete payloads', () => {
   const sequencer = new PiUiEventSequencer(() => 'event-1');
   const event = sequencer.next({

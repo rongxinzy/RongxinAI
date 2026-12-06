@@ -32,6 +32,71 @@ export async function assertWindowsJobRunnerAvailable(
   }
 }
 
+/**
+ * Resolves the executable, arguments, and `detached` flag for supervised child
+ * execution: Job Object wrapper on Windows, dedicated process group on POSIX.
+ */
+export function resolveSupervisedSpawnArgs(
+  command: string,
+  args: string[],
+  options: {
+    platform?: NodeJS.Platform;
+    jobRunnerPath?: string;
+    parentPid?: number;
+  } = {},
+): { command: string; args: string[]; detached: boolean } {
+  const platform = options.platform ?? process.platform;
+  if (platform === 'win32' && options.jobRunnerPath) {
+    return {
+      command: options.jobRunnerPath,
+      args: [String(options.parentPid ?? process.pid), command, ...args],
+      detached: false,
+    };
+  }
+  return {
+    command,
+    args,
+    detached: platform !== 'win32',
+  };
+}
+
+/**
+ * Terminates a supervised child and its entire descendant tree:
+ * - Windows: kills the `job-runner.exe` helper so its Job Object closes and terminates all descendants.
+ * - POSIX: sends SIGKILL to the child's process group (`-pid`), stopping the group first on macOS.
+ */
+export function terminateSupervisedProcess(
+  child: Pick<ChildProcess, 'pid' | 'kill'>,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (!child.pid) return;
+  if (platform === 'win32') {
+    try {
+      child.kill(); // Closing the helper's handle kills its Job.
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }
+    return;
+  }
+  if (platform === 'darwin') {
+    try {
+      process.kill(-child.pid, 'SIGSTOP');
+    } catch {
+      // Best-effort stop to reduce macOS group-signalling race; SIGKILL still follows.
+    }
+  }
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    try {
+      process.kill(child.pid, 'SIGKILL');
+    } catch (fallbackError) {
+      if ((fallbackError as NodeJS.ErrnoException).code !== 'ESRCH') throw fallbackError;
+    }
+  }
+}
+
 /** No shell. Windows cannot execute without the real Job Object owner. */
 export async function runProcess(
   command: string,
@@ -48,6 +113,9 @@ export async function runProcess(
   return new Promise((resolve, reject) => {
     const supervisorPath =
       process.platform !== 'win32' ? process.env.ZHIYUAN_PYTHON_RUNNER_ENTRY : undefined;
+    const spawnSpec = resolveSupervisedSpawnArgs(command, args, {
+      jobRunnerPath: options.jobRunnerPath,
+    });
     const child = supervisorPath
       ? fork(supervisorPath, ['--python-process-supervisor'], {
           cwd: options.cwd,
@@ -55,18 +123,14 @@ export async function runProcess(
           execArgv: [],
           stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
         })
-      : spawn(
-          process.platform === 'win32' ? options.jobRunnerPath! : command,
-          process.platform === 'win32' ? [String(process.pid), command, ...args] : args,
-          {
-            cwd: options.cwd,
-            env: options.env,
-            shell: false,
-            windowsHide: true,
-            detached: process.platform !== 'win32',
-            stdio: ['ignore', 'pipe', 'pipe'],
-          },
-        );
+      : spawn(spawnSpec.command, spawnSpec.args, {
+          cwd: options.cwd,
+          env: options.env,
+          shell: false,
+          windowsHide: true,
+          detached: spawnSpec.detached,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
     let supervisedExitCode: number | undefined;
     if (supervisorPath) {
       child.on('message', (message: { supervisedExitCode?: number }) => {
@@ -95,12 +159,7 @@ export async function runProcess(
         if (child.connected) child.send?.({ cancel: true }, () => {});
         return;
       }
-      try {
-        if (process.platform === 'win32') child.kill(); // Closing the helper's handle kills its Job.
-        else process.kill(-child.pid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
+      terminateSupervisedProcess(child);
     };
     const abort = () => {
       terminate();

@@ -6,22 +6,17 @@ import {
   MemoryLifecycleStatus,
   MemoryScope,
   MemorySensitivity,
-  MemorySummaryFormat,
   PERSONAL_MEMORY_PROJECT_ID,
   type MemoryKind,
 } from '../../shared/memory';
 import {
-  ATOMIC_MEMORY_EXTRACTOR_VERSION,
-  MemoryExtractorKind,
   MemoryOutboxStatus,
   MemoryRecordStorageKind,
-  SESSION_MEMORY_EXTRACTOR_VERSION,
   SessionCheckpointSyncState,
   type MemoryOutboxOperation,
   type MemoryRecordStorageKind as MemoryRecordStorageKindValue,
   type MemorySourceKind,
 } from './constants';
-import { EXPLICIT_MEMORY_SOURCE } from './explicitUserRequestedMemory';
 import { claimMemoryOutboxItem } from './memoryOutboxClaim';
 import {
   commitMemoryForgetCompletion,
@@ -29,7 +24,21 @@ import {
   type MemoryForgetCompletionInput,
   type MemoryOutboxConfirmationInput,
 } from './memoryOutboxConfirmation';
-import { migrateLegacyMemoryTimestamps } from './memoryTimestampMigration';
+import {
+  clampScore,
+  escapeLikePattern,
+  isCurrentAtomicMetadata,
+  isCurrentSemanticSessionMetadata,
+  mapCandidate,
+  mapLink,
+  mapOutbox,
+  nullableString,
+  parseMetadata,
+  type MemoryOutboxItem,
+  type MemoryOutboxRow,
+  type SqlRow,
+} from './repositoryMappers';
+import { ensureMemorySchema } from './repositorySchema';
 import {
   checkpointReceipt,
   commitSessionCheckpoint,
@@ -44,9 +53,8 @@ import {
   type SessionCheckpointRecord,
 } from './sessionCheckpointRepository';
 import { SessionLifecycleStore } from './sessionLifecycleRepository';
-import { addColumnIfMissing, runMigrations } from '../sqliteMigrations';
 
-const MEMORY_SCHEMA_SCOPE = 'memory';
+export type { MemoryOutboxItem };
 
 export interface MemoryProjectionInput {
   title: string;
@@ -98,17 +106,6 @@ export interface ManagedMemoryQuery extends ManagedMemoryListInput {
   projectIds?: string[];
 }
 
-export interface MemoryOutboxItem {
-  id: string;
-  linkId: string | null;
-  operation: MemoryOutboxOperation;
-  payload: Record<string, unknown>;
-  status: string;
-  attempts: number;
-  availableAt: string;
-  lastError: string | null;
-}
-
 export interface MemoryRecallMetadata {
   importance: number;
   updatedAt: string;
@@ -129,24 +126,11 @@ export interface RecallableMemoryFilter {
   sessionId?: string;
 }
 
-interface MemoryOutboxRow {
-  id: string;
-  link_id: string | null;
-  operation: MemoryOutboxOperation;
-  payload_json: string;
-  status: string;
-  attempts: number;
-  available_at: string;
-  last_error: string | null;
-}
-
-type SqlRow = Record<string, unknown>;
-
 export class MemoryRepository {
   readonly lifecycle: SessionLifecycleStore;
 
   constructor(private readonly db: Database.Database) {
-    this.ensureSchema();
+    ensureMemorySchema(this.db);
     if (typeof this.db.prepare === 'function') migrateSessionCheckpointStorage(this.db);
     this.lifecycle = new SessionLifecycleStore(this.db);
   }
@@ -731,268 +715,4 @@ export class MemoryRepository {
       .get(linkId) as { status: string; error: string | null } | undefined;
     return row ?? null;
   }
-
-  private ensureSchema(): void {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS memory_links (
-        id TEXT PRIMARY KEY,
-        memory_id INTEGER NOT NULL,
-        project_id TEXT NOT NULL,
-        scope TEXT NOT NULL,
-        session_id TEXT NOT NULL,
-        source_kind TEXT NOT NULL,
-        task_id TEXT,
-        run_id TEXT,
-        artifact_id TEXT,
-        approval_id TEXT,
-        status TEXT NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        content TEXT NOT NULL DEFAULT '',
-        kind TEXT NOT NULL DEFAULT 'decision',
-        topic_key TEXT,
-        importance REAL NOT NULL DEFAULT 0.5,
-        confidence REAL NOT NULL DEFAULT 0.5,
-        sensitivity TEXT NOT NULL DEFAULT 'normal',
-        expires_at TEXT,
-        superseded_by TEXT,
-        promoted_from_link_id TEXT,
-        promotion_source_project_id TEXT,
-        promotion_source_session_id TEXT,
-        metadata_json TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_memory_links_project
-        ON memory_links(project_id, status, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_memory_links_session
-        ON memory_links(session_id, status);
-
-      CREATE TABLE IF NOT EXISTS memory_candidates (
-        id TEXT PRIMARY KEY,
-        project_id TEXT NOT NULL DEFAULT 'personal://zhiyuan-agent/user',
-        project_root TEXT NOT NULL DEFAULT '',
-        scope TEXT NOT NULL DEFAULT 'personal',
-        session_id TEXT NOT NULL,
-        source_kind TEXT NOT NULL,
-        task_id TEXT,
-        run_id TEXT,
-        artifact_id TEXT,
-        approval_id TEXT,
-        status TEXT NOT NULL,
-        title TEXT NOT NULL,
-        content TEXT NOT NULL,
-        kind TEXT NOT NULL,
-        topic_key TEXT,
-        importance REAL NOT NULL DEFAULT 0.5,
-        confidence REAL NOT NULL DEFAULT 0.5,
-        sensitivity TEXT NOT NULL DEFAULT 'normal',
-        expires_at TEXT,
-        supersedes_link_id TEXT,
-        promoted_from_link_id TEXT,
-        promotion_source_project_id TEXT,
-        promotion_source_session_id TEXT,
-        metadata_json TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      );
-
-      CREATE TABLE IF NOT EXISTS memory_outbox (
-        id TEXT PRIMARY KEY,
-        link_id TEXT,
-        operation TEXT NOT NULL,
-        payload_json TEXT NOT NULL,
-        status TEXT NOT NULL,
-        attempts INTEGER NOT NULL DEFAULT 0,
-        available_at TEXT NOT NULL,
-        last_error TEXT,
-        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-        completed_at TEXT
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_memory_outbox_pending
-        ON memory_outbox(status, available_at, created_at);
-
-      CREATE TABLE IF NOT EXISTS memory_import_rejections (
-        id TEXT PRIMARY KEY,
-        rejected_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      );
-    `);
-    this.ensureAddedColumns();
-  }
-
-  private ensureAddedColumns(): void {
-    if (typeof this.db.prepare !== 'function') return;
-    runMigrations(this.db, MEMORY_SCHEMA_SCOPE, [
-      { version: 1, name: 'legacy-reconcile', up: d => this.reconcileLegacyMemorySchema(d) },
-    ]);
-  }
-
-  /**
-   * Legacy reconcile: the column adds and timestamp rewrite that used to be
-   * re-probed on every repository construction. Idempotent by construction,
-   * so a fresh database runs through it as a no-op and records the version.
-   */
-  private reconcileLegacyMemorySchema(db: Database.Database): void {
-    const additions: Record<string, string> = {
-      title: "TEXT NOT NULL DEFAULT ''",
-      content: "TEXT NOT NULL DEFAULT ''",
-      kind: "TEXT NOT NULL DEFAULT 'decision'",
-      topic_key: 'TEXT',
-      importance: 'REAL NOT NULL DEFAULT 0.5',
-      confidence: 'REAL NOT NULL DEFAULT 0.5',
-      sensitivity: "TEXT NOT NULL DEFAULT 'normal'",
-      expires_at: 'TEXT',
-      superseded_by: 'TEXT',
-      promoted_from_link_id: 'TEXT',
-      promotion_source_project_id: 'TEXT',
-      promotion_source_session_id: 'TEXT',
-    };
-    for (const [name, definition] of Object.entries(additions)) {
-      addColumnIfMissing(db, 'memory_links', name, definition);
-    }
-    addColumnIfMissing(db, 'memory_outbox', 'link_id', 'TEXT');
-    const candidateAdditions: Record<string, string> = {
-      project_id: "TEXT NOT NULL DEFAULT 'personal://zhiyuan-agent/user'",
-      project_root: "TEXT NOT NULL DEFAULT ''",
-      scope: "TEXT NOT NULL DEFAULT 'personal'",
-      promoted_from_link_id: 'TEXT',
-      promotion_source_project_id: 'TEXT',
-      promotion_source_session_id: 'TEXT',
-    };
-    for (const [name, definition] of Object.entries(candidateAdditions)) {
-      addColumnIfMissing(db, 'memory_candidates', name, definition);
-    }
-    migrateLegacyMemoryTimestamps(db);
-  }
-}
-
-function mapOutbox(row: MemoryOutboxRow): MemoryOutboxItem {
-  return {
-    id: row.id,
-    linkId: row.link_id,
-    operation: row.operation,
-    payload: JSON.parse(row.payload_json) as Record<string, unknown>,
-    status: row.status,
-    attempts: row.attempts,
-    availableAt: row.available_at,
-    lastError: row.last_error,
-  };
-}
-
-function mapLink(
-  row: SqlRow,
-  delivery: { status: string; error: string | null } | null,
-): ManagedMemoryRecord {
-  return mapRecord(row, delivery, Number(row.memory_id), String(row.project_id), String(row.scope));
-}
-
-function mapCandidate(
-  row: SqlRow,
-  delivery: { status: string; error: string | null } | null,
-): ManagedMemoryRecord {
-  return mapRecord(row, delivery, null, String(row.project_id), String(row.scope));
-}
-
-function mapRecord(
-  row: SqlRow,
-  delivery: { status: string; error: string | null } | null,
-  memoryId: number | null,
-  projectId: string,
-  scope: string,
-): ManagedMemoryRecord {
-  const metadata = parseMetadata(row.metadata_json);
-  return {
-    id: String(row.id),
-    memoryId,
-    projectId,
-    scope: scope as ManagedMemoryRecord['scope'],
-    sessionId: String(row.session_id),
-    sourceKind: String(row.source_kind) as ManagedMemoryRecord['sourceKind'],
-    taskId: nullableString(row.task_id),
-    runId: nullableString(row.run_id),
-    artifactId: nullableString(row.artifact_id),
-    approvalId: nullableString(row.approval_id),
-    status: String(row.status) as ManagedMemoryRecord['status'],
-    title: String(row.title),
-    content: String(row.content),
-    kind: String(row.kind) as ManagedMemoryRecord['kind'],
-    topicKey: nullableString(row.topic_key),
-    importance: Number(row.importance),
-    confidence: Number(row.confidence),
-    sensitivity: String(row.sensitivity) as ManagedMemoryRecord['sensitivity'],
-    expiresAt: nullableString(row.expires_at),
-    supersededBy: nullableString(row.superseded_by),
-    promotedFromLinkId: nullableString(row.promoted_from_link_id),
-    promotionSourceProjectId: nullableString(row.promotion_source_project_id),
-    promotionSourceSessionId: nullableString(row.promotion_source_session_id),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-    deliveryStatus: delivery ? (delivery.status as ManagedMemoryRecord['deliveryStatus']) : null,
-    deliveryError: delivery?.error ?? null,
-    summaryFormat:
-      scope === MemoryScope.Session
-        ? isCurrentSemanticSessionMetadata(metadata)
-          ? MemorySummaryFormat.Semantic
-          : MemorySummaryFormat.Legacy
-        : null,
-  };
-}
-
-function parseMetadata(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'string') return {};
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function isCurrentSemanticSessionMetadata(metadata: Record<string, unknown>): boolean {
-  const digest = metadata.digest as Record<string, unknown> | null;
-  const isAgentCheckpoint =
-    metadata.format === 'agent-checkpoint' || metadata.format === 'fallback-run-record';
-  return (
-    isAgentCheckpoint ||
-    (metadata.extractorVersion === SESSION_MEMORY_EXTRACTOR_VERSION &&
-      Array.isArray(metadata.sourceMessageIds) &&
-      digest !== null &&
-      typeof digest === 'object' &&
-      !Array.isArray(digest) &&
-      digest.shouldSave === true &&
-      digest.goal !== null &&
-      typeof digest.goal === 'object' &&
-      digest.currentState !== null &&
-      typeof digest.currentState === 'object')
-  );
-}
-
-function isCurrentAtomicMetadata(metadata: Record<string, unknown>): boolean {
-  if (metadata.manual === true) return true;
-  // Explicit "remember this" saves (pi memory tool) are user-confirmed, not extractor output.
-  if (metadata.source === EXPLICIT_MEMORY_SOURCE) return true;
-  const candidate =
-    metadata.extractorKind === MemoryExtractorKind.Atomic ? metadata : metadata.extraction;
-  return Boolean(
-    candidate &&
-    typeof candidate === 'object' &&
-    !Array.isArray(candidate) &&
-    (candidate as Record<string, unknown>).extractorKind === MemoryExtractorKind.Atomic &&
-    (candidate as Record<string, unknown>).extractorVersion === ATOMIC_MEMORY_EXTRACTOR_VERSION,
-  );
-}
-
-function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, match => `\\${match}`);
-}
-
-function nullableString(value: unknown): string | null {
-  return typeof value === 'string' && value ? value : null;
-}
-
-function clampScore(value: number | undefined): number {
-  return Math.max(0, Math.min(1, value ?? 0.5));
 }

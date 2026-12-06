@@ -1,6 +1,8 @@
 import { expect, test, vi } from 'vitest';
 
 import {
+  DEFAULT_SUBAGENT_IDLE_TIMEOUT_MS,
+  DEFAULT_SUBAGENT_WALL_CLOCK_TIMEOUT_MS,
   PiMessageRole,
   PiSubagentEventType,
   runPiSubagent,
@@ -50,11 +52,53 @@ test('cancels the wait immediately and never starts an already-cancelled request
   expect(session.prompt).not.toHaveBeenCalled();
 });
 
-test('allows long native work without a default wall-clock cutoff', async () => {
+test('fails cleanly when a wedged subagent exceeds the default idle-event timeout', async () => {
+  vi.useFakeTimers();
+  try {
+    const { session } = createSession();
+    const output = runPiSubagent(session, 'wedged work', {});
+    const assertion = expect(output).rejects.toThrow(/timed out after 180s without activity/i);
+    await vi.advanceTimersByTimeAsync(DEFAULT_SUBAGENT_IDLE_TIMEOUT_MS);
+    await assertion;
+    expect(session.steer).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('resets idle timer on session activity but still enforces the default wall-clock timeout', async () => {
   vi.useFakeTimers();
   try {
     const { session, emit } = createSession();
-    const output = runPiSubagent(session, 'long work', {});
+    const output = runPiSubagent(session, 'spinning work', {});
+    const assertion = expect(output).rejects.toThrow(/timed out after 900s wall-clock limit/i);
+
+    // Emit periodic events every 2 minutes (< 3m idle timeout) until 15m wall-clock expires.
+    const stepMs = 120_000;
+    for (let elapsed = 0; elapsed < DEFAULT_SUBAGENT_WALL_CLOCK_TIMEOUT_MS; elapsed += stepMs) {
+      await vi.advanceTimersByTimeAsync(
+        Math.min(stepMs, DEFAULT_SUBAGENT_WALL_CLOCK_TIMEOUT_MS - elapsed),
+      );
+      emit({
+        type: PiSubagentEventType.ToolExecutionUpdate,
+        toolCallId: 'c1',
+        toolName: 'read',
+      });
+    }
+    await assertion;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('allows disabling wall-clock and idle timeouts explicitly when needed', async () => {
+  vi.useFakeTimers();
+  try {
+    const { session, emit } = createSession();
+    const output = runPiSubagent(session, 'long work', {
+      wallClockTimeoutMs: 0,
+      idleTimeoutMs: 0,
+    });
     await vi.advanceTimersByTimeAsync(3_600_000);
     expect(session.steer).not.toHaveBeenCalled();
     emit({ type: PiSubagentEventType.AgentSettled });

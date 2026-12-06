@@ -251,6 +251,7 @@ export const TOKEN_CONTRACT = {
   'surface-raised': '--zy-surface-raised',
   'surface-tertiary': '--zy-surface-tertiary',
   'surface-overlay': '--zy-surface-overlay',
+  'inline-code-bg': '--zy-inline-code-bg',
 
   // ── Chat bubbles ──
   'chat-user': '--zy-chat-user',

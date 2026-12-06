@@ -42,7 +42,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => undefined,
     });
   });
@@ -74,7 +73,6 @@ describe('PiAssistantTranscript', () => {
         emitMessage: vi.fn(),
         emitMessageUpdate,
         emitMessageRemoved: vi.fn(),
-        hasStreamingTextSubscribers: () => true,
         getActiveSession: () => active,
       });
       if (kind === 'answer') active.answerText = 'final body';
@@ -122,7 +120,6 @@ describe('PiAssistantTranscript', () => {
         emitMessage: vi.fn(),
         emitMessageUpdate: vi.fn(),
         emitMessageRemoved,
-        hasStreamingTextSubscribers: () => true,
         getActiveSession: () => active,
       });
       local.closeIdlePlaceholders('session', active, { finalize: true });
@@ -168,7 +165,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.closeIdlePlaceholders('session', active, { finalize: true });
@@ -198,7 +194,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate,
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
 
@@ -234,7 +229,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.closeIdlePlaceholders('session', active, { finalize: true });
@@ -264,7 +258,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved,
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     (
@@ -301,7 +294,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.streamInto('session', active, 'answer', 'delta text');
@@ -332,7 +324,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.closeIdlePlaceholders('session', active, { finalize: true });
@@ -360,7 +351,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     active.retryPriorAnswer = 'resolved prior answer';
@@ -394,7 +384,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.streamInto('session', active, 'answer', 'streamed body');
@@ -425,7 +414,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate: vi.fn(),
       emitMessageRemoved,
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
     local.closeIdlePlaceholders('session', active, { finalize: true });
@@ -501,7 +489,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate,
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => false,
       getActiveSession: () => active,
     });
     local.streamInto('session', active, 'answer', 'partial body');
@@ -544,7 +531,6 @@ describe('PiAssistantTranscript', () => {
       emitMessage: vi.fn(),
       emitMessageUpdate,
       emitMessageRemoved: vi.fn(),
-      hasStreamingTextSubscribers: () => true,
       getActiveSession: () => active,
     });
 

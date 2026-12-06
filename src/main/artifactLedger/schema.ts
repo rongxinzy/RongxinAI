@@ -30,6 +30,8 @@ export function initializeArtifactLedgerSchema(db: Database.Database): void {
       declared INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
+      content_sha256 TEXT,
+      parent_artifact_id TEXT,
       PRIMARY KEY (scope_id, artifact_key)
     );
 
@@ -39,6 +41,18 @@ export function initializeArtifactLedgerSchema(db: Database.Database): void {
     DROP TRIGGER IF EXISTS trg_cowork_artifact_index_message_update;
     DROP TRIGGER IF EXISTS trg_cowork_artifact_index_message_delete;
   `);
+
+  const columns = new Set(
+    (db.prepare('PRAGMA table_info(artifact_ledger)').all() as Array<{ name: string }>).map(
+      column => column.name,
+    ),
+  );
+  if (!columns.has('content_sha256')) {
+    db.exec('ALTER TABLE artifact_ledger ADD COLUMN content_sha256 TEXT');
+  }
+  if (!columns.has('parent_artifact_id')) {
+    db.exec('ALTER TABLE artifact_ledger ADD COLUMN parent_artifact_id TEXT');
+  }
 
   // The cascade trigger needs its target table to exist; SQLite validates the
   // table name at trigger creation time, so create it only once sessions do.

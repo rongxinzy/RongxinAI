@@ -21,7 +21,6 @@ import {
   type PiAskUserQuestionInput,
   type PiAskUserQuestionResponse,
 } from './piAskUserQuestion';
-import type { PiCodingElicitationInput, PiCodingElicitationResponse } from './piCodingElicitation';
 import type { PiAssistantTranscript } from './piAssistantTranscript';
 import type { ActivePiSession } from './piRuntimeSessionState';
 import { isPiCompanionChatSession } from './piRuntimeTypes';
@@ -47,15 +46,6 @@ export interface PiRuntimeRecoveryHost {
       removeAbortListener?: () => void;
     }
   >;
-  pendingCodingElicitations: Map<
-    string,
-    {
-      sessionId: string;
-      requestedAt?: number;
-      resolve: (response: PiCodingElicitationResponse) => void;
-      removeAbortListener?: () => void;
-    }
-  >;
 }
 
 export type AskUserQuestionOutcome =
@@ -65,8 +55,6 @@ export type AskUserQuestionOutcome =
   | 'aborted'
   | 'session_stopped'
   | 'emit_failed';
-
-export type CodingElicitationOutcome = 'answer' | 'cancelled' | 'aborted' | 'session_stopped';
 
 export class PiRuntimeTurnRecovery {
   constructor(private readonly host: PiRuntimeRecoveryHost) {}
@@ -292,76 +280,5 @@ export class PiRuntimeTurnRecovery {
         );
       }
     }
-  }
-
-  dismissCodingElicitationsBySession(sessionId: string, reason: string): void {
-    for (const [requestId, pending] of [...this.host.pendingCodingElicitations.entries()]) {
-      if (pending.sessionId === sessionId) {
-        this.finishCodingElicitation(requestId, { cancelled: true, reason }, 'session_stopped');
-      }
-    }
-  }
-
-  requestCodingElicitation(
-    sessionId: string,
-    _toolCallId: string,
-    input: PiCodingElicitationInput,
-    signal?: AbortSignal,
-  ): Promise<PiCodingElicitationResponse> {
-    const question = input.question.trim();
-    if (
-      !question ||
-      signal?.aborted ||
-      [...this.host.pendingCodingElicitations.values()].some(item => item.sessionId === sessionId)
-    ) {
-      console.log(
-        `[PiRuntime] CodingElicitation skipped or cancelled before dispatch (sessionId=${sessionId}, outcome=aborted, elapsedMs=0)`,
-      );
-      return Promise.resolve({ cancelled: true, reason: 'The coding question was cancelled.' });
-    }
-    const requestId = randomUUID();
-    console.log(
-      `[PiRuntime] CodingElicitation requested (sessionId=${sessionId}, requestId=${requestId})`,
-    );
-    return new Promise(resolve => {
-      const onAbort = () =>
-        this.finishCodingElicitation(
-          requestId,
-          {
-            cancelled: true,
-            reason: 'The coding session was stopped.',
-          },
-          'aborted',
-        );
-      signal?.addEventListener('abort', onAbort, { once: true });
-      this.host.pendingCodingElicitations.set(requestId, {
-        sessionId,
-        requestedAt: performance.now(),
-        resolve,
-        removeAbortListener: () => signal?.removeEventListener('abort', onAbort),
-      });
-      this.host.emit('codingElicitationRequest', sessionId, { requestId, question });
-    });
-  }
-
-  finishCodingElicitation(
-    requestId: string,
-    response: PiCodingElicitationResponse,
-    outcome?: CodingElicitationOutcome,
-  ): void {
-    const pending = this.host.pendingCodingElicitations.get(requestId);
-    if (!pending) return;
-    this.host.pendingCodingElicitations.delete(requestId);
-    pending.removeAbortListener?.();
-    const elapsedMs =
-      pending.requestedAt !== undefined
-        ? Math.max(0, Math.round(performance.now() - pending.requestedAt))
-        : 0;
-    const resolvedOutcome: CodingElicitationOutcome =
-      outcome ?? (response.cancelled ? 'cancelled' : 'answer');
-    console.log(
-      `[PiRuntime] CodingElicitation settled (sessionId=${pending.sessionId}, requestId=${requestId}, outcome=${resolvedOutcome}, elapsedMs=${elapsedMs})`,
-    );
-    pending.resolve(response);
   }
 }

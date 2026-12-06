@@ -410,3 +410,62 @@ test('legacy index triggers are dropped and ledger scope deletion is explicit', 
   expect(ledger.list('lane-1')).toEqual([]);
   db.close();
 });
+
+test('re-staging tracks contentSha256 and parentArtifactId for same-path and same-title revisions', () => {
+  const db = new Database(':memory:');
+  db.exec(
+    'CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)',
+  );
+  initializeArtifactLedgerSchema(db);
+  const ledger = new ArtifactLedger(db);
+
+  const first = ledger.annotate('session-1', {
+    filePath: '/work/v1/report.md',
+    title: 'Quarterly Report',
+    role: 'deliverable',
+    messageId: 'm1',
+    toolCallId: 'call-1',
+    contentSha256: '1'.repeat(64),
+  });
+  expect(first.contentSha256).toBe('1'.repeat(64));
+  expect(first.parentArtifactId).toBeUndefined();
+
+  // Same-path re-stage links parentArtifactId to previous revision id.
+  const second = ledger.annotate('session-1', {
+    filePath: '/work/v1/report.md',
+    title: 'Quarterly Report',
+    role: 'deliverable',
+    messageId: 'm2',
+    toolCallId: 'call-2',
+    contentSha256: '2'.repeat(64),
+  });
+  expect(second.contentSha256).toBe('2'.repeat(64));
+  expect(second.parentArtifactId).toBe(first.id);
+
+  // Different-path re-stage with same title links parentArtifactId to latest declared id.
+  const third = ledger.annotate('session-1', {
+    filePath: '/work/v2/report.md',
+    title: 'Quarterly Report',
+    role: 'deliverable',
+    messageId: 'm3',
+    toolCallId: 'call-3',
+    contentSha256: '3'.repeat(64),
+  });
+  expect(third.contentSha256).toBe('3'.repeat(64));
+  expect(third.parentArtifactId).toBe(second.id);
+
+  // Persisted values round-trip via list().
+  const listed = ledger.list('session-1');
+  expect(listed).toHaveLength(2);
+  expect(listed[0]).toMatchObject({
+    id: second.id,
+    contentSha256: '2'.repeat(64),
+    parentArtifactId: first.id,
+  });
+  expect(listed[1]).toMatchObject({
+    id: third.id,
+    contentSha256: '3'.repeat(64),
+    parentArtifactId: second.id,
+  });
+  db.close();
+});
