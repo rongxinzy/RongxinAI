@@ -24,24 +24,14 @@ import {
 } from '@shared/components/ai-elements/terminal';
 import { DiffPreview, SourcePills } from '@shared/components/conversation';
 import { Button } from '@shared/components/ui/button';
-import {
-  FileCode2,
-  FilePenLine,
-  FileText,
-  Globe,
-  Plug,
-  Search,
-  Sparkles,
-  Terminal as TerminalIcon,
-  Wrench,
-} from 'lucide-react';
+import { FileCode2 } from 'lucide-react';
 import React, { useMemo } from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import type { CoworkPermissionResult } from '../../../types/cowork';
 import { CoworkContentNotice } from '../../cowork/components/CoworkContentNotice';
 import { usePersistentToggle } from '../../cowork/hooks/usePersistentToggle';
-import type { ToolCategory, ToolPhase, ToolTurnPart } from '../model/types';
+import type { ToolPhase, ToolTurnPart } from '../model/types';
 import { ToolApprovalBar } from './ToolApprovalBar';
 import {
   collapseToolText,
@@ -51,18 +41,6 @@ import {
   getToolDisplayName,
   getToolInputSummary,
 } from './toolFormatters';
-
-const CATEGORY_ICONS: Record<ToolCategory, React.ReactNode> = {
-  shell: <TerminalIcon className="theme-chat-tool-icon" />,
-  'file-read': <FileText className="theme-chat-tool-icon" />,
-  'file-write': <FilePenLine className="theme-chat-tool-icon" />,
-  search: <Search className="theme-chat-tool-icon" />,
-  web: <Globe className="theme-chat-tool-icon" />,
-  mcp: <Plug className="theme-chat-tool-icon" />,
-  python: <FileCode2 className="theme-chat-tool-icon" />,
-  skill: <Sparkles className="theme-chat-tool-icon" />,
-  other: <Wrench className="theme-chat-tool-icon" />,
-};
 
 const PHASE_TO_TOOL_STATE: Record<ToolPhase, ToolPart['state']> = {
   'input-streaming': ToolState.InputStreaming,
@@ -172,7 +150,6 @@ export const ToolPartView: React.FC<ToolPartViewProps> = React.memo(
             summary={summary ?? undefined}
             statusLabel={durationLabel ?? undefined}
             className={hideSettledNestedBadge ? '[&_.theme-chat-tool-status]:hidden' : undefined}
-            icon={CATEGORY_ICONS[part.category]}
             statusAtEnd
           />
           <ToolContent>

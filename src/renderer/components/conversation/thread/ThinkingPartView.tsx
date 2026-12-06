@@ -44,7 +44,7 @@ export const ThinkingPartView: React.FC<ThinkingPartViewProps> = React.memo(({ p
       if (streaming) {
         return (
           <span className="inline-flex items-center gap-2">
-            <Shimmer as="span" duration={1.8}>
+            <Shimmer as="span" duration={2.6}>
               {i18nService.t('codingAgentReasoningActive')}
             </Shimmer>
             {liveSeconds > 0 ? (
@@ -73,7 +73,6 @@ export const ThinkingPartView: React.FC<ThinkingPartViewProps> = React.memo(({ p
       data-conversation-anchor={`message:${part.message.id}`}
       isStreaming={part.isStreaming}
       autoClose
-      showConnector
       duration={part.durationSeconds}
     >
       <ReasoningTrigger getThinkingMessage={getThinkingMessage} />

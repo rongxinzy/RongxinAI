@@ -35,23 +35,27 @@ const ShimmerComponent = ({
   children,
   as: Component = 'p',
   className,
-  duration = 2,
-  spread = 2,
+  duration = 2.6,
+  spread = 3,
 }: TextShimmerProps) => {
   const MotionComponent = getMotionComponent(Component as keyof JSX.IntrinsicElements);
   const reducedMotion = useReducedMotion();
 
   const dynamicSpread = useMemo(() => (children?.length ?? 0) * spread, [children, spread]);
 
+  if (reducedMotion) {
+    return <span className={cn('inline-block text-muted-foreground', className)}>{children}</span>;
+  }
+
   return (
     <MotionComponent
-      animate={reducedMotion ? undefined : { backgroundPosition: '0% center' }}
+      animate={{ backgroundPosition: '0% center' }}
       className={cn(
         'relative inline-block bg-size-[250%_100%,auto] bg-clip-text text-transparent',
         '[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-foreground),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]',
         className,
       )}
-      initial={reducedMotion ? false : { backgroundPosition: '100% center' }}
+      initial={{ backgroundPosition: '100% center' }}
       style={
         {
           '--spread': `${dynamicSpread}px`,
@@ -61,7 +65,7 @@ const ShimmerComponent = ({
       }
       transition={{
         duration,
-        ease: 'linear',
+        ease: 'easeInOut',
         repeat: Number.POSITIVE_INFINITY,
       }}
     >
