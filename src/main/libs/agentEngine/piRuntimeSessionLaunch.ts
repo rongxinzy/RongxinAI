@@ -246,7 +246,7 @@ export async function startPiRuntimeSession(
           if (!workbenchTaskService) return undefined;
           const resumingInterrupted =
             !options.workbenchReservation &&
-            workbenchTaskService.repository.getLatestTaskForSession(sessionId)?.status ===
+            workbenchTaskService.repository?.getLatestTaskForSession?.(sessionId)?.status ===
               WorkbenchExecutionStatus.Interrupted;
           return workbenchTaskService.beginRun({
             sessionId,
