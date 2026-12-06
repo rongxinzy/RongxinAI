@@ -101,6 +101,8 @@ describe('ConversationThread', () => {
     expect(orderedNodes[0].classList.contains('theme-fold-reasoning')).toBe(true);
     expect(orderedNodes[1].getAttribute('data-tool-name')).toBe('bash');
     expect(orderedNodes[2].classList.contains('theme-message-body')).toBe(true);
+    expect(container.querySelector('.theme-thinking-indicator')).toBeNull();
+    expect(container.querySelector('.theme-chat-tool-icon')).toBeNull();
   });
 
   test('renders TurnNavigator rail once conversation reaches 6 turns', () => {
@@ -166,6 +168,9 @@ describe('ConversationThread', () => {
     expect(panel).not.toBeNull();
     expect(panel?.hasAttribute('data-open')).toBe(true);
     expect(panel?.textContent).toContain('Step 1:');
+    expect(container.querySelector('.theme-thinking-indicator')).toBeNull();
+    expect(panel?.querySelector('.theme-conversation-scroll-fade-top')).not.toBeNull();
+    expect(panel?.querySelector('.theme-conversation-scroll-fade-bottom')).not.toBeNull();
 
     await act(async () => {
       coworkLiveTextStore.applyChunk('th-live', { type: 'reasoning-start', id: 'r1' });

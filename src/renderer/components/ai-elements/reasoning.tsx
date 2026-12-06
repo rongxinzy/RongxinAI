@@ -2,7 +2,6 @@
 
 import { useControllableState } from '@radix-ui/react-use-controllable-state';
 import { Shimmer } from '@shared/components/ai-elements/shimmer';
-import { ThinkingIndicator } from '@shared/components/ai-elements/thinking-indicator';
 import {
   Collapsible,
   CollapsibleContent,
@@ -161,7 +160,7 @@ export type ReasoningTriggerProps = ComponentProps<typeof CollapsibleTrigger> & 
 const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
   if (isStreaming || duration === 0) {
     return (
-      <Shimmer as="span" duration={1}>
+      <Shimmer as="span" duration={2.6}>
         Thinking...
       </Shimmer>
     );
@@ -184,18 +183,22 @@ export const ReasoningTrigger = memo(
     return (
       <CollapsibleTrigger
         className={cn(
-          'theme-fold-reasoning -mx-2 flex w-fit max-w-full items-center gap-2',
+          'theme-fold-reasoning -mx-2 flex w-fit max-w-full items-center gap-1.5',
           className,
         )}
         {...props}
       >
         {children ?? (
           <>
-            <ThinkingIndicator paused={!isStreaming} />
             {getThinkingMessage(isStreaming, duration)}
-            <ChevronDownIcon
-              className={cn('theme-chat-tool-chevron shrink-0', isOpen ? 'rotate-180' : 'rotate-0')}
-            />
+            {isStreaming ? null : (
+              <ChevronDownIcon
+                className={cn(
+                  'theme-chat-tool-chevron shrink-0',
+                  isOpen ? 'rotate-180' : 'rotate-0',
+                )}
+              />
+            )}
           </>
         )}
       </CollapsibleTrigger>
@@ -330,11 +333,28 @@ export const ReasoningContent = memo(({ className, children, ...props }: Reasoni
       )}
       {...props}
     >
-      <div
-        ref={scrollRef}
-        className="min-w-0 max-h-64 overflow-y-auto overscroll-contain scrollbar-gutter-stable [overflow-anchor:none]"
-      >
-        {content}
+      <div className="relative min-w-0">
+        {isStreaming ? (
+          <div
+            aria-hidden="true"
+            className="theme-conversation-scroll-fade-top pointer-events-none absolute inset-x-0 top-0 z-10 h-3.5"
+          />
+        ) : null}
+        <div
+          ref={scrollRef}
+          className={cn(
+            'min-w-0 overflow-y-auto overscroll-contain scrollbar-gutter-stable [overflow-anchor:none]',
+            isStreaming ? 'max-h-[4.25rem] py-1' : 'max-h-64',
+          )}
+        >
+          {content}
+        </div>
+        {isStreaming ? (
+          <div
+            aria-hidden="true"
+            className="theme-conversation-scroll-fade-bottom pointer-events-none absolute inset-x-0 bottom-0 z-10 h-3.5"
+          />
+        ) : null}
       </div>
     </CollapsibleContent>
   );

@@ -104,7 +104,7 @@ function chatToolAppearances() {
       base: {
         'font-size': 'var(--zy-component-text-sm)',
         'font-weight': 'var(--zy-component-font-weight-medium)',
-        color: 'var(--foreground)',
+        color: 'inherit',
       },
     }),
     'chat-tool-summary': recipe({
@@ -133,11 +133,12 @@ function chatToolAppearances() {
     'chat-tool-error': recipe({ base: { color: 'var(--destructive)' } }),
     'chat-tool-chevron': recipe({
       base: {
-        width: '1rem',
-        height: '1rem',
+        width: '0.875rem',
+        height: '0.875rem',
         color: 'var(--zy-text-muted)',
+        opacity: '0.65',
         rotate: '0deg',
-        'transition-property': 'rotate, color',
+        'transition-property': 'rotate, color, opacity',
         'transition-duration': '120ms',
         'transition-timing-function': 'cubic-bezier(0.2, 0, 0, 1)',
       },
