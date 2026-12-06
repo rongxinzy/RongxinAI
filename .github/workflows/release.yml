@@ -208,11 +208,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          chunk_args=()
           while IFS=$'\t' read -r bundle _manifest; do
-            node scripts/release/upload-desync-chunks.mjs \
-              "candidate/${bundle}/desync-chunks" \
+            chunk_args+=(
+              "candidate/${bundle}/desync-chunks"
               "candidate/${bundle}/payload/${bundle}/${bundle}.caidx"
+            )
           done < <(node scripts/release/print-release-candidate-layout.mjs)
+          node scripts/release/upload-desync-chunks.mjs "${chunk_args[@]}"
       - name: Archive build metadata for stable promotion
         shell: bash
         run: |

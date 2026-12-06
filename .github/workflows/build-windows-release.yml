@@ -237,14 +237,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.windows-release.outputs.commit }}
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          check-latest: true
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.0'
-      - run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
+      - uses: ./.github/actions/setup-bun-workspace
       - uses: actions/download-artifact@v8
         with:
           name: windows-acceptance-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.edition }}

@@ -37,11 +37,14 @@ node scripts/release/upload-release-candidate.mjs \
   "${manifests[@]}" \
   --payload-roots "${roots[@]}"
 
+chunk_args=()
 while IFS=$'\t' read -r bundle _manifest; do
-  node scripts/release/upload-desync-chunks.mjs \
-    "candidate/${bundle}/desync-chunks" \
+  chunk_args+=(
+    "candidate/${bundle}/desync-chunks"
     "candidate/${bundle}/payload/${bundle}/${bundle}.caidx"
+  )
 done < <(node scripts/release/print-release-candidate-layout.mjs)
+node scripts/release/upload-desync-chunks.mjs "${chunk_args[@]}"
 
 shopt -s nullglob
 for file in uploaded-metadata/update-artifacts-*.json; do
