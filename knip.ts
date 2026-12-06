@@ -146,6 +146,8 @@ const config: KnipConfig = {
     'dotenv',
     'typebox',
     '@earendil-works/pi-agent-core',
+    // Kept in lockfile until next dependency refresh so CI reuses the cached bun.lock bundle.
+    'thinking-orbs',
   ],
   // llama.cpp sources stay untouched. Suppress findings instead of editing them.
   // Root-level only: workspace ignoreIssues are not applied to ".".
