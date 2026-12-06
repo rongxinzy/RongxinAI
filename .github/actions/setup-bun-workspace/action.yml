@@ -27,6 +27,8 @@ runs:
       with:
         path: ~/.bun/install/cache
         key: bun-copy-v2-${{ runner.os }}-1.4.0-${{ hashFiles('bun.lock') }}
+        restore-keys: |
+          bun-copy-v2-${{ runner.os }}-1.4.0-
     - name: Share Electron download cache
       if: inputs.include-electron == 'true'
       uses: actions/cache@v5
