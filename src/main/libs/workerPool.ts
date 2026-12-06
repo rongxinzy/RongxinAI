@@ -9,7 +9,7 @@
  */
 import { Worker, type WorkerOptions } from 'node:worker_threads';
 
-export const WorkerPoolLimit = {
+const WorkerPoolLimit = {
   MaxConcurrency: 2,
   DefaultQueueSize: 16,
 } as const;

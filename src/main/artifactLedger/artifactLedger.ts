@@ -128,7 +128,9 @@ export function mergeLedgerRow(
   const isDeclaration = incoming.declared;
   const contentSha256 = incoming.contentSha256 ?? existing.contentSha256;
   const parentArtifactId =
-    incoming.id !== existing.id ? existing.id : (incoming.parentArtifactId ?? existing.parentArtifactId);
+    incoming.id !== existing.id
+      ? existing.id
+      : (incoming.parentArtifactId ?? existing.parentArtifactId);
   return {
     id: incoming.id,
     messageId: incoming.messageId,

@@ -122,7 +122,7 @@ function getLastValidUsageTokens(
   return null;
 }
 
-export function estimateProjectedDiv4Tokens(projection: SessionProjection): number {
+function estimateProjectedDiv4Tokens(projection: SessionProjection): number {
   const usageInfo = getLastValidUsageTokens(projection.messages);
   if (usageInfo) {
     let trailing = 0;

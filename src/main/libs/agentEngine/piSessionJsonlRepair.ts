@@ -261,7 +261,8 @@ export async function repairPiSessionJsonlIfNeeded(
   }
 
   const nonHeader = parsedEntries.filter(entry => entry.type !== 'session');
-  let currentLeafId: string | null = nonHeader.length > 0 ? (nonHeader[nonHeader.length - 1].id ?? null) : null;
+  let currentLeafId: string | null =
+    nonHeader.length > 0 ? (nonHeader[nonHeader.length - 1].id ?? null) : null;
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
 

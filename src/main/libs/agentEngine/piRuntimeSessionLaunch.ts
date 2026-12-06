@@ -252,9 +252,7 @@ export async function startPiRuntimeSession(
             sessionId,
             goal: prompt,
             contract: { kind: workflowKind },
-            trigger: resumingInterrupted
-              ? WorkbenchRunTrigger.Resume
-              : WorkbenchRunTrigger.Message,
+            trigger: resumingInterrupted ? WorkbenchRunTrigger.Resume : WorkbenchRunTrigger.Message,
             reservation: options.workbenchReservation,
           }).run.id;
         }) ?? null);

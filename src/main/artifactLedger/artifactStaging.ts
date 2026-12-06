@@ -19,7 +19,7 @@ const ARTIFACT_HASH_TIMEOUT_MS = 5_000;
 
 export type ArtifactHashFn = (filePath: string) => Promise<string | undefined>;
 
-export async function defaultArtifactHash(filePath: string): Promise<string | undefined> {
+async function defaultArtifactHash(filePath: string): Promise<string | undefined> {
   return sha256FileStream(filePath, {
     maxBytes: ARTIFACT_HASH_MAX_BYTES,
     timeoutMs: ARTIFACT_HASH_TIMEOUT_MS,

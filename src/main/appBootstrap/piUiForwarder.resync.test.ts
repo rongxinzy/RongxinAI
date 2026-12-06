@@ -63,10 +63,7 @@ describe('forwardPiWorkbenchRuntimeToRenderer ResyncDone barrier', () => {
       },
     } as unknown as BrowserWindow;
 
-    forwardPiWorkbenchRuntimeToRenderer(
-      runtime as unknown as PiRuntimeAdapter,
-      () => fakeWindow,
-    );
+    forwardPiWorkbenchRuntimeToRenderer(runtime as unknown as PiRuntimeAdapter, () => fakeWindow);
 
     // Queue a delta inside the coalescer window before resync runs.
     runtime.emit('uiStreamChunk', 'sess-1', 'msg-1', {
@@ -107,10 +104,7 @@ describe('forwardPiWorkbenchRuntimeToRenderer ResyncDone barrier', () => {
       },
     } as unknown as BrowserWindow;
 
-    forwardPiWorkbenchRuntimeToRenderer(
-      runtime as unknown as PiRuntimeAdapter,
-      () => fakeWindow,
-    );
+    forwardPiWorkbenchRuntimeToRenderer(runtime as unknown as PiRuntimeAdapter, () => fakeWindow);
 
     const handler = ipcHandlers.get(CoworkStreamIpc.StreamResync);
     expect(await handler?.({}, 'sess-empty')).toBe(true);

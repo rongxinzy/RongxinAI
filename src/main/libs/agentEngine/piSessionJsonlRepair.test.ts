@@ -77,7 +77,12 @@ const assistantToolCallEntry = (
   },
 });
 
-const toolResultEntry = (id: string, parentId: string | null, toolCallId: string, toolName: string) => ({
+const toolResultEntry = (
+  id: string,
+  parentId: string | null,
+  toolCallId: string,
+  toolName: string,
+) => ({
   type: 'message',
   id,
   parentId,

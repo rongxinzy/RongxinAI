@@ -26,8 +26,7 @@ export async function readOfficeDocument(
   });
   if (
     result &&
-    (result.format === null ||
-      (typeof result.format === 'string' && result.format.length <= 64)) &&
+    (result.format === null || (typeof result.format === 'string' && result.format.length <= 64)) &&
     typeof result.text === 'string' &&
     result.text.length <= DOCUMENT_MAX_CHARACTERS &&
     typeof result.markdownCharacters === 'number' &&

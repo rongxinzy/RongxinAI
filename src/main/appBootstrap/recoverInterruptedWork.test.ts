@@ -331,7 +331,9 @@ test('interrupted runs stay distinct from user cancellation and resume cleanly a
       failure: { reason: 'application_restart', interruptedReason: 'application_restart' },
     });
     expect(
-      interruptedDetail?.events.filter(event => event.type === WorkbenchRunEventType.RunInterrupted),
+      interruptedDetail?.events.filter(
+        event => event.type === WorkbenchRunEventType.RunInterrupted,
+      ),
     ).toHaveLength(1);
 
     const cancelledDetail = after.getDetail(cancelled.task.id);

@@ -66,7 +66,12 @@ describe('openPersistentPiSessionManager', () => {
         .readFileSync(file, 'utf8')
         .trim()
         .split('\n')
-        .map(line => JSON.parse(line) as { message?: { role?: string; toolCallId?: string; isError?: boolean } });
+        .map(
+          line =>
+            JSON.parse(line) as {
+              message?: { role?: string; toolCallId?: string; isError?: boolean };
+            },
+        );
       expect(parsed).toHaveLength(4);
       expect(parsed[3]?.message).toMatchObject({
         role: 'toolResult',

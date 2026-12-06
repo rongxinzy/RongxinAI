@@ -9,7 +9,7 @@ export type SupervisedChild = Pick<
   'on' | 'once' | 'removeListener' | 'kill' | 'pid' | 'exitCode' | 'signalCode'
 >;
 
-export interface SidecarLaunchSpec<TContext = void> {
+interface SidecarLaunchSpec<TContext = void> {
   command: string;
   args?: string[];
   cwd?: string;
@@ -18,7 +18,7 @@ export interface SidecarLaunchSpec<TContext = void> {
   context: TContext;
 }
 
-export interface SidecarRestartPolicy {
+interface SidecarRestartPolicy {
   enabled: boolean;
   maxRestarts?: number;
   windowMs?: number;
