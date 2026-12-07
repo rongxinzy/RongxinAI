@@ -89,7 +89,14 @@ type Job = {
   signal?: AbortSignal;
   onAbort: () => void;
 };
-type Slot = { worker: Worker; job?: Job; startedAt?: number; timer?: NodeJS.Timeout };
+type Slot = {
+  worker: Worker;
+  job?: Job;
+  startedAt?: number;
+  timer?: NodeJS.Timeout;
+  idleTimer?: NodeJS.Timeout;
+};
+const WORKER_IDLE_TTL_MS = 60_000;
 
 const isPresetRoot = (root: string): boolean =>
   path.isAbsolute(root) && root.length <= SkillCatalogLimit.PathCharacters && !root.includes('\0');
@@ -589,6 +596,8 @@ export class WorkbenchArtifactWorkerPool {
         this.slots.push(slot);
       }
       if (!slot) return;
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = undefined;
       slot.job = this.queue.shift()!;
       slot.startedAt = performance.now();
       slot.worker.ref();
@@ -614,12 +623,25 @@ export class WorkbenchArtifactWorkerPool {
   private finish(slot: Slot, error?: Error, terminate = false, result?: Result): void {
     const job = slot.job;
     clearTimeout(slot.timer);
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = undefined;
     slot.job = undefined;
     if (terminate) {
       const index = this.slots.indexOf(slot);
       if (index >= 0) this.slots.splice(index, 1);
       void slot.worker.terminate();
-    } else slot.worker.unref();
+    } else {
+      slot.worker.unref();
+      if (this.queue.length === 0) {
+        slot.idleTimer = setTimeout(() => {
+          if (slot.job) return;
+          const index = this.slots.indexOf(slot);
+          if (index >= 0) this.slots.splice(index, 1);
+          void slot.worker.terminate();
+        }, WORKER_IDLE_TTL_MS);
+        slot.idleTimer.unref();
+      }
+    }
     if (job) {
       job.signal?.removeEventListener('abort', job.onAbort);
       if (error) job.reject(error);

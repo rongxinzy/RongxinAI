@@ -263,24 +263,18 @@ export async function onPiSessionDeleted(
 }
 
 export function evictIdlePiRuntimeSessions(host: PiRuntimeAdapterHost, now = Date.now()): void {
-  const idle = [...host.activeSessions.values()]
+  const allIdle = [...host.activeSessions.values()]
     .filter(session => {
       if (session.isRunning || session.revalidatingModelScope) return false;
       if (session.artifactRecorder?.pendingFinalCapture) return false;
       if (host.queue.hasPendingFollowUp(session.sessionId)) return false;
       if (host.queue.hasQueuedControlActions(session.sessionId)) return false;
-      return now - session.lastUsedAt >= IDLE_SESSION_TTL_MS;
+      return true;
     })
     .sort((left, right) => left.lastUsedAt - right.lastUsedAt);
-  const residentIdle = [...host.activeSessions.values()].filter(
-    session =>
-      !session.isRunning &&
-      !session.revalidatingModelScope &&
-      !host.queue.hasPendingFollowUp(session.sessionId),
-  ).length;
-  const excessCount = Math.max(0, residentIdle - MAX_RESIDENT_IDLE_SESSIONS);
-  const expired = idle.filter(session => now - session.lastUsedAt >= IDLE_SESSION_TTL_MS);
-  const nonExpired = idle.filter(session => now - session.lastUsedAt < IDLE_SESSION_TTL_MS);
+  const excessCount = Math.max(0, allIdle.length - MAX_RESIDENT_IDLE_SESSIONS);
+  const expired = allIdle.filter(session => now - session.lastUsedAt >= IDLE_SESSION_TTL_MS);
+  const nonExpired = allIdle.filter(session => now - session.lastUsedAt < IDLE_SESSION_TTL_MS);
   const candidates = [
     ...expired,
     ...nonExpired.slice(0, Math.max(0, excessCount - expired.length)),
@@ -288,6 +282,7 @@ export function evictIdlePiRuntimeSessions(host: PiRuntimeAdapterHost, now = Dat
   for (const session of candidates) {
     session.artifactRecorder?.dispose();
     host.stopNativeSession(session.sessionId, session);
+    host.clearToolPermissionsBySession(session.sessionId);
     host.queue.resetNativeDispatch(session.sessionId);
     host.memoryInjectionDedup.reset(session.sessionId);
     host.activeSessions.delete(session.sessionId);

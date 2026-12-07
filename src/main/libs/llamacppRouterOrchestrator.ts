@@ -5,14 +5,16 @@ import { addAbortListener } from 'node:events';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 
-import type {
-  LlamaCppModel,
-  LlamaCppModelLaunchInput,
-  LlamaCppRunningModel,
-  LlamaCppServiceConfig,
-  LlamaCppStatusSnapshot,
+import {
+  getLlamaCppModelsMaxLimitViolation,
+  type LlamaCppModel,
+  type LlamaCppModelLaunchInput,
+  type LlamaCppRunningModel,
+  type LlamaCppServiceConfig,
+  type LlamaCppStatusSnapshot,
 } from '../../shared/llamacpp';
 import { LlamaCppClient } from './llamacppClient';
+import { evictIdleLlamaCppRouterModelsForLoad } from './llamacppRouterEviction';
 import { LlamaCppGatewayCredentialVault } from './llamacppGatewayCredentialVault';
 import type { LlamaCppModelDaemonStatus } from './llamacppModelDaemonProtocol';
 import type { LlamaCppModelOrchestrator } from './llamacppModelOrchestrator';
@@ -73,6 +75,8 @@ export type LlamaCppRouterOrchestratorOptions = {
    * counting: returns the lease release. Optional so tests can omit it.
    */
   acquireModelLease?: (modelName: string, load: () => Promise<void>) => Promise<() => void>;
+  /** Called when an idle model is evicted during on-demand gateway loading. */
+  onModelEvicted?: (modelName: string) => void;
 };
 
 /**
@@ -514,6 +518,45 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     const baseUrl = `http://127.0.0.1:${this.routerPort}`;
     const load = async (): Promise<void> => {
       this.assertCurrentRouter(router);
+      const serviceConfig = this.options.getServiceConfig();
+      let runningModels = await this.fetchRunningModels(router);
+      this.assertCurrentRouter(router);
+      const runningNames = Array.from(
+        new Set(runningModels.map(m => (m.name || m.model || '').trim()).filter(Boolean)),
+      );
+      let limitViolation = getLlamaCppModelsMaxLimitViolation({
+        modelsMax: serviceConfig.modelsMax,
+        runningModelNames: runningNames,
+        targetModelName: modelName,
+      });
+      if (limitViolation) {
+        const evicted = await evictIdleLlamaCppRouterModelsForLoad({
+          limit: limitViolation.limit,
+          runningModelNames: runningNames,
+          targetModelName: modelName,
+          slotsBusy: async candidateName =>
+            await this.getModelSlots(candidateName).then(slots => slots.busy),
+          stopModel: async candidateName => {
+            await this.stopModel(candidateName);
+            this.options.onModelEvicted?.(candidateName);
+          },
+        });
+        if (evicted.length > 0) {
+          runningModels = await this.fetchRunningModels(router);
+          limitViolation = getLlamaCppModelsMaxLimitViolation({
+            modelsMax: serviceConfig.modelsMax,
+            runningModelNames: Array.from(
+              new Set(runningModels.map(m => (m.name || m.model || '').trim()).filter(Boolean)),
+            ),
+            targetModelName: modelName,
+          });
+        }
+      }
+      if (limitViolation) {
+        throw new Error(
+          `Loaded model limit reached (${limitViolation.limit}); unload an active model before loading ${modelName}.`,
+        );
+      }
       await this.ensureModel({ model: modelName });
     };
     if (this.options.acquireModelLease) {
