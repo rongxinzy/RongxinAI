@@ -243,7 +243,6 @@ describe('StreamingMarkdownResponse rendering stability', () => {
   });
 
   test('renders Mermaid blocks via Streamdown Mermaid plugin instead of CodeBlock and loads KaTeX for math', async () => {
-    const previousObserver = globalThis.IntersectionObserver;
     class FakeIntersectionObserver {
       constructor(private readonly callback: IntersectionObserverCallback) {}
       observe(target: Element) {
@@ -255,16 +254,14 @@ describe('StreamingMarkdownResponse rendering stability', () => {
       unobserve() {}
       disconnect() {}
     }
-    globalThis.IntersectionObserver =
-      FakeIntersectionObserver as unknown as typeof IntersectionObserver;
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const markdown = 'Formula:\n\n$$E = mc^2$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n';
+    const { container, unmount } = render(
+      <RichMessageResponse mode="static" isAnimating={false}>
+        {markdown}
+      </RichMessageResponse>,
+    );
     try {
-      const markdown = 'Formula:\n\n$$E = mc^2$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n';
-      const { container } = render(
-        <RichMessageResponse mode="static" isAnimating={false}>
-          {markdown}
-        </RichMessageResponse>,
-      );
-
       await vi.waitFor(
         () => {
           expect(container.querySelector('.katex')).not.toBeNull();
@@ -279,7 +276,8 @@ describe('StreamingMarkdownResponse rendering stability', () => {
         { timeout: 10_000 },
       );
     } finally {
-      globalThis.IntersectionObserver = previousObserver;
+      unmount();
+      vi.unstubAllGlobals();
     }
   });
 });
