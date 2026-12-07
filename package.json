@@ -236,7 +236,7 @@
   },
   "devDependencies": {
     "7zip-bin": "^5.2.0",
-    "@aep/sdk-node": "https://github.com/rongxinzy/Agent-Enterprise-Protocol/releases/download/sdk-node-v0.3.0/aep-sdk-node-0.3.0.tgz",
+    "@rxzy/aep-sdk-node": "0.4.0",
     "@axe-core/playwright": "4.11.1",
     "@babel/core": "8.0.1",
     "@babel/plugin-transform-runtime": "8.0.1",

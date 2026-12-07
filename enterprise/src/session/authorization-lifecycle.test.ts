@@ -6,7 +6,7 @@ import {
   type AepTokens,
   type AepTransport,
   MemoryTokenStore,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 import { expect, test } from 'vitest';
 
 import { ZhiyuanLicenseActivation } from '../license/activation.js';

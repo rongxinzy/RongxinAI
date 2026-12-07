@@ -17,7 +17,7 @@ export default defineConfig({
   // The packaged extension is loaded from resources/zhiyuan-enterprise and
   // has no access to the application node_modules tree. Keep runtime ZIP
   // parsing self-contained alongside the SDK bundle.
-  noExternal: ['@aep/sdk-node', 'yauzl'],
+  noExternal: ['@rxzy/aep-sdk-node', 'yauzl'],
   external: ['electron'],
   splitting: false,
   sourcemap: true,

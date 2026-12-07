@@ -1,4 +1,4 @@
-import type { AgentModel, ModelConnection } from '@aep/sdk-node';
+import type { AgentModel, ModelConnection } from '@rxzy/aep-sdk-node';
 
 import {
   type ModelCapabilities,

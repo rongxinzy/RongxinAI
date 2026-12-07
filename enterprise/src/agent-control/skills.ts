@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { SkillManifestItem } from '@aep/sdk-node';
+import type { SkillManifestItem } from '@rxzy/aep-sdk-node';
 import yauzl from 'yauzl';
 
 import type { AgentControlState } from './state.js';

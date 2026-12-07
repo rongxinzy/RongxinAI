@@ -9,7 +9,7 @@ import type {
   AepTokens,
   AepTransport,
   CurrentIdentity,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { EnterpriseSessionStatus, type ZhiyuanEnterpriseHostContext } from '../host-contract.js';
