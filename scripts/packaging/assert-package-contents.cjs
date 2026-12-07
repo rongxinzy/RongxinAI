@@ -151,18 +151,30 @@ function platformNativeExcludes(target) {
   return excludes;
 }
 
+function platformDistExcludes(target) {
+  // fonts.css lists MiSans after Apple native fonts (SF Pro / PingFang SC), so macOS never fetches MiSans.
+  if (target?.platform === 'darwin') {
+    return ['!assets/MiSans-*.woff2'];
+  }
+  return [];
+}
+
 // electron-builder normalizes `files` before beforePack. A later ignore-only
 // fileset (every pattern starts with "!") is expanded to "**/*" and packs the
 // repository, including caches and source. Excludes must be appended to a
 // fileset that already has a positive pattern, never pushed as bare strings.
 function applyPackagingExcludes(config, target) {
   const nativeExcludes = platformNativeExcludes(target);
+  const distExcludes = platformDistExcludes(target);
   if (Array.isArray(config.files)) {
     config.files = config.files.map(entry => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
-      const patterns =
-        entry.from == null && entry.to == null
-          ? [...PACKAGING_EXCLUDES, ...RENDERER_PACKAGE_EXCLUDES, ...nativeExcludes]
+      const isRootFileset = entry.from == null && entry.to == null;
+      const isDistFileset = entry.from === 'dist' && entry.to === 'dist';
+      const patterns = isRootFileset
+        ? [...PACKAGING_EXCLUDES, ...RENDERER_PACKAGE_EXCLUDES, ...nativeExcludes]
+        : isDistFileset
+          ? [...PACKAGING_EXCLUDES, ...distExcludes]
           : PACKAGING_EXCLUDES;
       const filter = appendPatterns(entry.filter, patterns);
       if (

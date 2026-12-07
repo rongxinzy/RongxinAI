@@ -209,9 +209,9 @@ test('normalized builder config still excludes the repository after packaging ex
   }
 });
 
-test('applyPackagingExcludes strips foreign better-sqlite3 prebuilds and non-Windows koffi', () => {
+test('applyPackagingExcludes strips foreign better-sqlite3 prebuilds, non-Windows koffi, and macOS MiSans', () => {
   const macConfig = {
-    files: [{ filter: ['package.json'] }],
+    files: [{ filter: ['package.json'] }, { from: 'dist', to: 'dist', filter: ['**/*'] }],
     extraResources: [],
     linux: {},
     win: {},
@@ -223,9 +223,10 @@ test('applyPackagingExcludes strips foreign better-sqlite3 prebuilds and non-Win
   expect(macFilter).toContain('!node_modules/better-sqlite3/prebuilds/linux-x64.node');
   expect(macFilter).not.toContain('!node_modules/better-sqlite3/prebuilds/darwin-arm64.node');
   expect(macFilter).toContain('!node_modules/koffi/**');
+  expect(macConfig.files[1].filter).toContain('!assets/MiSans-*.woff2');
 
   const winConfig = {
-    files: [{ filter: ['package.json'] }],
+    files: [{ filter: ['package.json'] }, { from: 'dist', to: 'dist', filter: ['**/*'] }],
     extraResources: [],
     linux: {},
     win: {},
@@ -236,4 +237,5 @@ test('applyPackagingExcludes strips foreign better-sqlite3 prebuilds and non-Win
   expect(winFilter).toContain('!node_modules/better-sqlite3/prebuilds/darwin-arm64.node');
   expect(winFilter).not.toContain('!node_modules/better-sqlite3/prebuilds/win32-x64.node');
   expect(winFilter).not.toContain('!node_modules/koffi/**');
+  expect(winConfig.files[1].filter).not.toContain('!assets/MiSans-*.woff2');
 });
