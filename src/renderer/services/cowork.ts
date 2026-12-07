@@ -104,6 +104,7 @@ const classifyError = (error: string | CoworkError): string => {
 
 class CoworkService {
   private streamListenerCleanups: Array<() => void> = [];
+  private streamPipeline: CoworkStreamPipeline | null = null;
   private initialized = false;
   private runSync?: CoworkRunSync;
   private latestLoadSessionsRequestId = 0;
@@ -208,7 +209,11 @@ class CoworkService {
         );
       },
     });
-    this.streamListenerCleanups.push(() => pipeline?.dispose());
+    this.streamPipeline = pipeline;
+    this.streamListenerCleanups.push(() => {
+      pipeline?.dispose();
+      if (this.streamPipeline === pipeline) this.streamPipeline = null;
+    });
     this.streamListenerCleanups.push(runSync.start());
     this.streamListenerCleanups.push(
       cowork.onStreamUiEvent(event => pipeline?.handleUiEvent(event)),
@@ -449,6 +454,8 @@ class CoworkService {
     if (sessionIds.length === 0) return;
     store.dispatch(deleteSessionsAction(sessionIds));
     for (const sessionId of sessionIds) {
+      this.streamPipeline?.clearSession(sessionId);
+      coworkLiveTextStore.clearSession(sessionId);
       store.dispatch(clearPendingPermissionsForSession(sessionId));
       store.dispatch(clearSessionArtifacts(sessionId));
     }

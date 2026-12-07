@@ -18,6 +18,11 @@ const initialState: ModelInspectorLaunchLogsState = {
 };
 
 const LOG_REFRESH_INTERVAL_MS = 750;
+const MAX_LOG_DISPLAY_CHARS = 512_000;
+
+function trimLogTail(text: string): string {
+  return text.length > MAX_LOG_DISPLAY_CHARS ? text.slice(-MAX_LOG_DISPLAY_CHARS) : text;
+}
 
 export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean) {
   const [state, setState] = useState<ModelInspectorLaunchLogsState>(initialState);
@@ -71,9 +76,9 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
       setState(current => ({
         ...current,
         session: resultSession,
-        content: isIncrementalRead
-          ? `${current.content}${result.content ?? ''}`
-          : (result.content ?? ''),
+        content: trimLogTail(
+          isIncrementalRead ? `${current.content}${result.content ?? ''}` : (result.content ?? ''),
+        ),
         loading: false,
         error: null,
       }));

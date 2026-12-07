@@ -7,6 +7,8 @@ import type { RootState } from '../index';
 
 const DEFAULT_PANEL_WIDTH = 580;
 const MIN_PANEL_WIDTH = 180;
+/** Keep file-backed artifact bodies in memory only for the most recent sessions; older ones reload from disk on demand. */
+const MAX_RETAINED_ARTIFACT_CONTENT_SESSIONS = 2;
 
 export const ArtifactPanelView = {
   Files: 'files',
@@ -37,6 +39,7 @@ interface ArtifactSessionViewState {
 
 interface ArtifactState {
   artifactsBySession: Record<string, Artifact[]>;
+  recentSessionOrder: string[];
   activeProjectionBySession: Record<string, { taskId: string; runId: string | null } | undefined>;
   activeSessionId: string | null;
   viewStateBySession: Record<string, ArtifactSessionViewState>;
@@ -52,6 +55,7 @@ interface ArtifactState {
 
 const initialState: ArtifactState = {
   artifactsBySession: {},
+  recentSessionOrder: [],
   activeProjectionBySession: {},
   activeSessionId: null,
   viewStateBySession: {},
@@ -224,6 +228,26 @@ function revealArtifactInPanel(
   }
 }
 
+function pruneInactiveArtifactContents(state: ArtifactState, activeSessionId: string | null) {
+  if (activeSessionId) {
+    state.recentSessionOrder = [
+      activeSessionId,
+      ...state.recentSessionOrder.filter(id => id !== activeSessionId),
+    ];
+  }
+  const retained = new Set(
+    state.recentSessionOrder.slice(0, MAX_RETAINED_ARTIFACT_CONTENT_SESSIONS),
+  );
+  for (const [sessionId, artifacts] of Object.entries(state.artifactsBySession)) {
+    if (retained.has(sessionId)) continue;
+    for (const artifact of artifacts) {
+      if (artifact.filePath && artifact.content) {
+        artifact.content = '';
+      }
+    }
+  }
+}
+
 const artifactSlice = createSlice({
   name: 'artifact',
   initialState,
@@ -234,6 +258,7 @@ const artifactSlice = createSlice({
 
       saveActiveSessionView(state);
       state.activeSessionId = sessionId;
+      pruneInactiveArtifactContents(state, sessionId);
       restoreSessionView(
         state,
         sessionId
@@ -474,6 +499,7 @@ const artifactSlice = createSlice({
       delete state.artifactsBySession[sessionId];
       delete state.activeProjectionBySession[sessionId];
       delete state.viewStateBySession[sessionId];
+      state.recentSessionOrder = state.recentSessionOrder.filter(id => id !== sessionId);
       if (state.activeSessionId === sessionId) {
         restoreSessionView(state, getDefaultSessionViewState());
       }

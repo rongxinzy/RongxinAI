@@ -123,15 +123,16 @@ const CodeBlockContext = createContext<CodeBlockContextType>({
   code: '',
 });
 
-// Highlighter cache (singleton per language)
-const highlighterCache = new Map<
-  string,
-  Promise<HighlighterGeneric<BundledLanguage, BundledTheme>>
->();
+// Single shared Shiki highlighter instance (avoids spawning one Oniguruma WASM VM per language)
+let sharedHighlighterPromise: Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> | null =
+  null;
+const loadingLanguages = new Map<BundledLanguage, Promise<void>>();
 
-// Token cache (bounded LRU)
+// Token cache (bounded LRU by both entry count and source char budget)
 const MAX_TOKENS_CACHE_ENTRIES = 256;
-const tokensCache = new Map<string, TokenizedCode>();
+const MAX_TOKENS_CACHE_CHARS = 2 * 1024 * 1024;
+const tokensCache = new Map<string, { value: TokenizedCode; chars: number }>();
+let tokensCacheChars = 0;
 
 // Subscribers and in-flight dedup for async token updates
 const subscribers = new Map<string, Set<(result: TokenizedCode) => void>>();
@@ -167,28 +168,42 @@ const getTokensCacheKey = (code: string, language: string) => {
   return `${language}:${code.length}:${start}:${end}`;
 };
 
-const getHighlighter = (
+const getSharedHighlighter = (): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
+  if (!sharedHighlighterPromise) {
+    // Shiki core loads on first highlight rather than at app startup; the
+    // caller already handles the async upgrade from raw to highlighted tokens.
+    sharedHighlighterPromise = import('shiki')
+      .then(({ createHighlighter, createCssVariablesTheme }) =>
+        createHighlighter({
+          langs: [],
+          themes: [
+            createCssVariablesTheme({ name: 'zhiyuan', variablePrefix: '--zy-syntax-shiki-' }),
+          ],
+        }),
+      )
+      .catch(error => {
+        sharedHighlighterPromise = null;
+        throw error;
+      });
+  }
+  return sharedHighlighterPromise;
+};
+
+const getHighlighter = async (
   language: BundledLanguage,
 ): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
-  const cached = highlighterCache.get(language);
-  if (cached) {
-    return cached;
+  const highlighter = await getSharedHighlighter();
+  if (!highlighter.getLoadedLanguages().includes(language)) {
+    let pending = loadingLanguages.get(language);
+    if (!pending) {
+      pending = highlighter.loadLanguage(language).finally(() => {
+        loadingLanguages.delete(language);
+      });
+      loadingLanguages.set(language, pending);
+    }
+    await pending;
   }
-
-  // Shiki core loads on first highlight rather than at app startup; the
-  // caller already handles the async upgrade from raw to highlighted tokens.
-  const highlighterPromise = import('shiki').then(
-    ({ createHighlighter, createCssVariablesTheme }) =>
-      createHighlighter({
-        langs: [language],
-        themes: [
-          createCssVariablesTheme({ name: 'zhiyuan', variablePrefix: '--zy-syntax-shiki-' }),
-        ],
-      }),
-  );
-
-  highlighterCache.set(language, highlighterPromise);
-  return highlighterPromise;
+  return highlighter;
 };
 
 // Create raw tokens for immediate display while highlighting loads
@@ -207,14 +222,22 @@ const createRawTokens = (code: string): TokenizedCode => ({
   ),
 });
 
-const cacheTokens = (key: string, value: TokenizedCode): void => {
-  if (tokensCache.has(key)) {
+const cacheTokens = (key: string, value: TokenizedCode, chars: number): void => {
+  const existing = tokensCache.get(key);
+  if (existing) {
+    tokensCacheChars -= existing.chars;
     tokensCache.delete(key);
   }
-  tokensCache.set(key, value);
-  while (tokensCache.size > MAX_TOKENS_CACHE_ENTRIES) {
+  tokensCache.set(key, { value, chars });
+  tokensCacheChars += chars;
+  while (
+    tokensCache.size > MAX_TOKENS_CACHE_ENTRIES ||
+    (tokensCacheChars > MAX_TOKENS_CACHE_CHARS && tokensCache.size > 1)
+  ) {
     const oldest = tokensCache.keys().next().value;
     if (oldest === undefined) break;
+    const evicted = tokensCache.get(oldest);
+    if (evicted) tokensCacheChars -= evicted.chars;
     tokensCache.delete(oldest);
   }
 };
@@ -229,7 +252,7 @@ const getCachedTokens = (code: string, language: string): TokenizedCode | null =
   // Refresh LRU order
   tokensCache.delete(key);
   tokensCache.set(key, cached);
-  return cached;
+  return cached.value;
 };
 
 // Deduplicated async highlight: runs Shiki once per uncached key and notifies all subscribers.
@@ -244,7 +267,7 @@ const requestHighlightCode = (
 
   const cached = tokensCache.get(tokensCacheKey);
   if (cached) {
-    callback(cached);
+    callback(cached.value);
     return () => {};
   }
 
@@ -276,7 +299,7 @@ const requestHighlightCode = (
           tokens: result.tokens,
         };
 
-        cacheTokens(tokensCacheKey, tokenized);
+        cacheTokens(tokensCacheKey, tokenized, code.length);
         inFlightHighlights.delete(tokensCacheKey);
 
         const subs = subscribers.get(tokensCacheKey);

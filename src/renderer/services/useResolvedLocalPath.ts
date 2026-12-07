@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 
 const MAX_PATH_CANDIDATE_LENGTH = 260;
+const MAX_RESOLVED_PATH_CACHE_ENTRIES = 512;
 
 /** Cheap renderer-side guard: only path-looking single-line strings reach the IPC. */
 export const isLocalPathCandidate = (candidate: string): boolean => {
@@ -45,7 +46,13 @@ const resolveViaMain = (
     .then(result => {
       const resolved = typeof result?.path === 'string' && result.path ? result.path : null;
       if (resolved) {
+        cache.delete(key);
         cache.set(key, resolved);
+        while (cache.size > MAX_RESOLVED_PATH_CACHE_ENTRIES) {
+          const oldest = cache.keys().next().value;
+          if (oldest === undefined) break;
+          cache.delete(oldest);
+        }
       } else {
         cache.delete(key);
       }

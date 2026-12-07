@@ -148,14 +148,13 @@ export function CoworkSessionLayout({
         <TabsContent
           value={CoworkSessionView.Trace}
           aria-label={i18nService.t('coworkTraceTab')}
-          keepMounted
           className={panelTransitionClassName}
         >
-          {isHome ? null : (
+          {isHome || effectiveView !== CoworkSessionView.Trace ? null : (
             <React.Suspense fallback={null}>
               <WorkbenchTaskTrajectory
                 sessionId={sessionId}
-                active={effectiveView === CoworkSessionView.Trace}
+                active
                 loadingOverride={isSessionSwitching}
                 onBackToConversation={() => setActiveView(CoworkSessionView.Conversation)}
               />

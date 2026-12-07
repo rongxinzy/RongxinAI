@@ -7,6 +7,8 @@ import { destroyPdfDocument, t, useFileContent, type PdfDocumentHandle } from '.
 // --- Pdf Sub-Renderer (pdfjs-dist, lazy page rendering) ---
 
 const PDF_PAGE_GAP = 16;
+const PDF_VIEWPORT_ROOT_MARGIN = '600px 0px';
+const PDF_DEFAULT_ASPECT_RATIO = 1.414;
 
 export const PdfSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) => {
   const { data, loading, error: loadError } = useFileContent(artifact);
@@ -15,6 +17,7 @@ export const PdfSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) =
   const [pdfDoc, setPdfDoc] = useState<PdfDocumentHandle | null>(null);
   const pdfDocRef = useRef<PdfDocumentHandle | null>(null);
   const [renderWidth, setRenderWidth] = useState(0);
+  const renderWidthRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Measure container width once it's laid out (debounced)
@@ -24,17 +27,21 @@ export const PdfSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) =
 
     let timer: ReturnType<typeof setTimeout> | null = null;
 
+    const updateWidth = () => {
+      const w = container.clientWidth - 48;
+      if (w > 0 && Math.abs(w - renderWidthRef.current) > 5) {
+        renderWidthRef.current = w;
+        setRenderWidth(w);
+      }
+    };
+
     const measure = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        const w = container.clientWidth - 48;
-        if (w > 0 && Math.abs(w - renderWidth) > 5) setRenderWidth(w);
-      }, 200);
+      timer = setTimeout(updateWidth, 200);
     };
 
     // Initial measure without debounce
-    const w = container.clientWidth - 48;
-    if (w > 0) setRenderWidth(w);
+    updateWidth();
 
     const ro = new ResizeObserver(measure);
     ro.observe(container);
@@ -42,7 +49,7 @@ export const PdfSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) =
       ro.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [renderWidth, pdfDoc]);
+  }, [pdfDoc]);
 
   // Load PDF document
   useEffect(() => {
@@ -113,7 +120,12 @@ export const PdfSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) =
         {renderWidth > 0 &&
           pages.map(pageNum => (
             <div key={pageNum} style={{ marginBottom: PDF_PAGE_GAP }}>
-              <PdfPageCanvas pdfDoc={pdfDoc} pageNumber={pageNum} width={renderWidth} />
+              <PdfPageCanvas
+                pdfDoc={pdfDoc}
+                pageNumber={pageNum}
+                width={renderWidth}
+                scrollRootRef={containerRef}
+              />
             </div>
           ))}
       </div>
@@ -125,13 +137,51 @@ const PdfPageCanvas: React.FC<{
   pdfDoc: PdfDocumentHandle;
   pageNumber: number;
   width: number;
-}> = ({ pdfDoc, pageNumber, width }) => {
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
+}> = ({ pdfDoc, pageNumber, width, scrollRootRef }) => {
+  const wrapperRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const renderTaskRef = useRef<{ cancel: () => void } | null>(null);
   const [height, setHeight] = useState(0);
+  const [isVisible, setIsVisible] = useState(pageNumber <= 3);
+
+  useEffect(() => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      entries => {
+        const entry = entries[0];
+        if (entry) setIsVisible(entry.isIntersecting);
+      },
+      {
+        root: scrollRootRef.current,
+        rootMargin: PDF_VIEWPORT_ROOT_MARGIN,
+      },
+    );
+    observer.observe(wrapper);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scrollRootRef]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
+    if (!isVisible) {
+      if (renderTaskRef.current) {
+        renderTaskRef.current.cancel();
+        renderTaskRef.current = null;
+      }
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      return;
+    }
+
     if (!canvas || !pdfDoc || width <= 0) return;
 
     // Cancel any in-progress render on this canvas
@@ -141,22 +191,29 @@ const PdfPageCanvas: React.FC<{
     }
 
     let cancelled = false;
+    let loadedPage: Awaited<ReturnType<PdfDocumentHandle['getPage']>> | null = null;
 
     const renderPage = async () => {
       try {
         const page = await pdfDoc.getPage(pageNumber);
-        if (cancelled) return;
+        loadedPage = page;
+        if (cancelled) {
+          page.cleanup?.();
+          return;
+        }
 
         const viewport = page.getViewport({ scale: 1 });
         const scale = width / viewport.width;
         const scaledViewport = page.getViewport({ scale });
 
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssWidth = Math.floor(scaledViewport.width);
+        const cssHeight = Math.floor(scaledViewport.height);
         canvas.width = Math.floor(scaledViewport.width * dpr);
         canvas.height = Math.floor(scaledViewport.height * dpr);
-        canvas.style.width = `${Math.floor(scaledViewport.width)}px`;
-        canvas.style.height = `${Math.floor(scaledViewport.height)}px`;
-        setHeight(Math.floor(scaledViewport.height));
+        canvas.style.width = `${cssWidth}px`;
+        canvas.style.height = `${cssHeight}px`;
+        setHeight(cssHeight);
 
         const ctx = canvas.getContext('2d');
         if (!ctx || cancelled) return;
@@ -180,14 +237,21 @@ const PdfPageCanvas: React.FC<{
         renderTaskRef.current.cancel();
         renderTaskRef.current = null;
       }
+      loadedPage?.cleanup?.();
+      canvas.width = 0;
+      canvas.height = 0;
     };
-  }, [pdfDoc, pageNumber, width]);
+  }, [pdfDoc, pageNumber, width, isVisible]);
+
+  const placeholderHeight = height || Math.round(width * PDF_DEFAULT_ASPECT_RATIO);
 
   return (
-    <canvas
-      ref={canvasRef}
-      className="mx-auto block rounded-sm border border-border bg-card shadow-sm"
-      style={{ minHeight: height || 200 }}
-    />
+    <div
+      ref={wrapperRef}
+      className="mx-auto rounded-sm border border-border bg-card shadow-sm"
+      style={{ width, minHeight: placeholderHeight }}
+    >
+      {isVisible ? <canvas ref={canvasRef} className="block" /> : null}
+    </div>
   );
 };
