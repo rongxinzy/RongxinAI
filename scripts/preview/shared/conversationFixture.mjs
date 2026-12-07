@@ -1,7 +1,12 @@
 /** Drive the production renderer with explicit transcript data; no model/network calls. */
-export async function installConversation(page, messages, artifacts = []) {
+export async function installConversation(
+  page,
+  messages,
+  artifacts = [],
+  { id = 'conversation-regression', messagesOffset = 0 } = {},
+) {
   await page.evaluate(
-    async ({ messages, artifacts }) => {
+    async ({ messages, artifacts, id, messagesOffset }) => {
       const { store } = await import(
         new URL('/src/renderer/store/index.ts', window.location.href).href
       );
@@ -12,7 +17,6 @@ export async function installConversation(page, messages, artifacts = []) {
         new URL('/src/renderer/store/slices/artifactSlice.ts', window.location.href).href
       );
       const now = Date.now();
-      const id = 'conversation-regression';
       store.dispatch(
         setCurrentSession({
           id,
@@ -29,8 +33,8 @@ export async function installConversation(page, messages, artifacts = []) {
           agentId: store.getState().agent.currentAgentId,
           source: 'work',
           messages,
-          messagesOffset: 0,
-          totalMessages: messages.length,
+          messagesOffset,
+          totalMessages: messagesOffset + messages.length,
           createdAt: now,
           updatedAt: now,
         }),
@@ -40,7 +44,7 @@ export async function installConversation(page, messages, artifacts = []) {
       store.dispatch(activateSessionArtifactView(id));
       for (const artifact of artifacts) store.dispatch(addArtifact({ sessionId: id, artifact }));
     },
-    { messages, artifacts },
+    { messages, artifacts, id, messagesOffset },
   );
   await page.locator('[data-turn-id]').first().waitFor();
 }

@@ -212,6 +212,261 @@ test('prepending history preserves the same visible turn at the same screen posi
   expect(finalBox ? Math.abs(finalBox.y - anchor.top) : Number.POSITIVE_INFINITY).toBeLessThan(2);
 });
 
+for (const scenario of [
+  'reopens at the latest reply',
+  'preserves manual reading',
+  'adds a separate earlier turn',
+]) {
+  test(`partial-turn history arriving late ${scenario}`, async ({ page, baseURL }) => {
+    const readHistory = scenario !== 'reopens at the latest reply';
+    const addsEarlierTurn = scenario === 'adds a separate earlier turn';
+    await home(page, baseURL, previewSearch());
+    await page.evaluate(() => {
+      window.electron.cowork.getSessionMessages = async () => ({ success: false });
+    });
+    const older = [
+      ...(addsEarlierTurn
+        ? [
+            { id: 'earlier-user', type: 'user', content: 'An earlier request.', timestamp: 0 },
+            { id: 'earlier-reply', type: 'assistant', content: 'An earlier reply.', timestamp: 0 },
+          ]
+        : []),
+      { id: 'single-user', type: 'user', content: 'Review the task history.', timestamp: 1 },
+      ...Array.from({ length: 12 }, (_, index) => ({
+        id: `earlier-${index}`,
+        type: 'assistant',
+        content: `Progress ${index}. [Review details](https://example.invalid/${'a'.repeat(3600)})`,
+        timestamp: index + 2,
+      })),
+    ];
+    const latest = Array.from({ length: 30 }, (_, index) => ({
+      id: `latest-${index}`,
+      type: 'assistant',
+      content:
+        index === 29
+          ? 'The long task is complete.'
+          : Array.from({ length: 5 }, (_, line) => `Step ${index}, paragraph ${line}.`).join(
+              '\n\n',
+            ),
+      timestamp: 100 + index,
+    }));
+    const scroller = page.locator('.cowork-conversation-scroll');
+    const finalReply = scroller.getByText('The long task is complete.', { exact: true });
+    if (!readHistory) {
+      await installConversation(page, [...older, ...latest]);
+      await expect(finalReply).toBeInViewport();
+      await scroller.hover();
+      await page.mouse.wheel(0, -1100);
+      await expect(finalReply).not.toBeInViewport();
+      await installConversation(page, historyMessages(10, 1), [], { id: 'other-conversation' });
+      await expect(scroller.getByText('Prompt 10')).toBeInViewport();
+    }
+
+    await page.clock.install();
+    await installConversation(page, latest, [], { messagesOffset: older.length });
+    await expect(finalReply).toBeInViewport();
+    const originalReply = await finalReply.elementHandle();
+    const readingAnchor = scroller.getByText('Step 21, paragraph 0.', { exact: true });
+    if (readHistory) {
+      await scroller.hover();
+      await page.mouse.wheel(0, -1100);
+      await expect(readingAnchor).toBeInViewport();
+    }
+    await page.clock.fastForward(5500);
+    const readingTop = readHistory ? (await readingAnchor.boundingBox()).y : null;
+    await page.evaluate(async messages => {
+      const { store } = await import(
+        new URL('/src/renderer/store/index.ts', window.location.href).href
+      );
+      const { prependMessages } = await import(
+        new URL('/src/renderer/store/slices/coworkSlice.ts', window.location.href).href
+      );
+      store.dispatch(
+        prependMessages({ sessionId: 'conversation-regression', messages, newOffset: 0 }),
+      );
+    }, older);
+    await expect(scroller.locator('[data-turn-id="single-user"]')).toBeAttached();
+    if (addsEarlierTurn) {
+      await expect(scroller.locator('[data-turn-id="earlier-user"]')).toBeAttached();
+      await expect(readingAnchor).toBeInViewport();
+    }
+    expect(await originalReply.evaluate(element => element.isConnected)).toBe(!addsEarlierTurn);
+    if (readingTop !== null) {
+      if (!addsEarlierTurn) {
+        await expect
+          .poll(async () => Math.abs((await readingAnchor.boundingBox()).y - readingTop))
+          .toBeLessThan(4);
+      }
+      await expect(finalReply).not.toBeInViewport();
+    } else {
+      await expect(finalReply).toBeInViewport();
+      await expect
+        .poll(() => scroller.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop))
+        .toBeLessThanOrEqual(80);
+    }
+  });
+}
+
+test('scrolling up preserves the expanded tool and its position when history extends its group', async ({
+  page,
+  baseURL,
+}) => {
+  await home(page, baseURL, previewSearch());
+  const tools = Array.from({ length: 50 }, (_, index) => [
+    {
+      id: `history-use-${index}`,
+      type: 'tool_use',
+      content: '',
+      metadata: {
+        toolUseId: `history-step-${index}`,
+        toolName: 'read',
+        toolInput: { path: `step-${index}.json` },
+      },
+      timestamp: index * 2 + 2,
+    },
+    {
+      id: `history-result-${index}`,
+      type: 'tool_result',
+      content: '{}',
+      metadata: { toolUseId: `history-step-${index}` },
+      timestamp: index * 2 + 3,
+    },
+  ]).flat();
+  await page.evaluate(tools => {
+    const olderPage = Promise.withResolvers();
+    window.releaseOlderToolHistory = olderPage.resolve;
+    window.electron.cowork.getSessionMessages = async ({ offset }) => {
+      if (offset === 51) return { success: true, messages: tools.slice(50) };
+      if (offset === 1) {
+        window.olderToolHistoryRequested = true;
+        await olderPage.promise;
+        return { success: true, messages: tools.slice(0, 50) };
+      }
+      return { success: false };
+    };
+  }, tools);
+  const latest = Array.from({ length: 30 }, (_, index) => ({
+    id: `latest-${index}`,
+    type: 'assistant',
+    content: Array.from({ length: 6 }, (_, line) => `Progress ${index} line ${line}.`).join('\n\n'),
+    timestamp: 102 + index,
+  }));
+  await installConversation(page, latest, [], { messagesOffset: 101 });
+  const scroller = page.locator('.cowork-conversation-scroll');
+  await expect(scroller.locator('[data-turn-id="orphan:history-use-25"]')).toBeAttached();
+  await expect(scroller.getByText('Progress 29 line 5.')).toBeInViewport();
+  await scroller.hover();
+  await page.mouse.wheel(0, -100_000);
+  await page.waitForFunction(() => window.olderToolHistoryRequested);
+
+  const group = scroller.locator('button[data-slot="tool"][aria-expanded]').first();
+  await group.click();
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  const groupTop = await scroller.evaluate(el => el.scrollTop);
+  await page.mouse.wheel(0, 350);
+  await expect
+    .poll(() => scroller.evaluate(el => el.scrollTop))
+    .toBeGreaterThanOrEqual(groupTop + 350);
+  const step = scroller.locator('[data-conversation-anchor="tool:history-step-32"]');
+  await expect(step).toBeInViewport();
+  const top = (await step.boundingBox()).y;
+  await page.evaluate(() => window.releaseOlderToolHistory());
+  await expect(scroller.locator('[data-turn-id="orphan:history-use-0"]')).toBeAttached();
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(step).toBeInViewport();
+  await expect.poll(async () => Math.abs((await step.boundingBox()).y - top)).toBeLessThan(4);
+});
+
+for (const expanded of [true, false]) {
+  test(`history grouping preserves the reading position of an initially ${expanded ? 'expanded' : 'collapsed'} tool`, async ({
+    page,
+    baseURL,
+  }) => {
+    await home(page, baseURL, previewSearch());
+    const toolMessages = (toolUseId, timestamp) => [
+      {
+        id: `call-${toolUseId}`,
+        type: 'tool_use',
+        content: '',
+        timestamp,
+        metadata: { toolUseId, toolName: 'read', toolInput: { path: `${toolUseId}.txt` } },
+      },
+      {
+        id: `result-${toolUseId}`,
+        type: 'tool_result',
+        content: `Output for ${toolUseId}`,
+        timestamp: timestamp + 1,
+        metadata: { toolUseId },
+      },
+    ];
+    const progress = (start, count) =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `progress-${start + index}`,
+        type: 'assistant',
+        content: Array.from(
+          { length: 6 },
+          (_, line) => `Progress ${start + index}, line ${line}.`,
+        ).join('\n\n'),
+        timestamp: start + index,
+      }));
+    const older = [
+      { id: 'tool-reading-user', type: 'user', content: 'Run one long task.', timestamp: 1 },
+      ...progress(10, 5),
+      ...toolMessages('older-tool', 20),
+    ];
+    await page.evaluate(older => {
+      const gate = Promise.withResolvers();
+      let armed = false;
+      window.armToolHistory = () => {
+        armed = true;
+      };
+      window.releaseToolHistory = gate.resolve;
+      window.electron.cowork.getSessionMessages = async () => {
+        if (!armed) return { success: false };
+        window.toolHistoryRequested = true;
+        await gate.promise;
+        return { success: true, messages: older };
+      };
+    }, older);
+    await installConversation(
+      page,
+      [...toolMessages('reading-tool', 100), ...progress(102, 28)],
+      [],
+      {
+        messagesOffset: older.length,
+      },
+    );
+    const scroller = page.locator('.cowork-conversation-scroll');
+    await expect(scroller.getByText('Progress 129, line 5.')).toBeInViewport();
+    await page.evaluate(() => window.armToolHistory());
+    await scroller.hover();
+    await page.mouse.wheel(0, -100_000);
+    await page.waitForFunction(() => window.toolHistoryRequested);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
+
+    const step = scroller.locator('[data-conversation-anchor="tool:reading-tool"]');
+    const output = scroller.getByText('Output for reading-tool', { exact: true });
+    if (expanded) {
+      await step.locator('button[aria-expanded]').first().click();
+      await expect(output).toBeInViewport();
+    }
+    const top = (await step.boundingBox()).y;
+    await page.evaluate(() => window.releaseToolHistory());
+    await expect(scroller.locator('[data-turn-id="tool-reading-user"]')).toBeAttached();
+    const group = scroller.locator('.theme-conversation-steps button[data-slot="tool"]').first();
+    await expect(group).toHaveAttribute('aria-expanded', String(expanded));
+    const restored = expanded ? step : group;
+    await expect(restored).toBeInViewport();
+    await expect.poll(async () => Math.abs((await restored.boundingBox()).y - top)).toBeLessThan(4);
+    if (expanded) {
+      await expect(output).toBeInViewport();
+      await group.click();
+      await expect(group).toHaveAttribute('aria-expanded', 'false');
+      await expect(output).toHaveCount(0);
+    }
+  });
+}
+
 test('failed edit displays both the proposed diff and the actual error', async ({
   page,
   baseURL,

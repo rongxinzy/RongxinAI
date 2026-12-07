@@ -31,6 +31,8 @@ import { UserPromptBubble } from './UserPromptBubble';
 
 interface TurnViewProps {
   turn: ConversationTurn;
+  groupExpansionKeys?: ReadonlyMap<string, string>;
+  revealHistoryGroupId?: string;
   skills: Skill[];
   cwd?: string;
   forceExpand?: boolean;
@@ -199,6 +201,8 @@ const renderBottomActivity = (activity: BottomActivityState | null): React.React
 export const TurnView: React.FC<TurnViewProps> = React.memo(
   ({
     turn,
+    groupExpansionKeys,
+    revealHistoryGroupId,
     skills,
     cwd,
     forceExpand = false,
@@ -260,6 +264,8 @@ export const TurnView: React.FC<TurnViewProps> = React.memo(
                         <ToolGroupView
                           key={part.id}
                           group={part}
+                          expansionKey={groupExpansionKeys?.get(part.id)}
+                          revealForHistory={part.id === revealHistoryGroupId}
                           forceExpand={forceExpand}
                           onRespondToPermission={onRespondToPermission}
                         />

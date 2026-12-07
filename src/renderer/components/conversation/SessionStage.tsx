@@ -135,6 +135,7 @@ export const SessionTranscriptStage: React.FC<SessionTranscriptStageProps> = ({
       <DiffWorkerPoolProvider>
         <ConversationThread
           sessionId={currentSession.id}
+          messagesOffset={currentSession.messagesOffset}
           turns={turns}
           skills={skills}
           cwd={currentSession.cwd}

@@ -1,7 +1,7 @@
 import { Shimmer } from '@shared/components/ai-elements/shimmer';
 import { ToolState } from '@shared/components/ai-elements/constants';
 import { Steps, StepsContent, StepsItem, StepsTrigger } from '@shared/components/conversation';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import { useLiveMessageText } from '../../../services/useLiveMessageText';
@@ -18,6 +18,8 @@ import { ToolPartView } from './ToolPartView';
 
 export interface ToolGroupViewProps {
   group: ToolGroupTurnPart;
+  expansionKey?: string;
+  revealForHistory?: boolean;
   forceExpand?: boolean;
   onRespondToPermission?: (result: CoworkPermissionResult) => void | Promise<void>;
 }
@@ -65,8 +67,17 @@ const getFirstNonEmptyLine = (text: string): string | null => {
  * when awaiting permission or during export.
  */
 export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
-  ({ group, forceExpand = false, onRespondToPermission }) => {
-    const [open, setOpen] = usePersistentToggle(`tool-group:${group.id}`, group.hasError);
+  ({
+    group,
+    expansionKey = group.id,
+    revealForHistory = false,
+    forceExpand = false,
+    onRespondToPermission,
+  }) => {
+    const [open, setOpen] = usePersistentToggle(`tool-group:${expansionKey}`, group.hasError);
+    useLayoutEffect(() => {
+      if (revealForHistory) setOpen(true);
+    }, [revealForHistory, setOpen]);
     const prevHasErrorRef = useRef(group.hasError);
     useEffect(() => {
       const hadError = prevHasErrorRef.current;
@@ -77,7 +88,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
     }, [group.hasError, setOpen]);
 
     const lockedOpen = forceExpand || group.hasApproval;
-    const isOpen = lockedOpen || open;
+    const isOpen = lockedOpen || revealForHistory || open;
 
     const targetPart = findTargetPart(group.parts, group.hasError);
     const liveThinkingText = useLiveMessageText(
@@ -141,6 +152,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
       >
         <StepsTrigger
           data-slot="tool"
+          data-conversation-anchor={expansionKey}
           data-tool-state={badgeState}
           data-has-reasoning={hasReasoning ? 'true' : undefined}
           trailing={
