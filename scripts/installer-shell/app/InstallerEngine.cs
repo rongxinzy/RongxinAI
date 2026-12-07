@@ -134,13 +134,13 @@ public sealed class InstallerEngine
         this.progress = progress;
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         appDataRoot = appDataRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZhiYuanAgent")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), InstallerProduct.AppDataDirectoryName)
             : Path.GetFullPath(appDataRootOverride);
         runtimeRoot = runtimeRootOverride is null
-            ? Path.Combine(localAppData, "ZhiYuanAgent", "runtimes")
+            ? Path.Combine(localAppData, InstallerProduct.RuntimeDirectoryName)
             : Path.GetFullPath(runtimeRootOverride);
         InstallDirectoryTransaction.ValidateRoots(this.installDir, runtimeRoot, appDataRoot);
-        transaction = new InstallDirectoryTransaction(this.installDir);
+        transaction = new InstallDirectoryTransaction(this.installDir, appDataRoot);
         workDir = Path.Combine(Path.GetTempPath(), "zy-setup-" + Guid.NewGuid().ToString("n")[..12]);
     }
 
@@ -150,7 +150,9 @@ public sealed class InstallerEngine
     {
         try
         {
+            InstallDirectoryTransaction.CheckProgramFilesWritePermission(installDir);
             transaction.ValidateOwnership();
+            CheckDiskSpace();
             Directory.CreateDirectory(appDataRoot);
             Directory.CreateDirectory(runtimeRoot);
             await ResolvePayloadDirAsync(cancellationToken);
@@ -373,6 +375,69 @@ public sealed class InstallerEngine
 
     // ---------------------------------------------------------------- steps
 
+    private void CheckDiskSpace()
+    {
+        try
+        {
+            var installRoot = Path.GetPathRoot(Path.GetFullPath(installDir));
+            if (!string.IsNullOrEmpty(installRoot))
+            {
+                var drive = new DriveInfo(installRoot);
+                if (drive.IsReady)
+                {
+                    // 1.5GB safety margin + payload / components estimate
+                    long requiredBytes = 1610612736L; // 1.5 GB margin
+                    if (payloadDirArg is not null && Directory.Exists(payloadDirArg))
+                    {
+                        var appArchive = Path.Combine(payloadDirArg, "app.7z");
+                        if (File.Exists(appArchive)) requiredBytes += new FileInfo(appArchive).Length * 3;
+                        var compDir = Path.Combine(payloadDirArg, "components");
+                        if (Directory.Exists(compDir))
+                        {
+                            foreach (var f in Directory.EnumerateFiles(compDir, "*.7z"))
+                                requiredBytes += new FileInfo(f).Length * 2;
+                        }
+                    }
+                    else if (Environment.ProcessPath is { } exe && File.Exists(exe))
+                    {
+                        requiredBytes += new FileInfo(exe).Length * 3;
+                    }
+                    else
+                    {
+                        requiredBytes += 2147483648L; // 2 GB
+                    }
+
+                    if (drive.AvailableFreeSpace < requiredBytes)
+                    {
+                        var reqGb = (double)requiredBytes / (1024 * 1024 * 1024);
+                        var freeGb = (double)drive.AvailableFreeSpace / (1024 * 1024 * 1024);
+                        throw new EngineException(
+                            $"磁盘空间不足。安装需要至少 {reqGb:F1} GB 可用空间，当前可用空间为 {freeGb:F1} GB。");
+                    }
+                }
+            }
+
+            var tempRoot = Path.GetPathRoot(Path.GetFullPath(Path.GetTempPath()));
+            if (!string.IsNullOrEmpty(tempRoot) && !string.Equals(tempRoot, Path.GetPathRoot(Path.GetFullPath(installDir)), StringComparison.OrdinalIgnoreCase))
+            {
+                var tempDrive = new DriveInfo(tempRoot);
+                if (tempDrive.IsReady)
+                {
+                    long tempRequiredBytes = 1610612736L; // 1.5 GB margin
+                    if (tempDrive.AvailableFreeSpace < tempRequiredBytes)
+                    {
+                        var reqGb = (double)tempRequiredBytes / (1024 * 1024 * 1024);
+                        var freeGb = (double)tempDrive.AvailableFreeSpace / (1024 * 1024 * 1024);
+                        throw new EngineException(
+                            $"磁盘空间不足。安装需要至少 {reqGb:F1} GB 可用空间，当前可用空间为 {freeGb:F1} GB。");
+                    }
+                }
+            }
+        }
+        catch (EngineException) { throw; }
+        catch { /* Non-standard drive queries should not block setup */ }
+    }
+
     /// <summary>Step 1 — port of StopAppProcesses: kill by install-root path
     /// prefix (sidecars survive a killed main process), then wait up to 10s.</summary>
     private async Task StepStopAppProcesses(CancellationToken ct)
@@ -380,6 +445,7 @@ public sealed class InstallerEngine
         ReportPhase("正在停止运行中的知远进程");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var elevatedDetected = false;
         try
         {
             for (var attempt = 0; attempt < 21; attempt++)
@@ -390,7 +456,14 @@ public sealed class InstallerEngine
                 try
                 {
                     foreach (var proc in targets)
-                        try { proc.Kill(); } catch { /* already exited or access denied */ }
+                    {
+                        try { proc.Kill(entireProcessTree: true); }
+                        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 5 || (ex.HResult & 0xffff) == 5)
+                        {
+                            elevatedDetected = true;
+                        }
+                        catch { /* already exited or access denied */ }
+                    }
                     // Kill is asynchronous. A terminating process may disappear
                     // from MainModule inspection before it releases its files;
                     // wait on these exact handles before attempting the rename.
@@ -401,7 +474,44 @@ public sealed class InstallerEngine
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* bounded stop timed out */ }
+        if (elevatedDetected)
+        {
+            throw new EngineException("检测到具有管理员权限的知远进程仍在运行，请手动退出或以管理员身份运行安装程序。");
+        }
         throw new EngineException("检测到知远进程仍在运行，且无法自动关闭。");
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenProcess(uint processAccess, bool bInheritHandle, int processId);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, System.Text.StringBuilder lpExeName, ref uint lpdwSize);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    private static string? GetProcessImagePath(int pid)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var capacity = 1024u;
+            var builder = new System.Text.StringBuilder((int)capacity);
+            if (QueryFullProcessImageName(handle, 0, builder, ref capacity))
+            {
+                return builder.ToString();
+            }
+            return null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     private IEnumerable<Process> FindInstallRootProcesses()
@@ -419,10 +529,13 @@ public sealed class InstallerEngine
         if (roots.Length == 0) yield break;
         foreach (var proc in Process.GetProcesses())
         {
-            string? path = null;
-            // Keep the process identity alive before path validation. MainModule
-            // alone queries by PID and does not retain a native process handle.
-            try { _ = proc.Handle; path = proc.MainModule?.FileName; } catch { /* exited or access denied */ }
+            string? path = GetProcessImagePath(proc.Id);
+            if (path is null)
+            {
+                // Keep the process identity alive before path validation. MainModule
+                // alone queries by PID and does not retain a native process handle.
+                try { _ = proc.Handle; path = proc.MainModule?.FileName; } catch { /* exited or access denied */ }
+            }
             if (path is null || proc.Id == Environment.ProcessId) { proc.Dispose(); continue; }
             if (roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase)))
             {
@@ -549,6 +662,10 @@ public sealed class InstallerEngine
             failureMessage: "组件状态恢复失败");
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string lpFileName, string lpExistingFileName, IntPtr lpSecurityAttributes);
+
     /// <summary>Steps 6/7 — the shared validator; cache mode decides which
     /// archives to stage, expand mode validates and extracts the batch.</summary>
     private async Task StepValidateComponents(string mode, string phase, CancellationToken ct)
@@ -565,7 +682,16 @@ public sealed class InstallerEngine
             var stagedName = name.StartsWith("component-", StringComparison.OrdinalIgnoreCase)
                 ? name
                 : "component-" + name;
-            File.Copy(file, Path.Combine(workDir, stagedName), overwrite: true);
+            var destPath = Path.Combine(workDir, stagedName);
+            if (!File.Exists(destPath))
+            {
+                // Prefer zero-copy hardlink on the same NTFS volume to avoid
+                // 2x-3x %TEMP% disk amplification; fall back to copy across volumes.
+                if (!OperatingSystem.IsWindows() || !CreateHardLink(destPath, file, IntPtr.Zero))
+                {
+                    File.Copy(file, destPath, overwrite: false);
+                }
+            }
         }
         await RunPowerShellAsync(
             Path.Combine(ScriptsDir, "validate-offline-components.ps1"),
@@ -719,6 +845,15 @@ public sealed class InstallerEngine
         uninstallKey.SetValue("NoModify", 1, RegistryValueKind.DWord);
         uninstallKey.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         uninstallKey.SetValue("EstimatedSize", (int)Math.Min(EstimateInstallSize() / 1024, int.MaxValue), RegistryValueKind.DWord);
+
+        using var protocolKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\zhiyuan");
+        if (protocolKey is not null)
+        {
+            protocolKey.SetValue("", "URL:ZhiYuan Protocol");
+            protocolKey.SetValue("URL Protocol", "");
+            using var commandKey = protocolKey.CreateSubKey(@"shell\open\command");
+            commandKey?.SetValue("", $"\"{LaunchPath}\" \"%1\"");
+        }
     }
 
     private string ReadPayloadVersion()

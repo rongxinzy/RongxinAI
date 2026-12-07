@@ -10,12 +10,17 @@ function thenOnly<T>(result: Promise<T>): PromiseLike<T> {
   return { then: (resolve, reject) => thenOnly(result.then(resolve, reject)) };
 }
 
-function mount(query = '?lang=en', hosted = true) {
+function mount(query = '?lang=en', hosted = true, installContextOverride?: unknown) {
   const start = vi.fn<(path: string) => PromiseLike<void>>(() => thenOnly(Promise.resolve()));
   const uninstall = vi.fn<() => PromiseLike<void>>(() => thenOnly(Promise.resolve()));
   const launch = vi.fn<() => PromiseLike<boolean>>(() => thenOnly(Promise.resolve(false)));
   const close = vi.fn<() => PromiseLike<void>>(() => thenOnly(Promise.resolve()));
   const cancel = vi.fn<() => PromiseLike<void>>(() => thenOnly(Promise.resolve()));
+  const minimize = vi.fn();
+  const openLogs = vi.fn<() => PromiseLike<void>>(() => thenOnly(Promise.resolve()));
+  const installContext = vi.fn<() => PromiseLike<unknown>>(() =>
+    thenOnly(Promise.resolve(installContextOverride ?? { isUpgrade: false })),
+  );
   const post = vi.fn();
   const errors: Error[] = [];
   const diagnostics: unknown[][] = [];
@@ -40,6 +45,9 @@ function mount(query = '?lang=en', hosted = true) {
                 LaunchApp: launch,
                 RequestClose: close,
                 CancelInstall: cancel,
+                MinimizeWindow: minimize,
+                OpenLogDirectory: openLogs,
+                GetInstallContext: installContext,
                 GetDefaultInstallDir: () => thenOnly(Promise.resolve('C:\\知远\\Application')),
               },
             },
@@ -62,6 +70,9 @@ function mount(query = '?lang=en', hosted = true) {
     launch,
     close,
     cancel,
+    minimize,
+    openLogs,
+    installContext,
     post,
     errors,
     diagnostics,
@@ -484,9 +495,11 @@ describe('installer brand and license review', () => {
     expect(ui.start).not.toHaveBeenCalled();
   });
 
-  it('ships the website-inspired palette without remote assets or runtime dependencies', () => {
-    expect(html).toContain('--brand: #090d16');
-    expect(html).toContain('--serif:');
+  it('ships Quiet Winter v6.0/v6.1 tokens without remote assets or runtime dependencies', () => {
+    expect(html).toContain('--brand: #0a0a0b');
+    expect(html).toContain('--radius: 10px');
+    expect(html).toContain('"Segoe UI Variable"');
+    expect(html).toContain('id="page-error"');
     expect(html).toContain('prefers-reduced-motion');
     expect(html).toContain('forced-colors');
     expect(html).not.toMatch(/(?:src|href)=["']https?:|@import|@font-face/);
@@ -601,5 +614,73 @@ describe('license fallback and repeated opening', () => {
 
     ui.event({ type: 'done' });
     expect(shown()).toBe(100);
+  });
+
+  it('displays #page-error with summary and collapsible details on engine failure and allows retry', async () => {
+    const ui = mount('?shell=1&lang=zh');
+    ui.click('#licenseCheck');
+    ui.click('#btnInstall');
+    expect(ui.document.querySelector('.page.active')?.id).toBe('page-progress');
+
+    ui.event({
+      type: 'error',
+      message: '磁盘空间不足',
+      detail: 'DriveInfo available 0.2GB < required 2.5GB',
+    });
+
+    expect(ui.document.querySelector('.page.active')?.id).toBe('page-error');
+    expect(ui.document.querySelector('#errorSummary')?.textContent).toBe('磁盘空间不足');
+    expect(ui.document.querySelector('#errorDetailCode')?.textContent).toContain(
+      'DriveInfo available',
+    );
+
+    // Click Open Logs
+    ui.click('#btnOpenLogs');
+    expect(ui.openLogs).toHaveBeenCalledOnce();
+
+    // Click Retry
+    ui.click('#btnRetryError');
+    expect(ui.document.querySelector('.page.active')?.id).toBe('page-hero');
+  });
+
+  it('displays upgrade hero comparison, retention notice, and upgrade button when isUpgrade is true', async () => {
+    const ui = mount('?shell=1&lang=zh', true, {
+      isUpgrade: true,
+      installedVersion: '1.0.0',
+      targetVersion: '1.2.0',
+      defaultInstallDir: 'C:\\知远\\Application',
+      lang: 'zh',
+    });
+    await vi.waitFor(() => {
+      expect(ui.document.querySelector('#heroTitle')?.textContent).toBe('覆盖升级知远智能体');
+    });
+    expect(ui.document.querySelector('#installedVersionText')?.textContent).toBe('1.0.0');
+    expect(ui.document.querySelector('#targetVersionText')?.textContent).toBe('1.2.0');
+    expect((ui.document.querySelector('#versionBadge') as HTMLElement).style.display).toBe('flex');
+    expect((ui.document.querySelector('#upgradeNotice') as HTMLElement).style.display).toBe(
+      'block',
+    );
+    expect(ui.document.querySelector('#upgradeNotice')?.textContent).toContain(
+      '个人数据、会话和技能将完整保留',
+    );
+    expect(ui.document.querySelector('#btnInstall')?.textContent).toBe('立即升级');
+  });
+
+  it('displays UAC hint toast during Visual C++ Runtime install phase', async () => {
+    const ui = mount('?shell=1&lang=zh');
+    ui.event({ type: 'phase', label: '正在安装 Microsoft Visual C++ 运行时' });
+    await vi.waitFor(() => {
+      expect((ui.document.querySelector('#uacHint') as HTMLElement).style.display).toBe('block');
+    });
+    expect(ui.document.querySelector('#uacHint')?.textContent).toContain('Visual C++');
+
+    ui.event({ type: 'phase', label: '正在清理旧版本' });
+    expect((ui.document.querySelector('#uacHint') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('dispatches MinimizeWindow when minimize button is clicked', () => {
+    const ui = mount('?shell=1');
+    ui.click('#btnMinimize');
+    expect(ui.minimize).toHaveBeenCalledOnce();
   });
 });

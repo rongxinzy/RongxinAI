@@ -7,7 +7,6 @@ const installerScriptPath = path.resolve('scripts/nsis-installer.nsh');
 const installerSmokeScriptPath = path.resolve('scripts/ci/windows-installer-smoke.ps1');
 const elevatedActionsScriptPath = path.resolve('scripts/nsis-elevated-actions.ps1');
 const offlineComponentsPath = path.resolve('scripts/nsis-offline-components.json');
-const brandAssetScriptPath = path.resolve('scripts/generate-nsis-brand-assets.cjs');
 const offlineComponentValidatorPath = path.resolve(
   'scripts/installer/validate-offline-components.ps1',
 );
@@ -41,7 +40,7 @@ describe('NSIS offline resource and local inference flow', () => {
       installerScript.match(/-File "\$PLUGINSDIR\\validate-offline-components\.ps1"/g),
     ).toHaveLength(2);
     expect(
-      installerScript.match(/-TimingLogPath "\$APPDATA\\ZhiYuanAgent\\install-timing\.log"/g),
+      installerScript.match(/-TimingLogPath "\$\{ZY_APPDATA_DIR\}\\install-timing\.log"/g),
     ).toHaveLength(2);
     expect(installerScript).toContain('-Mode cache');
     expect(installerScript).toContain('-Mode expand');
@@ -137,7 +136,7 @@ describe('NSIS offline resource and local inference flow', () => {
     // The switch/link/cleanup PowerShell moved into shared scripts (also used
     // by the WebView2 shell); the NSIS side only stages and -File-invokes them.
     expect(installerScript).toContain(
-      '-File "$PLUGINSDIR\\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "${ZY_RUNTIME_DIR}"',
     );
     expect(installerScript).toContain(
       '-File "$PLUGINSDIR\\link-runtime-junctions.ps1" -ResourceRoot "$INSTDIR\\resources"',
@@ -151,7 +150,7 @@ describe('NSIS offline resource and local inference flow', () => {
       'File /oname=uninstall-cleanup.ps1 "${PROJECT_DIR}\\scripts\\installer\\uninstall-cleanup.ps1"',
     );
     expect(installerScript).toContain(
-      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_DIR}"',
     );
     expect(uninstallCleanupScript).toContain('current.next');
     expect(uninstallCleanupScript).toContain('current.previous');
@@ -270,48 +269,38 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(normalizedInstallerScript).toContain(
       '!macro OpenTimingLogForAppend HANDLE\n' +
         '  ; NSIS append mode preserves existing data but starts at offset zero.\n' +
-        '  FileOpen ${HANDLE} "$APPDATA\\ZhiYuanAgent\\install-timing.log" a\n' +
+        '  FileOpen ${HANDLE} "${ZY_APPDATA_DIR}\\install-timing.log" a\n' +
         '  FileSeek ${HANDLE} 0 END\n' +
         '!macroend',
     );
     expect(installerScript).not.toMatch(
-      /^\s*FileOpen \$\d+ "\$APPDATA\\ZhiYuanAgent\\install-timing\.log" a$/m,
+      /^\s*FileOpen \$\d+ "\$\{ZY_APPDATA_DIR\}\\install-timing\.log" a$/m,
     );
     expect(installerScript.match(/!insertmacro OpenTimingLogForAppend \$[28]/g)).toHaveLength(15);
   });
 
   test('keeps local inference fully in-app instead of an installer option', () => {
     const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
-    const themeScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-pages.nsh'), 'utf8');
 
     // The only installer-side touch is cleaning a stale marker from older
     // installers so it never redirects a fresh install's first launch.
     expect(installerScript).toContain(
-      'Delete "$APPDATA\\ZhiYuanAgent\\pending-local-inference-install"',
+      'Delete "${ZY_APPDATA_DIR}\\pending-local-inference-install"',
     );
     expect(installerScript).not.toContain(
-      'FileOpen $2 "$APPDATA\\ZhiYuanAgent\\pending-local-inference-install"',
+      'FileOpen $2 "${ZY_APPDATA_DIR}\\pending-local-inference-install"',
     );
     expect(installerScript).not.toContain('Var /GLOBAL installLocalInference');
-    expect(themeScript).not.toContain('$heroInference');
-    expect(themeScript).not.toContain('ZY_UI_LOCAL_INFERENCE');
     expect(installerScript).not.toContain('MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2');
     expect(installerScript).not.toContain('install-llamacpp-backend-nsis.cjs');
     expect(installerScript).not.toContain('llamacpp-backends\\manifest.json');
 
-    // The hero page hosts the license checkbox; leaving it commits the install
-    // and runs the destructive pre-extraction steps. Layout positions come from
-    // the ZY_HERO_* constants in zy-theme.nsh.
-    expect(themeScript).toContain('Function ZYHeroCreate');
-    expect(themeScript).toContain('Function ZYHeroLeave');
-    const heroLeaveBlock = themeScript.slice(
-      themeScript.indexOf('Function ZYHeroLeave'),
-      themeScript.indexOf('FunctionEnd', themeScript.indexOf('Function ZYHeroLeave')),
-    );
-    expect(heroLeaveBlock).toContain(
+    // Interactive installs invoke PrepareExistingInstallForExtraction on
+    // entering MUI_PAGE_INSTFILES (after stock directory selection).
+    expect(installerScript).toContain('Function ZYPrepareForInstall');
+    expect(installerScript).toContain(
       '!insertmacro PrepareExistingInstallForExtraction INTERACTIVE',
     );
-    expect(installerScript).toContain('Page custom ZYHeroCreate ZYHeroLeave');
   });
 
   test('does not request or manage Microsoft Defender exclusions', () => {
@@ -342,7 +331,6 @@ describe('NSIS offline resource and local inference flow', () => {
 
   test('refuses destructive prepare steps before root safety and ownership validation', () => {
     const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
-    const themeScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-pages.nsh'), 'utf8');
 
     // A browsed drive root must never reach the process-kill / detach steps:
     // "C:\" would prefix-match every process on the machine.
@@ -356,28 +344,17 @@ describe('NSIS offline resource and local inference flow', () => {
       prepareBlock.indexOf('!insertmacro StopAppProcesses'),
     );
     expect(prepareBlock).not.toContain('StrLen $R8 $INSTDIR');
-
-    // Mirror electron-builder's stock behavior: a browsed folder becomes the
-    // parent unless it already ends with the product directory.
-    const browseBlock = themeScript.slice(
-      themeScript.indexOf('Function ZYHeroBrowse'),
-      themeScript.indexOf('FunctionEnd', themeScript.indexOf('Function ZYHeroBrowse')),
-    );
-    expect(browseBlock).toContain('StrCpy $INSTDIR "$INSTDIR\\${APP_FILENAME}"');
   });
 
   test('uninstall preserves userData unless deletion is explicitly requested', () => {
     const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
 
-    // electron-builder's app-data list only covers product-name variants; the
-    // real userData (%APPDATA%\ZhiYuanAgent) must go through the same
-    // delete-app-data decision as the WebView2 shell uninstaller.
     const unInstallStart = installerScript.indexOf('!macro customUnInstall\n');
     const unInstallBlock = installerScript.slice(
       unInstallStart,
       installerScript.indexOf('!macroend', unInstallStart),
     );
-    expect(unInstallBlock).toContain('RMDir /r "$APPDATA\\ZhiYuanAgent"');
+    expect(unInstallBlock).toContain('RMDir /r "${ZY_APPDATA_DIR}"');
     expect(unInstallBlock).toContain('--delete-app-data');
     expect(unInstallBlock).not.toContain('DELETE_APP_DATA_ON_UNINSTALL');
     expect(unInstallBlock).toContain('${ifNot} ${Errors}');
@@ -426,7 +403,7 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(prepare.slice(migration, detach)).toContain('Quit');
     expect(prepare).not.toContain('Copy-Item');
     expect(prepare).toContain(
-      '-Source "$INSTDIR\\resources\\SKILLs" -Destination "$APPDATA\\ZhiYuanAgent\\SKILLs"',
+      '-Source "$INSTDIR\\resources\\SKILLs" -Destination "${ZY_APPDATA_DIR}\\SKILLs"',
     );
     const init = installer.slice(
       installer.indexOf('!macro customInit'),
@@ -483,7 +460,7 @@ describe('NSIS offline resource and local inference flow', () => {
 
     // The NSIS macro now only stages and -File-invokes the shared script.
     expect(uninstallBlock).toContain(
-      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_DIR}"',
     );
     expect(uninstallBlock).toContain('SetOutPath "$TEMP"');
     expect(uninstallBlock).toContain('Pop $0');
@@ -531,181 +508,64 @@ describe('NSIS offline resource and local inference flow', () => {
   });
 });
 
-describe('NSIS visual assets', () => {
-  test('generates every branded bitmap the custom UI references', () => {
-    const brandAssetScript = fs.readFileSync(brandAssetScriptPath, 'utf8');
-    const themeScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-theme.nsh'), 'utf8');
-    const pagesScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-pages.nsh'), 'utf8');
-    const assetDir = path.resolve('build/installer-assets');
-
-    // The generator owns all artwork; no MUI chrome bitmap helpers remain.
-    for (const legacy of ['drawAppIcon(', 'sidebarIconPath', 'headerIconPath']) {
-      expect(brandAssetScript).not.toContain(legacy);
-    }
-    for (const generatorFn of [
-      'drawBackground',
-      'drawBar',
-      'drawWordmark',
-      'drawDoneGlyph',
-      'drawSide',
-      'FLAT_ZONE_TOP',
-    ]) {
-      expect(brandAssetScript).toContain(generatorFn);
-    }
-
-    // Every asset referenced by the theme/pages exists on disk and is
-    // produced by the generator (license.txt is a straight LICENSE copy).
-    const referenced = new Set<string>();
-    for (const script of [themeScript, pagesScript]) {
-      for (const match of script.matchAll(/\$\{ZY_ASSET_([A-Z_]+)\}/g)) {
-        referenced.add(match[1]);
-      }
-    }
-    const fileByKey: Record<string, string> = {
-      BAND: 'zy-band.bmp',
-      BG: 'zy-bg.bmp',
-      WORDMARK: 'zy-wordmark.bmp',
-      BAR_FILL: 'zy-bar-fill.bmp',
-      BAR_DONE: 'zy-bar-complete.bmp',
-      BAR_TRACK: 'zy-bar-track.bmp',
-      DONE: 'zy-done.bmp',
-      LICENSE: 'license.txt',
-    };
-    expect([...referenced].sort()).toEqual(Object.keys(fileByKey).sort());
-    for (const [key, file] of Object.entries(fileByKey)) {
-      expect(fs.existsSync(path.join(assetDir, file)), `${key} -> ${file}`).toBe(true);
-      if (key !== 'LICENSE') {
-        expect(brandAssetScript).toContain(`'${file}'`);
-      }
-    }
-    expect(brandAssetScript).toContain('copyFileSync(licenseSource, licenseTarget)');
-  });
-});
-
-describe('NSIS custom installer UI wiring', () => {
+describe('NSIS lean native uninstaller & retired GDI UI', () => {
   const installerScript = fs.readFileSync(path.resolve('scripts/nsis-installer.nsh'), 'utf8');
-  const themeScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-theme.nsh'), 'utf8');
-  const pagesScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-pages.nsh'), 'utf8');
 
-  test('replaces the native directory page and wires the custom pages', () => {
-    // The native directory page is withdrawn; the hero page hosts the
-    // install-location row instead.
-    expect(installerScript).toContain('!undef allowToChangeInstallationDirectory');
-    expect(installerScript).not.toContain('MUI_PAGE_DIRECTORY');
-    expect(installerScript).not.toContain('MUI_PAGE_WELCOME');
-    expect(installerScript).not.toContain('LocalInferencePageCreate');
-
-    // Page hook macros consumed by the assisted template.
-    expect(installerScript).toContain('Page custom ZYHeroCreate ZYHeroLeave');
-    expect(installerScript).toContain('Page custom ZYFinishCreate ZYFinishLeave');
-    // Uninstaller page callbacks carry the un. prefix in the uninstaller
-    // build via ZY_UNPREFIX.
+  test('isolates Standard and Enterprise AppData and Runtime paths across NSIS macros', () => {
+    expect(installerScript).toContain('!if "${APP_ID}" == "com.zhiyuanagent.enterprise"');
+    expect(installerScript).toContain('!define ZY_APPDATA_DIR "$APPDATA\\ZhiYuanAgentEnterprise"');
     expect(installerScript).toContain(
-      'UninstPage custom ${ZY_UNPREFIX}ZYUnWelcomeCreate ${ZY_UNPREFIX}ZYUnWelcomeLeave',
+      '!define ZY_RUNTIME_DIR "$LOCALAPPDATA\\ZhiYuanAgentEnterprise\\runtimes"',
     );
-    // The old options page is gone; its hook only injects the instfiles
-    // page callbacks now (MUI undefines MUI_PAGE_CUSTOMFUNCTION_* after each
-    // page insertion, so the SHOW/LEAVE defines must be re-created at every
-    // insertion point).
-    const afterChangeDirStart = installerScript.indexOf('!macro customPageAfterChangeDir');
-    const afterChangeDir = installerScript.slice(
-      afterChangeDirStart,
-      installerScript.indexOf('!macroend', afterChangeDirStart),
+    expect(installerScript).toContain('!define ZY_APPDATA_DIR "$APPDATA\\ZhiYuanAgent"');
+    expect(installerScript).toContain(
+      '!define ZY_RUNTIME_DIR "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
     );
-    expect(afterChangeDir).toContain(
-      '!define MUI_PAGE_CUSTOMFUNCTION_SHOW ${ZY_UNPREFIX}ZY_MuiPageShow',
-    );
-    expect(afterChangeDir).toContain('!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ZY_MuiPageLeave');
-    expect(afterChangeDir).not.toContain('Page custom');
-    // Install-mode page: skipped unless a per-machine installation exists.
+  });
+
+  test('retires the legacy NSIS custom GDI UI and bitmap assets while keeping native uninstall logic', () => {
+    expect(fs.existsSync(path.resolve('scripts/installer-ui'))).toBe(false);
+    expect(fs.existsSync(path.resolve('scripts/generate-nsis-brand-assets.cjs'))).toBe(false);
+    expect(fs.existsSync(path.resolve('build/installer-assets'))).toBe(false);
+    expect(installerScript).not.toContain('zy-theme.nsh');
+    expect(installerScript).not.toContain('zy-pages.nsh');
+    expect(installerScript).not.toContain('ZYHeroCreate');
+    expect(installerScript).not.toContain('ZYFinishCreate');
+    expect(installerScript).not.toContain('ZYUnWelcomeCreate');
+    expect(installerScript).not.toContain('ZY_StageUiAssets');
+    expect(installerScript).not.toContain('ZY_ProgressPhase');
     expect(installerScript).toContain('!macro customInstallMode');
     expect(installerScript).toContain('StrCpy $isForceCurrentInstall "1"');
-    // The native uninstaller finish page gets the branded side art.
-    expect(installerScript).toContain('!define MUI_UNWELCOMEFINISHPAGE_BITMAP');
-    expect(installerScript).toContain('!macro customUninstallPage');
-  });
-
-  test('declares one progress phase per customInstall stage boundary', () => {
-    expect(installerScript.match(/!insertmacro ZY_ProgressPhase /g)).toHaveLength(10);
-    for (const phase of [
-      'VALIDATING',
-      'STAGING',
-      'EXPANDING',
-      'ACTIVATING',
-      'CONNECTING',
-      'VERIFYING',
-      'VC',
-      'CLEANUP',
-      'FINALIZING',
-      'DONE',
-    ]) {
-      expect(installerScript).toContain(`!insertmacro ZY_ProgressPhase ${phase} `);
-      expect(pagesScript).toContain(`ZY_LangString ZY_PHASE_${phase}`);
-    }
-    // The macro no-ops under /S and swaps in the complete art at 100%.
-    const phaseMacro = themeScript.slice(
-      themeScript.indexOf('!macro ZY_ProgressPhase TOKEN TEXT'),
-      themeScript.indexOf('!macroend', themeScript.indexOf('!macro ZY_ProgressPhase TOKEN TEXT')),
-    );
-    expect(phaseMacro).toContain('${IfNot} ${Silent}');
-    expect(phaseMacro).toContain('ShowWindow $zyComplete ${SW_SHOW}');
+    expect(installerScript).toContain('!macro customUnInit');
+    expect(installerScript).toContain('!macro customUnInstall');
   });
 
   test('keeps UI code out of the silent execution paths', () => {
-    // customInit/customUnInit also run for /S: only file staging is allowed.
     for (const macro of ['!macro customInit', '!macro customUnInit']) {
       const start = installerScript.indexOf(macro);
       const block = installerScript.slice(start, installerScript.indexOf('!macroend', start));
-      for (const gui of [
-        'nsDialogs::Create',
-        'CreateWindowEx',
-        'ZY_BgInit',
-        'BgImage::',
-        'ZY_ProgressPhase',
-        'nsDialogs::Show',
-      ]) {
+      for (const gui of ['nsDialogs::Create', 'CreateWindowEx', 'BgImage::', 'nsDialogs::Show']) {
         expect(block, `${macro} must not contain ${gui}`).not.toContain(gui);
       }
-      expect(block).toContain('!insertmacro ZY_StageUiAssets');
     }
-    // Staging must leave $OUTDIR (and with it the process CWD) at $PLUGINSDIR:
-    // customInit runs before PrepareExistingInstallForExtraction, and a
-    // SetOutPath $INSTDIR there would create-and-lock the install root, which
-    // trips the detach check on cold installs ("$INSTDIR\*.*" matches an
-    // empty directory) and breaks the detach rename (CI cold-install exit 2).
-    const stageMacro = themeScript.slice(
-      themeScript.indexOf('!macro ZY_StageUiAssets'),
-      themeScript.indexOf('!macroend', themeScript.indexOf('!macro ZY_StageUiAssets')),
-    );
-    expect(stageMacro).toContain('SetOutPath "$PLUGINSDIR"');
-    expect(stageMacro).not.toContain('SetOutPath $INSTDIR');
-    // The phase macro itself no-ops under /S (it lives in the theme file).
-    expect(themeScript).toContain('${IfNot} ${Silent}');
-    // The license text is guarded at compile time and the link degrades to a
-    // notice when it was not staged.
-    expect(themeScript).toContain(
-      '!if /fileexists "${PROJECT_DIR}\\build\\installer-assets\\license.txt"',
-    );
-    expect(pagesScript).toContain('$(ZY_LICENSE_MISSING)');
   });
 
-  test('ships an entry for every bundled language on the new strings', () => {
-    // The string table is emitted through ZY_LangString helpers: three
-    // translated LCIDs inline plus one shared English block that must list
-    // every remaining bundled LCID, so verify the macro bodies instead of
-    // expanded lines.
-    const enBlock = pagesScript.slice(
-      pagesScript.indexOf('!macro ZY_LangStringEn NAME VALUE'),
-      pagesScript.indexOf('!macroend', pagesScript.indexOf('!macro ZY_LangStringEn NAME VALUE')),
-    );
-    const zhBlock = pagesScript.slice(
-      pagesScript.indexOf('!macro ZY_LangString NAME ZHCN ZHTW EN'),
-      pagesScript.indexOf(
+  test('ships an entry for every bundled language on NSIS safety strings', () => {
+    const enBlock = installerScript.slice(
+      installerScript.indexOf('!macro ZY_LangStringEn NAME VALUE'),
+      installerScript.indexOf(
         '!macroend',
-        pagesScript.indexOf('!macro ZY_LangString NAME ZHCN ZHTW EN'),
+        installerScript.indexOf('!macro ZY_LangStringEn NAME VALUE'),
       ),
     );
-    const englishFallbackLcids = [
+    const zhBlock = installerScript.slice(
+      installerScript.indexOf('!macro ZY_LangString NAME ZHCN ZHTW EN'),
+      installerScript.indexOf(
+        '!macroend',
+        installerScript.indexOf('!macro ZY_LangString NAME ZHCN ZHTW EN'),
+      ),
+    );
+    for (const lcid of [
       '1033',
       '1031',
       '1036',
@@ -730,85 +590,13 @@ describe('NSIS custom installer UI wiring', () => {
       '1054',
       '1066',
       '1051',
-    ];
-    for (const lcid of englishFallbackLcids) {
+    ]) {
       expect(enBlock).toContain(`LangString \${NAME} ${lcid} `);
     }
     expect(zhBlock).toContain('LangString ${NAME} 2052 ');
     expect(zhBlock).toContain('LangString ${NAME} 1028 ');
-    // 2052/1028 must not be duplicated in the English fallback block.
     expect(enBlock).not.toContain('${NAME} 2052 ');
     expect(enBlock).not.toContain('${NAME} 1028 ');
-    // Every UI key goes through the trilingual macro.
-    expect(pagesScript.match(/!insertmacro ZY_LangString ZY_/g)!.length).toBeGreaterThanOrEqual(25);
-  });
-
-  test('registers the vendored StdUtils plugin bundle only for preview compiles', () => {
-    // Packaged builds (installer AND uninstaller passes) must NOT register the
-    // vendored bundle themselves: electron-builder already pins its plugin dir
-    // to the same bundle via ELECTRON_BUILDER_NSIS_RESOURCES_DIR, and makensis
-    // 3 aborts with "Plugin command ... conflicts with a plugin in another
-    // directory" when StdUtils.dll is reachable through two differently
-    // spelled paths (the uninstaller pass lacks PROJECT_DIR, so the relative
-    // fallback below resolves differently from electron-builder's absolute
-    // registration). Standalone preview compiles have no electron-builder
-    // header, so they register the vendored bundle behind ZY_PREVIEW, before
-    // the first plugin call. This ordering alone does not make packaged builds
-    // safe — electron-builder's own registration races the include of this
-    // file; see the body-time emission test below.
-    const firstPluginCall = Math.min(
-      pagesScript.indexOf('${if} ${isUpdated}'),
-      pagesScript.indexOf('${StdUtils.ExecShellAsUser} $1'),
-    );
-    const pluginDir = pagesScript.indexOf(
-      '!addplugindir /x86-unicode "${PROJECT_DIR}\\build\\nsis-resources\\plugins\\x86-unicode"',
-    );
-    expect(pluginDir).toBeGreaterThanOrEqual(0);
-    expect(firstPluginCall).toBeGreaterThan(pluginDir);
-    expect(pagesScript.indexOf('!ifdef ZY_PREVIEW')).toBeLessThan(pluginDir);
-    expect(pagesScript.indexOf('!endif', pluginDir)).toBeGreaterThan(pluginDir);
-    expect(
-      fs.existsSync(path.resolve('build/nsis-resources/plugins/x86-unicode/StdUtils.dll')),
-    ).toBe(true);
-  });
-
-  test('emits the only plugin-calling page callback from body-time code', () => {
-    // ZYFinishLeave is the only page callback that reaches the StdUtils plugin
-    // (${isUpdated} and ${StdUtils.ExecShellAsUser}). electron-builder
-    // registers that plugin's directory from a task concurrent with the
-    // header-time !include of zy-pages.nsh (NsisTarget.js
-    // computeCommonInstallerScriptHeader), so the !addplugindir line can land
-    // after this file has been compiled and makensis aborts the packaged build
-    // with "Plugin not found, cannot call StdUtils::TestParameter".
-    // Re-registering the vendored bundle from here is not an option (duplicate
-    // plugin directory), so the definition must be emitted through
-    // customFinishPage — installer body, once the header is complete. That is
-    // where electron-builder defines its own equivalent StartApp function.
-    const code = pagesScript.replace(/^\s*;.*$/gm, '');
-    const macroStart = code.indexOf('!macro ZY_DefineFinishLeave');
-    const functionStart = code.indexOf('Function ZYFinishLeave');
-    const macroEnd = code.indexOf('!macroend', functionStart);
-    expect(macroStart).toBeGreaterThanOrEqual(0);
-    expect(functionStart).toBeGreaterThan(macroStart);
-    expect(macroEnd).toBeGreaterThan(functionStart);
-    // No header-time plugin call may survive anywhere above the macro.
-    for (const marker of ['${StdUtils.', '${if} ${isUpdated}']) {
-      expect(code.indexOf(marker)).toBeGreaterThan(macroStart);
-    }
-
-    const hookStart = installerScript.indexOf('!macro customFinishPage');
-    const hookEnd = installerScript.indexOf('!macroend', hookStart);
-    const insertion = installerScript.indexOf('!insertmacro ZY_DefineFinishLeave');
-    const page = installerScript.indexOf('Page custom ZYFinishCreate ZYFinishLeave');
-    expect(hookStart).toBeGreaterThanOrEqual(0);
-    expect(insertion).toBeGreaterThan(hookStart);
-    expect(page).toBeGreaterThan(insertion);
-    expect(page).toBeLessThan(hookEnd);
-
-    // The preview harness mirrors the production insertion sequence.
-    expect(fs.readFileSync(path.resolve('scripts/installer-ui/preview.nsi'), 'utf8')).toContain(
-      '!insertmacro ZY_DefineFinishLeave',
-    );
   });
 
   test('drops the legacy MUI chrome bitmaps from the packaging config', () => {
@@ -817,12 +605,5 @@ describe('NSIS custom installer UI wiring', () => {
     expect(builderConfig).not.toContain('installerSidebar');
     expect(builderConfig).not.toContain('uninstallerSidebar');
     expect(builderConfig).toContain('"include": "scripts/nsis-installer.nsh"');
-    for (const legacy of [
-      'installerHeader.bmp',
-      'installerSidebar.bmp',
-      'uninstallerSidebar.bmp',
-    ]) {
-      expect(fs.existsSync(path.resolve('build/installer-assets', legacy))).toBe(false);
-    }
   });
 });

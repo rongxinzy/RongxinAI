@@ -118,12 +118,77 @@ test('process shutdown waits for the exact matched handles within a cancellable 
     expect(stop).toContain('finally { foreach (var proc in targets) proc.Dispose(); }');
     expect(stop).toContain('when (!ct.IsCancellationRequested)');
     expect(engine).toContain('try { _ = proc.Handle; path = proc.MainModule?.FileName; }');
-    expect(stop.indexOf('proc.WaitForExitAsync')).toBeGreaterThan(stop.indexOf('proc.Kill()'));
-    expect(stop).not.toContain('entireProcessTree');
+    expect(stop.indexOf('proc.WaitForExitAsync')).toBeGreaterThan(
+      stop.indexOf('proc.Kill(entireProcessTree: true)'),
+    );
+    expect(stop).toContain('entireProcessTree: true');
+    expect(stop).toContain(
+      'throw new EngineException("检测到具有管理员权限的知远进程仍在运行，请手动退出或以管理员身份运行安装程序。");',
+    );
+    expect(engine).toContain('QueryFullProcessImageName');
+    expect(engine).toContain('PROCESS_QUERY_LIMITED_INFORMATION');
   }
   expect(installer).toContain(
     'throw new EngineException(message, $"running={running}\\n{DescribeFailure(ex)}")',
   );
+});
+
+test('standard vs enterprise data and runtime paths are strictly isolated', () => {
+  const community = resolveWindowsProduct(path.resolve(sourceRoot, '../../..'), false);
+  const enterprise = resolveWindowsProduct(path.resolve(sourceRoot, '../../..'), true);
+  expect(community.appDataDirectoryName).toBe('ZhiYuanAgent');
+  expect(community.runtimeDirectoryName).toBe('ZhiYuanAgent\\runtimes');
+  expect(enterprise.appDataDirectoryName).toBe('ZhiYuanAgentEnterprise');
+  expect(enterprise.runtimeDirectoryName).toBe('ZhiYuanAgentEnterprise\\runtimes');
+
+  const communitySource = productSource(community);
+  const enterpriseSource = productSource(enterprise);
+  expect(communitySource).toContain('AppDataDirectoryName = "ZhiYuanAgent";');
+  expect(communitySource).toContain('RuntimeDirectoryName = "ZhiYuanAgent\\\\runtimes";');
+  expect(enterpriseSource).toContain('AppDataDirectoryName = "ZhiYuanAgentEnterprise";');
+  expect(enterpriseSource).toContain(
+    'RuntimeDirectoryName = "ZhiYuanAgentEnterprise\\\\runtimes";',
+  );
+
+  for (const engine of [installer, uninstaller]) {
+    expect(engine).toContain('InstallerProduct.AppDataDirectoryName');
+    expect(engine).toContain('InstallerProduct.RuntimeDirectoryName');
+    expect(engine).not.toMatch(/Path\.Combine\([^)]*"(ZhiYuanAgent)"[^)]*\)/);
+  }
+});
+
+test('installer performs upfront disk space precheck and deduplicates component staging', () => {
+  expect(installer).toContain('CheckDiskSpace()');
+  expect(installer).toContain('new DriveInfo(');
+  expect(installer).toContain('AvailableFreeSpace');
+  expect(installer).toContain('磁盘空间不足。安装需要至少');
+  expect(installer).toContain('!File.Exists(destPath)');
+  expect(installer).toContain('CreateHardLink(destPath, file, IntPtr.Zero)');
+});
+
+test('transaction supports dual-path recovery and upfront Program Files write gate', () => {
+  expect(transaction).toContain('old-install-path.txt');
+  expect(transaction).toContain('GetLegacyStateFilePath()');
+  expect(transaction).toContain('CheckProgramFilesWritePermission(');
+  expect(transaction).toContain('IsInProgramFiles(');
+  expect(transaction).toContain(
+    '安装到 Program Files 目录需要管理员权限，请以管理员身份运行安装程序。',
+  );
+  expect(installer).toContain(
+    'InstallDirectoryTransaction.CheckProgramFilesWritePermission(installDir);',
+  );
+});
+
+test('installer registers zhiyuan URI protocol and uninstaller cleans up autostart registry', () => {
+  expect(installer).toContain('Software\\Classes\\zhiyuan');
+  expect(installer).toContain('URL:ZhiYuan Protocol');
+  expect(installer).toContain('"URL Protocol"');
+  expect(installer).toContain('Software\\Classes\\zhiyuan');
+
+  expect(uninstaller).toContain('Software\\Classes\\zhiyuan');
+  expect(uninstaller).toContain('Software\\Microsoft\\Windows\\CurrentVersion\\Run');
+  expect(uninstaller).toContain('InstallerProduct.DisplayName');
+  expect(uninstaller).toContain('InstallerProduct.InstallDirectoryName');
 });
 
 test('upgrade rollback removes partial new files before restoring the previous application', () => {

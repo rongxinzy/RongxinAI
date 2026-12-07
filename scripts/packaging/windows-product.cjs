@@ -30,12 +30,20 @@ function resolveWindowsProduct(root, enterprise = process.env.ZHIYUAN_ENTERPRISE
   guidBytes[8] = (guidBytes[8] & 0x3f) | 0x80;
   const hex = guidBytes.toString('hex');
   const appGuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  const appDataDirectoryName = enterprise ? 'ZhiYuanAgentEnterprise' : 'ZhiYuanAgent';
+  const runtimeDirectoryName = enterprise
+    ? 'ZhiYuanAgentEnterprise\\runtimes'
+    : 'ZhiYuanAgent\\runtimes';
   return {
     appId: config.appId,
     appGuid,
     productName: config.productName,
     executableName: `${config.executableName}.exe`,
     installDirectoryName: config.packageName || base.extraMetadata?.name || pkg.name,
+    appDataDirectoryName,
+    runtimeDirectoryName,
+    AppDataDirectoryName: appDataDirectoryName,
+    RuntimeDirectoryName: runtimeDirectoryName,
     version: pkg.version,
     setupFileName: `ZhiYuanAgent-Setup-${pkg.version}.exe`,
     updaterFileName: `${config.productName}-Setup-${pkg.version}.exe`,

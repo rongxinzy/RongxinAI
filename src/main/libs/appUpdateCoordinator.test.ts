@@ -56,6 +56,7 @@ import {
   type AppUpdateDownloadProgress,
   AppUpdateFailureStage,
   type AppUpdateInfo,
+  AppUpdateInstallOutcome,
   AppUpdateStatus,
 } from '../../shared/appUpdate/constants';
 import type { SqliteStore } from '../sqliteStore';
@@ -534,6 +535,72 @@ describe('AppUpdateCoordinator (desync)', () => {
     expect(retried.state.status).toBe(AppUpdateStatus.Installing);
     expect(retried.state.failureStage).toBeNull();
     expect(state.installStagedDirectory).toHaveBeenCalledTimes(2);
+    coordinator.dispose();
+  });
+
+  test('consumes Succeeded receipt on startup when targetVersion matches booted version', async () => {
+    state.appVersion = '2026.7.2';
+    const receiptPath = path.join(state.userData, 'app-update-install-result.json');
+    const consumedPath = path.join(state.userData, 'app-update-install-result.consumed.json');
+    await fs.promises.writeFile(
+      receiptPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        attemptId: 'attempt-succeed-1',
+        targetVersion: '2026.7.2',
+        status: 'succeeded',
+        detail: null,
+        recordedAt: Date.now(),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const downloader = new FakeDesyncDownloader();
+    const coordinator = new AppUpdateCoordinator(store as unknown as SqliteStore, downloader);
+
+    expect(coordinator.getState().lastInstallResult?.outcome).toBe(
+      AppUpdateInstallOutcome.Succeeded,
+    );
+    expect(fs.existsSync(receiptPath)).toBe(false);
+    expect(fs.existsSync(consumedPath)).toBe(true);
+    coordinator.dispose();
+  });
+
+  test('permits offline installation of verified staged update when network recheck fails', async () => {
+    const staged = await createStagedPayload(tempRoot);
+    const envelope = signedManifest(privateKey, {
+      version: '2026.7.2',
+      platform: process.platform,
+      arch: process.arch,
+      indexSha256: staged.indexSha256,
+      indexSize: staged.indexSize,
+    });
+    globalThis.fetch = manifestFetch(envelope) as unknown as typeof fetch;
+
+    const downloader = new FakeDesyncDownloader();
+    const coordinator = new AppUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      downloader,
+    );
+
+    await coordinator.checkNow({ manual: true });
+    downloader.calls[0]!.resolve({
+      stagingDir: staged.stagingDir,
+      indexPath: staged.indexPath,
+      indexSha256: staged.indexSha256,
+    });
+    await vi.waitFor(() => expect(coordinator.getState().status).toBe(AppUpdateStatus.Ready));
+
+    // Simulate stale lastCheckedAt older than 10 minutes
+    (coordinator as unknown as { state: { lastCheckedAt: number } }).state.lastCheckedAt =
+      Date.now() - 20 * 60 * 1000;
+
+    // Simulate network offline on recheck
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('network offline'));
+
+    const result = await coordinator.installReadyUpdate();
+    expect(result.success).toBe(true);
+    expect(state.installStagedDirectory).toHaveBeenCalledWith(staged.stagingDir, '2026.7.2');
     coordinator.dispose();
   });
 });

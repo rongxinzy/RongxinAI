@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 )
@@ -15,6 +16,27 @@ func isProcessAlive(pid int) bool {
 	}
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
+}
+
+func isDifferentVolume(path1, path2 string) bool {
+	var stat1, stat2 syscall.Stat_t
+	if err := syscall.Stat(path1, &stat1); err == nil {
+		if err := syscall.Stat(path2, &stat2); err == nil {
+			return stat1.Dev != stat2.Dev
+		}
+	}
+	return false
+}
+
+func terminateProcessesInDirectory(dir string, logger *fileLogger) {
+	if dir == "" {
+		return
+	}
+	cleanDir := filepath.Clean(dir)
+	cmd := exec.Command("pkill", "-9", "-f", cleanDir)
+	if err := cmd.Run(); err == nil {
+		logger.Printf("terminated residual processes in %s", cleanDir)
+	}
 }
 
 func verifyStagedSignature(stagingDir string) error {

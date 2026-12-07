@@ -16,6 +16,7 @@ vi.mock('electron', () => ({
   },
 }));
 
+import { appUpdateInstallInProgressPath } from './appUpdateInstallGuard';
 import { readInstallResult } from './appUpdateInstallReceipt';
 import { installStagedDirectory } from './appUpdateInstaller';
 
@@ -62,6 +63,8 @@ test('confirms the Go update helper started before quitting and records the targ
       stagingDir,
       '--target-version',
       '2026.7.2',
+      '--lock-file',
+      appUpdateInstallInProgressPath(mocks.root),
     ]),
     {
       detached: true,
@@ -69,6 +72,16 @@ test('confirms the Go update helper started before quitting and records the targ
       windowsHide: true,
     },
   );
+
+  // U-P0-4: Verify update-install-in-progress.json was written with valid helperPid
+  const lockContent = JSON.parse(
+    await fs.promises.readFile(appUpdateInstallInProgressPath(mocks.root), 'utf8'),
+  );
+  expect(lockContent).toMatchObject({
+    helperPid: 1234,
+    targetVersion: '2026.7.2',
+  });
+
   expect(readInstallResult('2026.7.1')).toMatchObject({
     outcome: 'pending',
     targetVersion: '2026.7.2',
@@ -80,6 +93,7 @@ test('keeps the app open and records a failed handoff when the helper cannot lau
   const stagingDir = path.join(mocks.root, 'staged-app');
   const helperBin = path.join(mocks.root, 'zhiyuan-update-helper');
   await fs.promises.mkdir(stagingDir, { recursive: true });
+  await fs.promises.writeFile(path.join(stagingDir, 'app.asar'), 'payload');
   await fs.promises.writeFile(helperBin, 'binary-helper');
   process.env.ZHIYUAN_UPDATE_HELPER_BIN = helperBin;
 

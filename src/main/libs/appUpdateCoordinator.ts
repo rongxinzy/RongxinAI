@@ -28,11 +28,20 @@ import {
   DownloadInterruptedError,
 } from './appUpdateDesyncDownloader';
 import { installStagedDirectory } from './appUpdateInstaller';
-import { readInstallResult } from './appUpdateInstallReceipt';
 import {
+  cleanupReadyUpdateAfterSuccess,
+  consumeInstallReceipt,
+  readInstallResult,
+} from './appUpdateInstallReceipt';
+import {
+  type AppUpdateInstallCoordinatorResult as AppUpdateInstallResult,
+  canProceedOfflineWithReadyUpdate,
   hideWindowsForInstall,
+  initialAppUpdateState as initialState,
   isReadyUpdateStale,
+  type PendingReadyUpdate,
   restoreHiddenWindows,
+  type VerifiedUpdate,
   verifyReadyUpdateDirectory,
 } from './appUpdateInstallSupport';
 import { AppUpdateReleaseChannel, toUpdateInfo, type UpdateTarget } from './appUpdateManifest';
@@ -53,23 +62,6 @@ type CachedSignedManifest = {
   envelope: unknown;
 };
 
-type PendingReadyUpdate = ReadyUpdateCache & {
-  info: AppUpdateInfo;
-  source: AppUpdateSource;
-};
-
-type VerifiedUpdate = {
-  envelope: unknown;
-  info: AppUpdateInfo;
-  target: UpdateTarget;
-};
-
-type AppUpdateInstallResult = {
-  success: boolean;
-  state: AppUpdateRuntimeState;
-  error?: string;
-};
-
 export interface AppUpdateCoordinatorOptions {
   /**
    * Enterprise builds receive updates through the enterprise distribution
@@ -82,19 +74,6 @@ export interface AppUpdateCoordinatorOptions {
 
 const ENTERPRISE_BUILD_UPDATE_DISABLED_MESSAGE =
   'This enterprise build does not provide online updates';
-
-const initialState = (): AppUpdateRuntimeState => ({
-  status: AppUpdateStatus.Idle,
-  source: null,
-  info: null,
-  progress: null,
-  lastCheckedAt: null,
-  readyFilePath: null,
-  readyFileHash: null,
-  errorMessage: null,
-  failureStage: null,
-  lastInstallResult: null,
-});
 
 /**
  * Coordinates online application updates using the Ed25519-signed v1 manifest
@@ -134,8 +113,16 @@ export class AppUpdateCoordinator {
 
     this.state.lastInstallResult = readInstallResult(app.getVersion());
     if (this.state.lastInstallResult?.outcome === AppUpdateInstallOutcome.Succeeded) {
-      this.store.delete(READY_UPDATE_CACHE_KEY);
-      void this.downloader.cleanupAfterSuccess();
+      if (
+        valid(app.getVersion()) &&
+        valid(this.state.lastInstallResult.targetVersion) &&
+        !lt(app.getVersion(), this.state.lastInstallResult.targetVersion)
+      ) {
+        consumeInstallReceipt();
+        cleanupReadyUpdateAfterSuccess(this.store, app.getVersion(), () =>
+          this.downloader.cleanupAfterSuccess(),
+        );
+      }
     } else if (this.state.lastInstallResult?.outcome === AppUpdateInstallOutcome.Pending) {
       const delay = Math.max(0, this.state.lastInstallResult.recordedAt + 5 * 60_000 - Date.now());
       this.pendingInstallResultTimer = setTimeout(() => {
@@ -415,11 +402,19 @@ export class AppUpdateCoordinator {
           if (!isCurrent()) return cancelled();
           newer = ready && latest && !this.isSameUpdate(ready, latest.info) ? latest : null;
         } catch (error) {
-          throw new Error(
-            `Unable to confirm the latest update: ${
-              error instanceof Error ? error.message : 'update check failed'
-            }`,
+          const canProceedOffline = await canProceedOfflineWithReadyUpdate(
+            readyFilePath,
+            indexPath,
+            info,
+            readyFileHash,
           );
+          if (!canProceedOffline) {
+            throw new Error(
+              `Unable to confirm the latest update: ${
+                error instanceof Error ? error.message : 'update check failed'
+              }`,
+            );
+          }
         }
         if (newer) {
           const source = this.state.source ?? AppUpdateSource.Manual;
@@ -875,7 +870,7 @@ export class AppUpdateCoordinator {
         this.store.set<CachedSignedManifest>(cacheKey, { etag: receivedEtag, envelope });
       else this.store.delete(cacheKey);
     }
-    if (!info || !this.isNewerVersion(info.latestVersion, currentVersion)) return null;
+    if (!info || !gt(info.latestVersion, currentVersion)) return null;
     return { envelope, info, target };
   }
 
@@ -934,10 +929,6 @@ export class AppUpdateCoordinator {
     const version = app.getVersion();
     if (!valid(version)) throw new Error(`Current application version is not SemVer: ${version}`);
     return version;
-  }
-
-  private isNewerVersion(latestVersion: string, currentVersion: string): boolean {
-    return gt(latestVersion, currentVersion);
   }
 
   isMandatoryForCurrentVersion(): boolean {

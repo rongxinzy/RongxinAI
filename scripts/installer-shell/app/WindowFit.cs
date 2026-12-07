@@ -1,13 +1,12 @@
 namespace ZhiYuan.Setup.Shell;
 
 /// <summary>
-/// Pure sizing math for the borderless setup window.
+/// Pure sizing math for the setup window.
 ///
-/// The panel is designed at 860x560 logical pixels. Laptop panels report far less
-/// than that after display scaling (1280x720 at 150% leaves ~853x480), and a
-/// window larger than the work area gets clamped by Windows, which cuts content
-/// and adds inner scrollbars. Fitting the client area keeps the UI one panel; the
-/// page's height media queries compact the layout down to these minimums.
+/// WindowFit.Fit computes logical target dimensions in CSS/logical pixels (e.g. 860x560
+/// clamped to the work area). WinForms host window must multiply the logical dimensions
+/// by the screen DPI scale (DeviceDpi / 96f) so that the physical ClientSize provides
+/// the full logical viewport to WebView2 without truncation at 150%/200% scaling.
 /// </summary>
 internal static class WindowFit
 {

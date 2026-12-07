@@ -31,10 +31,10 @@ public sealed class UninstallerEngine
         this.installDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDir));
         this.progress = progress;
         var appDataRoot = appDataRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZhiYuanAgent")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), InstallerProduct.AppDataDirectoryName)
             : Path.GetFullPath(appDataRootOverride);
         runtimeRoot = runtimeRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZhiYuanAgent", "runtimes")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), InstallerProduct.RuntimeDirectoryName)
             : Path.GetFullPath(runtimeRootOverride);
         InstallDirectoryTransaction.ValidateRoots(this.installDir, runtimeRoot, appDataRoot);
         skipCleanup = new HashSet<string>(
@@ -92,6 +92,7 @@ public sealed class UninstallerEngine
         ReportPhase("正在停止运行中的知远进程");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        var elevatedDetected = false;
         try
         {
             for (var attempt = 0; attempt < 21; attempt++)
@@ -102,7 +103,14 @@ public sealed class UninstallerEngine
                 try
                 {
                     foreach (var proc in targets)
-                        try { proc.Kill(); } catch { /* already exited or access denied */ }
+                    {
+                        try { proc.Kill(entireProcessTree: true); }
+                        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 5 || (ex.HResult & 0xffff) == 5)
+                        {
+                            elevatedDetected = true;
+                        }
+                        catch { /* already exited or access denied */ }
+                    }
                     // Keep the captured handles until the matching processes
                     // have really exited and released their installation files.
                     await Task.WhenAll(targets.Select(proc => proc.WaitForExitAsync(deadline.Token)));
@@ -112,7 +120,44 @@ public sealed class UninstallerEngine
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* bounded stop timed out */ }
+        if (elevatedDetected)
+        {
+            throw new EngineException("检测到具有管理员权限的知远进程仍在运行，请手动退出或以管理员身份运行安装程序。");
+        }
         throw new EngineException("检测到知远进程仍在运行，且无法自动关闭。");
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenProcess(uint processAccess, bool bInheritHandle, int processId);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, System.Text.StringBuilder lpExeName, ref uint lpdwSize);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
+
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    private static string? GetProcessImagePath(int pid)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        var handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var capacity = 1024u;
+            var builder = new System.Text.StringBuilder((int)capacity);
+            if (QueryFullProcessImageName(handle, 0, builder, ref capacity))
+            {
+                return builder.ToString();
+            }
+            return null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
     }
 
     private IEnumerable<Process> FindInstallRootProcesses()
@@ -130,8 +175,11 @@ public sealed class UninstallerEngine
         if (roots.Length == 0) yield break;
         foreach (var proc in Process.GetProcesses())
         {
-            string? path = null;
-            try { _ = proc.Handle; path = proc.MainModule?.FileName; } catch { /* exited or access denied */ }
+            string? path = GetProcessImagePath(proc.Id);
+            if (path is null)
+            {
+                try { _ = proc.Handle; path = proc.MainModule?.FileName; } catch { /* exited or access denied */ }
+            }
             if (path is null || proc.Id == Environment.ProcessId) { proc.Dispose(); continue; }
             if (roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase)))
             {
@@ -214,6 +262,22 @@ public sealed class UninstallerEngine
         {
             Registry.CurrentUser.DeleteSubKeyTree(InstallerEngine.InstallRegistryKey, throwOnMissingSubKey: false);
             Registry.CurrentUser.DeleteSubKeyTree(InstallerEngine.UninstallRegistryKey, throwOnMissingSubKey: false);
+            using (var cmdKey = Registry.CurrentUser.OpenSubKey(@"Software\Classes\zhiyuan\shell\open\command"))
+            {
+                var command = cmdKey?.GetValue("") as string;
+                if (command is not null && command.Contains(installDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\zhiyuan", throwOnMissingSubKey: false);
+                }
+            }
+            using var runKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            if (runKey is not null)
+            {
+                foreach (var name in new[] { InstallerProduct.DisplayName, InstallerProduct.InstallDirectoryName })
+                {
+                    try { runKey.DeleteValue(name, throwOnMissingValue: false); } catch { }
+                }
+            }
         }
         progress.Report(new EngineEvent(Type: "progress", Percent: 60));
     }

@@ -10,6 +10,8 @@ function productSource(product) {
     AppExeName: product.executableName,
     DisplayName: product.productName,
     InstallDirectoryName: product.installDirectoryName,
+    AppDataDirectoryName: product.AppDataDirectoryName || product.appDataDirectoryName,
+    RuntimeDirectoryName: product.RuntimeDirectoryName || product.runtimeDirectoryName,
   };
   return [
     '// Generated from the electron-builder product configuration. Do not edit.',

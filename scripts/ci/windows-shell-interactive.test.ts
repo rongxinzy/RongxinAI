@@ -304,7 +304,6 @@ test('keeps complete packaging, existing smoke gates and both real UI flows requ
     '-File scripts/ci/windows-installer-size-smoke.ps1',
     '-File scripts/ci/windows-runtime-smoke.ps1',
     '-File scripts/ci/windows-installer-smoke.ps1',
-    './scripts/ci/windows-installer-interactive.ps1',
     'node scripts/ci/windows-shell-interactive.mjs',
     'node scripts/ci/windows-shell-evidence.mjs',
     './scripts/ci/windows-shell-uninstall.ps1 -Action verify',
@@ -562,30 +561,23 @@ test('retains real CDP exception and click metadata per session with a bounded e
   expect(script).toContain('processId: session.child.pid');
 });
 
-test('acknowledges the exact missing-runtime dialog by semantic OK instead of a numeric control ID', () => {
+test('verifies native WinForms fallback window when WebView2 is missing and closes it cleanly', () => {
   expect(native).not.toContain('ClickControlId');
   expect(script).not.toContain('ClickControlId');
-  expect(script).toContain('WindowHandle: dialog.window.Handle');
-  expect(script).toContain("ExpectedWindowTitle: 'ZhiYuan Agent Setup'");
-  expect(script).toContain(
-    'Microsoft Edge WebView2 Runtime is required.*https://developer[.]microsoft[.]com/microsoft-edge/webview2/',
-  );
+  expect(script).toContain('WindowHandle: fallbackWindow.window.Handle');
+  expect(script).toContain('CloseWindow: true');
   expect(native).toContain('$_.Handle -eq $WindowHandle');
-  expect(native).toContain("$WindowClass -ne '#32770'");
+  expect(native).toContain('[ZhiYuan.Acceptance.InstallerUi]::Close($window.Handle)');
   expect(native).toContain('$TargetProcessId -le 0');
   expect(native).toContain('$windows.Count -ne 1');
   expect(native).toContain('InstallerUi]::ClickDialogAcknowledgement(');
-  expect(native).toContain(
-    '$window.Handle, $TargetProcessId, $ExpectedWindowTitle, $AcknowledgeBodyPattern, 0)',
-  );
   const capture = script.indexOf("Screenshot: path.join(evidence, 'missing-webview2.png')");
-  const acknowledge = script.indexOf('AcknowledgeBodyPattern:');
-  const exit = script.indexOf('await waitExit(missing, true)');
+  const close = script.indexOf('CloseWindow: true');
+  const exit = script.indexOf('await waitExit(missing)');
   expect(capture).toBeGreaterThan(0);
-  expect(acknowledge).toBeGreaterThan(capture);
-  expect(exit).toBeGreaterThan(acknowledge);
+  expect(close).toBeGreaterThan(capture);
+  expect(exit).toBeGreaterThan(close);
   expect(script.indexOf("const fresh = await start('fresh')")).toBeGreaterThan(exit);
-  expect(script).toContain('assert.equal(missing.child.exitCode, 1');
   expect(script).toContain("item.type === 'webview2-error'");
 });
 

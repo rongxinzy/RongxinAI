@@ -26,7 +26,6 @@
         "@firecrawl/anydoc-wasm": "0.2.4",
         "@melloware/react-logviewer": "^6.5.5",
         "@modelcontextprotocol/sdk": "^1.32.1",
-        "@napi-rs/canvas": "^0.1.100",
         "@nodesecure/js-x-ray": "^15.2.0",
         "@pierre/diffs": "^1.6.4",
         "@playwright/test": "1.62.1",

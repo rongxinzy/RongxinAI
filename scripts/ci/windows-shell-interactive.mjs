@@ -454,23 +454,27 @@ export async function runShellAcceptance() {
       '--webview2-runtime-path',
       absentRuntime,
     ]);
-    const dialog = await waitFor(async () => {
+    const fallbackWindow = await waitFor(async () => {
       const result = await native('inspect', {
         TargetProcessId: missing.child.pid,
-        WindowClass: '#32770',
       });
-      return result.windows.find(item =>
-        item.controls.some(control => /WebView2/.test(control.Text)),
+      return result.windows.find(
+        item =>
+          item.window.Visible &&
+          item.window.Width >= 400 &&
+          item.controls.some(control => /WebView2|Install|开始安装/.test(control.Text)),
       );
-    }, 'explicit missing-WebView2 native failure prompt');
-    assert.match(dialog.controls.map(control => control.Text).join('\n'), /Microsoft|微软/);
-    const expectedDialog = {
+    }, 'native WinForms fallback window when WebView2 is missing');
+    assert.match(
+      fallbackWindow.controls.map(control => control.Text).join('\n'),
+      /WebView2|Install|开始安装/,
+    );
+    const expectedFallback = {
       TargetProcessId: missing.child.pid,
-      WindowClass: '#32770',
-      WindowHandle: dialog.window.Handle,
+      WindowHandle: fallbackWindow.window.Handle,
     };
     const missingPage = await native('inspect', {
-      ...expectedDialog,
+      ...expectedFallback,
       Screenshot: path.join(evidence, 'missing-webview2.png'),
     });
     await writeFile(
@@ -482,18 +486,15 @@ export async function runShellAcceptance() {
       !(await events(missing)).some(item => item.type === 'done'),
       'Missing WebView2 cannot claim success',
     );
-    await native('inspect', {
-      ...expectedDialog,
-      ExpectedWindowTitle: 'ZhiYuan Agent Setup',
-      AcknowledgeBodyPattern:
-        '(?s)Microsoft Edge WebView2 Runtime is required.*https://developer[.]microsoft[.]com/microsoft-edge/webview2/',
-    });
-    await waitExit(missing, true);
-    assert.equal(missing.child.exitCode, 1, 'Missing WebView2 must exit with failure');
     assert(
       (await events(missing)).some(item => item.type === 'webview2-error'),
       'Missing WebView2 must record the actual initialization failure',
     );
+    await native('inspect', {
+      ...expectedFallback,
+      CloseWindow: true,
+    });
+    await waitExit(missing);
     report.checks.missingWebView2ExplicitFailure = true;
 
     const fresh = await start('fresh');
@@ -679,11 +680,19 @@ export async function runShellAcceptance() {
     await waitFor(
       async () =>
         (await recovery.cdp.evaluate(snapshotExpression)).actions.find(
-          item => item.selector === '#btnInstall',
+          item => item.selector === '#btnRetryError',
         )?.visible,
-      'visible recovery action',
+      'visible error-page recovery action',
     );
-    await save(recovery, 'recovery-locked-directory', ['#btnInstall']);
+    await save(recovery, 'recovery-locked-directory', [
+      '#btnRetryError',
+      '#btnCopyDiag',
+      '#btnOpenLogs',
+    ]);
+    assert(
+      (await recovery.cdp.evaluate(snapshotExpression)).page === 'page-error',
+      'Locked-directory failure must transition to diagnostic error page',
+    );
     assert(
       (await recovery.cdp.evaluate(snapshotExpression)).error,
       'Locked-directory failure must be explained',
@@ -706,6 +715,7 @@ export async function runShellAcceptance() {
     const retryLog = await readFile(recovery.eventsLog, 'utf8');
     await writeFile(path.join(evidence, 'recovery-first-attempt.jsonl'), retryLog);
     recovery.eventStart = (await events(recovery)).length;
+    await click(recovery, '#btnRetryError');
     await waitFor(
       async () => (await recovery.cdp.evaluate(snapshotExpression)).page === 'page-hero',
       'editable welcome page after a recoverable failure',

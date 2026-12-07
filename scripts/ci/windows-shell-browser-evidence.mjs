@@ -8,7 +8,7 @@ export const snapshotExpression = `(() => {
   // CDP can connect before navigation has constructed the document body.
   if (!document.documentElement || !document.body) return { hosted: false };
   const selectors = ['#licenseCheck', '#btnInstall', '#btnCancelHero', '#btnCancelProgress',
-    '#btnDone', '#btnLaunch', '.win-btn.close', '.switch'];
+    '#btnDone', '#btnLaunch', '#btnRetryError', '#btnCopyDiag', '#btnOpenLogs', '.win-btn.close', '.switch'];
   return {
     hosted: !!window.chrome?.webview && document.body.classList.contains('shell'),
     url: location.href, language: document.documentElement.lang, userAgent: navigator.userAgent,

@@ -7,6 +7,7 @@
   [long]$WindowHandle = 0,
   [string]$ExpectedWindowTitle,
   [string]$AcknowledgeBodyPattern,
+  [string]$CloseWindow = '',
   [string]$FilePath,
   [string]$ReadyPath,
   [string]$ReleasePath
@@ -64,6 +65,9 @@ $result = foreach ($window in $windows) {
   if ($AcknowledgeBodyPattern) {
     [ZhiYuan.Acceptance.InstallerUi]::ClickDialogAcknowledgement(
       $window.Handle, $TargetProcessId, $ExpectedWindowTitle, $AcknowledgeBodyPattern, 0)
+  }
+  if ($CloseWindow -eq 'true') {
+    [ZhiYuan.Acceptance.InstallerUi]::Close($window.Handle)
   }
   [ordered]@{ window = $window; controls = $controls }
 }

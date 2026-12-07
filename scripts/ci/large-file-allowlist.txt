@@ -1,7 +1,6 @@
 # One glob per line. Matches use forward slashes; * does not cross directories unless **.
 # Shipped runtime/installer binaries and skill vendor archives.
 resources/**
-build/installer-assets/**
 **/vendor/**
 # Test fixtures, CI screenshots, theme previews.
 tests/replay/**
