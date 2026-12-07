@@ -10,12 +10,7 @@
       "seconds": 4,
       "frames": 120,
       "bytes": 159028,
-      "bounds": [
-        105,
-        94,
-        406,
-        468
-      ],
+      "bounds": [105, 94, 406, 468],
       "sha256": "12748031eb992819817b94fa6302ba15acf1db9a46c671b8e88e86aa8f8b3109",
       "posterSha256": "98027fa5bc839af0914df7ac9021430d574828a2b9577cb01086f631e37d4bf6",
       "maskSha256": "f021e1397700694850a9250ed725907547b45d2e5d4f337de186e5bbcce4cdb1"
@@ -26,12 +21,7 @@
       "seconds": 3,
       "frames": 90,
       "bytes": 130677,
-      "bounds": [
-        117,
-        97,
-        393,
-        468
-      ],
+      "bounds": [117, 97, 393, 468],
       "sha256": "bd69d9f7e911786649853c479a83d025db5530bb3fe6443dccc20f98e53642ee",
       "posterSha256": "ffb9f3cd28c40f500e7f7d42d785af2c34bc0169c4ddf9a1013bd4cdde9d5098",
       "maskSha256": "47fdf411c3c592fb314b283364f7820ce74fa35041f85ac5aff4c92150d1f857"
@@ -42,12 +32,7 @@
       "seconds": 5,
       "frames": 150,
       "bytes": 308290,
-      "bounds": [
-        106,
-        84,
-        404,
-        468
-      ],
+      "bounds": [106, 84, 404, 468],
       "sha256": "2be02a6a4a9c76b8cd508e13bd1cf6593df6eb48722a63fa3cb2a81d77a0f550",
       "posterSha256": "5163eaaeb9a74fb8ebb03ac671e60a2785ef7658093d5d59262b591e3ee1f965",
       "maskSha256": "719132c15d8aabedbb737198591ec126c485f63f3a7026968f85e2a87e01dc0b"
@@ -58,12 +43,7 @@
       "seconds": 5,
       "frames": 150,
       "bytes": 313032,
-      "bounds": [
-        105,
-        89,
-        423,
-        468
-      ],
+      "bounds": [105, 89, 423, 468],
       "sha256": "6d40f97fc5c67656e08e6321685dd806bc625f01c3032c3bbf604d5848fe8213",
       "posterSha256": "279320fd66a84e92889581a5641ebf99890a674af46a1f07898f5cf51d4d1e64",
       "maskSha256": "5a719c9df675c45a5a8d2a43016b81f68afe563708dba7eb70eb71361abc10f9"
@@ -74,12 +54,7 @@
       "seconds": 5,
       "frames": 150,
       "bytes": 284852,
-      "bounds": [
-        105,
-        85,
-        420,
-        468
-      ],
+      "bounds": [105, 85, 420, 468],
       "sha256": "4602b08c232cbd6c1eb8f6f9161118c98336610f3b6f26a23ab10e4d83c9ebe5",
       "posterSha256": "98027fa5bc839af0914df7ac9021430d574828a2b9577cb01086f631e37d4bf6",
       "maskSha256": "0ae48f620c1a9641d94680e88516de4d444cc2a6ec1ae4447afe8d7edc683981"
@@ -90,12 +65,7 @@
       "seconds": 5,
       "frames": 150,
       "bytes": 286280,
-      "bounds": [
-        105,
-        89,
-        411,
-        468
-      ],
+      "bounds": [105, 89, 411, 468],
       "sha256": "91f645ffcca98bcbe074068125d5554a943b7de7fc58cd922b7636b40f1d26f6",
       "posterSha256": "a3ae30ebbe14e6eaaf04c69ca3b12c97c20e7b0865966e054f521409d3f8b8b1",
       "maskSha256": "04066ff9f98d1f647ad06deb38bd782d6a118315ca719d2edb370b578e06418b"
@@ -106,12 +76,7 @@
       "seconds": 8,
       "frames": 240,
       "bytes": 406515,
-      "bounds": [
-        106,
-        84,
-        404,
-        468
-      ],
+      "bounds": [106, 84, 404, 468],
       "sha256": "c3d5a5657bbfc67a4d1eb3ff0a9f12bbdea551902a469c8e32869e48e02d054f",
       "posterSha256": "7dbb74d1a5e89a6862be919ce2cb24a7c72989689fa7aab389c12cb88a83e806",
       "maskSha256": "c6c8dba89358b75b6f603790881a6f630b5aab456d93f987e0555b1770b3ec8f"
@@ -122,12 +87,7 @@
       "seconds": 8,
       "frames": 240,
       "bytes": 318112,
-      "bounds": [
-        78,
-        71,
-        434,
-        468
-      ],
+      "bounds": [78, 71, 434, 468],
       "sha256": "210a1d7f537a920617763d848f4f876369c5987edaaacd7e24732779e19e6c7a",
       "posterSha256": "04c2b16f8ce2b48517fd246baab68e622d740b5a33092c769db6bbcfb6b12673",
       "maskSha256": "7b20e7e883ddb9095a6304660e5f05d85c6a1bbb6646397665de213f2a1f63f9"
@@ -138,12 +98,7 @@
       "seconds": 7,
       "frames": 210,
       "bytes": 410346,
-      "bounds": [
-        92,
-        64,
-        424,
-        467
-      ],
+      "bounds": [92, 64, 424, 467],
       "sha256": "1970444a3cfcee95945014f13675ad26597a12cda2322fff38cb3b020eba5d5c",
       "posterSha256": "fad4a538895727e5ecd9b27b2e84b3ebacb18e44baa905827a083fd6fcd2f332",
       "maskSha256": "798fe220ef3691445c1563d9834663c0efeea5607e11c8dad913def8e6359403"
@@ -154,12 +109,7 @@
       "seconds": 8,
       "frames": 240,
       "bytes": 353121,
-      "bounds": [
-        78,
-        69,
-        434,
-        468
-      ],
+      "bounds": [78, 69, 434, 468],
       "sha256": "6df46e284d00f49d2da1fd5bed7c772e44a6a237a59bb1650dfcdce6a1b210c1",
       "posterSha256": "c4425401e49793bf5a66b352ee25160363f3fe29c439e142bbd7d14a4b325260",
       "maskSha256": "17cdfdfd283331f7b4c73d838e8193b20df60f469c5fc0513a797d0d2381de9c"
@@ -170,12 +120,7 @@
       "seconds": 10,
       "frames": 300,
       "bytes": 315965,
-      "bounds": [
-        119,
-        97,
-        393,
-        471
-      ],
+      "bounds": [119, 97, 393, 471],
       "sha256": "56d03e2618cc380d1c1852278c320ac0253a4cbe63ee838cdc1d5d0181a4a917",
       "posterSha256": "213d5fe3e46af69d32a03f54f016a53579d06d4d52f6f2a870d63b7733900d2a",
       "maskSha256": "996e5089c73bed72e56182c5f2feb144f1f11ad76840642793c652a40210a016"
@@ -186,12 +131,7 @@
       "seconds": 6,
       "frames": 180,
       "bytes": 288428,
-      "bounds": [
-        117,
-        94,
-        393,
-        471
-      ],
+      "bounds": [117, 94, 393, 471],
       "sha256": "6b0ea738e4f395d5a41dad097cbe4b16d7e0c89836aac6907445e259eee856ca",
       "posterSha256": "3da8c5a27523eda1637c3df525c4fe0a9dde8f1e2bdbdce569a22992a2b30bfc",
       "maskSha256": "46964553e10a974d33f75645fb96b87ee6e8ab95fd788775c64261d2246a4cb7"
@@ -202,12 +142,7 @@
       "seconds": 6,
       "frames": 180,
       "bytes": 190089,
-      "bounds": [
-        119,
-        77,
-        391,
-        468
-      ],
+      "bounds": [119, 77, 391, 468],
       "sha256": "9e47b8bdf94d512b34bb7f05ba905391e97d3ed4513ef0d7e4146459e2b996c7",
       "posterSha256": "4bb1cce720607a3d5fd6df571e009d50a32f471c91002cc8bc6df5bc2aa3588a",
       "maskSha256": "df16afacfae4a4fa4158b79806f397d6d4609c638822cba17d7fe281ee152ef0"
@@ -218,12 +153,7 @@
       "seconds": 6,
       "frames": 180,
       "bytes": 205451,
-      "bounds": [
-        100,
-        96,
-        414,
-        468
-      ],
+      "bounds": [100, 96, 414, 468],
       "sha256": "99b069e91a8b4f70e2eeadfbecd6017cc0c7092abe740b8f0e4771170fcbf5c0",
       "posterSha256": "604148b812a3d743b3f93e8172719a4d4b60f723bd1eff08d87b2d9fb67424fd",
       "maskSha256": "b6d5a345954659be7ad9ed82ad0a2de9ee2fd9acb701cc9a60db581c935fdbb0"
@@ -234,12 +164,7 @@
       "seconds": 6,
       "frames": 180,
       "bytes": 181668,
-      "bounds": [
-        64,
-        122,
-        439,
-        468
-      ],
+      "bounds": [64, 122, 439, 468],
       "sha256": "2dc783adc9c9d81be46273bf1ccd271d778ae7c31e4fb2aded536475a70b5cb0",
       "posterSha256": "6fe7c3a7137f1687d287c812dc3dcc04dde20149155c3a06a7cdadf52978e310",
       "maskSha256": "d16a832a1db83814bd03376cd16caebed86e664b1fd7ba88b1504ac198bc18da"
@@ -250,12 +175,7 @@
       "seconds": 7,
       "frames": 210,
       "bytes": 391034,
-      "bounds": [
-        78,
-        86,
-        426,
-        467
-      ],
+      "bounds": [78, 86, 426, 467],
       "sha256": "8d7915c5fa7b20b52c3c31e1d4f63fa8b7d24986117dda04b2e8da4ae144dabc",
       "posterSha256": "fe6922d6421f5411a909e3e84c1b2cc9fdc8bc96398588cf9f7d668641b1ec73",
       "maskSha256": "685cfb5e978feea8a08bdeeb395608d2a66312001004794273d560f80487d68d"
@@ -266,12 +186,7 @@
       "seconds": 4,
       "frames": 120,
       "bytes": 275756,
-      "bounds": [
-        105,
-        92,
-        407,
-        468
-      ],
+      "bounds": [105, 92, 407, 468],
       "sha256": "2496b5e3ca13b3617b258befc979c01a9510099efdcf8fc6a39a56a4cdb74a01",
       "posterSha256": "98027fa5bc839af0914df7ac9021430d574828a2b9577cb01086f631e37d4bf6",
       "maskSha256": "244f8cc596e3dbafc69c4355f4056931d0a0d065a9bef2680ac4c9711dd68b94"
@@ -282,12 +197,7 @@
       "seconds": 4,
       "frames": 120,
       "bytes": 231071,
-      "bounds": [
-        105,
-        91,
-        412,
-        471
-      ],
+      "bounds": [105, 91, 412, 471],
       "sha256": "d0fb89e167eb0078582f4f31727924e83c761a60f1a8e455ad0eb67befa0ce70",
       "posterSha256": "d5a43c55bd40766fefb13bd158f76da2505e34ac522a35e0cb92fcfc6aec1bc1",
       "maskSha256": "a59b8b94ce26a50c046aff7c35e8a205b420b4360f19675bd5cf7624e36dc98e"
@@ -298,12 +208,7 @@
       "seconds": 3,
       "frames": 90,
       "bytes": 165652,
-      "bounds": [
-        105,
-        95,
-        406,
-        468
-      ],
+      "bounds": [105, 95, 406, 468],
       "sha256": "aef40b659890214c39bee7f5f80d866a821b276d40ea0feccd17f56b7f091bdf",
       "posterSha256": "7557202b1759003ebe1af79d013c500502ffad81d652a5dd9aa81ba6ce38b58e",
       "maskSha256": "9b52ed75fc75964bd92274e64454f2c998a46bae6a2c290cdeb125cccb94a78a"
@@ -314,12 +219,7 @@
       "seconds": 8,
       "frames": 240,
       "bytes": 363296,
-      "bounds": [
-        105,
-        87,
-        420,
-        468
-      ],
+      "bounds": [105, 87, 420, 468],
       "sha256": "f033bfaa3babd8a502303ca65b7d2f31a436087703d5cd124dcf6e4e6e0fd577",
       "posterSha256": "247e800620b244a0782b265f3bcd88ef962ef7bf13c584bb28e06e546922141a",
       "maskSha256": "61488d803af304d86f43ac31f1521d92a092da28db008cee95b63f683dfef610"
@@ -330,12 +230,7 @@
       "seconds": 6,
       "frames": 180,
       "bytes": 335354,
-      "bounds": [
-        105,
-        95,
-        420,
-        469
-      ],
+      "bounds": [105, 95, 420, 469],
       "sha256": "a1b9f91f3fc6c8f7e71cacee43657c2fa230645d995a3498e8af1357c887715f",
       "posterSha256": "a6ad3cf9b2c6374fd698ce3f28c5dec8c4b85964fb8e6cc1af6be9515a94283c",
       "maskSha256": "231ca2f80ccb069465c3af8744420c7bea8ce06c4cf9237250ec6c95a75e7728"
@@ -346,12 +241,7 @@
       "seconds": 9,
       "frames": 270,
       "bytes": 415016,
-      "bounds": [
-        104,
-        67,
-        393,
-        468
-      ],
+      "bounds": [104, 67, 393, 468],
       "sha256": "69dbf6929194f854876757356cc5f2b7123937d37807b88ad01130efdd3d5f9f",
       "posterSha256": "b5b067ed1a11cb0d93274027134bf52d4b95d69e27d8cd82c429ff56087f7954",
       "maskSha256": "50681a70a5742a4abcb7793cfef0beeb20084a6e95e242e3d59f37f20b02808e"
@@ -362,12 +252,7 @@
       "seconds": 5,
       "frames": 150,
       "bytes": 352225,
-      "bounds": [
-        71,
-        81,
-        441,
-        467
-      ],
+      "bounds": [71, 81, 441, 467],
       "sha256": "abb91a637f2e4effd180e2dc2a3af7af020112f8127f7c7c542d18ba780a90d3",
       "posterSha256": "46be099afbd304d4feb2502b67d40a3be1ccd4b395e30bb7a0ad955b6c544c95",
       "maskSha256": "8023d358020e74aa65f9a9d90f9a8f1cf51ed5ea421c37466d08877cf9fb307b"
@@ -378,12 +263,7 @@
       "seconds": 9,
       "frames": 270,
       "bytes": 669654,
-      "bounds": [
-        89,
-        66,
-        427,
-        467
-      ],
+      "bounds": [89, 66, 427, 467],
       "sha256": "e5160c47dcca1d5cce87055960d3004c2c4e125097ade0dc9355e59c1a3f9868",
       "posterSha256": "4f5b21f8de0c9589f6a744816d2dae48bf0ceeb4337227edf17fed756aab9729",
       "maskSha256": "7c19e73039182e3771241a66d76aa4f2593f6f25286aee6728c45d051edd1c55"
