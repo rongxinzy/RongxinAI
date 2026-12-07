@@ -8,7 +8,10 @@
     "test": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
-    "image-size": "^1.2.1",
+    "image-size": "^2.3.0",
     "pptxgenjs": "^4.0.1"
+  },
+  "overrides": {
+    "image-size": "^2.3.0"
   }
 }
