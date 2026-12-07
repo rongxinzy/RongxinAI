@@ -169,3 +169,19 @@ test('first delivery above sequence one requests recovery for a late subscriber'
   ).toBe(true);
   expect(tracker.consumeGap('A')).toBe(1);
 });
+
+test('message validation accepts null metadata from persisted or recorded payloads', () => {
+  const sequencer = new PiUiEventSequencer(() => 'event-null-meta');
+  const event = sequencer.next({
+    type: PiUiEventType.Message,
+    sessionId: 'session-a',
+    message: {
+      id: 'message-1',
+      type: 'user',
+      content: 'Hi',
+      timestamp: 1,
+      metadata: null as unknown as Record<string, unknown>,
+    },
+  });
+  expect(isPiUiEvent(event)).toBe(true);
+});

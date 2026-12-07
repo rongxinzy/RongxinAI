@@ -196,7 +196,7 @@ const isPiUiMessage = (value: unknown): value is PiUiMessage => {
       (typeof value.sequence === 'number' &&
         Number.isInteger(value.sequence) &&
         value.sequence > 0)) &&
-    (value.metadata === undefined || isRecord(value.metadata))
+    (value.metadata === undefined || value.metadata === null || isRecord(value.metadata))
   );
 };
 

@@ -10,7 +10,10 @@ import type { AppUpdateInfo } from '../../shared/appUpdate/constants';
 import { DesyncUpdateDownloader } from './appUpdateDesyncDownloader';
 
 const electron = vi.hoisted(() => ({ userData: '' }));
-vi.mock('electron', () => ({ app: { getPath: () => electron.userData } }));
+vi.mock('electron', () => ({
+  app: { getPath: () => electron.userData },
+  session: { defaultSession: { resolveProxy: vi.fn().mockResolvedValue('DIRECT') } },
+}));
 
 const desyncBin = process.env.ZHIYUAN_DESYNC_BIN;
 const targetVersion = '2026.12.3-build.8';

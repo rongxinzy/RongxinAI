@@ -140,6 +140,11 @@ test('standard vs enterprise data and runtime paths are strictly isolated', () =
   expect(community.runtimeDirectoryName).toBe('ZhiYuanAgent\\runtimes');
   expect(enterprise.appDataDirectoryName).toBe('ZhiYuanAgentEnterprise');
   expect(enterprise.runtimeDirectoryName).toBe('ZhiYuanAgentEnterprise\\runtimes');
+  for (const product of [community, enterprise]) {
+    // PowerShell ConvertFrom-Json rejects JSON objects with case-insensitive duplicate keys.
+    const keys = Object.keys(product);
+    expect(new Set(keys.map(key => key.toLowerCase())).size).toBe(keys.length);
+  }
 
   const communitySource = productSource(community);
   const enterpriseSource = productSource(enterprise);

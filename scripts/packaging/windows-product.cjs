@@ -42,8 +42,6 @@ function resolveWindowsProduct(root, enterprise = process.env.ZHIYUAN_ENTERPRISE
     installDirectoryName: config.packageName || base.extraMetadata?.name || pkg.name,
     appDataDirectoryName,
     runtimeDirectoryName,
-    AppDataDirectoryName: appDataDirectoryName,
-    RuntimeDirectoryName: runtimeDirectoryName,
     version: pkg.version,
     setupFileName: `ZhiYuanAgent-Setup-${pkg.version}.exe`,
     updaterFileName: `${config.productName}-Setup-${pkg.version}.exe`,
