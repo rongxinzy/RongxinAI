@@ -10,7 +10,7 @@ test('Xiaoyuan has every declared original-art clip, mask and loading poster', (
   expect(pack.map(clip => clip.id)).toEqual(XIAOYUAN_ORIGINAL_MOTIONS.map(clip => clip.id));
   const expected = DESKTOP_PET_BUILTINS.flatMap(character =>
     XIAOYUAN_ORIGINAL_MOTIONS.flatMap(clip =>
-      ['.webm', '-mask.png', '-poster.png'].map(
+      ['.webm', '-mask.png', '-poster.webp'].map(
         suffix => `../assets/desktop-pet/motion/${character.id}-original/${clip.id}${suffix}`,
       ),
     ),
@@ -19,7 +19,7 @@ test('Xiaoyuan has every declared original-art clip, mask and loading poster', (
   for (const clip of pack) {
     expect(clip.url).toContain('/motion/xiaoyuan-original/');
     expect(clip.maskUrl).toMatch(/-mask\.png(?:\?|$)/);
-    expect(clip.posterUrl).toMatch(/-poster\.png(?:\?|$)/);
+    expect(clip.posterUrl).toMatch(/-poster\.webp(?:\?|$)/);
   }
 });
 

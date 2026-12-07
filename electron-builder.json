@@ -16,6 +16,8 @@
       "to": "dist",
       "filter": [
         "**/*",
+        "!readme/**",
+        "!zhiyuan-logo-*-1600.png",
         "!**/*.map",
         "!*.map",
         "!**/*.local.json",
@@ -78,15 +80,12 @@
     "!**/__tests__/**",
     "!node_modules/npm/docs/**",
     "!node_modules/npm/man/**",
-    "!node_modules/@anthropic-ai/claude-agent-sdk-darwin-*/**",
-    "!node_modules/@anthropic-ai/claude-agent-sdk-linux-*/**",
-    "!node_modules/@anthropic-ai/claude-agent-sdk-win32-*/**",
-    "!node_modules/@openai/codex-darwin-*/**",
-    "!node_modules/@openai/codex-linux-*/**",
-    "!node_modules/@openai/codex-win32-*/**",
-    "!node_modules/zod/src/**",
     "!node_modules/better-sqlite3/src/**",
-    "!node_modules/better-sqlite3/deps/**"
+    "!node_modules/better-sqlite3/deps/**",
+    "!node_modules/koffi/src/**",
+    "!node_modules/koffi/vendor/**",
+    "!node_modules/koffi/doc/**",
+    "!node_modules/koffi/cnoke.cjs"
   ],
   "extraResources": [
     {
@@ -276,9 +275,6 @@
   "electronVersion": "44.9.3",
   "electronLanguages": ["en-US", "zh-CN", "zh-TW", "ja", "ko", "fr", "es", "es-419"],
   "asarUnpack": [
-    "node_modules/@anthropic-ai/claude-agent-sdk/**",
-    "node_modules/zod/**",
-    "node_modules/@img/**",
     "node_modules/better-sqlite3/**",
     "node_modules/koffi/**",
     "node_modules/@koromix/koffi-*/**",

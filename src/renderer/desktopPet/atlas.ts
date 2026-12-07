@@ -1,11 +1,11 @@
 import { DesktopPetBuiltinId, desktopPetBuiltin } from '../../shared/desktopPet/catalog';
-import xiaoyuan from '../assets/desktop-pet/xiaoyuan-atlas.png';
-import youli from '../assets/desktop-pet/youli-atlas.png';
-import tuantuan from '../assets/desktop-pet/tuantuan-atlas.png';
-import mianmian from '../assets/desktop-pet/mianmian-atlas.png';
-import zhuli from '../assets/desktop-pet/zhuli-atlas.png';
-import yunmo from '../assets/desktop-pet/yunmo-atlas.png';
-import maixiao from '../assets/desktop-pet/maixiao-atlas.png';
+import xiaoyuan from '../assets/desktop-pet/xiaoyuan-atlas.webp';
+import youli from '../assets/desktop-pet/youli-atlas.webp';
+import tuantuan from '../assets/desktop-pet/tuantuan-atlas.webp';
+import mianmian from '../assets/desktop-pet/mianmian-atlas.webp';
+import zhuli from '../assets/desktop-pet/zhuli-atlas.webp';
+import yunmo from '../assets/desktop-pet/yunmo-atlas.webp';
+import maixiao from '../assets/desktop-pet/maixiao-atlas.webp';
 import frames from '../assets/desktop-pet/frames.json';
 
 const urls: Record<DesktopPetBuiltinId, string> = {

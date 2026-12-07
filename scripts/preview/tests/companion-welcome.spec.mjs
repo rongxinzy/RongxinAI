@@ -100,7 +100,7 @@ test('reduced motion disables the entrance and a missing image cannot block the 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await holdBootstrap(page, 'dark', 'en');
-  await page.route('**/companions-welcome.png*', route =>
+  await page.route('**/companions-welcome.webp*', route =>
     route.request().resourceType() === 'image' ? route.abort() : route.continue(),
   );
   await page.goto('/?previewScenario=empty');

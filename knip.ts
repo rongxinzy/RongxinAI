@@ -126,11 +126,7 @@ const config: KnipConfig = {
   ignoreDependencies: [
     // Production packages installed for the packaged app, not static imports.
     // scripts/electron-runtime-dependencies.mjs is the allowlist.
-    'ajv',
-    'ajv-formats',
-    'bufferutil',
     'npm',
-    'utf-8-validate',
     // Spawned from scripts/electron-dev.mjs as a CLI string.
     'wait-on',
     // esbuild stdin in scripts/build-skill-tech-news.js: require("rss-parser").

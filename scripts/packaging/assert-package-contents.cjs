@@ -123,17 +123,46 @@ function ensureFilterExcludes(filter) {
   return appendPatterns(hadFilter ? filter : ['**/*'], PACKAGING_EXCLUDES);
 }
 
+const BETTER_SQLITE3_PREBUILD_TARGETS = [
+  'darwin-arm64',
+  'darwin-x64',
+  'linux-arm64',
+  'linux-x64',
+  'linuxmusl-arm64',
+  'linuxmusl-x64',
+  'win32-arm64',
+  'win32-x64',
+];
+
+function platformNativeExcludes(target) {
+  if (!target?.platform) return [];
+  const excludes = [];
+  if (target.arch) {
+    const keepTarget = `${target.platform}-${target.arch}`;
+    for (const candidate of BETTER_SQLITE3_PREBUILD_TARGETS) {
+      if (candidate !== keepTarget) {
+        excludes.push(`!node_modules/better-sqlite3/prebuilds/${candidate}.node`);
+      }
+    }
+  }
+  if (target.platform !== 'win32') {
+    excludes.push('!node_modules/koffi/**', '!node_modules/@koromix/**');
+  }
+  return excludes;
+}
+
 // electron-builder normalizes `files` before beforePack. A later ignore-only
 // fileset (every pattern starts with "!") is expanded to "**/*" and packs the
 // repository, including caches and source. Excludes must be appended to a
 // fileset that already has a positive pattern, never pushed as bare strings.
-function applyPackagingExcludes(config) {
+function applyPackagingExcludes(config, target) {
+  const nativeExcludes = platformNativeExcludes(target);
   if (Array.isArray(config.files)) {
     config.files = config.files.map(entry => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry;
       const patterns =
         entry.from == null && entry.to == null
-          ? [...PACKAGING_EXCLUDES, ...RENDERER_PACKAGE_EXCLUDES]
+          ? [...PACKAGING_EXCLUDES, ...RENDERER_PACKAGE_EXCLUDES, ...nativeExcludes]
           : PACKAGING_EXCLUDES;
       const filter = appendPatterns(entry.filter, patterns);
       if (

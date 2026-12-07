@@ -211,13 +211,9 @@
     "test:full": "node scripts/test-with-native-restore.cjs"
   },
   "dependencies": {
-    "ajv": "^8.20.0",
-    "ajv-formats": "^3.0.1",
     "better-sqlite3": "13.0.3",
-    "bufferutil": "^4.1.0",
     "koffi": "3.3.4",
-    "npm": "^11.11.0",
-    "utf-8-validate": "^6.0.6"
+    "npm": "^11.11.0"
   },
   "overrides": {
     "@electron/osx-sign": {

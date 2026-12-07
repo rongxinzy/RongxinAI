@@ -45,10 +45,10 @@ describe('Electron runtime dependency check', () => {
     ).toEqual(['@scope/package', 'debug']);
   });
 
-  test('ignores package names that appear only in comments', () => {
+  test('ignores package names that appear only in comments or template codegen strings', () => {
     expect(
       collectLiteralExternalRoots(
-        "/* require('pako') */\n * require('google-auth-library');\n// require('debug')\nrequire('electron-updater');",
+        "/* require('pako') */\n * require('google-auth-library');\n// require('debug')\nconst code = `require(\"ajv/dist/runtime/uri\").default`;\nrequire('electron-updater');",
       ),
     ).toEqual(['electron-updater']);
   });
