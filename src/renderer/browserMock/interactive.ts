@@ -579,6 +579,9 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
       },
       getRuntimeSnapshots: () => Promise.resolve([]),
       requestStreamResync: (sessionId: string, resyncId?: string) => {
+        if (streamReplayController) {
+          return Promise.resolve(false);
+        }
         emitUi({
           type: PiUiEventType.ResyncDone,
           sessionId,

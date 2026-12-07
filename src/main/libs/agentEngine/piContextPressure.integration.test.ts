@@ -190,9 +190,11 @@ test.each(
         piSessionDirFor(root, sessionId, cowork.getPiHistoryKey(sessionId)),
       );
       for (let i = 0; i < 18; i++) {
+        // Keep seeded CJK history below the weighted pre-flight compaction threshold (65536 - 16384)
+        // so the first model call exercises reactive overflow recovery instead of pre-compacting.
         manager.appendMessage({
           role: 'user',
-          content: '数据库事务日志索引调度一致性故障恢复'.repeat(160),
+          content: '数据库事务日志索引调度一致性故障恢复'.repeat(100),
           timestamp: Date.now(),
         });
         manager.appendMessage({
