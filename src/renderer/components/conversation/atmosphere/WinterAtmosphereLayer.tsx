@@ -387,9 +387,12 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       attributeFilter: ['class', 'data-theme', 'style'],
     });
 
+    let windowHidden = false;
+    const isOccluded = () => document.hidden || windowHidden;
+
     const tick = (t: number) => {
       rafId = 0;
-      if (document.hidden || paused) return;
+      if (isOccluded() || paused) return;
       rafId = window.requestAnimationFrame(tick);
       if (!width || !height) return;
 
@@ -510,8 +513,8 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       setWinterFrostLevel(currentFrost);
     };
 
-    const onVisibilityChange = () => {
-      if (document.hidden) {
+    const syncAnimationVisibility = () => {
+      if (isOccluded()) {
         if (rafId) {
           window.cancelAnimationFrame(rafId);
           rafId = 0;
@@ -520,17 +523,25 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
         rafId = window.requestAnimationFrame(tick);
       }
     };
-    document.addEventListener('visibilitychange', onVisibilityChange);
+    document.addEventListener('visibilitychange', syncAnimationVisibility);
+    const unsubscribeWindowState =
+      typeof window.electron?.window?.onStateChanged === 'function'
+        ? window.electron.window.onStateChanged(nextState => {
+            windowHidden = Boolean(nextState.isMinimized) || nextState.isVisible === false;
+            syncAnimationVisibility();
+          })
+        : null;
 
     if (paused) {
       renderStaticDrift();
-    } else if (!document.hidden) {
+    } else if (!isOccluded()) {
       rafId = window.requestAnimationFrame(tick);
     }
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
+      document.removeEventListener('visibilitychange', syncAnimationVisibility);
+      unsubscribeWindowState?.();
       ro.disconnect();
       mo.disconnect();
       parent.removeEventListener('scroll', onScroll);

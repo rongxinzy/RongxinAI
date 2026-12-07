@@ -247,11 +247,17 @@ public sealed class SetupForm : Form
             {
                 var port = SetupArguments.AcceptanceDebugPort(args);
                 var browserOptions = new CoreWebView2EnvironmentOptions();
-                string? browserExecutableFolder = null;
+                string? browserExecutableFolder = ValueAfter(args, "--webview2-runtime-path");
                 if (port is not null)
                 {
                     browserOptions.AdditionalBrowserArguments = $"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port.Value}";
-                    browserExecutableFolder = ValueAfter(args, "--webview2-runtime-path");
+                }
+                if (browserExecutableFolder is not null &&
+                    !File.Exists(Path.Combine(browserExecutableFolder, "msedgewebview2.exe")))
+                {
+                    throw new FileNotFoundException(
+                        "Specified WebView2 runtime path does not contain msedgewebview2.exe.",
+                        browserExecutableFolder);
                 }
                 var environment = await CoreWebView2Environment.CreateAsync(browserExecutableFolder, webViewDataDir, browserOptions);
                 await webView.EnsureCoreWebView2Async(environment);
@@ -489,6 +495,7 @@ public sealed class SetupForm : Form
     {
         isNativeFallbackMode = true;
         var isEnglish = IsEnglishUi();
+        SuspendLayout();
         Controls.Remove(webView);
         if (!webView.IsDisposed) webView.Dispose();
 
@@ -646,7 +653,12 @@ public sealed class SetupForm : Form
         panel.Controls.Add(fallbackActionButton);
 
         Controls.Add(panel);
+        ResumeLayout(performLayout: true);
         CenterToScreen();
+        if (!Visible) Show();
+        Activate();
+        BringToFront();
+        DebugLog("native fallback mode ready");
     }
 
     private void OnEngineEvent(EngineEvent evt)

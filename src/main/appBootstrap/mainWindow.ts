@@ -300,6 +300,10 @@ export const createMainWindow = (): void => {
     lifecycleRuntime.mainWindow.on('move', schedulePersistAppWindowState);
     lifecycleRuntime.mainWindow.on('maximize', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('unmaximize', forwardAndPersistWindowState);
+    lifecycleRuntime.mainWindow.on('minimize', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('restore', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('hide', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('show', forwardWindowState);
     lifecycleRuntime.mainWindow.on('enter-full-screen', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('leave-full-screen', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('focus', forwardWindowState);

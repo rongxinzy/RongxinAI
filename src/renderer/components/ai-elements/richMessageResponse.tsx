@@ -23,7 +23,7 @@ const defaultRichComponents: StreamdownProps['components'] = { pre: AiPre };
 let loadedMathPlugin: MathPlugin | null = null;
 let pendingMathPlugin: Promise<MathPlugin> | null = null;
 const loadMathPlugin = (): Promise<MathPlugin> => {
-  pendingMathPlugin ??= import('@streamdown/math').then(mod => {
+  pendingMathPlugin ??= import('./katexMathPlugin').then(mod => {
     loadedMathPlugin = mod.math;
     return mod.math;
   });

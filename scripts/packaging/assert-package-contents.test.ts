@@ -239,3 +239,13 @@ test('applyPackagingExcludes strips foreign better-sqlite3 prebuilds, non-Window
   expect(winFilter).not.toContain('!node_modules/koffi/**');
   expect(winConfig.files[1].filter).not.toContain('!assets/MiSans-*.woff2');
 });
+
+test('electron-builder files config keeps koffi runtime JS entrypoints while excluding C++ sources', () => {
+  const repoRoot = path.resolve(__dirname, '../..');
+  const builderConfig = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, 'electron-builder.json'), 'utf8'),
+  );
+  const files: string[] = builderConfig.files;
+  expect(files).not.toContain('!node_modules/koffi/src/**');
+  expect(files).toContain('!node_modules/koffi/src/koffi/src/*.cc');
+});

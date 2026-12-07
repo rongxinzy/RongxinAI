@@ -365,6 +365,10 @@ test('license is embedded and acceptance debugging is opt-in, loopback-only and 
   expect(form).toContain(
     'CoreWebView2Environment.CreateAsync(browserExecutableFolder, webViewDataDir, browserOptions)',
   );
+  expect(form).toContain(
+    'string? browserExecutableFolder = ValueAfter(args, "--webview2-runtime-path");',
+  );
+  expect(form).toContain('DebugLog("native fallback mode ready");');
   expect(form).toContain('Type: "webview2-error"');
   expect(argumentsSource).toContain('"--events-log"');
   expect(form).not.toMatch(/DownloadFile|DownloadString/);
