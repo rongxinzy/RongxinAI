@@ -242,6 +242,12 @@ describe('createMainWindow', () => {
     const wecom = handler({ url: 'https://wecom.example/oauth' });
     expect(wecom.action).toBe('allow');
     expect(mocks.shellOpenExternal).toHaveBeenCalledTimes(1);
+
+    const blockedFile = handler({ url: 'file:///etc/passwd' });
+    expect(blockedFile).toEqual({ action: 'deny' });
+    const blockedCustom = handler({ url: 'ms-msdt:/id PCWDiagnostic' });
+    expect(blockedCustom).toEqual({ action: 'deny' });
+    expect(mocks.shellOpenExternal).toHaveBeenCalledTimes(1);
     window.emitWebContents('did-finish-load');
   });
 
