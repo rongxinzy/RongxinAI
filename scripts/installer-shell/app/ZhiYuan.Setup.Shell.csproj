@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ZhiYuan.Setup.Shell</RootNamespace>
     <AssemblyName>ZhiYuanSetupShell</AssemblyName>
-    <ApplicationIcon>..\..\..\build\icon.ico</ApplicationIcon>
+    <ApplicationIcon>..\..\..\build\icons\win\icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>知远智能体 Setup Shell</Product>
     <Description>WebView2 shell for the ZhiYuan Agent installer UI</Description>

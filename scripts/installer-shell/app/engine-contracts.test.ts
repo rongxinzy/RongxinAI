@@ -162,6 +162,23 @@ test('standard vs enterprise data and runtime paths are strictly isolated', () =
   }
 });
 
+test('setup shell csproj icon, manifest, and embedded resources resolve to existing files', () => {
+  const csproj = fs.readFileSync(path.join(sourceRoot, 'ZhiYuan.Setup.Shell.csproj'), 'utf8');
+  const paths = [
+    ...[
+      ...csproj.matchAll(
+        /<(?:ApplicationIcon|ApplicationManifest)>([^<]+)<\/(?:ApplicationIcon|ApplicationManifest)>/g,
+      ),
+    ].map(m => m[1]),
+    ...[...csproj.matchAll(/<EmbeddedResource\s+Include="([^"]+)"/g)].map(m => m[1]),
+  ];
+  expect(paths.length).toBeGreaterThanOrEqual(7);
+  for (const rel of paths) {
+    const resolved = path.resolve(sourceRoot, rel.replace(/\\/g, '/'));
+    expect(fs.existsSync(resolved), `Missing csproj asset: ${rel} (${resolved})`).toBe(true);
+  }
+});
+
 test('installer performs upfront disk space precheck and deduplicates component staging', () => {
   expect(installer).toContain('CheckDiskSpace()');
   expect(installer).toContain('new DriveInfo(');
