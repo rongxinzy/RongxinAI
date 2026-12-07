@@ -3,7 +3,6 @@ import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -13,17 +12,7 @@ import { ScrollArea } from '@shared/components/ui/scroll-area';
 import { Spinner } from '@shared/components/ui/spinner';
 import { Switch } from '@shared/components/ui/switch';
 import { cn } from '@shared/lib/utils';
-import {
-  CalendarClock,
-  CircleAlert,
-  Folder,
-  MessageCirclePlus,
-  Pencil,
-  Play,
-  Plus,
-  RefreshCw,
-  Trash2,
-} from 'lucide-react';
+import { CalendarClock, CircleAlert, Folder, Pencil, Play, RefreshCw, Trash2 } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 
@@ -305,8 +294,6 @@ interface TaskListProps {
   onSelectTask?: (taskId: string | null) => void;
   onRequestDelete: (taskId: string, taskName: string) => void;
   onRequestEdit: (taskId: string) => void;
-  onCreateTask?: () => void;
-  onCreateByChat?: () => void;
   onSelectTemplate?: (values: TaskTemplateValues) => void;
   nowMs?: number;
 }
@@ -316,8 +303,6 @@ const TaskList: React.FC<TaskListProps> = ({
   onSelectTask,
   onRequestDelete,
   onRequestEdit,
-  onCreateTask,
-  onCreateByChat,
   onSelectTemplate,
   nowMs = Date.now(),
 }) => {
@@ -375,7 +360,7 @@ const TaskList: React.FC<TaskListProps> = ({
             )}
 
             {tasks.length === 0 && !listError ? (
-              <div className="flex flex-col items-center justify-center px-6 py-12">
+              <div className="flex flex-col items-center justify-center gap-6 px-6 py-12">
                 <Empty className="gap-3 p-0">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
@@ -384,25 +369,6 @@ const TaskList: React.FC<TaskListProps> = ({
                     <EmptyTitle>{i18nService.t('scheduledTasksEmptyState')}</EmptyTitle>
                     <EmptyDescription>{i18nService.t('scheduledTasksEmptyHint')}</EmptyDescription>
                   </EmptyHeader>
-                  <EmptyContent className="mb-8 flex-row flex-wrap justify-center gap-2">
-                    {onCreateTask && (
-                      <Button type="button" size="default" onClick={onCreateTask}>
-                        <Plus className="size-4" strokeWidth={1.75} />
-                        <span>{i18nService.t('scheduledTasksNewTask')}</span>
-                      </Button>
-                    )}
-                    {onCreateByChat && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="default"
-                        onClick={onCreateByChat}
-                      >
-                        <MessageCirclePlus className="size-4" strokeWidth={1.75} />
-                        <span>{i18nService.t('scheduledTasksCreateByChat')}</span>
-                      </Button>
-                    )}
-                  </EmptyContent>
                 </Empty>
 
                 {onSelectTemplate && (
