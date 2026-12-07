@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync as DatabaseSyncType } from 'node:sqlite';
 
-import type { ControlEvent, JsonObject } from '@aep/sdk-node';
+import type { ControlEvent, JsonObject } from '@rxzy/aep-sdk-node';
 
 import { type InboxItem, InboxState, type ManagedSkill } from './types.js';
 

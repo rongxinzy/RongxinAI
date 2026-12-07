@@ -6,7 +6,7 @@ import {
   type ClientIdentity,
   type HeartbeatResponse,
   type JsonObject,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 
 import extensionManifest from '../../extension-manifest.json' with { type: 'json' };
 

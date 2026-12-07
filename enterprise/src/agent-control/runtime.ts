@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ControlEvent, JsonObject } from '@aep/sdk-node';
+import type { ControlEvent, JsonObject } from '@rxzy/aep-sdk-node';
 
 import type { AgentControlState } from './state.js';
 import {

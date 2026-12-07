@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import type { AepProtectedStorage } from '@aep/sdk-node';
+import type { AepProtectedStorage } from '@rxzy/aep-sdk-node';
 
 const STORAGE_KEY_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$/;
 

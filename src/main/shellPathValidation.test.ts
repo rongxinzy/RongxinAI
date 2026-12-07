@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  isAllowedExternalUrl,
   isAllowedShellOpenPath,
   isAllowedShellProbePath,
   isPathInsideRoot,
@@ -101,6 +102,29 @@ describe('shellPathValidation', () => {
 
     it('blocks illegal characters', () => {
       expect(isAllowedShellOpenPath('/path\0bad').allowed).toBe(false);
+    });
+  });
+
+  describe('isAllowedExternalUrl', () => {
+    it('allows http, https, and mailto URLs', () => {
+      expect(isAllowedExternalUrl('https://example.com/path?a=1').allowed).toBe(true);
+      expect(isAllowedExternalUrl('http://localhost:3000').allowed).toBe(true);
+      expect(isAllowedExternalUrl('mailto:support@example.com').allowed).toBe(true);
+    });
+
+    it('blocks dangerous and non-allowlisted protocols', () => {
+      expect(isAllowedExternalUrl('file:///etc/passwd').allowed).toBe(false);
+      expect(isAllowedExternalUrl('smb://attacker/share/payload.exe').allowed).toBe(false);
+      expect(isAllowedExternalUrl('javascript:alert(1)').allowed).toBe(false);
+      expect(isAllowedExternalUrl('ms-msdt:/id PCWDiagnostic').allowed).toBe(false);
+      expect(isAllowedExternalUrl('data:text/html,<script>alert(1)</script>').allowed).toBe(false);
+    });
+
+    it('blocks malformed URLs and illegal characters', () => {
+      expect(isAllowedExternalUrl('').allowed).toBe(false);
+      expect(isAllowedExternalUrl('not a url').allowed).toBe(false);
+      expect(isAllowedExternalUrl('https://example.com/\0bad').allowed).toBe(false);
+      expect(isAllowedExternalUrl('https://example.com/\nbad').allowed).toBe(false);
     });
   });
 });

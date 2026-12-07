@@ -8,7 +8,11 @@ import { pathToFileURL } from 'url';
 import { shell } from 'electron';
 
 import { normalizeWindowsShellPath } from './shellPathNormalize';
-import { isAllowedShellOpenPath, isSensitivePath } from '../../shellPathValidation';
+import {
+  isAllowedExternalUrl,
+  isAllowedShellOpenPath,
+  isSensitivePath,
+} from '../../shellPathValidation';
 import { resolveLocalPathCandidate } from '../../localPathResolver';
 import { getAllowedShellProbeRoots } from '../dialog';
 import { appSystemContract } from '../../../shared/ipc/appSystemContract';
@@ -77,6 +81,10 @@ export const registerShellIpc = (deps: ShellIpcDeps): void => {
 
     shellOpenExternal: async (_event, url) => {
       try {
+        const validation = isAllowedExternalUrl(url);
+        if (!validation.allowed) {
+          return { success: false, error: validation.reason ?? 'External URL blocked' };
+        }
         await shell.openExternal(url);
         return { success: true };
       } catch (error) {

@@ -9,6 +9,7 @@ import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { PRELOAD_PATH, applyWindowsWindowIcon } from './windowBranding';
 import { openDevToolsWindow, toggleDevToolsForSender } from '../ipcHandlers/app';
 import { isWecomAuthUrl } from './windowSecurity';
+import { isAllowedExternalUrl } from '../shellPathValidation';
 import { logAppQuitContextOnce } from './appLifecycle';
 import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import { isAutoLaunched } from '../autoLaunchManager';
@@ -137,7 +138,11 @@ export const createMainWindow = (): void => {
           },
         };
       }
-      shell.openExternal(url);
+      if (isAllowedExternalUrl(url).allowed) {
+        void shell.openExternal(url);
+      } else {
+        console.warn('[MainWindow] Blocked window.open external URL with disallowed protocol');
+      }
       return { action: 'deny' };
     });
 

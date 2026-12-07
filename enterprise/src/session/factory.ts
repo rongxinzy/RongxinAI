@@ -5,7 +5,7 @@ import {
   type AepProtectedStorage,
   type AepTransport,
   ProtectedRefreshTokenStore,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 import { ZhiyuanSessionAepClient, zhiyuanSessionClientIdentity } from './client-identity.js';
 import { ZhiyuanPasswordSession } from './password-session.js';
 

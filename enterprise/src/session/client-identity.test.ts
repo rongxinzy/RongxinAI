@@ -5,8 +5,8 @@ import type {
   AepTransport,
   HeartbeatResponse,
   JsonObject,
-} from '@aep/sdk-node';
-import { AepProblem } from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
+import { AepProblem } from '@rxzy/aep-sdk-node';
 import { describe, expect, test, vi } from 'vitest';
 import {
   isUnknownSessionClientProblem,

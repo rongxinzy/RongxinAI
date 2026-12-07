@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-import type { AepClient, AepProtectedStorage } from '@aep/sdk-node';
+import type { AepClient, AepProtectedStorage } from '@rxzy/aep-sdk-node';
 
 import { resolveZhiyuanAgentId } from '../agent-id.js';
 import { loadZhiyuanEnterpriseConfig } from '../enterprise-config.js';

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { SkillManifestResult } from '@aep/sdk-node';
+import type { SkillManifestResult } from '@rxzy/aep-sdk-node';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import yazl from 'yazl';
 
@@ -199,6 +199,7 @@ describe('Managed Skill reconciliation', () => {
         version: '1.0.0',
         enabled: true,
         package: { url: '/broken.zip', sha256: '0'.repeat(64), size: archive.byteLength },
+        reference: { skillId: 'broken', version: '1.0.0', sha256: '0'.repeat(64) },
       });
     }
     const onSkillsChanged = vi.fn();
@@ -271,6 +272,7 @@ function manifest(
           version,
           enabled: true,
           package: { url: '/demo.zip', sha256: sha256(archive), size: archive.byteLength },
+          reference: { skillId: 'demo', version, sha256: sha256(archive) },
         },
       ],
     },

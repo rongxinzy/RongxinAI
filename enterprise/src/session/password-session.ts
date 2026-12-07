@@ -7,7 +7,7 @@ import type {
   LicenseActivationRequest,
   ModelConnection,
   ServiceMetadata,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 
 export interface PasswordSessionClient {
   getSessionState(): Promise<AepSessionState>;
@@ -19,7 +19,7 @@ export interface PasswordSessionClient {
     username: string;
     password: string;
   }): Promise<AepTokens>;
-  changePassword(currentPassword: string, newPassword: string): Promise<AepTokens>;
+  changePassword(input: { currentPassword?: string; newPassword: string }): Promise<AepTokens>;
   getCurrentIdentity(): Promise<CurrentIdentity>;
   activateEnterpriseLicense?(input: LicenseActivationRequest): Promise<EntitlementTokenResponse>;
   listAgentModels(): Promise<AgentModelList>;
@@ -177,7 +177,7 @@ export class ZhiyuanPasswordSession {
       return Promise.reject(new Error('Current and new passwords are required.'));
     }
     return this.#enqueue(async () => {
-      const tokens = await this.#client.changePassword(currentPassword, newPassword);
+      const tokens = await this.#client.changePassword({ currentPassword, newPassword });
       this.#recordTokens(tokens);
       try {
         await this.#loadIdentityOrMarkRecoverable();
