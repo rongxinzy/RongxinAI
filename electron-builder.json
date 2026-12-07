@@ -82,7 +82,12 @@
     "!node_modules/npm/man/**",
     "!node_modules/better-sqlite3/src/**",
     "!node_modules/better-sqlite3/deps/**",
-    "!node_modules/koffi/src/**",
+    "!node_modules/koffi/src/koffi/CMakeLists.txt",
+    "!node_modules/koffi/src/koffi/src/abi/**",
+    "!node_modules/koffi/src/koffi/src/*.cc",
+    "!node_modules/koffi/src/koffi/src/*.hh",
+    "!node_modules/koffi/src/koffi/src/*.inc",
+    "!node_modules/koffi/src/koffi/src/*.def",
     "!node_modules/koffi/vendor/**",
     "!node_modules/koffi/doc/**",
     "!node_modules/koffi/cnoke.cjs"

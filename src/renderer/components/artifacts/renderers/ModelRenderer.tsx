@@ -37,6 +37,51 @@ interface ModelAutoRotationBinding {
   dispose(): void;
 }
 
+export function createOnDemandRenderLoop(params: {
+  isHidden: () => boolean;
+  step: () => boolean;
+  requestFrame: (cb: () => void) => number;
+  cancelFrame: (id: number) => void;
+}) {
+  let frameId = 0;
+  let disposed = false;
+  let inTick = false;
+
+  const schedule = () => {
+    if (disposed || inTick || frameId !== 0 || params.isHidden()) return;
+    frameId = params.requestFrame(tick);
+  };
+
+  const stop = () => {
+    if (frameId !== 0) {
+      params.cancelFrame(frameId);
+      frameId = 0;
+    }
+  };
+
+  const tick = () => {
+    frameId = 0;
+    if (disposed || params.isHidden()) return;
+    inTick = true;
+    let needsMoreFrames = false;
+    try {
+      needsMoreFrames = params.step();
+    } finally {
+      inTick = false;
+    }
+    if (needsMoreFrames) schedule();
+  };
+
+  return {
+    schedule,
+    stop,
+    dispose: () => {
+      disposed = true;
+      stop();
+    },
+  };
+}
+
 export function bindModelAutoRotation(
   controls: AutoRotationControls,
   onChange: (isAutoRotating: boolean) => void,
@@ -149,7 +194,6 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
     if (!container) return;
 
     let disposed = false;
-    let frameId = 0;
     let cleanup: (() => void) | null = null;
     setError(null);
     setStats(null);
@@ -227,10 +271,18 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
         // blank the GPU surface every frame the panel divider moves.
         const RESIZE_DEBOUNCE_MS = 120;
         let resizeTimer: number | null = null;
-        const scheduleRender = () => {
-          if (disposed || document.hidden || frameId !== 0) return;
-          frameId = requestAnimationFrame(tick);
-        };
+        let windowHidden = false;
+        const isOccluded = () => document.hidden || windowHidden;
+        const renderLoop = createOnDemandRenderLoop({
+          isHidden: isOccluded,
+          step: () => {
+            const updated = controls.update();
+            renderer.render(scene, camera);
+            return updated || controls.autoRotate;
+          },
+          requestFrame: cb => requestAnimationFrame(cb),
+          cancelFrame: id => cancelAnimationFrame(id),
+        });
 
         const applyBufferSize = () => {
           resizeTimer = null;
@@ -241,7 +293,7 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h, false);
-          scheduleRender();
+          renderLoop.schedule();
         };
         const scheduleBufferSize = () => {
           if (disposed) return;
@@ -251,42 +303,36 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
         const resizeObserver = new ResizeObserver(scheduleBufferSize);
         resizeObserver.observe(container);
 
-        const tick = () => {
-          frameId = 0;
-          if (disposed || document.hidden) return;
-          const needsMoreFrames = controls.update() || controls.autoRotate;
-          renderer.render(scene, camera);
-          if (needsMoreFrames) {
-            frameId = requestAnimationFrame(tick);
-          }
-        };
-
-        const onControlsChange = () => scheduleRender();
-        const onVisibilityChange = () => {
-          if (document.hidden) {
-            if (frameId !== 0) {
-              cancelAnimationFrame(frameId);
-              frameId = 0;
-            }
+        const onControlsChange = () => renderLoop.schedule();
+        const syncRenderVisibility = () => {
+          if (isOccluded()) {
+            renderLoop.stop();
           } else {
-            scheduleRender();
+            renderLoop.schedule();
           }
         };
         controls.addEventListener('change', onControlsChange);
         controls.addEventListener('start', onControlsChange);
-        document.addEventListener('visibilitychange', onVisibilityChange);
+        document.addEventListener('visibilitychange', syncRenderVisibility);
+        const unsubscribeWindowState =
+          typeof window.electron?.window?.onStateChanged === 'function'
+            ? window.electron.window.onStateChanged(nextState => {
+                windowHidden = Boolean(nextState.isMinimized) || nextState.isVisible === false;
+                syncRenderVisibility();
+              })
+            : null;
         // Wrap toggle so enabling auto-rotation wakes the on-demand render loop.
         const rawAutoRotation = autoRotation;
         const wrappedAutoRotation: ModelAutoRotationBinding = {
           toggle: () => {
             const next = rawAutoRotation.toggle();
-            if (next) scheduleRender();
+            if (next) renderLoop.schedule();
             return next;
           },
           dispose: () => rawAutoRotation.dispose(),
         };
         autoRotationRef.current = wrappedAutoRotation;
-        scheduleRender();
+        renderLoop.schedule();
 
         const disposeMaterial = (material: THREE.Material) => {
           for (const value of Object.values(material)) {
@@ -299,13 +345,13 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
 
         cleanup = () => {
           disposed = true;
-          if (frameId !== 0) cancelAnimationFrame(frameId);
-          frameId = 0;
+          renderLoop.dispose();
           if (resizeTimer !== null) window.clearTimeout(resizeTimer);
           resizeObserver.disconnect();
           controls.removeEventListener('change', onControlsChange);
           controls.removeEventListener('start', onControlsChange);
-          document.removeEventListener('visibilitychange', onVisibilityChange);
+          document.removeEventListener('visibilitychange', syncRenderVisibility);
+          unsubscribeWindowState?.();
           wrappedAutoRotation.dispose();
           if (autoRotationRef.current === wrappedAutoRotation) autoRotationRef.current = null;
           controls.dispose();

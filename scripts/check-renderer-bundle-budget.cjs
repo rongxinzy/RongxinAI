@@ -41,24 +41,33 @@ const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
 const allFiles = fs.readdirSync(assetsDir);
 const mapCount = allFiles.filter(file => file.endsWith('.map')).length;
 
-const htmlRefs = [...html.matchAll(/(?:src|href)="[^"]*?([^"/]+\.js)"/g)].map(match => match[1]);
+const htmlRefs = [...html.matchAll(/(?:src|href)="(\.?\/?[^"]+\.js)"/g)].map(match =>
+  match[1].replace(/^\.\//, '').replace(/^\//, ''),
+);
 
 const staticImportRe = /(?:import|from)\s*"(\.\/[^"]+\.js)"/g;
 const dynamicImportRe = /import\("(\.\/[^"]+\.js)"\)/g;
 
+const resolveRefPath = ref =>
+  ref.includes('/') || fs.existsSync(path.join(distDir, ref))
+    ? path.join(distDir, ref)
+    : path.join(assetsDir, ref);
+
+const normalizeRef = ref => path.relative(distDir, resolveRefPath(ref));
+
 const walkStaticImports = seeds => {
   const seen = new Set();
-  const queue = [...seeds];
+  const queue = seeds.map(normalizeRef);
   while (queue.length > 0) {
     const file = queue.pop();
     if (seen.has(file)) continue;
     seen.add(file);
-    const fullPath = path.join(assetsDir, file);
+    const fullPath = resolveRefPath(file);
     if (!fs.existsSync(fullPath)) continue;
     const source = fs.readFileSync(fullPath, 'utf8');
     let match;
     while ((match = staticImportRe.exec(source))) {
-      queue.push(path.basename(match[1]));
+      queue.push(normalizeRef(path.basename(match[1])));
     }
   }
   return seen;
@@ -68,7 +77,7 @@ const sizeOf = files => {
   let total = 0;
   let largest = { file: null, size: 0 };
   for (const file of files) {
-    const size = fs.statSync(path.join(assetsDir, file)).size;
+    const size = fs.statSync(resolveRefPath(file)).size;
     total += size;
     if (size > largest.size) largest = { file, size };
   }
@@ -78,13 +87,15 @@ const sizeOf = files => {
 // Preload graph: everything index.html pulls in eagerly.
 const preloadGraph = walkStaticImports(htmlRefs);
 
-// Startup graph: preload graph plus the chunks main.tsx dynamically imports
+// Startup graph: preload graph plus the chunks entry scripts dynamically import
 // at boot (App, store) and their static dependencies.
-const entrySource = fs.readFileSync(path.join(assetsDir, htmlRefs[0]), 'utf8');
 const startupSeeds = new Set(htmlRefs);
-let match;
-while ((match = dynamicImportRe.exec(entrySource))) {
-  startupSeeds.add(path.basename(match[1]));
+for (const ref of htmlRefs) {
+  const entrySource = fs.readFileSync(resolveRefPath(ref), 'utf8');
+  let match;
+  while ((match = dynamicImportRe.exec(entrySource))) {
+    startupSeeds.add(path.basename(match[1]));
+  }
 }
 const startupGraph = walkStaticImports([...startupSeeds]);
 

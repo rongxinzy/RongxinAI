@@ -61,6 +61,7 @@ export class DesktopPetMediaController {
   private poster: { url: string; image: HTMLImageElement } | undefined;
   private wantedPosterUrl: string | undefined;
   private posterPending: HTMLImageElement | undefined;
+  private releaseVideoOnPoster = false;
   private readonly posterImages: HTMLImageElement[] = [];
   private posterRevision = 0;
   private disposed = false;
@@ -94,9 +95,15 @@ export class DesktopPetMediaController {
 
   private get sleeping(): boolean {
     return (
-      this.context.characterId === DesktopPetBuiltinId.Xiaoyuan &&
-      this.context.state === DesktopPetState.Sleeping
+      this.context.state === DesktopPetState.Sleeping &&
+      (this.context.characterId === DesktopPetBuiltinId.Xiaoyuan ||
+        Boolean(this.pack?.some(clip => clip.id === DesktopPetMotion.Doze)))
     );
+  }
+
+  private sleepPosterUrl(): string | undefined {
+    if (this.context.characterId === DesktopPetBuiltinId.Xiaoyuan) return sleepingPosterUrl;
+    return this.clip(DesktopPetMotion.Doze)?.posterUrl;
   }
 
   update(next: Partial<MediaContext>): void {
@@ -253,6 +260,7 @@ export class DesktopPetMediaController {
     for (const image of this.posterImages) image.removeAttribute('src');
     this.poster = this.posterPending = undefined;
     this.wantedPosterUrl = undefined;
+    this.releaseVideoOnPoster = false;
   }
 
   private holdSleep(): void {
@@ -261,9 +269,18 @@ export class DesktopPetMediaController {
   }
 
   private loadPoster(url: string, releaseVideo = false): void {
+    if (releaseVideo) this.releaseVideoOnPoster = true;
+    else if (this.wantedPosterUrl !== url) this.releaseVideoOnPoster = false;
     if (this.wantedPosterUrl === url && this.posterPending) return;
     this.wantedPosterUrl = url;
-    if (this.poster?.url === url && !this.posterPending) return;
+    if (this.poster?.url === url && !this.posterPending) {
+      if (this.releaseVideoOnPoster) {
+        this.releaseVideoOnPoster = false;
+        this.player.stop();
+        this.changed();
+      }
+      return;
+    }
     this.posterPending?.removeAttribute('src');
     const revision = ++this.posterRevision;
     // Keep the decoded poster until its successor is ready, reusing the other
@@ -282,13 +299,17 @@ export class DesktopPetMediaController {
         this.poster?.image.removeAttribute('src');
         this.poster = { url, image };
         this.posterPending = undefined;
-        if (releaseVideo) this.player.stop();
+        if (this.releaseVideoOnPoster) {
+          this.releaseVideoOnPoster = false;
+          this.player.stop();
+        }
         this.changed();
       })
       .catch(() => {
         if (revision !== this.posterRevision) return;
         this.posterPending = undefined;
-        if (releaseVideo) {
+        if (this.releaseVideoOnPoster) {
+          this.releaseVideoOnPoster = false;
           this.player.stop();
           this.changed();
         }
@@ -305,8 +326,14 @@ export class DesktopPetMediaController {
     ) {
       this.wanted = id;
       if (this.context.reduced) this.player.stop();
-      // The ended Doze frame remains visible until its identical still is decoded.
-      this.loadPoster(sleepingPosterUrl, true);
+      const sleepPoster = this.sleepPosterUrl();
+      if (sleepPoster) {
+        // The ended Doze frame remains visible until its identical still is decoded.
+        this.loadPoster(sleepPoster, true);
+      } else {
+        this.player.stop();
+        this.clearPoster();
+      }
       return;
     }
     if (!this.context.visible || this.context.reduced || this.fallbackAction || !clip) {
@@ -335,12 +362,15 @@ export class DesktopPetMediaController {
   sample(now: number) {
     const playing = this.player.sample(now);
     const poster = this.poster;
+    const sleepPoster = this.sleepPosterUrl();
     return {
       playing,
       poster:
         poster &&
         (poster.url === this.wantedPosterUrl ||
-          (this.wanted === DesktopPetMotion.Wake && poster.url === sleepingPosterUrl))
+          (this.wanted === DesktopPetMotion.Wake &&
+            Boolean(sleepPoster) &&
+            poster.url === sleepPoster))
           ? poster.image
           : undefined,
       state: this.player.state,

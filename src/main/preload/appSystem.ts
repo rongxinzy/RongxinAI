@@ -66,6 +66,8 @@ export const appSystemApi = {
         isMaximized: boolean;
         isFullscreen: boolean;
         isFocused: boolean;
+        isMinimized?: boolean;
+        isVisible?: boolean;
       }) => void,
     ) => onPush(WindowIpc.StateChanged, callback),
   },
