@@ -45,7 +45,7 @@ const shadowOption = value => value ? {
 } : undefined;
 const imageOptions = (imagePath, sizing, x, y, w, h) => {
   if (sizing !== 'cover' && sizing !== 'contain') return { path: imagePath, x, y, w, h };
-  const { width, height } = imageSize(imagePath);
+  const { width, height } = imageSize(fs.readFileSync(imagePath));
   if (!width || !height) throw new Error(`Cannot determine image dimensions: ${imagePath}`);
   return { path: imagePath, x, y, w: width / 96, h: height / 96, sizing: { type: sizing, x, y, w, h } };
 };

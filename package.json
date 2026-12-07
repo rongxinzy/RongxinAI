@@ -232,7 +232,10 @@
     "@shikijs/langs": "4.3.1",
     "@shikijs/themes": "4.3.1",
     "@shikijs/types": "4.3.1",
-    "mermaid": "11.16.0"
+    "mermaid": "11.16.0",
+    "tar": "^8.1.4",
+    "cross-spawn": "^7.1.2",
+    "immutable": "^5.2.1"
   },
   "devDependencies": {
     "7zip-bin": "^5.2.0",
@@ -286,7 +289,7 @@
     "@vitejs/plugin-react": "^6.0.3",
     "@vitest/coverage-v8": "4.1.11",
     "@wecom/wecom-aibot-sdk": "^0.1.0",
-    "@xmldom/xmldom": "0.8.13",
+    "@xmldom/xmldom": "0.8.15",
     "ai": "^6.0.218",
     "ansi-to-react": "^6.2.6",
     "babel-plugin-react-compiler": "1.0.0",
@@ -335,7 +338,7 @@
     "streamdown": "^2.7.0",
     "tailwind-merge": "^3.7.0",
     "tailwindcss": "^4.3.3",
-    "tar": "^7.5.22",
+    "tar": "^8.1.4",
     "thinking-orbs": "0.3.2",
     "three": "^0.185.1",
     "tsup": "8.5.1",
@@ -349,7 +352,7 @@
     "vitest": "^4.1.10",
     "wait-on": "^7.2.0",
     "xlsx": "^0.18.5",
-    "yauzl": "3.2.0",
+    "yauzl": "3.2.1",
     "yazl": "^3.3.1",
     "zod": "^4.3.6"
   },
