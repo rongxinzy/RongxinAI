@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const extractZip = require('extract-zip');
+const { safeExtractZip } = require('./safe-extract-zip.cjs');
 const tar = require('tar');
 
 const DEFAULT_LLAMACPP_RUNTIME_GITHUB_REPO = 'ggml-org/llama.cpp';
@@ -331,7 +331,7 @@ async function extractArchiveToDirectory(archivePath, extractDir) {
     }
     return;
   }
-  await extractZip(archivePath, { dir: extractDir });
+  await safeExtractZip(archivePath, { dir: extractDir });
 }
 
 async function extractArchive(archivePath, extractDir) {
@@ -391,11 +391,11 @@ function extractArchiveSync(archivePath, extractDir) {
     [
       '-e',
       [
-        "const extractZip=require('extract-zip');",
+        "const {safeExtractZip}=require('./scripts/safe-extract-zip.cjs');",
         "const tar=require('tar');",
         'const [archive,dir]=process.argv.slice(1);',
         '(async()=>{',
-        "if(archive.endsWith('.zip')) await extractZip(archive,{dir});",
+        "if(archive.endsWith('.zip')) await safeExtractZip(archive,{dir});",
         "else if(archive.endsWith('.tar.gz')) await tar.x({file:archive,cwd:dir});",
         "else throw new Error('Unsupported archive '+archive);",
         '})().catch(e=>{console.error(e.message);process.exit(1);});',
