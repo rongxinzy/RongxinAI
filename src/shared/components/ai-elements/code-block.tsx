@@ -170,15 +170,16 @@ const getTokensCacheKey = (code: string, language: string) => {
 
 const getSharedHighlighter = (): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> => {
   if (!sharedHighlighterPromise) {
-    // Shiki core loads on first highlight rather than at app startup; the
-    // caller already handles the async upgrade from raw to highlighted tokens.
-    sharedHighlighterPromise = import('shiki')
-      .then(({ createHighlighter, createCssVariablesTheme }) =>
+    // Shiki core loads on first highlight rather than at app startup; use the JS
+    // regex engine to avoid allocating an Oniguruma WASM VM in renderer memory.
+    sharedHighlighterPromise = Promise.all([import('shiki'), import('shiki/engine/javascript')])
+      .then(([{ createHighlighter, createCssVariablesTheme }, { createJavaScriptRegexEngine }]) =>
         createHighlighter({
           langs: [],
           themes: [
             createCssVariablesTheme({ name: 'zhiyuan', variablePrefix: '--zy-syntax-shiki-' }),
           ],
+          engine: createJavaScriptRegexEngine({ forgiving: true }),
         }),
       )
       .catch(error => {

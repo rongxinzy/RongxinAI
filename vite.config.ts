@@ -127,6 +127,32 @@ const copyPhotonWasmPlugin = () => ({
   },
 });
 
+const ALLOWED_SHIKI_THEMES = new Set([
+  'github-light',
+  'github-dark',
+  'pierre-light',
+  'pierre-dark',
+]);
+const UNUSED_SHIKI_THEME_VIRTUAL_ID = '\0unused-shiki-theme';
+
+// Only github-light/dark and pierre-light/dark (plus the CSS-variables theme) are ever
+// loaded at runtime; stub the other 60+ bundled themes so Vite does not emit ~220 dead chunks.
+const pruneUnusedShikiThemesPlugin = () => ({
+  name: 'prune-unused-shiki-themes',
+  enforce: 'pre' as const,
+  resolveId(source: string) {
+    const match = source.match(/^(?:@shikijs\/themes|@pierre\/highlights\/themes)\/([^/?#]+)$/);
+    if (match && !ALLOWED_SHIKI_THEMES.has(match[1])) {
+      return UNUSED_SHIKI_THEME_VIRTUAL_ID;
+    }
+    return null;
+  },
+  load(id: string) {
+    if (id === UNUSED_SHIKI_THEME_VIRTUAL_ID) return 'export default {};';
+    return null;
+  },
+});
+
 const stripLegacyKatexFontsPlugin = () => ({
   name: 'strip-legacy-katex-fonts',
   enforce: 'pre' as const,
@@ -163,6 +189,7 @@ export default defineConfig(async ({ command }) => {
       __ZHIYUAN_DEFAULT_LOCALE__: JSON.stringify(defaultLocale),
     },
     plugins: [
+      pruneUnusedShikiThemesPlugin(),
       stripLegacyKatexFontsPlugin(),
       (await import('@tailwindcss/vite')).default(),
       react(),
@@ -477,6 +504,7 @@ export default defineConfig(async ({ command }) => {
     worker: {
       // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
       format: 'es',
+      plugins: () => [pruneUnusedShikiThemesPlugin()],
     },
     build: {
       outDir: 'dist',
