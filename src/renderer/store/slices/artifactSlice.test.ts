@@ -825,4 +825,38 @@ describe('artifact reducer', () => {
     expect(state.selectedArtifactId).toBeNull();
     expect(state.panelView).toBe(ArtifactPanelView.Files);
   });
+
+  test('prunes file-backed artifact content from older inactive sessions while preserving inline artifacts', () => {
+    let state = artifactReducer(undefined, activateSessionArtifactView('s1'));
+    state = artifactReducer(
+      state,
+      addArtifact({
+        sessionId: 's1',
+        artifact: makeArtifact({
+          id: 'file-1',
+          filePath: 'D:/workspace/big.html',
+          content: '<html>large file-backed</html>',
+        }),
+      }),
+    );
+    state = artifactReducer(
+      state,
+      addArtifact({
+        sessionId: 's1',
+        artifact: makeArtifact({
+          id: 'inline-1',
+          filePath: undefined,
+          content: 'inline only content',
+        }),
+      }),
+    );
+
+    state = artifactReducer(state, activateSessionArtifactView('s2'));
+    expect(state.artifactsBySession.s1[0].content).toBe('<html>large file-backed</html>');
+
+    state = artifactReducer(state, activateSessionArtifactView('s3'));
+    // s1 is now outside the 2-session LRU: file-backed content is stripped (reloadable from disk), inline stays.
+    expect(state.artifactsBySession.s1[0].content).toBe('');
+    expect(state.artifactsBySession.s1[1].content).toBe('inline only content');
+  });
 });

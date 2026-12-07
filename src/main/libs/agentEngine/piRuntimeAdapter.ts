@@ -182,6 +182,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   readonly initializingSessions = new Map<string, InitializingPiSession>();
   readonly memoryInjectionDedup = new MemoryInjectionDedup();
   private readonly permissionGate = new PiToolPermissionGate(this);
+  private idleEvictionTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly recovery = new PiRuntimeTurnRecovery({
     getModelService: () => this.modelService,
@@ -208,6 +209,12 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     this.mcpServerSource = deps.mcpServerSource ?? null;
     this.artifactLedgerService = deps.artifactLedger ?? null;
     this.workbenchTaskService = deps.workbenchTaskService ?? null;
+    this.idleEvictionTimer = setInterval(() => {
+      if (!this.shuttingDown && this.activeSessions.size > 0) {
+        this.evictIdleSessions();
+      }
+    }, 5 * 60_000);
+    this.idleEvictionTimer.unref();
   }
 
   async authorizeToolCall(input: PiToolAuthorizationInput): Promise<PiToolAuthorizationResult> {
@@ -450,6 +457,10 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   stopAllSessions(): void {
+    if (this.idleEvictionTimer) {
+      clearInterval(this.idleEvictionTimer);
+      this.idleEvictionTimer = null;
+    }
     try {
       stopAllPiRuntimeSessions(this);
     } finally {
@@ -461,6 +472,10 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   shutdown(): { drained: Promise<void>; viewerStopped: Promise<void> } {
     this.shuttingDown = true;
+    if (this.idleEvictionTimer) {
+      clearInterval(this.idleEvictionTimer);
+      this.idleEvictionTimer = null;
+    }
     const finalCaptures = [...this.activeSessions.values()].flatMap(active => {
       const recorder = active.artifactRecorder;
       const capture = recorder?.pendingFinalCapture;

@@ -90,4 +90,27 @@ describe('LiveTextStore', () => {
     expect(listener1).toHaveBeenCalledTimes(1);
     expect(listener2).toHaveBeenCalledTimes(1);
   });
+
+  test('clearSession removes only entries belonging to that session and notifies their listeners', () => {
+    const scheduler = new ManualNotifyScheduler();
+    const store = new LiveTextStore(scheduler);
+    const listener1 = vi.fn();
+    const listener2 = vi.fn();
+    store.subscribeMessage('m1', listener1);
+    store.subscribeMessage('m2', listener2);
+
+    store.applyChunk('m1', { type: 'text-delta', id: 'p1', delta: 'a' }, 's1');
+    store.applyChunk('m2', { type: 'text-delta', id: 'p1', delta: 'b' }, 's2');
+    scheduler.drain();
+    listener1.mockClear();
+    listener2.mockClear();
+
+    store.clearSession('s1');
+    scheduler.drain();
+
+    expect(store.getSnapshot('m1')).toBeUndefined();
+    expect(store.getSnapshot('m2')).toBe('b');
+    expect(listener1).toHaveBeenCalledTimes(1);
+    expect(listener2).not.toHaveBeenCalled();
+  });
 });

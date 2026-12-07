@@ -103,7 +103,7 @@ test('does not package ModelScope token files or source maps', () => {
 
   const hooks = readFileSync(path.join(root, 'scripts', 'electron-builder-hooks.cjs'), 'utf8');
   assert.match(hooks, /pinElectronLanguages\(context\.packager\.config\)/);
-  assert.match(hooks, /applyPackagingExcludes\(context\.packager\.config\)/);
+  assert.match(hooks, /applyPackagingExcludes\(context\.packager\.config\b/);
   assert.match(hooks, /assertPackagedApp\(/);
   assert.match(hooks, /verifyPackagedDeliverables\(context\)/);
 

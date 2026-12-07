@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 
 VERSION = "0.4.28"
 COMMIT = "0e94cd1d2b5fa2013d89aa9504ecadcf16ce39f6"
-ARCHIVE_SHA256 = "db236fa8f34bfd01f01d1bc033732e8a451abb6c730f306d8758f98890c79252"
+ARCHIVE_SHA256 = "fdb446452c01a69f110f9f7afa1db12ca423cc54aff64de1265c35ff51e5d23d"
 SKILL_NAMES = (
     "cad",
     "cad-viewer",

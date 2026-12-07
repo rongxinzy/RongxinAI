@@ -13,7 +13,7 @@ const asset = (name: string) =>
 const digest = (file: URL) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 test('the original face and every exported clip match their recorded source and hashes', () => {
-  expect(digest(new URL('../assets/desktop-pet/xiaoyuan-atlas.png', import.meta.url))).toBe(
+  expect(digest(new URL('../assets/desktop-pet/xiaoyuan-atlas.webp', import.meta.url))).toBe(
     manifest.sourceSha256,
   );
   expect(manifest.size).toBe(DESKTOP_PET_MEDIA_SIZE);
@@ -28,6 +28,6 @@ test('the original face and every exported clip match their recorded source and 
     expect(readFileSync(video).byteLength, clip.id).toBe(clip.bytes);
     expect(digest(video), clip.id).toBe(clip.sha256);
     expect(digest(asset(`${clip.id}-mask.png`)), clip.id).toBe(clip.maskSha256);
-    expect(digest(asset(`${clip.id}-poster.png`)), clip.id).toBe(clip.posterSha256);
+    expect(digest(asset(`${clip.id}-poster.webp`)), clip.id).toBe(clip.posterSha256);
   }
 });

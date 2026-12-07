@@ -165,7 +165,7 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
         const width = container.clientWidth || 800;
         const height = container.clientHeight || 480;
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         // updateStyle=false: the canvas is stretched by CSS (width/height
         // 100%), so live resizes never reallocate the drawing buffer per
         // pixel — that per-pixel reallocation is what blanks the GPU surface
@@ -227,6 +227,11 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
         // blank the GPU surface every frame the panel divider moves.
         const RESIZE_DEBOUNCE_MS = 120;
         let resizeTimer: number | null = null;
+        const scheduleRender = () => {
+          if (disposed || document.hidden || frameId !== 0) return;
+          frameId = requestAnimationFrame(tick);
+        };
+
         const applyBufferSize = () => {
           resizeTimer = null;
           if (disposed) return;
@@ -236,6 +241,7 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
           camera.aspect = w / h;
           camera.updateProjectionMatrix();
           renderer.setSize(w, h, false);
+          scheduleRender();
         };
         const scheduleBufferSize = () => {
           if (disposed) return;
@@ -246,30 +252,75 @@ const ModelRenderer: React.FC<ModelRendererProps> = ({ artifact }) => {
         resizeObserver.observe(container);
 
         const tick = () => {
-          controls.update();
+          frameId = 0;
+          if (disposed || document.hidden) return;
+          const needsMoreFrames = controls.update() || controls.autoRotate;
           renderer.render(scene, camera);
-          frameId = requestAnimationFrame(tick);
+          if (needsMoreFrames) {
+            frameId = requestAnimationFrame(tick);
+          }
         };
-        tick();
+
+        const onControlsChange = () => scheduleRender();
+        const onVisibilityChange = () => {
+          if (document.hidden) {
+            if (frameId !== 0) {
+              cancelAnimationFrame(frameId);
+              frameId = 0;
+            }
+          } else {
+            scheduleRender();
+          }
+        };
+        controls.addEventListener('change', onControlsChange);
+        controls.addEventListener('start', onControlsChange);
+        document.addEventListener('visibilitychange', onVisibilityChange);
+        // Wrap toggle so enabling auto-rotation wakes the on-demand render loop.
+        const rawAutoRotation = autoRotation;
+        const wrappedAutoRotation: ModelAutoRotationBinding = {
+          toggle: () => {
+            const next = rawAutoRotation.toggle();
+            if (next) scheduleRender();
+            return next;
+          },
+          dispose: () => rawAutoRotation.dispose(),
+        };
+        autoRotationRef.current = wrappedAutoRotation;
+        scheduleRender();
+
+        const disposeMaterial = (material: THREE.Material) => {
+          for (const value of Object.values(material)) {
+            if (value instanceof THREE.Texture) {
+              value.dispose();
+            }
+          }
+          material.dispose();
+        };
 
         cleanup = () => {
           disposed = true;
-          cancelAnimationFrame(frameId);
+          if (frameId !== 0) cancelAnimationFrame(frameId);
+          frameId = 0;
           if (resizeTimer !== null) window.clearTimeout(resizeTimer);
           resizeObserver.disconnect();
-          autoRotation.dispose();
-          if (autoRotationRef.current === autoRotation) autoRotationRef.current = null;
+          controls.removeEventListener('change', onControlsChange);
+          controls.removeEventListener('start', onControlsChange);
+          document.removeEventListener('visibilitychange', onVisibilityChange);
+          wrappedAutoRotation.dispose();
+          if (autoRotationRef.current === wrappedAutoRotation) autoRotationRef.current = null;
           controls.dispose();
           scene.traverse(node => {
-            const mesh = node as THREE.Mesh;
-            if (mesh.isMesh) {
-              mesh.geometry?.dispose();
-              const material = mesh.material;
-              if (Array.isArray(material)) material.forEach(entry => entry.dispose());
-              else material?.dispose?.();
+            const disposable = node as Partial<THREE.Mesh & THREE.Line & THREE.Points>;
+            disposable.geometry?.dispose?.();
+            const material = disposable.material;
+            if (Array.isArray(material)) {
+              material.forEach(disposeMaterial);
+            } else if (material) {
+              disposeMaterial(material);
             }
           });
           renderer.dispose();
+          renderer.forceContextLoss();
           renderer.domElement.remove();
         };
       } catch (e) {

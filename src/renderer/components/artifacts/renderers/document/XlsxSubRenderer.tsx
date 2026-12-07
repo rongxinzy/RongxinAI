@@ -34,6 +34,7 @@ export const XlsxSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) 
     if (!data) return;
 
     let cancelled = false;
+    let activeWorker: Worker | null = null;
 
     const parse = async () => {
       try {
@@ -45,14 +46,17 @@ export const XlsxSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) 
           const worker = new Worker(new URL('../csvPreview.worker.ts', import.meta.url), {
             type: 'module',
           });
+          activeWorker = worker;
           worker.onmessage = (event: MessageEvent<CsvPreviewWorkerResponse>) => {
             if (!cancelled) {
               setSheets([{ name: 'Sheet1', ...event.data }]);
             }
+            if (activeWorker === worker) activeWorker = null;
             worker.terminate();
           };
           worker.onerror = () => {
             if (!cancelled) setError(t('artifactDocumentError'));
+            if (activeWorker === worker) activeWorker = null;
             worker.terminate();
           };
           worker.postMessage({ text, delimiter });
@@ -109,6 +113,8 @@ export const XlsxSubRenderer: React.FC<{ artifact: Artifact }> = ({ artifact }) 
     parse();
     return () => {
       cancelled = true;
+      activeWorker?.terminate();
+      activeWorker = null;
     };
   }, [data, loadError, artifact.fileName, artifact.filePath, artifact.language]);
 

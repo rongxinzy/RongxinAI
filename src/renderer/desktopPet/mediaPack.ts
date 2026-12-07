@@ -25,7 +25,7 @@ export function desktopPetMediaPack(characterId: string): DesktopPetMediaClip[] 
   const pack = repertoire.flatMap(clip => {
     const url = desktopPetMediaSources[`${root}${clip.id}.webm`];
     const maskUrl = desktopPetMediaSources[`${root}${clip.id}-mask.png`];
-    const posterUrl = desktopPetMediaSources[`${root}${clip.id}-poster.png`];
+    const posterUrl = desktopPetMediaSources[`${root}${clip.id}-poster.webp`];
     return url && maskUrl && posterUrl ? [{ ...clip, url, maskUrl, posterUrl }] : [];
   });
   // A missing file invalidates the declared repertoire rather than silently accepting damage.

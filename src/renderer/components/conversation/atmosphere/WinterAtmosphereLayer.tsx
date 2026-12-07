@@ -388,8 +388,10 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
     });
 
     const tick = (t: number) => {
+      rafId = 0;
+      if (document.hidden || paused) return;
       rafId = window.requestAnimationFrame(tick);
-      if (document.hidden || !width || !height) return;
+      if (!width || !height) return;
 
       // Re-sync composer vertical position periodically so async layout settles (e.g. lazy session
       // transcript or footer stats) never leave the snowbank offset inside the composer.
@@ -508,20 +510,35 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       setWinterFrostLevel(currentFrost);
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!paused && !rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     if (paused) {
       renderStaticDrift();
-    } else {
+    } else if (!document.hidden) {
       rafId = window.requestAnimationFrame(tick);
     }
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       ro.disconnect();
       mo.disconnect();
       parent.removeEventListener('scroll', onScroll);
       parent.removeEventListener('keydown', onComposerKeyDown, true);
       parent.removeEventListener('paste', onComposerPaste, true);
       ctx.clearRect(0, 0, width, height);
+      canvas.width = 0;
+      canvas.height = 0;
       setWinterFrostLevel(0);
     };
   }, [enabled, isHome, paused]);

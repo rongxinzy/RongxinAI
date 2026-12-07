@@ -40,6 +40,7 @@ import {
 import {
   buildSqliteBackupPaths,
   formatTimestampForLocalPath,
+  openSqliteDatabaseWithRecovery,
   retainLatestSnapshots,
   SqliteBackupManager,
 } from './sqliteBackupManager';
@@ -347,5 +348,16 @@ test('shouldCreatePeriodicBackup returns true when forced by QA startup env var'
     } else {
       process.env[SQLITE_BACKUP_ALWAYS_ON_STARTUP_ENV] = previousValue;
     }
+  }
+});
+
+test('openSqliteDatabaseWithRecovery enables foreign_keys enforcement', async () => {
+  const userDataPath = makeTempDir();
+  const dbPath = path.join(userDataPath, 'fk.sqlite');
+  const db = await openSqliteDatabaseWithRecovery(userDataPath, dbPath);
+  try {
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
+  } finally {
+    db.close();
   }
 });

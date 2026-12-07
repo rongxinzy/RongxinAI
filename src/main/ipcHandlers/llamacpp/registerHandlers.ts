@@ -190,6 +190,7 @@ export function registerLlamaCppIpcHandlers(
           throw new Error(t('llamacppLoadModelServiceUnavailable'));
         return runWhileOpen(() => residency.acquire(modelName, load));
       },
+      onModelEvicted: modelName => residency.markUnloaded(modelName),
     });
   // The implementation is chosen once, at registration, from the config's
   // `orchestrator` field (default router); a switch takes effect on the next

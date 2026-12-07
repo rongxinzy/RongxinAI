@@ -75,6 +75,7 @@ export interface CoworkStreamPipelineDeps {
 
 export interface CoworkStreamPipeline {
   handleUiEvent(event: unknown): void;
+  clearSession(sessionId: string): void;
   flush(): void;
   dispose(): void;
 }
@@ -301,15 +302,24 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
           break;
         case PiUiEventType.Interrupted:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(clearPendingPermissionsForSession(event.sessionId));
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'idle' }));
           break;
         case PiUiEventType.Completed:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'completed' }));
           break;
         case PiUiEventType.Error: {
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           const stateBeforeStatusUpdate = deps.getCoworkState();
           const terminalMessageAlreadyReceived = hasMatchingLatestTerminalError(
             [
@@ -337,6 +347,9 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
           break;
         case PiUiEventType.Stopped:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(clearPendingPermissionsForSession(event.sessionId));
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'idle' }));
           break;
@@ -351,12 +364,19 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
       }
     },
 
+    clearSession(sessionId: string): void {
+      contentBuffer.clear(sessionId);
+      pendingResyncIdBySession.delete(sessionId);
+      deps.liveText.clearSession(sessionId);
+    },
+
     flush(): void {
       updateBatcher.flush();
     },
 
     dispose(): void {
       updateBatcher.dispose();
+      pendingResyncIdBySession.clear();
     },
   };
 }

@@ -195,6 +195,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                 await router.getModelSlots(candidateName).then(slots => slots.busy),
               stopModel: async candidateName => {
                 await ctx.daemon.stopModel(candidateName);
+                ctx.residency.markUnloaded(candidateName);
               },
             });
             if (freedModels.length > 0) {

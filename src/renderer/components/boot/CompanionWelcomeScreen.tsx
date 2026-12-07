@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { i18nService } from '../../services/i18n';
-import welcomeArt from '../../assets/desktop-pet/companions-welcome.png';
+import welcomeArt from '../../assets/desktop-pet/companions-welcome.webp';
 
 export const WELCOME_MIN_DISPLAY_MS = 1200;
 export const WELCOME_EXIT_DURATION_MS = 360;

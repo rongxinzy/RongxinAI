@@ -594,7 +594,10 @@ async function beforePack(context) {
 
   // Re-apply after hooks append extra resources (Magpie, Windows components) so
   // a token file or source map added to those trees cannot be packed.
-  applyPackagingExcludes(context.packager.config);
+  applyPackagingExcludes(context.packager.config, {
+    platform: context.electronPlatformName,
+    arch: resolveTargetArch(context),
+  });
 
   if (!isWindowsTarget(context)) {
     return;
