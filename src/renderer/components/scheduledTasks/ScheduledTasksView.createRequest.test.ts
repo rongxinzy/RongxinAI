@@ -36,7 +36,8 @@ vi.mock('../../services/scheduledTask', () => ({
 }));
 vi.mock('../../services/cowork', () => ({ coworkService: {} }));
 vi.mock('../PageHeader', () => ({
-  default: ({ tabs }: { tabs: ReactNode }) => createElement('header', null, tabs),
+  default: ({ actions, tabs }: { actions?: ReactNode; tabs?: ReactNode }) =>
+    createElement('header', null, actions, tabs),
 }));
 vi.mock('./TaskList', () => ({ default: () => null }));
 vi.mock('./AllRunsHistory', () => ({ default: () => null }));
@@ -107,4 +108,12 @@ test('changing the global folder does not overwrite a folder or draft in the ope
   view.rerender(createElement(ScheduledTasksView));
   expect(input).toHaveValue('keep this task');
   expect(workspace).toHaveTextContent('requested');
+});
+
+test('renders each creation action button exactly once', async () => {
+  render(createElement(ScheduledTasksView));
+  expect(await screen.findAllByRole('button', { name: 'scheduledTasksCreateByChat' })).toHaveLength(
+    1,
+  );
+  expect(screen.getAllByRole('button', { name: 'scheduledTasksNewTask' })).toHaveLength(1);
 });
