@@ -4,10 +4,12 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 )
 
 const processQueryLimitedInformation = 0x1000
@@ -29,7 +31,149 @@ func isProcessAlive(pid int) bool {
 	return exitCode == stillActive
 }
 
-func verifyStagedSignature(_ string) error {
+func isDifferentVolume(path1, path2 string) bool {
+	vol1 := filepath.VolumeName(filepath.Clean(path1))
+	vol2 := filepath.VolumeName(filepath.Clean(path2))
+	return !strings.EqualFold(vol1, vol2)
+}
+
+func terminateProcessesInDirectory(dir string, logger *fileLogger) {
+	cleanDir := strings.TrimRight(filepath.Clean(dir), `\`)
+	if cleanDir == "" || len(cleanDir) <= 3 {
+		return
+	}
+	prefix := cleanDir + `\`
+	escapedPrefix := strings.ReplaceAll(prefix, `'`, `''`)
+	psScript := fmt.Sprintf(`$prefix = '%s'; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`, escapedPrefix)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		logger.Printf("warning: terminate processes in %s returned: %v (%s)", cleanDir, err, strings.TrimSpace(string(out)))
+	} else {
+		logger.Printf("terminated residual processes under %s", cleanDir)
+	}
+}
+
+type GUID struct {
+	Data1 uint32
+	Data2 uint16
+	Data3 uint16
+	Data4 [8]byte
+}
+
+var WINTRUST_ACTION_GENERIC_VERIFY_V2 = GUID{
+	0x00aac56b,
+	0xcd44,
+	0x11d0,
+	[8]byte{0x8c, 0xc2, 0x00, 0xc0, 0x4f, 0xc2, 0xaa, 0xe2},
+}
+
+type WINTRUST_FILE_INFO struct {
+	cbStruct       uint32
+	pcwszFilePath  *uint16
+	hFile          syscall.Handle
+	pgKnownSubject *GUID
+}
+
+type WINTRUST_DATA struct {
+	cbStruct            uint32
+	pPolicyCallbackData uintptr
+	pSIPClientData      uintptr
+	dwUIChoice          uint32 // 2 = WTD_UI_NONE
+	fdwRevocationChecks uint32 // 0 = WTD_REVOKE_NONE
+	dwUnionChoice       uint32 // 1 = WTD_CHOICE_FILE
+	pFile               uintptr
+	dwStateAction       uint32 // 1 = WTD_STATEACTION_VERIFY
+	hWVTStateData       syscall.Handle
+	pwszURLReference    *uint16
+	dwProvFlags         uint32 // 0x00000010 = WTD_REVOCATION_CHECK_NONE
+	dwUIContext         uint32
+	pSignatureSettings  uintptr
+}
+
+func verifyAuthenticodeWithWinVerifyTrust(filePath string) error {
+	filePathUTF16, err := syscall.UTF16PtrFromString(filePath)
+	if err != nil {
+		return err
+	}
+	fileInfo := WINTRUST_FILE_INFO{
+		cbStruct:      uint32(unsafe.Sizeof(WINTRUST_FILE_INFO{})),
+		pcwszFilePath: filePathUTF16,
+	}
+	wintrustData := WINTRUST_DATA{
+		cbStruct:            uint32(unsafe.Sizeof(WINTRUST_DATA{})),
+		dwUIChoice:          2, // WTD_UI_NONE
+		fdwRevocationChecks: 0, // WTD_REVOKE_NONE
+		dwUnionChoice:       1, // WTD_CHOICE_FILE
+		pFile:               uintptr(unsafe.Pointer(&fileInfo)),
+		dwStateAction:       1, // WTD_STATEACTION_VERIFY
+		dwProvFlags:         0x00000010, // WTD_REVOCATION_CHECK_NONE
+	}
+	modWintrust := syscall.NewLazyDLL("wintrust.dll")
+	procWinVerifyTrust := modWintrust.NewProc("WinVerifyTrust")
+	r1, _, _ := procWinVerifyTrust.Call(
+		uintptr(syscall.InvalidHandle),
+		uintptr(unsafe.Pointer(&WINTRUST_ACTION_GENERIC_VERIFY_V2)),
+		uintptr(unsafe.Pointer(&wintrustData)),
+	)
+
+	// Close state action to free memory
+	wintrustData.dwStateAction = 2 // WTD_STATEACTION_CLOSE
+	procWinVerifyTrust.Call(
+		uintptr(syscall.InvalidHandle),
+		uintptr(unsafe.Pointer(&WINTRUST_ACTION_GENERIC_VERIFY_V2)),
+		uintptr(unsafe.Pointer(&wintrustData)),
+	)
+
+	if int32(r1) == 0 {
+		return nil
+	}
+	return fmt.Errorf("WinVerifyTrust returned error: 0x%08x", uint32(r1))
+}
+
+func verifyAuthenticodeWithPowerShell(filePath string) error {
+	escaped := strings.ReplaceAll(filePath, `'`, `''`)
+	script := fmt.Sprintf(`$sig = Get-AuthenticodeSignature -FilePath '%s'; if ($sig.Status -eq 'Valid') { exit 0 } else { Write-Error ($sig.Status.ToString() + ': ' + $sig.StatusMessage); exit 1 }`, escaped)
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("authenticode verification failed: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func verifyStagedSignature(stagingDir string) error {
+	entries, err := os.ReadDir(stagingDir)
+	if err != nil {
+		return fmt.Errorf("cannot read staging directory: %w", err)
+	}
+	var primaryExe string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		lower := strings.ToLower(name)
+		if strings.HasSuffix(lower, ".exe") {
+			if strings.HasPrefix(lower, "uninstall") || strings.Contains(lower, "update-helper") {
+				continue
+			}
+			primaryExe = filepath.Join(stagingDir, name)
+			break
+		}
+	}
+	if primaryExe == "" {
+		return fmt.Errorf("no primary executable found in %s to verify signature", stagingDir)
+	}
+
+	// Try WinVerifyTrust first
+	if err := verifyAuthenticodeWithWinVerifyTrust(primaryExe); err == nil {
+		return nil
+	}
+
+	// Fallback to PowerShell
+	if err := verifyAuthenticodeWithPowerShell(primaryExe); err != nil {
+		return fmt.Errorf("signature verification failed for %s: %w", primaryExe, err)
+	}
 	return nil
 }
 

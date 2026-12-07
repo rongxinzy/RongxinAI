@@ -5,182 +5,187 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>知远智能体 · 安装器设计原型</title>
 <style>
-  /* Standalone setup palette, aligned with the approved website reference.
-     No website runtime, remote assets, fonts, or renderer theme dependencies. */
+  /* Quiet Winter v6.0/v6.1 Design System:
+     Pure neutral monochromatic scale, Segoe UI Variable / Microsoft YaHei UI typography,
+     10px corner radius, 36px buttons, adaptive dark mode, zero remote fonts/assets. */
   :root {
-    --brand: #090d16;
-    --brand-strong: #263349;
-    --brand-soft: #eef4fa;
-    --text: #182335;
-    --text-2: #525c71;
-    --text-3: #616d7f;
-    --border: #dce3ea;
-    --surface: #fff;
-    --tint: #f5f8fb;
-    --danger: #b4232c;
-    --danger-soft: #fff0f0;
-    --radius: 12px;
-    --font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
-    --serif: "Songti SC", "Noto Serif CJK SC", "SimSun", Georgia, serif;
-    --ease-out: cubic-bezier(.22, .8, .32, 1);
+    --brand: #0a0a0b;
+    --brand-strong: #27272a;
+    --brand-soft: #f4f4f5;
+    --text: #0a0a0b;
+    --text-2: #52525b;
+    --text-3: #71717a;
+    --border: rgba(0, 0, 0, 0.08);
+    --border-strong: rgba(0, 0, 0, 0.14);
+    --surface: #ffffff;
+    --surface-secondary: #fafafa;
+    --surface-tertiary: #f4f4f5;
+    --tint: #f4f4f5;
+    --danger: #d93829;
+    --danger-soft: #fef2f2;
+    --accent-blue: #2563eb;
+    --radius: 10px;
+    --font: "Segoe UI Variable", "Microsoft YaHei UI", -apple-system, system-ui, sans-serif;
+    --ease-out: cubic-bezier(.22, 1, .36, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --brand: #f4f4f6;
+      --brand-strong: #e4e4e7;
+      --brand-soft: #18181b;
+      --text: #f4f4f6;
+      --text-2: #a1a1aa;
+      --text-3: #71717a;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --surface: #0a0a0b;
+      --surface-secondary: #18181b;
+      --surface-tertiary: #27272a;
+      --tint: #27272a;
+      --danger: #f97066;
+      --danger-soft: rgba(217, 56, 41, 0.15);
+      --accent-blue: #3b82f6;
+    }
+  }
+  body.dark {
+    --brand: #f4f4f6;
+    --brand-strong: #e4e4e7;
+    --brand-soft: #18181b;
+    --text: #f4f4f6;
+    --text-2: #a1a1aa;
+    --text-3: #71717a;
+    --border: rgba(255, 255, 255, 0.1);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --surface: #0a0a0b;
+    --surface-secondary: #18181b;
+    --surface-tertiary: #27272a;
+    --tint: #27272a;
+    --danger: #f97066;
+    --danger-soft: rgba(217, 56, 41, 0.15);
+    --accent-blue: #3b82f6;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body { height: 100%; }
-  body { font-family: var(--font); color: var(--text); background: #edf1f5; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  body { font-family: var(--font); color: var(--text); background: var(--surface-secondary); display: flex; align-items: center; justify-content: center; overflow: hidden; }
   .window {
     width: min(860px, 100vw); height: min(560px, 100vh);
-    background: linear-gradient(to bottom, #ffffff00 0%, #ffffff38 26%, #fff 65%), url("data:image/webp;base64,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") center top / cover no-repeat, #fff;
-    border-radius: 12px; box-shadow: 0 24px 64px -16px #18233530;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px; box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.12);
     display: flex; flex-direction: column; overflow: hidden; position: relative;
   }
-  .titlebar { height: 64px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 16px 0 32px; user-select: none; }
-  .titlebar .app-title { font-size: 12px; color: var(--text-2); }
+  .titlebar { height: 60px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 16px 0 28px; user-select: none; }
+  .titlebar .app-title { font-size: 13px; color: var(--text-2); }
   .spacer { flex: 1; }
-  .win-btn { width: 40px; height: 32px; border: 0; background: transparent; border-radius: 6px; color: var(--text-2); cursor: default; display: flex; align-items: center; justify-content: center; }
-  .win-btn:hover { background: #ffffffa6; }
-  .win-btn.close:hover { background: #b4232c; color: #fff; }
+  .win-btn { width: 38px; height: 32px; border: 0; background: transparent; border-radius: 6px; color: var(--text-2); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background .12s, color .12s; }
+  .win-btn:hover { background: var(--surface-secondary); color: var(--text); }
+  .win-btn.close:hover { background: var(--danger); color: #fff; }
   .pages { flex: 1; min-height: 0; position: relative; }
-  .page { position: absolute; inset: 0; display: none; flex-direction: column; padding: 24px 56px 28px; overflow: auto; }
+  .page { position: absolute; inset: 0; display: none; flex-direction: column; padding: 20px 52px 28px; overflow: auto; }
   .page.active { display: flex; }
-  .page.enter { animation: pageIn .2s var(--ease-out); }
-  @keyframes pageIn { from { opacity: 0; } to { opacity: 1; } }
-  .btn { min-height: 44px; flex-shrink: 0; padding: 0 26px; border-radius: 999px; font: 600 14px/1.3 var(--font); border: 1px solid transparent; cursor: pointer; transition: background .12s, border-color .12s; }
-  .btn:focus-visible, .link:focus-visible, .checkbox:focus-visible, .win-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-  .btn-primary { background: var(--brand); color: #fff; }
+  .page.enter { animation: pageIn .18s var(--ease-out); }
+  @keyframes pageIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+  .btn { height: 36px; min-height: 36px; line-height: 34px; flex-shrink: 0; padding: 0 18px; border-radius: 10px; font: 500 14px/1.3 var(--font); border: 1px solid transparent; cursor: pointer; transition: background .12s, border-color .12s, color .12s; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; text-decoration: none; }
+  .btn:focus-visible, .link:focus-visible, .checkbox:focus-visible, .win-btn:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+  .btn-primary { background: var(--brand); color: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    .btn-primary { color: #0a0a0b; }
+  }
+  body.dark .btn-primary { color: #0a0a0b; }
   .btn-primary:hover:not(:disabled) { background: var(--brand-strong); }
-  .btn:active:not(:disabled) { transition: none; }
-  .btn-primary:active:not(:disabled) { background: #334155; box-shadow: inset 0 1px 2px #0003; }
-  .btn-ghost:active:not(:disabled), .btn-text:active:not(:disabled) { background: #e7ecf2; border-color: #9aa8b8; }
-  #btnLaunch:disabled { background: #dce2e9; color: #525c71; cursor: progress; transition: none; }
-  .btn-primary:disabled { background: #e1e6ec; color: #667184; cursor: not-allowed; }
-  .btn-ghost, .btn-text { background: #ffffffc9; border-color: var(--border); color: var(--text-2); }
-  .btn-ghost:hover, .btn-text:hover { background: #fff; border-color: #aebac8; color: var(--text); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn-primary:disabled { background: var(--surface-tertiary); color: var(--text-3); border-color: var(--border); opacity: 1; cursor: not-allowed; }
+  .btn-ghost, .btn-text { background: var(--surface); border-color: var(--border); color: var(--text-2); }
+  .btn-ghost:hover, .btn-text:hover { background: var(--surface-secondary); border-color: var(--border-strong); color: var(--text); }
   .btn-danger { background: var(--danger); color: #fff; }
-  .btn-danger:hover { background: #8f1c24; }
-  .footer { flex: none; margin-top: auto; display: flex; align-items: center; gap: 12px; padding-top: 20px; }
+  .btn-danger:hover { background: #b4232c; }
+  .footer { flex: none; margin-top: auto; display: flex; align-items: center; gap: 12px; padding-top: 18px; }
   .brand-row { display: flex; align-items: center; flex: none; }
-  .brand-row img { height: 26px; display: block; }
-  .hero-title { font: 600 32px/1.3 var(--serif); letter-spacing: .02em; text-align: center; }
-  .hero-tag { margin-top: 12px; font-size: 14px; line-height: 1.5; color: var(--text-2); text-align: center; }
-  .hero-tag[role="alert"] { color: var(--danger); }
-  .options { margin-top: 32px; display: flex; flex-direction: column; }
-  .opt-row { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-top: 1px solid var(--border); }
+  .brand-row img { height: 24px; display: block; }
+  .hero-title { font: 600 28px/1.3 var(--font); letter-spacing: -0.01em; text-align: center; color: var(--text); }
+  .hero-tag { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--text-2); text-align: center; }
+  .hero-tag[role="alert"] { color: var(--danger); font-weight: 500; }
+  .version-badge { display: flex; justify-content: center; margin-top: 10px; }
+  .badge-tag { display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 20px; font-size: 13px; font-weight: 500; background: var(--surface-tertiary); color: var(--text-2); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+  .upgrade-notice { margin-top: 12px; padding: 10px 14px; border-radius: 8px; font-size: 13px; line-height: 1.5; background: var(--surface-tertiary); color: var(--text-2); border: 1px solid var(--border); text-align: center; }
+  .options { margin-top: 24px; display: flex; flex-direction: column; }
+  .opt-row { display: flex; align-items: center; gap: 16px; padding: 14px 0; border-top: 1px solid var(--border); }
   .opt-row:last-child { border-bottom: 1px solid var(--border); }
   .opt-icon { width: 24px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-2); }
   .opt-body { flex: 1; min-width: 0; }
-  .opt-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
-  .opt-desc { font-size: 14px; line-height: 1.5; color: var(--text-2); margin-top: 4px; }
-  .opt-path { display: block; margin-top: 8px; font: 14px/1.5 var(--font); color: var(--text); max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; user-select: text; }
-  .link { background: none; border: 0; padding: 4px 0; color: var(--text); font: 500 14px/1.5 var(--font); cursor: pointer; border-radius: 4px; flex-shrink: 0; text-underline-offset: 3px; }
+  .opt-title { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; color: var(--text); }
+  .opt-desc { font-size: 13px; line-height: 1.5; color: var(--text-2); margin-top: 3px; }
+  .opt-path { display: block; margin-top: 6px; font: 13px/1.5 var(--font); color: var(--text); max-width: 100%; min-width: 0; overflow-wrap: anywhere; white-space: normal; user-select: text; }
+  .link { background: none; border: 0; padding: 4px 0; color: var(--accent-blue); font: 500 13px/1.5 var(--font); cursor: pointer; border-radius: 4px; flex-shrink: 0; text-underline-offset: 3px; }
   .link:hover { text-decoration: underline; }
-  .license-row { margin-top: 18px; display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
-  .checkbox { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #8c9aab; background: #fff; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; }
-  .checkbox svg { opacity: 0; }
+  .license-row { margin-top: 16px; display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+  .checkbox { width: 18px; height: 18px; border-radius: 5px; border: 1px solid var(--border-strong); background: var(--surface); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex: none; transition: background .12s, border-color .12s; }
+  .checkbox svg { opacity: 0; transition: opacity .12s; }
   .checkbox.on { background: var(--brand); border-color: var(--brand); }
   .checkbox.on svg { opacity: 1; }
-  .page-progress, .page-complete { align-items: center; justify-content: center; text-align: center; }
-  .loader { position: relative; width: 64px; height: 64px; margin-bottom: 28px; }
-  .loader img.mark { display: none; }
-  .loader .ring { position: absolute; inset: 4px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--text); animation: spin 1.1s linear infinite; }
+  .page-progress, .page-complete, .page-error { align-items: center; justify-content: center; text-align: center; }
+  .loader { position: relative; width: 48px; height: 48px; margin-bottom: 22px; }
+  .loader .ring { position: absolute; inset: 2px; border-radius: 50%; border: 2.5px solid var(--border); border-top-color: var(--brand); animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .progress-title, .complete-title, .uninstall-title { font: 600 28px/1.4 var(--serif); }
-  .phase { font-size: 14px; line-height: 1.5; color: var(--text-2); margin-top: 10px; min-height: 21px; transition: opacity .12s; }
+  .progress-title, .complete-title, .uninstall-title, .error-title { font: 600 24px/1.4 var(--font); color: var(--text); }
+  .phase { font-size: 14px; line-height: 1.5; color: var(--text-2); margin-top: 8px; min-height: 22px; transition: opacity .12s; }
   .phase.swap { opacity: 0; }
-  .track-wrap { width: min(420px, 100%); margin-top: 28px; }
-  .track-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; line-height: 1.5; color: var(--text-2); margin-bottom: 10px; font-variant-numeric: tabular-nums; text-align: left; }
+  .uac-hint { margin-top: 12px; padding: 6px 14px; border-radius: 8px; font-size: 13px; line-height: 1.4; background: rgba(37, 99, 235, 0.08); color: var(--accent-blue); border: 1px solid rgba(37, 99, 235, 0.2); animation: pageIn .2s var(--ease-out); max-width: 420px; }
+  .track-wrap { width: min(440px, 100%); margin-top: 24px; }
+  .track-meta { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.5; color: var(--text-2); margin-bottom: 8px; font-variant-numeric: tabular-nums; text-align: left; }
   #phaseName { display: none; }
   #percent { margin-left: auto; }
-  .prog-track { height: 6px; border-radius: 999px; background: #e0e6ed; overflow: hidden; }
-  .fill { height: 100%; width: 0%; border-radius: 999px; background: var(--brand); transition: width .5s var(--ease-out); }
-  .tips { margin-top: 28px; font-size: 14px; line-height: 1.5; color: var(--text-2); min-height: 42px; position: relative; width: 100%; }
+  .prog-track { height: 6px; border-radius: 6px; background: var(--surface-tertiary); border: 1px solid var(--border); overflow: hidden; }
+  .fill { height: 100%; width: 0%; border-radius: 6px; background: var(--brand); transition: width .4s var(--ease-out); }
+  .tips { margin-top: 24px; font-size: 13px; line-height: 1.5; color: var(--text-3); min-height: 40px; position: relative; width: 100%; }
   .tip { position: absolute; inset: 0; opacity: 0; transition: opacity .2s; }
   .tip.show { opacity: 1; }
-  .check { width: 64px; height: 64px; margin-bottom: 24px; flex-shrink: 0; }
+  .check { width: 56px; height: 56px; margin-bottom: 20px; flex-shrink: 0; }
   .check .circle { fill: var(--brand); }
-  .check .tick { fill: none; stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
-  .complete-sub { font-size: 14px; line-height: 1.6; color: var(--text-2); margin-top: 10px; max-width: 100%; overflow-wrap: anywhere; }
+  .check .tick { fill: none; stroke: var(--surface); stroke-width: 4.5; stroke-linecap: round; stroke-linejoin: round; }
+  .complete-sub { font-size: 14px; line-height: 1.6; color: var(--text-2); margin-top: 8px; max-width: 100%; overflow-wrap: anywhere; }
   .page-uninstall { justify-content: center; }
-  .uninstall-icon { width: 56px; height: 56px; border-radius: 50%; background: var(--danger-soft); color: var(--danger); display: flex; align-items: center; justify-content: center; margin-bottom: 24px; flex-shrink: 0; }
-  .uninstall-desc { font-size: 14px; color: var(--text-2); margin-top: 12px; max-width: 560px; line-height: 1.7; }
-  .uninstall-desc code { background: var(--tint); padding: 1px 6px; border-radius: 4px; font-size: 14px; }
-  .error-message { font-size: 14px; line-height: 1.6; color: var(--danger); margin-top: 16px; overflow-wrap: anywhere; }
-  .error-message:empty { display: none; }
-  .error-detail { margin-top: 16px; max-height: 180px; overflow: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.6; color: var(--text-2); }
-  .page-error { padding-top: 48px; }
-  dialog { margin: auto; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); width: min(720px, 90vw); color: var(--text); background: var(--surface); }
-  dialog::backdrop { background: #18233540; }
-  dialog h2 { font-size: 18px; font-weight: 600; }
-  dialog pre { margin: 16px 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+  .uninstall-icon { width: 52px; height: 52px; border-radius: 50%; background: var(--danger-soft); color: var(--danger); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; flex-shrink: 0; }
+  .uninstall-desc { font-size: 14px; color: var(--text-2); margin-top: 10px; max-width: 540px; line-height: 1.6; }
+  .uninstall-desc code { background: var(--tint); padding: 1px 6px; border-radius: 4px; font-size: 13px; }
+  /* Error Page */
+  .page-error { padding-top: 36px; text-align: left; align-items: stretch; }
+  .error-header-row { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+  .error-icon { width: 44px; height: 44px; border-radius: 50%; background: var(--danger-soft); color: var(--danger); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .error-summary { font-size: 14px; line-height: 1.6; color: var(--text-2); margin-bottom: 18px; }
+  .error-details { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-secondary); padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }
+  .error-details summary { cursor: pointer; color: var(--text-2); font-weight: 500; user-select: none; }
+  .error-details summary:hover { color: var(--text); }
+  .error-details pre { margin-top: 10px; max-height: 140px; overflow: auto; font-family: Consolas, monospace; font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre-wrap; word-break: break-all; }
+  dialog { margin: auto; padding: 24px; border: 1px solid var(--border); border-radius: var(--radius); width: min(720px, 90vw); color: var(--text); background: var(--surface); box-shadow: 0 16px 40px rgba(0,0,0,0.2); }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.35); }
+  dialog h2 { font-size: 18px; font-weight: 600; color: var(--text); }
+  dialog pre { margin: 16px 0; max-height: 55vh; overflow: auto; white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: var(--text-2); }
   dialog form { display: flex; justify-content: end; }
-  .demo-bar { position: fixed; right: 18px; bottom: 16px; display: flex; gap: 6px; align-items: center; background: #182335; padding: 8px 10px; border-radius: 10px; font: 12px var(--font); color: #fff; }
+  .demo-bar { position: fixed; right: 18px; bottom: 16px; display: flex; gap: 6px; align-items: center; background: #0a0a0b; padding: 6px 10px; border-radius: 8px; font: 12px var(--font); color: #fff; z-index: 999; }
   .demo-bar .label { margin-right: 2px; }
-  .demo-bar button { background: #ffffff22; color: #fff; border: 0; padding: 5px 10px; border-radius: 6px; cursor: pointer; font: 12px var(--font); }
-  .demo-bar button:hover { background: #ffffff44; }
+  .demo-bar button { background: rgba(255, 255, 255, 0.15); color: #fff; border: 0; padding: 4px 8px; border-radius: 5px; cursor: pointer; font: 12px var(--font); }
+  .demo-bar button:hover { background: rgba(255, 255, 255, 0.25); }
   body.shell .demo-bar { display: none; }
-  body.shell .window { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+  body.shell .window { width: 100%; height: 100%; border-radius: 0; border: 0; box-shadow: none; }
   @media (max-width: 700px) { .page { padding-left: 28px; padding-right: 28px; } .opt-row { flex-wrap: wrap; } .opt-path { flex: 1; max-width: 100%; } }
-  /* Laptop panels after display scaling expose ~850x480 or less. Compact the
-     layout stage by stage so every page still fits one panel and the installer
-     never grows an inner scrollbar. */
   @media (max-height: 620px) {
-    .titlebar { height: 54px; padding: 0 12px 0 24px; }
-    .page { padding: 20px 44px; }
-    .hero-title { font-size: 28px; }
-    .hero-tag { margin-top: 8px; }
-    .options { margin-top: 22px; }
-    .opt-row { padding: 12px 0; }
-    .license-row { margin-top: 14px; }
-    .footer { padding-top: 14px; }
-    .loader { width: 54px; height: 54px; margin-bottom: 20px; }
-    .progress-title, .complete-title, .uninstall-title { font-size: 25px; }
-    .track-wrap { margin-top: 20px; }
-    .tips { margin-top: 20px; min-height: 36px; }
-    .check { width: 56px; height: 56px; margin-bottom: 18px; }
-    .uninstall-icon { width: 50px; height: 50px; margin-bottom: 18px; }
-    .uninstall-desc { margin-top: 10px; line-height: 1.6; }
-  }
-  @media (max-height: 520px) {
-    .titlebar { height: 48px; padding-right: 10px; }
-    .page { padding: 14px 36px 16px; }
+    .titlebar { height: 50px; padding: 0 12px 0 20px; }
+    .page { padding: 16px 36px; }
     .hero-title { font-size: 24px; }
-    .hero-tag { font-size: 13px; margin-top: 6px; }
-    .options { margin-top: 14px; }
-    .opt-row { padding: 9px 0; gap: 12px; }
-    .opt-icon { width: 20px; height: 24px; }
-    .opt-path { margin-top: 6px; font-size: 13px; }
-    .license-row { margin-top: 12px; }
-    .footer { padding-top: 12px; }
-    .brand-row img { height: 22px; }
-    .loader { width: 46px; height: 46px; margin-bottom: 14px; }
-    .progress-title, .complete-title, .uninstall-title { font-size: 22px; }
-    .phase { font-size: 13px; margin-top: 6px; min-height: 19px; }
-    .track-wrap { margin-top: 16px; }
-    .track-meta { margin-bottom: 8px; }
-    .tips { margin-top: 16px; min-height: 32px; font-size: 13px; }
-    .check { width: 48px; height: 48px; margin-bottom: 14px; }
-    .complete-sub { margin-top: 8px; }
-    .uninstall-icon { width: 44px; height: 44px; margin-bottom: 14px; }
-    .uninstall-desc { font-size: 13px; }
-    dialog { padding: 20px; }
-    dialog pre { max-height: 48vh; margin: 12px 0; }
+    .options { margin-top: 16px; }
+    .opt-row { padding: 10px 0; }
+    .track-wrap { margin-top: 18px; }
   }
-  @media (max-height: 440px) {
-    .titlebar { height: 44px; }
-    .page { padding: 10px 28px 12px; }
-    .hero-title { font-size: 21px; }
-    .opt-row { padding: 7px 0; }
-    .opt-desc { display: none; }
-    .license-row { margin-top: 10px; }
-    .track-wrap { margin-top: 12px; }
-    .tips { margin-top: 12px; min-height: 28px; }
-    .loader { margin-bottom: 10px; }
-    .check { margin-bottom: 10px; }
-  }
-  /* Centre the status pages on laptop sizes; only the smallest supported panel
-     switches to top alignment so nothing can be clipped. */
-  @media (max-height: 420px) { .page-progress, .page-complete, .page-uninstall { justify-content: flex-start; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-  @media (forced-colors: active) { .window { background: Canvas; } .btn, .checkbox { border: 1px solid ButtonText; } .btn-primary, .checkbox.on, .fill { background: Highlight; color: HighlightText; forced-color-adjust: none; } .btn-primary:disabled { background: Canvas; color: GrayText; border-color: GrayText; } .check .circle { fill: CanvasText; } .check .tick { stroke: Canvas; } }
+  @media (forced-colors: active) {
+    .window { background: Canvas; border: 1px solid ButtonText; }
+    .btn, .checkbox { border: 1px solid ButtonText; }
+    .btn-primary, .checkbox.on, .fill { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+    .btn-primary:disabled { background: Canvas; color: GrayText; border-color: GrayText; }
+    .check .circle { fill: CanvasText; }
+    .check .tick { stroke: Canvas; }
+  }
 </style>
 </head>
 <body>
@@ -190,7 +195,10 @@
     <div class="brand-row"><img id="wordmarkImg" data-asset="wordmark" alt="知远"></div>
     <span class="app-title" data-i18n="winTitle"></span>
     <span class="spacer"></span>
-    <button class="win-btn close" aria-label="关闭" title="关闭">
+    <button class="win-btn minimize" id="btnMinimize" aria-label="最小化" title="最小化">
+      <svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 6h10" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
+    </button>
+    <button class="win-btn close" id="btnClose" aria-label="关闭" title="关闭">
       <svg width="12" height="12" viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>
     </button>
   </div>
@@ -199,7 +207,11 @@
 
     <!-- ============ hero ============ -->
     <section class="page active" id="page-hero">
-      <h1 class="hero-title" data-i18n="product"></h1>
+      <h1 class="hero-title" id="heroTitle" data-i18n="product"></h1>
+      <div class="version-badge" id="versionBadge" style="display:none;">
+        <span class="badge-tag">v<span id="installedVersionText"></span> → v<span id="targetVersionText"></span></span>
+      </div>
+      <div class="upgrade-notice" id="upgradeNotice" style="display:none;" data-i18n="upgradeNotice"></div>
       <div class="hero-tag" id="heroStatus" data-i18n="tagline" role="status"></div>
 
       <div class="options">
@@ -228,7 +240,7 @@
 
       <div class="license-row">
         <span class="checkbox" id="licenseCheck" role="checkbox" aria-checked="false" tabindex="0">
-          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5.2 4 7.5 8.5 2.5" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg width="10" height="10" viewBox="0 0 10 10"><path d="M1.5 5.2 4 7.5 8.5 2.5" stroke="var(--surface)" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
         <span><span data-i18n="licenseAgree"></span> <button class="link" id="btnLicense" data-i18n="licenseLink"></button></span>
       </div>
@@ -243,17 +255,17 @@
     <!-- ============ progress ============ -->
     <section class="page page-progress" id="page-progress">
       <div class="loader">
-        <img class="mark" id="loaderMark" data-asset="appicon" alt="">
         <div class="ring"></div>
       </div>
       <div class="progress-title" id="progressTitle" data-i18n="installingTitle"></div>
       <div class="phase" id="phaseLabel"></div>
+      <div class="uac-hint" id="uacHint" style="display:none;" data-i18n="uacHint"></div>
       <div class="track-wrap">
         <div class="track-meta"><span id="phaseName"></span><span id="percent">0%</span></div>
         <div class="prog-track"><div class="fill" id="fill"></div></div>
       </div>
       <div class="tips" id="tips"></div>
-      <div style="margin-top:28px;">
+      <div style="margin-top:24px;">
         <button class="btn btn-text" id="btnCancelProgress" data-i18n="cancel" style="display:none;"></button>
       </div>
     </section>
@@ -266,7 +278,7 @@
       </svg>
       <div class="complete-title" id="completeTitle" data-i18n="completeTitle"></div>
       <div class="complete-sub" id="completeSub"></div>
-      <div class="footer" style="justify-content:center; margin-top:36px; padding-top:0;">
+      <div class="footer" style="justify-content:center; margin-top:32px; padding-top:0;">
         <button class="btn btn-ghost" id="btnDone" data-i18n="done"></button>
         <button class="btn btn-primary" id="btnLaunch" data-i18n="launch"></button>
       </div>
@@ -275,7 +287,7 @@
     <!-- ============ uninstall ============ -->
     <section class="page page-uninstall" id="page-uninstall">
       <div class="uninstall-icon">
-        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
       </div>
       <div class="uninstall-title" data-i18n="uninstallTitle"></div>
       <div class="uninstall-desc" data-i18n="uninstallDesc"></div>
@@ -283,6 +295,31 @@
         <button class="btn btn-text" id="btnCancelUninstall" data-i18n="cancel"></button>
         <span class="spacer"></span>
         <button class="btn btn-danger" id="btnConfirmUninstall" data-i18n="uninstall"></button>
+      </div>
+    </section>
+
+    <!-- ============ error ============ -->
+    <section class="page page-error" id="page-error">
+      <div class="error-header-row">
+        <div class="error-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/>
+            <line x1="12" y1="8" x2="12" y2="12"/>
+            <line x1="12" y1="16" x2="12.01" y2="16"/>
+          </svg>
+        </div>
+        <h2 class="error-title" id="errorTitle" data-i18n="errorTitle"></h2>
+      </div>
+      <div class="error-summary" id="errorSummary"></div>
+      <details class="error-details" id="errorDetails">
+        <summary data-i18n="diagnosticDetails"></summary>
+        <pre><code id="errorDetailCode"></code></pre>
+      </details>
+      <div class="footer error-actions">
+        <button class="btn btn-ghost" id="btnCopyDiag" data-i18n="copyDiagnostics"></button>
+        <button class="btn btn-ghost" id="btnOpenLogs" data-i18n="openLogDir"></button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" id="btnRetryError" data-i18n="retry"></button>
       </div>
     </section>
 
@@ -301,6 +338,7 @@
   <button id="demoReplay">进度</button>
   <button data-goto="complete">完成</button>
   <button data-goto="uninstall">卸载</button>
+  <button data-goto="error">错误</button>
 </div>
 
 <script>
@@ -308,6 +346,9 @@ const I18N = {
   zh: {
     winTitle: '安装程序',
     product: '开始你的 AI 工作台',
+    upgradeProduct: '覆盖升级知远智能体',
+    upgradeNotice: '升级将自动关闭正在运行的应用，您的个人数据、会话和技能将完整保留。',
+    upgradeButton: '立即升级',
     tagline: '选择安装位置与所需组件。',
     installLocation: '安装位置',
     locationHint: '应用与运行组件将安装到此目录',
@@ -330,10 +371,18 @@ const I18N = {
     uninstallingTitle: '正在卸载知远智能体',
     uninstalledTitle: '已卸载知远智能体',
     uninstalledSub: '应用程序已移除。你的会话、设置和个人文件已保留。',
+    errorTitle: '安装遇到问题',
+    errorDefaultSummary: '安装过程中发生异常，请重试或查看日志。',
+    diagnosticDetails: '详细诊断信息',
+    copyDiagnostics: '一键复制诊断信息',
+    copied: '已复制到剪贴板',
+    openLogDir: '打开日志目录',
+    retry: '重试安装',
+    uacHint: '请在弹出的系统提示中允许安装 Visual C++ 运行库',
     phases: [
       '正在校验离线组件', '正在展开频道运行环境', '正在展开内置 Skills 与 MCPs',
       '正在展开 Python 运行环境', '正在展开 Skill 依赖层', '正在激活离线组件',
-      '正在连接本地运行环境', '正在安装 VC++ 运行时', '正在清理旧版本'
+      '正在连接本地运行环境', '正在安装 Microsoft Visual C++ 运行时', '正在清理旧版本'
     ],
     tips: [
       '提示：在线模型、联网工具与组件下载需要联网',
@@ -344,6 +393,9 @@ const I18N = {
   en: {
     winTitle: 'Setup',
     product: 'Set up your AI workspace',
+    upgradeProduct: 'Upgrade ZhiYuan Agent',
+    upgradeNotice: 'Upgrading will automatically close running applications. Your personal data, sessions, and skills will be kept.',
+    upgradeButton: 'Upgrade Now',
     tagline: 'Choose an install location and the components you need.',
     installLocation: 'Install location',
     locationHint: 'The app and runtime components go here',
@@ -366,6 +418,14 @@ const I18N = {
     uninstallingTitle: 'Uninstalling ZhiYuan Agent',
     uninstalledTitle: 'ZhiYuan Agent uninstalled',
     uninstalledSub: 'The app has been removed. Your sessions, settings and personal files are kept.',
+    errorTitle: 'Setup Encountered an Error',
+    errorDefaultSummary: 'An unexpected error occurred during setup. Please retry or inspect the logs.',
+    diagnosticDetails: 'Diagnostic Details',
+    copyDiagnostics: 'Copy Diagnostics',
+    copied: 'Copied to Clipboard',
+    openLogDir: 'Open Log Directory',
+    retry: 'Retry Setup',
+    uacHint: 'Please allow the Visual C++ Runtime installation in the system prompt',
     phases: [
       'Validating offline components', 'Expanding channel runtime', 'Expanding bundled Skills and MCPs',
       'Expanding Python runtime', 'Expanding Skill dependency layer', 'Activating offline components',
@@ -378,14 +438,16 @@ const I18N = {
     ]
   }
 };
-// Keep the Chinese default, but honor the explicit language passed by the host.
-const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh';
-const t = k => I18N[lang][k];
 
-/* deep links for design review: ?page=hero|progress|complete|uninstall&freeze=0.5 */
+const lang = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh';
+const t = k => I18N[lang][k] || k;
+
 const params = new URLSearchParams(location.search);
 const uninstallMode = params.get('page') === 'uninstall';
 const initialPage = params.get('page');
+let isUpgradeMode = false;
+let installContextData = null;
+let lastErrorData = null;
 
 function applyI18n() {
   document.getElementById('licenseCheck').setAttribute('aria-label', t('licenseAgree') + ' ' + t('licenseLink'));
@@ -395,8 +457,6 @@ function applyI18n() {
     document.querySelector('.app-title').textContent =
       lang === 'zh' ? '卸载程序' : 'Uninstaller';
   }
-  // The shell window is borderless, but the document title still surfaces in
-  // Alt-Tab, the taskbar tooltip and accessibility clients.
   document.title =
     lang === 'zh' ? '知远智能体 · 安装程序' : 'ZhiYuan Agent · Setup';
   if (uninstallMode) {
@@ -404,36 +464,60 @@ function applyI18n() {
   }
 }
 
-/* ---------- page router ---------- */
+function applyUpgradeContext(ctx) {
+  if (!ctx || !ctx.isUpgrade) return;
+  isUpgradeMode = true;
+  installContextData = ctx;
+  const heroTitle = document.getElementById('heroTitle');
+  if (heroTitle) heroTitle.textContent = t('upgradeProduct');
+  const badge = document.getElementById('versionBadge');
+  const installedText = document.getElementById('installedVersionText');
+  const targetText = document.getElementById('targetVersionText');
+  if (badge && installedText && targetText) {
+    installedText.textContent = ctx.installedVersion || '1.0.0';
+    targetText.textContent = ctx.targetVersion || '1.1.0';
+    badge.style.display = 'flex';
+  }
+  const notice = document.getElementById('upgradeNotice');
+  if (notice) {
+    notice.textContent = t('upgradeNotice');
+    notice.style.display = 'block';
+  }
+  const btn = document.getElementById('btnInstall');
+  if (btn) btn.textContent = t('upgradeButton');
+  if (ctx.defaultInstallDir) setInstallPath(ctx.defaultInstallDir);
+}
+
 function showPage(id) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active', 'enter'));
   const page = document.getElementById('page-' + id);
-  page.classList.add('active');
-  void page.offsetWidth;
-  page.classList.add('enter');
+  if (page) {
+    page.classList.add('active');
+    void page.offsetWidth;
+    page.classList.add('enter');
+  }
 }
 
-/* ---------- hero ---------- */
-// Keep the complete path available to assistive technology and native tooltips
-// while the visual row uses a single line. The engine still reads textContent.
 function setInstallPath(value) {
   const path = document.getElementById('installPath');
+  if (!path) return;
   path.textContent = value;
   path.title = value;
   path.setAttribute('aria-label', value);
 }
 setInstallPath(document.getElementById('installPath').textContent);
+
 const licenseCheck = document.getElementById('licenseCheck');
 const btnInstall = document.getElementById('btnInstall');
 let startAdmission = Promise.resolve();
 function startShellOperation(start) {
-  // The host returns after admitting the operation, not after installation.
   const admission = (async () => await Promise.resolve(start()))();
   startAdmission = admission;
   admission.catch(error => {
-    if (admission === startAdmission) handleEngineEvent({ type: 'error', message: String(error) });
+    if (admission === startAdmission) handleEngineEvent({ type: 'error', message: String(error), fromAdmission: true });
   });
 }
+
 function toggleLicense() {
   const on = licenseCheck.classList.toggle('on');
   licenseCheck.setAttribute('aria-checked', on);
@@ -441,11 +525,10 @@ function toggleLicense() {
 }
 licenseCheck.addEventListener('click', toggleLicense);
 licenseCheck.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); toggleLicense(); } });
+
 document.getElementById('btnBrowse').addEventListener('click', () => {
   const installPath = document.getElementById('installPath');
   if (inShell) {
-    // Real folder picker hosted by the shell; the confirmed path is what
-    // StartInstall receives on Install click.
     window.chrome.webview.hostObjects.shell.BrowseInstallDir(installPath.textContent).then(dir => {
       if (dir) setInstallPath(dir);
     });
@@ -454,6 +537,7 @@ document.getElementById('btnBrowse').addEventListener('click', () => {
   const path = prompt(lang === 'zh' ? '安装目录' : 'Install directory', installPath.textContent);
   if (path) setInstallPath(path);
 });
+
 btnInstall.addEventListener('click', () => {
   if (btnInstall.disabled) return;
   btnInstall.disabled = true;
@@ -467,26 +551,23 @@ btnInstall.addEventListener('click', () => {
   }
 });
 
-/* ---------- real engine events (shell mode) ---------- */
 const fill = document.getElementById('fill');
 const percent = document.getElementById('percent');
 const phaseLabel = document.getElementById('phaseLabel');
 const phaseName = document.getElementById('phaseName');
 const tipsBox = document.getElementById('tips');
+const uacHint = document.getElementById('uacHint');
 let simToken = 0;
 
-// Engine phases arrive as stable Chinese labels. The engine reports byte
-// progress per archive (app.7z, then one run per component), so each run starts
-// again at 0%: mapping them 1:1 onto a single bar made it jump to 100% and fall
-// back to 0% while work continued. Weight the phases and keep the bar monotonic
-// instead; a new run inside a phase only ever consumes the remaining band.
 const PHASE_META = {
   '正在准备安装包': { en: 'Preparing the installer', weight: 3 },
   '正在停止运行中的知远进程': { en: 'Stopping running ZhiYuan processes', weight: 4 },
   '正在迁移用户创建的 Skills': { en: 'Migrating your Skills', weight: 3 },
   '正在准备安装目录': { en: 'Preparing the install directory', weight: 3 },
   '正在解包应用程序': { en: 'Extracting application files', weight: 24 },
+  '正在解压核心组件...': { en: 'Extracting core components...', weight: 20 },
   '正在展开离线组件': { en: 'Expanding offline components', weight: 30 },
+  '正在配置运行环境...': { en: 'Configuring runtime environment...', weight: 8 },
   '正在激活离线组件': { en: 'Activating offline components', weight: 6 },
   '正在连接本地运行环境': { en: 'Connecting the local runtime', weight: 3 },
   '正在校验运行环境': { en: 'Verifying the local runtime', weight: 5 },
@@ -527,7 +608,6 @@ function paintProgress(value) {
 }
 
 function enterPhase(label) {
-  // Bank whatever this phase already reached, then open a band for the next one.
   phaseBase = Math.min(95, Math.max(progressFloor, phaseBase));
   phaseEnd = Math.min(97, phaseBase + phaseWeight(label));
   runPercent = -1;
@@ -539,6 +619,7 @@ function resetProgressView() {
   percent.textContent = '0%';
   phaseLabel.textContent = '';
   phaseName.textContent = '';
+  if (uacHint) uacHint.style.display = 'none';
   progressFloor = 0;
   phaseBase = 0;
   phaseEnd = DEFAULT_PHASE_WEIGHT;
@@ -547,10 +628,19 @@ function resetProgressView() {
 
 function handleEngineEvent(evt) {
   if (evt.type === 'phase') {
-    enterPhase(evt.label || '');
+    const rawLabel = evt.label || '';
+    enterPhase(rawLabel);
+    if (uacHint) {
+      if (rawLabel.includes('Visual C++')) {
+        uacHint.textContent = t('uacHint');
+        uacHint.style.display = 'block';
+      } else {
+        uacHint.style.display = 'none';
+      }
+    }
     phaseLabel.classList.add('swap');
     setTimeout(() => {
-      const text = phaseText(evt.label || '');
+      const text = phaseText(rawLabel);
       phaseLabel.textContent = text ? text + '…' : '';
       phaseName.textContent = text;
       phaseLabel.classList.remove('swap');
@@ -558,8 +648,6 @@ function handleEngineEvent(evt) {
   } else if (evt.type === 'progress') {
     const pct = Math.max(0, Math.min(100, evt.percent || 0));
     if (pct + 5 < runPercent) {
-      // A new archive started inside the same phase: shrink the remaining band
-      // so repeated runs converge instead of replaying the whole phase.
       phaseBase = Math.min(95, Math.max(progressFloor, phaseBase));
       const remaining = Math.max(2, phaseEnd - phaseBase);
       phaseEnd = Math.min(97, phaseBase + remaining / 2);
@@ -567,6 +655,7 @@ function handleEngineEvent(evt) {
     runPercent = pct;
     paintProgress(phaseBase + ((phaseEnd - phaseBase) * pct) / 100);
   } else if (evt.type === 'done') {
+    if (uacHint) uacHint.style.display = 'none';
     progressFloor = 100;
     percent.textContent = '100%';
     fill.style.transition = '';
@@ -580,16 +669,42 @@ function handleEngineEvent(evt) {
     }
     setTimeout(() => showPage('complete'), 400);
   } else if (evt.type === 'error') {
-    showPage(uninstallMode ? 'uninstall' : 'hero');
-    btnInstall.disabled = licenseCheck.getAttribute('aria-checked') !== 'true';
+    if (uacHint) uacHint.style.display = 'none';
+    lastErrorData = evt;
+    const msg = evt.message || (lang === 'zh' ? '安装失败，请重试。' : 'Installation failed. Please retry.');
     const status = document.getElementById('heroStatus');
-    status.setAttribute('role', 'alert');
-    status.textContent = evt.message || (lang === 'zh' ? '安装失败，请重试。' : 'Installation failed. Please retry.');
+    if (status) {
+      status.setAttribute('role', 'alert');
+      status.textContent = msg;
+    }
+    btnInstall.disabled = licenseCheck.getAttribute('aria-checked') !== 'true';
+
+    const errSummary = document.getElementById('errorSummary');
+    if (errSummary) errSummary.textContent = msg;
+    const errDetail = document.getElementById('errorDetailCode');
+    if (errDetail) {
+      errDetail.textContent = evt.detail ? (msg + '\n\n' + evt.detail) : msg;
+    }
+
+    const isCancelOrAdmission = evt.fromAdmission ||
+      evt.detail === 'cancelled by user' ||
+      (evt.message && (
+        evt.message.includes('Cancelled') ||
+        evt.message.includes('取消') ||
+        evt.message.includes('rejected') ||
+        evt.message.includes('admission') ||
+        evt.message.includes('Previous attempt failed')
+      ));
+
+    if (isCancelOrAdmission) {
+      showPage(uninstallMode ? 'uninstall' : 'hero');
+    } else {
+      showPage('error');
+    }
   } else if (evt.type === 'launch-error') {
     document.getElementById('completeSub').textContent = evt.message || (lang === 'zh' ? '启动失败，请重试。' : 'Launch failed. Please retry.');
     document.getElementById('btnLaunch').disabled = false;
   }
-
 }
 
 function buildTips() {
@@ -633,7 +748,6 @@ function runInstall() {
   function frame(now) {
     if (token !== simToken) { clearInterval(tipsTimer); return; }
     const raw = Math.min((now - started) / DURATION, 1);
-    // ease overall progression slightly so the bar breathes rather than ticks
     const eased = raw < 1 ? 1 - Math.pow(1 - raw, 1.35) : 1;
     const pct = Math.round(eased * 100);
     fill.style.transition = '';
@@ -663,6 +777,7 @@ function runInstall() {
 
 document.getElementById('demoReplay').addEventListener('click', () => { showPage('progress'); runInstall(); });
 document.querySelectorAll('[data-goto]').forEach(b => b.addEventListener('click', () => { simToken++; showPage(b.dataset.goto); }));
+
 async function requestShellClose() {
   try {
     await Promise.resolve(window.chrome.webview.hostObjects.shell.RequestClose());
@@ -672,11 +787,13 @@ async function requestShellClose() {
     if (completed) handleEngineEvent({ type: 'launch-error', message: String(error) });
   }
 }
+
 document.getElementById('btnDone').addEventListener('click', () => {
   simToken++;
   if (inShell) { requestShellClose(); return; }
   showPage('hero');
 });
+
 document.getElementById('btnLaunch').addEventListener('click', () => {
   if (inShell) {
     const button = document.getElementById('btnLaunch');
@@ -689,14 +806,17 @@ document.getElementById('btnLaunch').addEventListener('click', () => {
   }
   alert(lang === 'zh' ? '将启动 知远智能体' : 'Launching ZhiYuan Agent');
 });
+
 document.getElementById('btnCancelHero').addEventListener('click', () => {
   if (inShell) { requestShellClose(); return; }
   showPage('hero');
 });
+
 document.getElementById('btnCancelUninstall').addEventListener('click', () => {
   if (inShell) { requestShellClose(); return; }
   showPage('hero');
 });
+
 document.getElementById('btnConfirmUninstall').addEventListener('click', () => {
   showPage('progress');
   document.getElementById('progressTitle').textContent = t('uninstallingTitle');
@@ -719,10 +839,59 @@ document.getElementById('btnLicense').addEventListener('click', async () => {
   if (!dialog.open) dialog.showModal();
 });
 
+// Error page action buttons
+document.getElementById('btnCopyDiag')?.addEventListener('click', () => {
+  const btn = document.getElementById('btnCopyDiag');
+  const summary = document.getElementById('errorSummary')?.textContent || '';
+  const detail = document.getElementById('errorDetailCode')?.textContent || '';
+  const diagText = [
+    `Time: ${new Date().toISOString()}`,
+    `App: ZhiYuan Agent Setup`,
+    `Platform: ${navigator.platform}`,
+    `UserAgent: ${navigator.userAgent}`,
+    `Target Version: ${installContextData?.targetVersion || '1.1.0'}`,
+    `Installed Version: ${installContextData?.installedVersion || 'none'}`,
+    `Is Upgrade: ${isUpgradeMode}`,
+    `Error Summary: ${summary}`,
+    `Error Detail:\n${detail}`
+  ].join('\n');
+
+  const markCopied = () => {
+    btn.textContent = t('copied');
+    setTimeout(() => { btn.textContent = t('copyDiagnostics'); }, 2000);
+  };
+  const fallbackCopy = () => {
+    const area = document.createElement('textarea');
+    area.value = diagText;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch {}
+    document.body.removeChild(area);
+    markCopied();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(diagText).then(markCopied).catch(fallbackCopy);
+  } else {
+    fallbackCopy();
+  }
+});
+
+document.getElementById('btnOpenLogs')?.addEventListener('click', () => {
+  if (inShell && window.chrome.webview.hostObjects.shell.OpenLogDirectory) {
+    Promise.resolve(window.chrome.webview.hostObjects.shell.OpenLogDirectory()).catch(e => {
+      console.error('[Setup] OpenLogDirectory error:', e);
+    });
+  }
+});
+
+document.getElementById('btnRetryError')?.addEventListener('click', () => {
+  showPage(uninstallMode ? 'uninstall' : 'hero');
+});
+
 applyI18n();
 
-/* deep links are parsed at the top (uninstallMode feeds applyI18n); this
-   block only acts on them. */
 if (initialPage === 'progress') {
   showPage('progress');
   const freeze = parseFloat(params.get('freeze') || 'NaN');
@@ -742,44 +911,76 @@ if (initialPage === 'progress') {
   showPage(initialPage);
 }
 
-/* WebView2 shell integration: close + titlebar drag are delegated to the host window */
 const inShell = !!(window.chrome && window.chrome.webview);
-/* Asset roots differ: browser preview resolves repo paths, the packaged shell
-   ships copies next to index.html. */
+const darkMedia = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+function resolveWordmarkSrc() {
+  const isDark = document.body.classList.contains('dark') || (darkMedia && darkMedia.matches);
+  if (inShell) {
+    return isDark ? 'assets/zhiyuan-logo-dark-1600.png' : 'assets/zhiyuan-logo-light-1600.png';
+  }
+  return isDark ? '../../../public/zhiyuan-logo-dark-1600.png' : '../../../public/zhiyuan-logo-light-1600.png';
+}
 const assetRoots = inShell
-  ? { wordmark: 'assets/zhiyuan-logo-light-1600.png', appicon: 'assets/256x256.png' }
-  : { wordmark: '../../../public/zhiyuan-logo-light-1600.png', appicon: '../../../build/icons/png/256x256.png' };
+  ? { wordmark: resolveWordmarkSrc(), appicon: 'assets/256x256.png' }
+  : { wordmark: resolveWordmarkSrc(), appicon: '../../../build/icons/png/256x256.png' };
 document.querySelectorAll('img[data-asset]').forEach(img => {
   img.src = assetRoots[img.dataset.asset];
 });
+if (darkMedia && darkMedia.addEventListener) {
+  darkMedia.addEventListener('change', e => {
+    const wordmark = document.getElementById('wordmarkImg');
+    if (wordmark) wordmark.src = resolveWordmarkSrc();
+    if (inShell) {
+      window.chrome.webview.postMessage({ type: 'theme', dark: e.matches });
+    }
+  });
+}
+
 if (inShell) {
   document.body.classList.add('shell');
   document.querySelector('.win-btn.close').addEventListener('click', () => {
     requestShellClose();
+  });
+  document.getElementById('btnMinimize')?.addEventListener('click', () => {
+    if (window.chrome.webview.hostObjects.shell.MinimizeWindow) {
+      window.chrome.webview.hostObjects.shell.MinimizeWindow();
+    }
   });
   document.querySelector('.titlebar').addEventListener('pointerdown', e => {
     if (e.button === 0 && !e.target.closest('.win-btn')) {
       window.chrome.webview.postMessage({ type: 'drag' });
     }
   });
-  // Real engine drives the progress page: default path from the host, engine
-  // events replace the simulator, and a lightweight Cancel is available.
+
   const shell = window.chrome.webview.hostObjects.shell;
-  shell.GetDefaultInstallDir().then(dir => {
-    setInstallPath(dir);
-  });
+  if (shell.GetDefaultInstallDir) {
+    shell.GetDefaultInstallDir().then(dir => {
+      if (dir) setInstallPath(dir);
+    });
+  }
+
+  if (shell.GetInstallContext) {
+    shell.GetInstallContext().then(raw => {
+      const ctx = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (ctx && ctx.isUpgrade) {
+        applyUpgradeContext(ctx);
+      }
+    });
+  }
+
   const cancelProgress = document.getElementById('btnCancelProgress');
   cancelProgress.style.display = '';
   cancelProgress.addEventListener('click', async () => {
     const admission = startAdmission;
     try {
       await admission;
-      if (admission !== startAdmission) return; // A pending Cancel belongs to its original attempt.
+      if (admission !== startAdmission) return;
       await Promise.resolve(shell.CancelInstall());
     } catch (error) {
       console.error('[Setup] Cancel request failed:', error);
     }
   });
+
   window.chrome.webview.addEventListener('message', e => {
     try {
       const evt = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;

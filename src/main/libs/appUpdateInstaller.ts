@@ -13,6 +13,7 @@ import path from 'node:path';
 
 import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import { resolveCurrentInstallDir } from './appUpdateDesyncDownloader';
+import { appUpdateInstallInProgressPath } from './appUpdateInstallGuard';
 import {
   appUpdateInstallReceiptPath,
   type AppUpdateInstallReceipt,
@@ -67,6 +68,7 @@ export async function installStagedDirectory(
   const tempHelperPath = path.join(tempDir, `zhiyuan-update-helper-${timestamp}${ext}`);
   const logPath = path.join(tempDir, `zhiyuan-update-${timestamp}.log`);
   const handoffPath = path.join(tempDir, `zhiyuan-update-${timestamp}.started`);
+  const lockFilePath = appUpdateInstallInProgressPath();
   const receiptPath = appUpdateInstallReceiptPath();
   const attemptId = crypto.randomUUID();
 
@@ -98,6 +100,8 @@ export async function installStagedDirectory(
     receiptPath,
     '--handoff-path',
     handoffPath,
+    '--lock-file',
+    lockFilePath,
     '--log-path',
     logPath,
     '--target-version',
@@ -120,6 +124,22 @@ export async function installStagedDirectory(
     helper.unref();
     helperPid = helper.pid;
 
+    if (typeof helperPid === 'number' && helperPid > 0) {
+      await fs.promises.writeFile(
+        lockFilePath,
+        JSON.stringify(
+          {
+            helperPid,
+            startedAt: Date.now(),
+            targetVersion,
+          },
+          null,
+          2,
+        ),
+        'utf8',
+      );
+    }
+
     let helperStarted = false;
     const attempts = Math.ceil(HELPER_HANDOFF_TIMEOUT_MS / HELPER_HANDOFF_POLL_MS);
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -138,6 +158,20 @@ export async function installStagedDirectory(
       throw new Error('Update helper did not start within handoff timeout');
     }
   } catch (error) {
+    if (typeof helperPid === 'number' && helperPid > 0) {
+      try {
+        process.kill(helperPid, 'SIGKILL');
+      } catch {
+        if (process.platform === 'win32') {
+          try {
+            spawn('taskkill', ['/F', '/PID', String(helperPid)], { windowsHide: true });
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    await fs.promises.unlink(lockFilePath).catch((): undefined => undefined);
     await writePendingInstallReceipt({
       ...pendingReceipt,
       status: 'failed',

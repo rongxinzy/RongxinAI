@@ -8,17 +8,56 @@ internal sealed class InstallDirectoryTransaction
 {
     private readonly string installDir;
     private readonly string journalPath;
+    private readonly string? appDataRoot;
     private TransactionState? state;
 
     internal sealed record TransactionState(string InstallDir, string? BackupDir, bool Committed);
 
-    public InstallDirectoryTransaction(string installDir)
+    public InstallDirectoryTransaction(string installDir, string? appDataRoot = null)
     {
         this.installDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDir));
         journalPath = this.installDir + ".setup-state.json";
+        this.appDataRoot = appDataRoot is null ? null : Path.TrimEndingDirectorySeparator(Path.GetFullPath(appDataRoot));
     }
 
-    public bool HasPendingState => File.Exists(journalPath);
+    private string? GetLegacyStateFilePath()
+    {
+        if (appDataRoot is not null)
+        {
+            return Path.Combine(appDataRoot, "old-install-path.txt");
+        }
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrEmpty(appData))
+        {
+            return Path.Combine(appData, InstallerProduct.AppDataDirectoryName, "old-install-path.txt");
+        }
+        return null;
+    }
+
+    public bool HasPendingState
+    {
+        get
+        {
+            if (File.Exists(journalPath)) return true;
+            var legacyFile = GetLegacyStateFilePath();
+            if (legacyFile is not null && File.Exists(legacyFile))
+            {
+                try
+                {
+                    var backup = File.ReadAllText(legacyFile).Trim();
+                    var expectedPrefix = installDir + ".old.";
+                    if (backup.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase) &&
+                        Guid.TryParseExact(backup[expectedPrefix.Length..], "n", out _) &&
+                        Directory.Exists(backup))
+                    {
+                        return true;
+                    }
+                }
+                catch { }
+            }
+            return false;
+        }
+    }
     public bool IsCommitted => ReadState()?.Committed == true;
     public string? BackupDir => state?.BackupDir;
 
@@ -27,6 +66,7 @@ internal sealed class InstallDirectoryTransaction
         // Reading a journal validates its directory binding without mutation.
         // It also permits an interrupted partial extraction to be recovered.
         if (!requireInstalled && ReadState() is not null) return;
+        if (!requireInstalled) CheckProgramFilesWritePermission(installDir);
         if (requireInstalled || (Directory.Exists(installDir) && Directory.EnumerateFileSystemEntries(installDir).Any()))
             ValidatePhysicalInstallation(installDir);
     }
@@ -64,7 +104,12 @@ internal sealed class InstallDirectoryTransaction
 
     public void Finish()
     {
-        File.Delete(journalPath);
+        if (File.Exists(journalPath)) File.Delete(journalPath);
+        var legacyFile = GetLegacyStateFilePath();
+        if (legacyFile is not null && File.Exists(legacyFile))
+        {
+            try { File.Delete(legacyFile); } catch { }
+        }
         state = null;
     }
 
@@ -107,34 +152,60 @@ internal sealed class InstallDirectoryTransaction
     private TransactionState? ReadState()
     {
         if (state is not null) return state;
-        if (!File.Exists(journalPath)) return null;
-        if ((File.GetAttributes(journalPath) & FileAttributes.ReparsePoint) != 0)
-            throw new EngineException("安装恢复记录不能是文件链接。");
-        var pending = JsonSerializer.Deserialize<TransactionState>(File.ReadAllText(journalPath))
-            ?? throw new EngineException("安装恢复记录损坏，请保留现有文件并重新运行安装程序。");
-        var expectedPrefix = installDir + ".old.";
-        if (!string.Equals(pending.InstallDir, installDir, StringComparison.OrdinalIgnoreCase) ||
-            (pending.BackupDir is not null &&
-             (!pending.BackupDir.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase) ||
-              !Guid.TryParseExact(pending.BackupDir[expectedPrefix.Length..], "n", out _))))
-            throw new EngineException("安装恢复记录不属于所选目录，未修改任何安装文件。");
-        if (!pending.Committed && pending.BackupDir is not null)
+        if (File.Exists(journalPath))
         {
-            try
+            if ((File.GetAttributes(journalPath) & FileAttributes.ReparsePoint) != 0)
+                throw new EngineException("安装恢复记录不能是文件链接。");
+            var pending = JsonSerializer.Deserialize<TransactionState>(File.ReadAllText(journalPath))
+                ?? throw new EngineException("安装恢复记录损坏，请保留现有文件并重新运行安装程序。");
+            var expectedPrefix = installDir + ".old.";
+            if (!string.Equals(pending.InstallDir, installDir, StringComparison.OrdinalIgnoreCase) ||
+                (pending.BackupDir is not null &&
+                 (!pending.BackupDir.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase) ||
+                  !Guid.TryParseExact(pending.BackupDir[expectedPrefix.Length..], "n", out _))))
+                throw new EngineException("安装恢复记录不属于所选目录，未修改任何安装文件。");
+            if (!pending.Committed && pending.BackupDir is not null)
             {
-                var attributes = File.GetAttributes(pending.BackupDir);
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    throw new EngineException("安装备份不能是目录链接。");
-                if ((attributes & FileAttributes.Directory) == 0)
-                    throw new EngineException("安装备份必须是文件夹。");
-                if (Directory.EnumerateFileSystemEntries(pending.BackupDir).Any())
-                    ValidatePhysicalInstallation(pending.BackupDir);
+                try
+                {
+                    var attributes = File.GetAttributes(pending.BackupDir);
+                    if ((attributes & FileAttributes.ReparsePoint) != 0)
+                        throw new EngineException("安装备份不能是目录链接。");
+                    if ((attributes & FileAttributes.Directory) == 0)
+                        throw new EngineException("安装备份必须是文件夹。");
+                    if (Directory.EnumerateFileSystemEntries(pending.BackupDir).Any())
+                        ValidatePhysicalInstallation(pending.BackupDir);
+                }
+                catch (FileNotFoundException) { /* Rename may not have happened yet. */ }
+                catch (DirectoryNotFoundException) { /* Rename may not have happened yet. */ }
             }
-            catch (FileNotFoundException) { /* Rename may not have happened yet. */ }
-            catch (DirectoryNotFoundException) { /* Rename may not have happened yet. */ }
+            state = pending;
+            return state;
         }
-        state = pending;
-        return state;
+
+        // Dual-path recovery: check legacy old-install-path.txt
+        var legacyPath = GetLegacyStateFilePath();
+        if (legacyPath is not null && File.Exists(legacyPath))
+        {
+            if ((File.GetAttributes(legacyPath) & FileAttributes.ReparsePoint) != 0)
+                throw new EngineException("安装恢复记录不能是文件链接。");
+            var backup = File.ReadAllText(legacyPath).Trim();
+            var expectedPrefix = installDir + ".old.";
+            if (!backup.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase) ||
+                !Guid.TryParseExact(backup[expectedPrefix.Length..], "n", out _))
+                throw new EngineException("安装恢复记录不属于所选目录，未修改任何安装文件。");
+            if (!Directory.Exists(backup)) return null;
+            var attributes = File.GetAttributes(backup);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new EngineException("安装备份不能是目录链接。");
+            if ((attributes & FileAttributes.Directory) == 0)
+                throw new EngineException("安装备份必须是文件夹。");
+            if (Directory.EnumerateFileSystemEntries(backup).Any())
+                ValidatePhysicalInstallation(backup);
+            state = new TransactionState(installDir, backup, false);
+            return state;
+        }
+        return null;
     }
 
     private void WriteState()
@@ -201,7 +272,53 @@ internal sealed class InstallDirectoryTransaction
         }
     }
 
-    private static bool ContainsPath(string parent, string child)
+    internal static void CheckProgramFilesWritePermission(string installDir)
+    {
+        if (!IsInProgramFiles(installDir)) return;
+        try
+        {
+            Directory.CreateDirectory(installDir);
+            var probeFile = Path.Combine(installDir, ".write-probe-" + Guid.NewGuid().ToString("n"));
+            using (var fs = new FileStream(probeFile, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                fs.WriteByte(0);
+            }
+            File.Delete(probeFile);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new EngineException(
+                "安装到 Program Files 目录需要管理员权限，请以管理员身份运行安装程序。",
+                InstallerEngine.DescribeFailure(ex));
+        }
+        catch (Exception ex) when (ex is IOException && (ex.HResult & 0xffff) == 5)
+        {
+            throw new EngineException(
+                "安装到 Program Files 目录需要管理员权限，请以管理员身份运行安装程序。",
+                InstallerEngine.DescribeFailure(ex));
+        }
+    }
+
+    internal static bool IsInProgramFiles(string path)
+    {
+        var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+        {
+            var pf = Environment.GetFolderPath(folder);
+            if (!string.IsNullOrEmpty(pf))
+            {
+                var normPf = Path.TrimEndingDirectorySeparator(Path.GetFullPath(pf));
+                if (normalized.Equals(normPf, StringComparison.OrdinalIgnoreCase) ||
+                    normalized.StartsWith(normPf + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    internal static bool ContainsPath(string parent, string child)
     {
         var normalized = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
         var candidate = Path.TrimEndingDirectorySeparator(Path.GetFullPath(child));

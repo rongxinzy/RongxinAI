@@ -95,6 +95,7 @@ export const enArtifactsUpdates: Record<string, string> = {
     'The previous installation did not complete; the old version is still running',
   updatePreviousInstallPending: 'Checking the previous installation result',
   updateFailureHint: 'Retry, or export logs if the problem continues',
+  updateDownloadStandalone: 'Download Standalone Package',
   updateRevealDownload: 'Show installer location',
   updateRevealFailed: 'Could not open the update download folder',
   updateRetry: 'Retry',

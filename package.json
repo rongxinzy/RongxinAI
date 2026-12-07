@@ -162,7 +162,6 @@
     "clean:release": "rimraf release",
     "generate:tray-icons": "node scripts/generate-tray-icons.js",
     "generate:app-icons": "python3 scripts/generate-app-icons.py",
-    "generate:nsis-assets": "node scripts/generate-nsis-brand-assets.cjs",
     "generate:case-previews": "node scripts/generate-case-previews.mjs",
     "generate:quick-case-sites": "node scripts/generate-quick-case-sites.mjs",
     "setup:python-runtime": "bun scripts/setup-python-runtime.js",

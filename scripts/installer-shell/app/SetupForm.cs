@@ -110,6 +110,8 @@ public sealed class SetupForm : Form
     private const int HTCAPTION = 0x2;
     private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     private const int DWMWCP_ROUNDED = 2;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
+    private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const int SW_RESTORE = 9;
 
     [DllImport("user32.dll")]
@@ -158,7 +160,8 @@ public sealed class SetupForm : Form
         Text = uninstallMode ? "知远智能体 卸载程序" : "知远智能体 安装程序";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(WindowWidth, WindowHeight);
+        var initialDpiScale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        ClientSize = new Size((int)(WindowWidth * initialDpiScale), (int)(WindowHeight * initialDpiScale));
         BackColor = Color.White;
         ShowInTaskbar = true;
         MaximizeBox = false;
@@ -227,7 +230,7 @@ public sealed class SetupForm : Form
         FormClosed += (_, _) =>
         {
             RecordLifecycle("form-closed");
-            webView.Dispose();
+            if (!webView.IsDisposed) webView.Dispose();
             operation.Dispose();
             foreach (var dir in new[] { materializedUiDir, webViewDataDir })
                 if (dir is not null)
@@ -237,6 +240,7 @@ public sealed class SetupForm : Form
 
         Load += async (_, _) =>
         {
+            UpdateImmersiveDarkMode(IsSystemDarkMode());
             FitWindowToWorkArea();
             DebugLog("form load; ensuring CoreWebView2");
             try
@@ -257,20 +261,10 @@ public sealed class SetupForm : Form
             catch (Exception ex)
             {
                 DebugLog($"EnsureCoreWebView2 failed: {ex}");
-                Environment.ExitCode = 1;
                 OnEngineEvent(new EngineEvent(Type: "webview2-error", Message: "Microsoft Edge WebView2 Runtime 无法加载", Detail: ex.GetType().Name));
-                // Without the runtime the page never renders and the user would
-                // stare at a blank window — say exactly what is missing.
-                var chinese = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-                MessageBox.Show(
-                    this,
-                    chinese
-                        ? "无法加载 Microsoft Edge WebView2 运行环境，安装界面无法显示。\n\n知远智能体需要 WebView2 Runtime，请从微软官网安装后重新运行安装程序：\nhttps://developer.microsoft.com/microsoft-edge/webview2/"
-                        : "Microsoft Edge WebView2 Runtime is required to show the setup UI but could not be loaded.\n\nInstall Microsoft Edge WebView2 Runtime from Microsoft and run the setup again:\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
-                    chinese ? "知远智能体 安装程序" : "ZhiYuan Agent Setup",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-                BeginInvoke(Close);
+                // Fallback to native WinForms UI when WebView2 runtime is missing or fails to initialize.
+                // Ref: https://developer.microsoft.com/microsoft-edge/webview2/
+                SwitchToNativeFallbackMode();
                 return;
             }
             if (Environment.OSVersion.Version.Build >= 22000)
@@ -428,6 +422,7 @@ public sealed class SetupForm : Form
             Directory.CreateDirectory(Path.Combine(uiDir, "assets"));
             WriteEmbeddedResource("ui.index.html", Path.Combine(uiDir, "index.html"));
             WriteEmbeddedResource("ui.assets.logo", Path.Combine(uiDir, "assets", "zhiyuan-logo-light-1600.png"));
+            WriteEmbeddedResource("ui.assets.logo.dark", Path.Combine(uiDir, "assets", "zhiyuan-logo-dark-1600.png"));
             WriteEmbeddedResource("ui.assets.icon", Path.Combine(uiDir, "assets", "256x256.png"));
             return Path.Combine(uiDir, "index.html");
         }
@@ -446,6 +441,214 @@ public sealed class SetupForm : Form
         stream.CopyTo(output);
     }
 
+    private ProgressBar? fallbackProgressBar;
+    private Label? fallbackStatusLabel;
+    private TextBox? fallbackPathBox;
+    private Button? fallbackActionButton;
+    private Button? fallbackCancelButton;
+    private Button? fallbackBrowseButton;
+    private bool isNativeFallbackMode;
+
+    internal static bool IsSystemDarkMode()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryView.Registry64);
+            using var subKey = key.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            var value = subKey?.GetValue("AppsUseLightTheme");
+            return value is int i && i == 0;
+        }
+        catch { return false; }
+    }
+
+    internal void UpdateImmersiveDarkMode(bool isDark)
+    {
+        if (InvokeRequired) { BeginInvoke(() => UpdateImmersiveDarkMode(isDark)); return; }
+        int attrValue = isDark ? 1 : 0;
+        if (DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref attrValue, sizeof(int)) != 0)
+        {
+            DwmSetWindowAttribute(Handle, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, ref attrValue, sizeof(int));
+        }
+        BackColor = isDark ? Color.FromArgb(10, 10, 11) : Color.White;
+        if (webView is not null && !webView.IsDisposed)
+        {
+            webView.DefaultBackgroundColor = BackColor;
+        }
+    }
+
+    private bool IsEnglishUi()
+    {
+        var query = ValueAfter(rawArgs, "--ui-query");
+        if (query is not null && query.Contains("lang=en", StringComparison.OrdinalIgnoreCase)) return true;
+        var explicitLang = Array.Find(rawArgs, a => a.StartsWith("--lang=", StringComparison.OrdinalIgnoreCase))?.Substring(7);
+        if (explicitLang is not null) return explicitLang.StartsWith("en", StringComparison.OrdinalIgnoreCase);
+        return !System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SwitchToNativeFallbackMode()
+    {
+        isNativeFallbackMode = true;
+        var isEnglish = IsEnglishUi();
+        Controls.Remove(webView);
+        if (!webView.IsDisposed) webView.Dispose();
+
+        Text = uninstallMode
+            ? (isEnglish ? "ZhiYuan Agent Uninstaller" : "知远智能体 卸载程序")
+            : (isEnglish ? "ZhiYuan Agent Setup" : "知远智能体 安装程序");
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = true;
+        StartPosition = FormStartPosition.CenterScreen;
+        var dpiScale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
+        ClientSize = new Size((int)(520 * dpiScale), (int)(320 * dpiScale));
+        BackColor = Color.White;
+        ForeColor = Color.FromArgb(10, 10, 11);
+        AutoValidate = AutoValidate.Disable;
+
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding((int)(24 * dpiScale)),
+            BackColor = Color.White,
+        };
+
+        var titleLabel = new Label
+        {
+            Text = Text,
+            Font = new Font("Microsoft YaHei UI", 13f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(10, 10, 11),
+            AutoSize = true,
+            Location = new Point((int)(24 * dpiScale), (int)(20 * dpiScale)),
+        };
+        panel.Controls.Add(titleLabel);
+
+        if (!uninstallMode)
+        {
+            var descLabel = new Label
+            {
+                Text = isEnglish ? "Install directory:" : "目标安装目录：",
+                Font = new Font("Microsoft YaHei UI", 9f),
+                ForeColor = Color.FromArgb(82, 82, 91),
+                AutoSize = true,
+                Location = new Point((int)(24 * dpiScale), (int)(60 * dpiScale)),
+            };
+            panel.Controls.Add(descLabel);
+
+            fallbackPathBox = new TextBox
+            {
+                Text = GetPreferredInstallDir(),
+                Font = new Font("Microsoft YaHei UI", 9f),
+                Location = new Point((int)(24 * dpiScale), (int)(85 * dpiScale)),
+                Size = new Size((int)(360 * dpiScale), (int)(26 * dpiScale)),
+                ReadOnly = false,
+            };
+            panel.Controls.Add(fallbackPathBox);
+
+            fallbackBrowseButton = new Button
+            {
+                Text = isEnglish ? "Browse..." : "浏览...",
+                Font = new Font("Microsoft YaHei UI", 9f),
+                Location = new Point((int)(395 * dpiScale), (int)(84 * dpiScale)),
+                Size = new Size((int)(80 * dpiScale), (int)(28 * dpiScale)),
+                UseVisualStyleBackColor = true,
+            };
+            fallbackBrowseButton.Click += (_, _) =>
+            {
+                var chosen = BrowseInstallDir(fallbackPathBox.Text);
+                if (!string.IsNullOrEmpty(chosen)) fallbackPathBox.Text = chosen;
+            };
+            panel.Controls.Add(fallbackBrowseButton);
+        }
+        else
+        {
+            var warnLabel = new Label
+            {
+                Text = isEnglish
+                    ? "Uninstall ZhiYuan Agent? Your personal data will be kept."
+                    : "确定要卸载知远智能体吗？个人数据将保留。",
+                Font = new Font("Microsoft YaHei UI", 10f),
+                ForeColor = Color.FromArgb(10, 10, 11),
+                AutoSize = true,
+                Location = new Point((int)(24 * dpiScale), (int)(70 * dpiScale)),
+            };
+            panel.Controls.Add(warnLabel);
+        }
+
+        fallbackStatusLabel = new Label
+        {
+            Text = uninstallMode
+                ? (isEnglish ? "Ready. Click Start Uninstall to continue." : "准备就绪，点击开始卸载")
+                : (isEnglish ? "WebView2 unavailable (native mode). Click Install to continue." : "未检测到 WebView2，已切换原生安装模式，点击开始安装"),
+            Font = new Font("Microsoft YaHei UI", 9f),
+            ForeColor = Color.FromArgb(113, 113, 122),
+            AutoEllipsis = true,
+            Location = new Point((int)(24 * dpiScale), (int)(135 * dpiScale)),
+            Size = new Size((int)(450 * dpiScale), (int)(20 * dpiScale)),
+        };
+        panel.Controls.Add(fallbackStatusLabel);
+
+        fallbackProgressBar = new ProgressBar
+        {
+            Location = new Point((int)(24 * dpiScale), (int)(165 * dpiScale)),
+            Size = new Size((int)(450 * dpiScale), (int)(18 * dpiScale)),
+            Minimum = 0,
+            Maximum = 100,
+            Value = 0,
+        };
+        panel.Controls.Add(fallbackProgressBar);
+
+        fallbackCancelButton = new Button
+        {
+            Text = uninstallMode ? (isEnglish ? "Cancel" : "取消") : (isEnglish ? "Exit" : "退出"),
+            Font = new Font("Microsoft YaHei UI", 9f),
+            Location = new Point((int)(380 * dpiScale), (int)(220 * dpiScale)),
+            Size = new Size((int)(95 * dpiScale), (int)(32 * dpiScale)),
+            UseVisualStyleBackColor = true,
+        };
+        fallbackCancelButton.Click += (_, _) =>
+        {
+            if (operationActive) CancelInstall();
+            else Close();
+        };
+        panel.Controls.Add(fallbackCancelButton);
+
+        fallbackActionButton = new Button
+        {
+            Text = uninstallMode ? (isEnglish ? "Uninstall" : "开始卸载") : (isEnglish ? "Install" : "开始安装"),
+            Font = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold),
+            Location = new Point((int)(270 * dpiScale), (int)(220 * dpiScale)),
+            Size = new Size((int)(95 * dpiScale), (int)(32 * dpiScale)),
+            UseVisualStyleBackColor = true,
+        };
+        fallbackActionButton.Click += (_, _) =>
+        {
+            if (installState == "done")
+            {
+                if (!uninstallMode) LaunchApp();
+                Close();
+                return;
+            }
+            fallbackActionButton.Enabled = false;
+            if (fallbackBrowseButton is not null) fallbackBrowseButton.Enabled = false;
+            if (fallbackPathBox is not null) fallbackPathBox.Enabled = false;
+            fallbackCancelButton.Text = isEnglish ? "Cancel" : "取消";
+
+            if (uninstallMode)
+            {
+                StartUninstall();
+            }
+            else
+            {
+                var targetDir = fallbackPathBox?.Text ?? GetPreferredInstallDir();
+                StartInstall(targetDir);
+            }
+        };
+        panel.Controls.Add(fallbackActionButton);
+
+        Controls.Add(panel);
+        CenterToScreen();
+    }
+
     private void OnEngineEvent(EngineEvent evt)
     {
         if (InvokeRequired) { BeginInvoke(() => OnEngineEvent(evt)); return; }
@@ -458,6 +661,51 @@ public sealed class SetupForm : Form
         }
         catch { /* diagnostics only */ }
         DebugLog($"engine event: {json}");
+
+        if (isNativeFallbackMode)
+        {
+            if (evt.Type == "phase" && fallbackStatusLabel is not null)
+            {
+                fallbackStatusLabel.Text = evt.Label ?? "";
+            }
+            else if (evt.Type == "progress" && fallbackProgressBar is not null && evt.Percent.HasValue)
+            {
+                fallbackProgressBar.Value = Math.Clamp(evt.Percent.Value, 0, 100);
+            }
+            else if (evt.Type == "done")
+            {
+                if (fallbackProgressBar is not null) fallbackProgressBar.Value = 100;
+                if (fallbackStatusLabel is not null) fallbackStatusLabel.Text = uninstallMode ? "卸载完成。" : "安装完成。";
+                if (fallbackActionButton is not null)
+                {
+                    fallbackActionButton.Text = uninstallMode ? "已完成" : "启动应用";
+                    fallbackActionButton.Enabled = !uninstallMode;
+                }
+                if (fallbackCancelButton is not null)
+                {
+                    fallbackCancelButton.Text = "完成";
+                    fallbackCancelButton.Enabled = true;
+                }
+            }
+            else if (evt.Type == "error")
+            {
+                if (fallbackStatusLabel is not null) fallbackStatusLabel.Text = "错误: " + (evt.Message ?? "未知错误");
+                if (fallbackBrowseButton is not null) fallbackBrowseButton.Enabled = true;
+                if (fallbackPathBox is not null) fallbackPathBox.Enabled = true;
+                if (fallbackActionButton is not null)
+                {
+                    fallbackActionButton.Text = IsEnglishUi() ? "Retry" : "重试";
+                    fallbackActionButton.Enabled = true;
+                }
+                if (fallbackCancelButton is not null)
+                {
+                    fallbackCancelButton.Text = IsEnglishUi() ? "Exit" : "退出";
+                    fallbackCancelButton.Enabled = true;
+                }
+            }
+            return;
+        }
+
         var core = webView.CoreWebView2;
         if (core is null) return;
         try
@@ -508,6 +756,18 @@ public sealed class SetupForm : Form
         {
             BeginInvoke(Close);
         }
+        else if (messageType == "theme")
+        {
+            try
+            {
+                using var parsed = System.Text.Json.JsonDocument.Parse(message);
+                if (parsed.RootElement.TryGetProperty("dark", out var darkProp))
+                {
+                    UpdateImmersiveDarkMode(darkProp.GetBoolean());
+                }
+            }
+            catch { }
+        }
     }
 
     internal void StartInstall(string engineInstallDir)
@@ -522,10 +782,13 @@ public sealed class SetupForm : Form
         var cancellationToken = operation.Begin();
         installState = "installing";
         RecordLifecycle("operation-admitted");
-        var core = webView.CoreWebView2;
-        if (core is not null)
+        if (!isNativeFallbackMode && !webView.IsDisposed)
         {
-            try { BeginInvoke(() => core.PostWebMessageAsJson("{\"type\":\"install-started\"}")); } catch { }
+            var core = webView.CoreWebView2;
+            if (core is not null)
+            {
+                try { BeginInvoke(() => core.PostWebMessageAsJson("{\"type\":\"install-started\"}")); } catch { }
+            }
         }
         // The engine pins its install dir at construction, so build it here
         // from the page-supplied path: a Browse-confirmed directory takes
@@ -591,12 +854,15 @@ public sealed class SetupForm : Form
     {
         var screen = Screen.FromControl(this) ?? Screen.PrimaryScreen;
         if (screen is null) return;
+        var dpiScale = DeviceDpi > 0 ? DeviceDpi / 96f : 1f;
         var size = WindowFit.Fit(
             screen.WorkingArea.Width,
             screen.WorkingArea.Height,
-            DeviceDpi / 96f);
-        if (size.Width == ClientSize.Width && size.Height == ClientSize.Height) return;
-        ClientSize = new Size(size.Width, size.Height);
+            dpiScale);
+        var targetWidth = (int)(size.Width * dpiScale);
+        var targetHeight = (int)(size.Height * dpiScale);
+        if (targetWidth == ClientSize.Width && targetHeight == ClientSize.Height) return;
+        ClientSize = new Size(targetWidth, targetHeight);
         CenterToScreen();
         RecordLifecycle($"window-fitted-{size.Width}x{size.Height}");
     }
@@ -633,10 +899,13 @@ public sealed class SetupForm : Form
         var cancellationToken = operation.Begin();
         installState = "uninstalling";
         RecordLifecycle("operation-admitted");
-        var core = webView.CoreWebView2;
-        if (core is not null)
+        if (!isNativeFallbackMode && !webView.IsDisposed)
         {
-            try { BeginInvoke(() => core.PostWebMessageAsJson("{\"type\":\"uninstall-started\"}")); } catch { }
+            var core = webView.CoreWebView2;
+            if (core is not null)
+            {
+                try { BeginInvoke(() => core.PostWebMessageAsJson("{\"type\":\"uninstall-started\"}")); } catch { }
+            }
         }
         var errorReported = false;
         var progress = new InlineProgress(evt =>
@@ -687,6 +956,86 @@ public sealed class SetupForm : Form
             DebugLog($"launch failed: {ex}");
             OnEngineEvent(new EngineEvent(Type: "launch-error", Message: "无法启动应用，请重试，或关闭安装程序后从开始菜单打开。", Detail: ex.GetType().Name));
             return false;
+        }
+    }
+
+    internal static string? FindExistingProductVersion()
+    {
+        try
+        {
+            using (var hkcu = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.CurrentUser, Microsoft.Win32.RegistryView.Registry64))
+            {
+                using var key = hkcu.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{InstallerProduct.AppGuid}");
+                if (key?.GetValue("DisplayVersion") is string ver && !string.IsNullOrWhiteSpace(ver)) return ver;
+            }
+            foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
+            {
+                using var hklm = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, view);
+                using var key = hklm.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{InstallerProduct.AppGuid}");
+                if (key?.GetValue("DisplayVersion") is string ver && !string.IsNullOrWhiteSpace(ver)) return ver;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    internal string GetTargetVersion()
+    {
+        if (payloadDir is not null)
+        {
+            var versionPath = Path.Combine(payloadDir, "version.txt");
+            if (File.Exists(versionPath))
+            {
+                var v = File.ReadAllText(versionPath).Trim();
+                if (!string.IsNullOrEmpty(v)) return v;
+            }
+        }
+        var asmVer = typeof(SetupForm).Assembly.GetName().Version;
+        return asmVer is not null ? $"{asmVer.Major}.{asmVer.Minor}.{asmVer.Build}" : "1.1.0";
+    }
+
+    internal string GetInstallContextJson()
+    {
+        var existingDir = forcedInstallDir ?? InstallerEngine.FindExistingInstallLocation();
+        var installedVer = FindExistingProductVersion();
+        var hasInstalledExe = existingDir is not null &&
+            File.Exists(Path.Combine(existingDir, InstallerProduct.AppExeName));
+        var isUpgrade = !uninstallMode && existingDir is not null &&
+            (hasInstalledExe || (installedVer is not null && Directory.Exists(existingDir)));
+        var targetVer = GetTargetVersion();
+        var defaultDir = GetPreferredInstallDir();
+        var currentLang = IsEnglishUi() ? "en" : "zh";
+
+        var payload = new
+        {
+            isUpgrade,
+            installedVersion = installedVer ?? (isUpgrade ? "1.0.0" : ""),
+            targetVersion = targetVer,
+            defaultInstallDir = defaultDir,
+            lang = currentLang
+        };
+        return System.Text.Json.JsonSerializer.Serialize(payload);
+    }
+
+    internal void OpenLogDirectory()
+    {
+        try
+        {
+            var logDir = Path.GetDirectoryName(eventsLogPath);
+            if (string.IsNullOrEmpty(logDir) || !Directory.Exists(logDir))
+            {
+                logDir = Path.GetTempPath();
+            }
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "explorer.exe",
+                Arguments = $"\"{logDir}\"",
+                UseShellExecute = true,
+            });
+        }
+        catch (Exception ex)
+        {
+            DebugLog($"OpenLogDirectory failed: {ex}");
         }
     }
 
@@ -758,4 +1107,8 @@ public sealed class ShellBridge
     public bool LaunchApp() => form.LaunchApp();
 
     public string GetLicenseText() => form.GetLicenseText();
+
+    public string GetInstallContext() => form.GetInstallContextJson();
+
+    public void OpenLogDirectory() => form.OpenLogDirectory();
 }

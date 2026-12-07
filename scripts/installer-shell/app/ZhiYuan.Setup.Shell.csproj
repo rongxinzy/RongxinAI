@@ -8,7 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>ZhiYuan.Setup.Shell</RootNamespace>
     <AssemblyName>ZhiYuanSetupShell</AssemblyName>
-    <ApplicationIcon></ApplicationIcon>
+    <ApplicationIcon>..\..\..\build\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <Product>知远智能体 Setup Shell</Product>
     <Description>WebView2 shell for the ZhiYuan Agent installer UI</Description>
   </PropertyGroup>
@@ -24,6 +25,7 @@
     <EmbeddedResource Include="..\preview\index.html" LogicalName="ui.index.html" />
     <EmbeddedResource Include="..\..\..\LICENSE" LogicalName="ui.license" />
     <EmbeddedResource Include="..\..\..\public\zhiyuan-logo-light-1600.png" LogicalName="ui.assets.logo" />
+    <EmbeddedResource Include="..\..\..\public\zhiyuan-logo-dark-1600.png" LogicalName="ui.assets.logo.dark" />
     <EmbeddedResource Include="..\..\..\build\icons\png\256x256.png" LogicalName="ui.assets.icon" />
   </ItemGroup>
 

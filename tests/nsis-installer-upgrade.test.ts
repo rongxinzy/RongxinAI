@@ -17,13 +17,13 @@ describe('NSIS upgrade, detach, rollback, and process stop flow', () => {
     expect(failureBlock).toContain('${If} $detachedOldInstallDir != ""');
     // Must leave $INSTDIR as CWD before removing/restoring it, and never follow
     // runtime directory junctions while deleting the half-installed tree.
-    expect(failureBlock).toContain('SetOutPath "$APPDATA\\ZhiYuanAgent\\installer-tmp"');
+    expect(failureBlock).toContain('SetOutPath "${ZY_APPDATA_DIR}\\installer-tmp"');
     expect(failureBlock).toContain('[IO.FileAttributes]::ReparsePoint');
     expect(failureBlock).toContain(
       'System::Call \'kernel32::MoveFileExW(w "$detachedOldInstallDir", w "$INSTDIR", i 0) i .r0 ?e\'',
     );
     expect(failureBlock).toContain('Pop $R8\n        ${If} $0 == 0');
-    expect(failureBlock).toContain('Delete "$APPDATA\\ZhiYuanAgent\\old-install-path.txt"');
+    expect(failureBlock).toContain('Delete "${ZY_APPDATA_DIR}\\old-install-path.txt"');
     expect(failureBlock.indexOf('RestoreDetachedInstallRetry:')).toBeLessThan(
       failureBlock.indexOf('Abort'),
     );
@@ -45,7 +45,7 @@ describe('NSIS upgrade, detach, rollback, and process stop flow', () => {
     );
     expect(macroBlock).toContain('-File "$PLUGINSDIR\\manage-install-processes.ps1"');
     expect(macroBlock).toContain('-InstallDir "$INSTDIR"');
-    expect(macroBlock).toContain('$LOCALAPPDATA\\ZhiYuanAgent\\runtimes');
+    expect(macroBlock).toContain('-RuntimeRoot "${ZY_RUNTIME_DIR}"');
     expect(macroBlock).not.toContain('-Command');
     expect(macroBlock).toContain('GetCurrentProcessId');
     expect(macroBlock).toContain('-SelfPid $9 -Mode stop');
@@ -80,15 +80,15 @@ describe('NSIS upgrade, detach, rollback, and process stop flow', () => {
     );
     expect(customUnInitBlock).toContain('!insertmacro ValidateInstallRoot uninstall');
     expect(customUnInitBlock).not.toContain('!insertmacro StopAppProcesses');
-    // The interactive page leave callback lives in the UI include; it must run
-    // the same committed-work macro.
-    const pagesScript = fs.readFileSync(path.resolve('scripts/installer-ui/zy-pages.nsh'), 'utf8');
-    const pageLeaveStart = pagesScript.indexOf('Function ZYHeroLeave');
-    const pageLeaveBlock = pagesScript.slice(
-      pageLeaveStart,
-      pagesScript.indexOf('FunctionEnd', pageLeaveStart),
+    // Interactive installs defer PrepareExistingInstallForExtraction to
+    // MUI_PAGE_INSTFILES SHOW (after instFilesPre finalizes $INSTDIR).
+    const afterChangeStart = installerScript.indexOf('!macro customPageAfterChangeDir');
+    const afterChangeBlock = installerScript.slice(
+      afterChangeStart,
+      installerScript.indexOf('!macroend', afterChangeStart),
     );
-    expect(pageLeaveBlock).toContain(
+    expect(afterChangeBlock).toContain('Function ZYPrepareForInstall');
+    expect(afterChangeBlock).toContain(
       '!insertmacro PrepareExistingInstallForExtraction INTERACTIVE',
     );
     // Re-preparing only when the directory changed keeps the guard useful when
@@ -145,16 +145,21 @@ describe('NSIS upgrade, detach, rollback, and process stop flow', () => {
     expect(detachBlock).toContain('SetErrorLevel 1\n        Quit');
     expect(detachBlock).toContain('StrCpy $detachedOldInstallDir "$3"');
 
-    // Messages ship an entry for every bundled NSIS language: zh-CN and
-    // zh-TW translated, the rest on English fallback (makensis promotes an
-    // unset-per-language LangString to a build error).
-    const bundledLcids = [
+    // Messages go through ZY_LangString, which ships an entry for every
+    // bundled NSIS language (zh-CN and zh-TW translated, the rest English).
+    for (const message of ['ZY_APP_UNCLOSABLE', 'ZY_DIR_OCCUPIED']) {
+      expect(installerScript).toContain(`!insertmacro ZY_LangString ${message}`);
+    }
+    const langMacroStart = installerScript.indexOf('!macro ZY_LangStringEn NAME VALUE');
+    const langMacroBlock = installerScript.slice(
+      langMacroStart,
+      installerScript.indexOf('!macroend', langMacroStart),
+    );
+    const englishFallbackLcids = [
       '1033',
       '1031',
       '1036',
       '3082',
-      '2052',
-      '1028',
       '1041',
       '1042',
       '1040',
@@ -169,17 +174,15 @@ describe('NSIS upgrade, detach, rollback, and process stop flow', () => {
       '1045',
       '1058',
       '1029',
-      '1051',
       '1038',
       '1025',
       '1055',
       '1054',
       '1066',
+      '1051',
     ];
-    for (const message of ['ZY_APP_UNCLOSABLE', 'ZY_DIR_OCCUPIED']) {
-      for (const lcid of bundledLcids) {
-        expect(installerScript).toContain(`LangString ${message} ${lcid} `);
-      }
+    for (const lcid of englishFallbackLcids) {
+      expect(langMacroBlock).toContain(`LangString \${NAME} ${lcid} `);
     }
 
     // The detached previous version is unregistered so electron-builder skips

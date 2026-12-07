@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -19,6 +20,7 @@ type config struct {
 	relaunchPath  string
 	receiptPath   string
 	handoffPath   string
+	lockFile      string
 	logPath       string
 	targetVersion string
 	attemptID     string
@@ -52,11 +54,12 @@ func parseFlags() config {
 	flag.StringVar(&cfg.relaunchPath, "relaunch-path", "", "Executable or .app bundle path to relaunch")
 	flag.StringVar(&cfg.receiptPath, "receipt-path", "", "Path for the atomic JSON install receipt")
 	flag.StringVar(&cfg.handoffPath, "handoff-path", "", "Marker file written as soon as the helper starts")
+	flag.StringVar(&cfg.lockFile, "lock-file", "", "Path to update-install-in-progress.json to clean up upon completion")
 	flag.StringVar(&cfg.logPath, "log-path", "", "Log file path")
 	flag.StringVar(&cfg.targetVersion, "target-version", "", "Target SemVer version")
 	flag.StringVar(&cfg.attemptID, "attempt-id", "", "Attempt UUID for the install receipt")
 	flag.BoolVar(&cfg.skipRelaunch, "skip-relaunch", false, "Skip relaunching the application (for tests)")
-	flag.BoolVar(&cfg.skipCodesign, "skip-codesign", false, "Skip macOS codesign verification (for tests)")
+	flag.BoolVar(&cfg.skipCodesign, "skip-codesign", false, "Skip codesign verification (for tests)")
 	flag.DurationVar(&cfg.waitTimeout, "wait-timeout", 120*time.Second, "Maximum duration to wait for parent PID exit")
 	flag.Parse()
 	return cfg
@@ -65,6 +68,16 @@ func parseFlags() config {
 func run(cfg config) error {
 	logger := newFileLogger(cfg.logPath)
 	defer logger.Close()
+
+	defer func() {
+		if cfg.lockFile != "" {
+			if err := os.Remove(cfg.lockFile); err != nil && !os.IsNotExist(err) {
+				logger.Printf("warning: failed to remove lock file %s: %v", cfg.lockFile, err)
+			} else {
+				logger.Printf("cleaned up lock file: %s", cfg.lockFile)
+			}
+		}
+	}()
 
 	if cfg.handoffPath != "" {
 		if err := os.WriteFile(cfg.handoffPath, []byte("started"), 0o644); err != nil {
@@ -92,6 +105,9 @@ func run(cfg config) error {
 		}
 
 		if swapErr == nil {
+			logger.Printf("cleaning up residual processes under %s", cfg.installDir)
+			terminateProcessesInDirectory(cfg.installDir, logger)
+
 			logger.Printf("swapping %s -> %s", cfg.stagingDir, cfg.installDir)
 			swapErr = swapDirectories(cfg.installDir, cfg.stagingDir, logger)
 		}
@@ -155,7 +171,23 @@ func swapDirectories(installDir, stagingDir string, logger *fileLogger) error {
 	stamp := time.Now().UnixNano()
 	backupDir := filepath.Join(parent, fmt.Sprintf("%s.old.%d", base, stamp))
 
-	// Move current install out of the way (retry briefly for Windows AV/handle release).
+	// Safe cross-device move:
+	// If staging and install are on different volumes, copy staging to a temporary incoming directory
+	// on the destination volume FIRST, before detaching the existing installation directory!
+	sourceToSwap := cleanStaging
+	isCrossVolume := isDifferentVolume(cleanStaging, cleanInstall)
+	var crossVolumeTmp string
+	if isCrossVolume {
+		crossVolumeTmp = filepath.Join(parent, fmt.Sprintf(".%s.incoming.%d", base, stamp))
+		logger.Printf("cross-volume staging detected; copying %s to %s first", cleanStaging, crossVolumeTmp)
+		if err := copyDirectory(cleanStaging, crossVolumeTmp); err != nil {
+			_ = os.RemoveAll(crossVolumeTmp)
+			return fmt.Errorf("failed cross-volume staging copy: %w", err)
+		}
+		sourceToSwap = crossVolumeTmp
+	}
+
+	// Move current install out of the way (retry up to 30 times with 500ms intervals for Windows AV/handle release).
 	var moveOldErr error
 	for attempt := 0; attempt < 30; attempt++ {
 		moveOldErr = os.Rename(cleanInstall, backupDir)
@@ -165,23 +197,97 @@ func swapDirectories(installDir, stagingDir string, logger *fileLogger) error {
 		time.Sleep(500 * time.Millisecond)
 	}
 	if moveOldErr != nil {
+		if crossVolumeTmp != "" {
+			_ = os.RemoveAll(crossVolumeTmp)
+		}
 		return fmt.Errorf("unable to move current installation to backup: %w", moveOldErr)
 	}
 
-	// Move staged directory into place. Fall back to same-volume copy + atomic rename on cross-device moves.
-	if err := moveDirectory(cleanStaging, cleanInstall); err != nil {
+	// Move staged directory (or sibling incoming dir) into place.
+	if err := moveDirectory(sourceToSwap, cleanInstall); err != nil {
 		logger.Printf("move into place failed (%v); rolling back from %s", err, backupDir)
-		if rbErr := os.Rename(backupDir, cleanInstall); rbErr != nil {
+		if rbErr := rollbackDirectory(backupDir, cleanInstall, logger); rbErr != nil {
 			return fmt.Errorf("swap failed (%v) and rollback failed (%v)", err, rbErr)
+		}
+		if crossVolumeTmp != "" {
+			_ = os.RemoveAll(crossVolumeTmp)
 		}
 		return fmt.Errorf("swap failed (rolled back cleanly): %w", err)
 	}
+
+	// Clean up original staging directory if cross-volume temporary copy was used
+	if isCrossVolume {
+		_ = os.RemoveAll(cleanStaging)
+	}
+
+	// Preserve uninstaller files from backup directory before removing it (U-P0-1)
+	preserveUninstaller(backupDir, cleanInstall, logger)
 
 	// Best-effort cleanup of the backup directory.
 	if err := os.RemoveAll(backupDir); err != nil {
 		logger.Printf("warning: could not remove backup directory %s: %v", backupDir, err)
 	}
 	return nil
+}
+
+func rollbackDirectory(backupDir, installDir string, logger *fileLogger) error {
+	var rbErr error
+	for attempt := 0; attempt < 30; attempt++ {
+		rbErr = os.Rename(backupDir, installDir)
+		if rbErr == nil {
+			logger.Printf("successfully rolled back installation from backup directory on attempt %d", attempt+1)
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return fmt.Errorf("rollback failed after 30 attempts: %w", rbErr)
+}
+
+func preserveUninstaller(backupDir, cleanInstall string, logger *fileLogger) {
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		logger.Printf("warning: cannot read backup directory for uninstaller preservation: %v", err)
+		return
+	}
+
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		lower := strings.ToLower(name)
+		if strings.HasPrefix(lower, "uninstall") && strings.HasSuffix(lower, ".exe") {
+			src := filepath.Join(backupDir, name)
+			dst := filepath.Join(cleanInstall, name)
+			if _, statErr := os.Stat(dst); statErr == nil {
+				logger.Printf("uninstaller already present in new installation, skipping backup copy: %s", name)
+				continue
+			}
+			if err := copyFile(src, dst, 0o755); err != nil {
+				logger.Printf("warning: failed to preserve uninstaller %s: %v", name, err)
+			} else {
+				logger.Printf("preserved uninstaller: %s", name)
+			}
+		}
+	}
+
+	// Also preserve scripts/uninstall-cleanup.ps1 when absent from the staged payload
+	backupPs1 := filepath.Join(backupDir, "scripts", "uninstall-cleanup.ps1")
+	if info, err := os.Stat(backupPs1); err == nil && !info.IsDir() {
+		dstScriptsDir := filepath.Join(cleanInstall, "scripts")
+		dstPs1 := filepath.Join(dstScriptsDir, "uninstall-cleanup.ps1")
+		if _, statErr := os.Stat(dstPs1); statErr == nil {
+			logger.Printf("uninstall script already present in new installation, skipping backup copy: %s", dstPs1)
+			return
+		}
+		if err := os.MkdirAll(dstScriptsDir, 0o755); err == nil {
+			if err := copyFile(backupPs1, dstPs1, 0o644); err != nil {
+				logger.Printf("warning: failed to preserve %s: %v", backupPs1, err)
+			} else {
+				logger.Printf("preserved uninstall script: %s", dstPs1)
+			}
+		}
+	}
 }
 
 func moveDirectory(src, dst string) error {

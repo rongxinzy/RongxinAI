@@ -68,6 +68,10 @@ fs.copyFileSync(
   path.join(assetDir, 'zhiyuan-logo-light-1600.png'),
 );
 fs.copyFileSync(
+  path.join(projectRoot, 'public', 'zhiyuan-logo-dark-1600.png'),
+  path.join(assetDir, 'zhiyuan-logo-dark-1600.png'),
+);
+fs.copyFileSync(
   path.join(projectRoot, 'build', 'icons', 'png', '256x256.png'),
   path.join(assetDir, '256x256.png'),
 );

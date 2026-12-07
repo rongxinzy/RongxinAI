@@ -178,8 +178,12 @@ export default function AboutSettingsPanel({
           : i18nService.t('updateReadyTitle');
       case UpdateViewMode.Installing:
         return i18nService.t('updateInstalling');
-      case UpdateViewMode.Error:
-        return `${failureLabel} · ${i18nService.t('updateFailureHint')}`;
+      case UpdateViewMode.Error: {
+        const errorDetail = update.errorMessage ? normalizeError(update.errorMessage) : null;
+        return errorDetail
+          ? `${failureLabel}：${errorDetail}`
+          : `${failureLabel} · ${i18nService.t('updateFailureHint')}`;
+      }
     }
   })();
 
@@ -317,14 +321,28 @@ export default function AboutSettingsPanel({
                       {i18nService.t('updateReadyConfirm')}
                     </Button>
                   ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={vm.retryAction === UpdateRetryAction.Install && isInstallStarting}
-                      onClick={handleErrorAction}
-                    >
-                      {retryLabel}
-                    </Button>
+                    <>
+                      {vm.canDownloadStandalone ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            const url = update.info?.url || OFFICIAL_WEBSITE_URL;
+                            void window.electron.shell.openExternal(url);
+                          }}
+                        >
+                          {i18nService.t('updateDownloadStandalone')}
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={vm.retryAction === UpdateRetryAction.Install && isInstallStarting}
+                        onClick={handleErrorAction}
+                      >
+                        {retryLabel}
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>

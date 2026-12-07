@@ -7,7 +7,7 @@
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
-import { app } from 'electron';
+import { app, net, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -198,10 +198,37 @@ export class DesyncUpdateDownloader implements AppUpdateDownloader {
       let maxFraction = 0;
       let lastReportAt = 0;
 
+      // Resolve system proxy for desync chunk downloads
+      let proxyEnv: Record<string, string> = {};
+      if (session?.defaultSession?.resolveProxy) {
+        try {
+          const testUrl = info.desync.chunkStores[0] || info.desync.indexUrl;
+          const proxyRule = await session.defaultSession.resolveProxy(testUrl);
+          if (proxyRule && proxyRule !== 'DIRECT') {
+            const match = proxyRule.match(/(?:PROXY|HTTPS|HTTP)\s+([^;]+)/i);
+            if (match) {
+              const proxyHostPort = match[1].trim();
+              const proxyUrl = proxyHostPort.startsWith('http')
+                ? proxyHostPort
+                : `http://${proxyHostPort}`;
+              proxyEnv = {
+                HTTP_PROXY: proxyUrl,
+                HTTPS_PROXY: proxyUrl,
+                http_proxy: proxyUrl,
+                https_proxy: proxyUrl,
+              };
+            }
+          }
+        } catch {
+          // ignore proxy resolution failures
+        }
+      }
+
       await new Promise<void>((resolve, reject) => {
         const proc = spawn(desyncBin, args, {
           stdio: ['ignore', 'pipe', 'pipe'],
           windowsHide: true,
+          env: { ...process.env, ...proxyEnv },
         });
         child = proc;
 
@@ -286,8 +313,8 @@ export class DesyncUpdateDownloader implements AppUpdateDownloader {
       if (existingHash === info.desync.indexSha256) return;
     }
 
-    const response = await fetch(info.desync.indexUrl, {
-      redirect: 'error',
+    const fetchFn = typeof net?.fetch === 'function' ? net.fetch : globalThis.fetch;
+    const response = await fetchFn(info.desync.indexUrl, {
       signal,
     });
     if (!response.ok) {

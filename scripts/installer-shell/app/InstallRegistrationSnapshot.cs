@@ -12,7 +12,13 @@ internal sealed class InstallRegistrationSnapshot
 
     public InstallRegistrationSnapshot()
     {
-        foreach (var path in new[] { InstallerEngine.InstallRegistryKey, InstallerEngine.UninstallRegistryKey })
+        foreach (var path in new[]
+        {
+            InstallerEngine.InstallRegistryKey,
+            InstallerEngine.UninstallRegistryKey,
+            @"Software\Classes\zhiyuan",
+            @"Software\Classes\zhiyuan\shell\open\command",
+        })
         {
             using var key = Registry.CurrentUser.OpenSubKey(path);
             keys[path] = key?.GetValueNames().Select(name =>
