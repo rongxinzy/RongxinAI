@@ -230,7 +230,10 @@
     "mermaid": "11.16.0",
     "tar": "^8.1.4",
     "cross-spawn": "^7.1.2",
-    "immutable": "^5.2.1"
+    "immutable": "^5.2.1",
+    "@earendil-works/pi-coding-agent": {
+      "minimatch": "^11.0.10"
+    }
   },
   "devDependencies": {
     "7zip-bin": "^5.2.0",
@@ -300,7 +303,6 @@
     "electron-builder": "26.16.1",
     "electron-log": "^5.4.3",
     "esbuild": "0.28.2",
-    "extract-zip": "^2.0.1",
     "husky": "^9.1.7",
     "image-size": "2.0.4",
     "js-yaml": "^4.1.1",

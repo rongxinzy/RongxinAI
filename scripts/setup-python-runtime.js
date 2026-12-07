@@ -14,7 +14,7 @@ const path = require('path');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const { spawnSync } = require('child_process');
-const extractZip = require('extract-zip');
+const { safeExtractZip } = require('./safe-extract-zip.cjs');
 const { ensurePortableUvRuntime, findPortableUvExecutables } = require('./setup-uv-runtime.js');
 const { pythonVersion } = require('../src/main/pythonRuntime/bundledRuntime.json');
 
@@ -605,7 +605,7 @@ async function bootstrapRuntimeOnWindows() {
 async function extractArchiveToRuntime(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(PROJECT_ROOT, 'tmp-python-runtime-'));
   try {
-    await extractZip(archivePath, { dir: tempRoot });
+    await safeExtractZip(archivePath, { dir: tempRoot });
     const runtimeRoot = findRuntimeRoot(tempRoot);
     if (!runtimeRoot) {
       throw new Error('Could not locate python runtime root after extraction.');

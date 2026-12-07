@@ -1,4 +1,4 @@
-import extractZip from 'extract-zip';
+import { safeExtractZip } from '../safeExtractZip';
 import fs from 'fs';
 import { pipeline } from 'node:stream/promises';
 import path from 'path';
@@ -465,7 +465,7 @@ async function verifySha256(
 
 export async function extractArchive(archivePath: string, extractDir: string): Promise<void> {
   if (archivePath.endsWith('.zip')) {
-    await extractZip(archivePath, { dir: extractDir });
+    await safeExtractZip(archivePath, { dir: extractDir });
     return;
   }
   if (archivePath.endsWith('.tar.gz')) {
