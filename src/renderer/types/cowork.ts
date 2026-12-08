@@ -64,6 +64,7 @@ export interface CoworkMessageMetadata {
   /** Runtime-measured duration for this thinking message. */
   thinkingDurationMs?: number;
   skillIds?: string[];
+  imageAttachments?: CoworkImageAttachment[];
   fileAttachments?: CoworkFileAttachment[];
   usage?: {
     inputTokens?: number;
@@ -247,6 +248,7 @@ export interface CoworkStartOptions {
 // Continue session options
 export interface CoworkContinueOptions {
   sessionId: string;
+  replaceMessageId?: string;
   prompt: string;
   systemPrompt?: string;
   activeSkillIds?: string[];

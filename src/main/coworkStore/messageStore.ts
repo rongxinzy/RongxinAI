@@ -6,6 +6,20 @@ import { mapCoworkMessageRow, type CoworkMessageRow } from './helpers';
 import type { CoworkMessage, CoworkMessageMetadata } from './types';
 
 type TerminalSessionStatus = typeof CoworkSessionStatus.Idle | typeof CoworkSessionStatus.Error;
+export const PI_MESSAGE_ENTRY_ID = 'piEntryId';
+const piEntryIdJsonPath = `$.${PI_MESSAGE_ENTRY_ID}`;
+
+export interface PiEditableUserMessage {
+  id: string;
+  content: string;
+  piEntryId: string | null;
+}
+
+export interface CoworkMessageReplacement {
+  removedMessageIds: string[];
+  message: CoworkMessage;
+  totalMessages: number;
+}
 
 export function interruptedToolResult(
   toolUseId: string,
@@ -210,6 +224,91 @@ export class CoworkMessageStore {
       .prepare('DELETE FROM cowork_messages WHERE id = ? AND session_id = ?')
       .run(messageId, sessionId);
     return result.changes > 0;
+  }
+
+  listPiEditableUserMessages(
+    sessionId: string,
+    limit: number,
+    maxContentBytes: number,
+  ): PiEditableUserMessage[] | null {
+    const { count, bytes } = this.db
+      .prepare<[string, string], { count: number; bytes: number }>(`
+        SELECT COUNT(*) AS count, COALESCE(SUM(length(CAST(content AS BLOB))), 0) AS bytes
+        FROM cowork_messages WHERE session_id = ? AND type = ?
+      `)
+      .get(sessionId, CoworkMessageType.User)!;
+    if (count > limit || bytes > maxContentBytes) return null;
+    return this.db
+      .prepare<[string, string, string, number], PiEditableUserMessage>(`
+        SELECT id, content, json_extract(metadata, ?) AS piEntryId
+        FROM cowork_messages WHERE session_id = ? AND type = ?
+        ORDER BY COALESCE(sequence, created_at), created_at, ROWID
+        LIMIT ?
+      `)
+      .all(piEntryIdJsonPath, sessionId, CoworkMessageType.User, limit);
+  }
+
+  bindPiUserEntry(sessionId: string, id: string, piEntryId: string): void {
+    this.db
+      .prepare(`
+        UPDATE cowork_messages SET metadata = json_set(COALESCE(metadata, '{}'), ?, ?)
+        WHERE session_id = ? AND id = ? AND type = ?
+      `)
+      .run(piEntryIdJsonPath, piEntryId, sessionId, id, CoworkMessageType.User);
+  }
+
+  replaceFromPiUserMessage(input: {
+    sessionId: string;
+    target: PiEditableUserMessage;
+    oldHistoryKey: string | null;
+    historyKey: string;
+    message: Omit<CoworkMessage, 'id' | 'timestamp'>;
+    piEntryId: string;
+    applySessionOptions?: () => void;
+  }): CoworkMessageReplacement {
+    const { sessionId, target, oldHistoryKey, historyKey, message, piEntryId } = input;
+    return this.db.transaction(() => {
+      const switched = this.db
+        .prepare(
+          'UPDATE cowork_sessions SET pi_history_key = ? WHERE id = ? AND pi_history_key IS ?',
+        )
+        .run(historyKey, sessionId, oldHistoryKey);
+      if (switched.changes !== 1) throw new Error('The session history changed before the edit.');
+      const anchor = this.db
+        .prepare<
+          [string, string, string, string, string, string | null],
+          { rowid: number; sortOrder: number; createdAt: number }
+        >(`
+          SELECT ROWID AS rowid, COALESCE(sequence, created_at) AS sortOrder, created_at AS createdAt
+          FROM cowork_messages
+          WHERE session_id = ? AND id = ? AND type = ? AND content = ?
+            AND json_extract(metadata, ?) IS ?
+        `)
+        .get(
+          sessionId,
+          target.id,
+          CoworkMessageType.User,
+          target.content,
+          piEntryIdJsonPath,
+          target.piEntryId,
+        );
+      if (!anchor) throw new Error('The original message changed before the edit.');
+      const removed = this.db
+        .prepare<[string, number, number, number], { id: string }>(`
+          DELETE FROM cowork_messages
+          WHERE session_id = ? AND (COALESCE(sequence, created_at), created_at, ROWID) >= (?, ?, ?)
+          RETURNING id
+        `)
+        .all(sessionId, anchor.sortOrder, anchor.createdAt, anchor.rowid);
+      const replacement = this.addMessage(sessionId, message);
+      this.bindPiUserEntry(sessionId, replacement.id, piEntryId);
+      input.applySessionOptions?.();
+      return {
+        removedMessageIds: removed.map(row => row.id),
+        message: replacement,
+        totalMessages: this.countSessionMessages(sessionId),
+      };
+    })();
   }
 
   updateMessage(

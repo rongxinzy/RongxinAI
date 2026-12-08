@@ -340,6 +340,13 @@ export const coworkSessionLifecycleContract = defineIpcContract({
     result: z.object({
       success: z.boolean(),
       session: CoworkSessionSchema.nullable().optional(),
+      replacement: z
+        .object({
+          removedMessageIds: z.array(z.string()),
+          message: CoworkMessageSchema,
+          totalMessages: z.number().int().positive(),
+        })
+        .optional(),
       error: z.string().optional(),
       code: z.string().optional(),
     }),

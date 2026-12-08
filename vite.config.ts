@@ -352,6 +352,18 @@ export default defineConfig(async ({ command }) => {
                 onstart() {},
               },
               {
+                entry: 'src/main/libs/agentEngine/piSessionRollbackWorker.ts',
+                vite: {
+                  build: {
+                    watch: command === 'serve' ? {} : null,
+                    sourcemap: electronSourceMap,
+                    outDir: 'dist-electron',
+                    minify: electronMinify,
+                  },
+                },
+                onstart() {},
+              },
+              {
                 // Run SQLite quick_check/integrity_check off the main thread.
                 entry: 'src/main/libs/sqliteBackup/sqliteVerifyWorker.ts',
                 vite: {

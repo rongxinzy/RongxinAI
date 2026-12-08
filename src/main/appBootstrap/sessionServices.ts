@@ -260,6 +260,7 @@ export const coworkSessionDependencies = {
   getCoworkImageRoot,
   getAgentManager,
   getCoworkStore,
+  getIMStore,
   getPiRuntimeAdapter,
   getWorkbenchTaskService,
   resolveSessionWorkingDirectory,

@@ -9,6 +9,7 @@ export const COWORK_MESSAGE_HISTORY_PAGE_SIZE = 50;
 
 export const CoworkSubmissionErrorCode = {
   Compacting: 'SESSION_COMPACTING',
+  EditFailed: 'SESSION_EDIT_FAILED',
 } as const;
 
 export const CoworkExecutionMode = {
