@@ -483,7 +483,9 @@ for (const theme of ['light', 'dark']) {
     if (theme === 'dark') await page.setViewportSize({ width: 760, height: 700 });
     await home(page, baseURL, previewSearch());
     await page.evaluate(async theme => {
-      const { themeService } = await import('/src/renderer/services/theme.ts');
+      const { themeService } = await import(
+        new URL('/src/renderer/services/theme.ts', window.location.href).href
+      );
       themeService.setTheme(theme);
     }, theme);
     await expect
