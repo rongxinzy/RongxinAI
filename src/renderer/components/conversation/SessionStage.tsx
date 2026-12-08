@@ -1,6 +1,7 @@
 import { DiffWorkerPoolProvider } from '@shared/components/conversation';
-import React, { useCallback, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { CoworkSessionStatus } from '../../../shared/cowork/constants';
 
 import type { RootState } from '../../store';
 import {
@@ -18,18 +19,14 @@ import {
   selectSessionArtifactLayoutMode,
   selectSessionArtifacts,
 } from '../../store/slices/artifactSlice';
-import { setActiveSkillIds } from '../../store/slices/skillSlice';
 import { PREVIEWABLE_ARTIFACT_TYPES } from '../../types/artifact';
 import type {
-  CoworkImageAttachment,
   CoworkMessage,
-  CoworkMessageMetadata,
   CoworkPermissionRequest,
   CoworkPermissionResult,
 } from '../../types/cowork';
 import { PersistentToggleNamespaceProvider } from '../cowork/hooks/usePersistentToggle';
 import { useSessionHistoryPagination } from '../cowork/hooks/useSessionHistoryPagination';
-import type { CoworkPromptInputRef } from '../cowork/promptInput/types';
 import { SessionArtifactPanelRegion } from '../cowork/sessionDetail/SessionArtifactPanelRegion';
 import { useArtifactLinkInterception } from '../cowork/sessionDetail/useArtifactLinkInterception';
 import { useArtifactPanelPresentation } from '../cowork/sessionDetail/useArtifactPanelPresentation';
@@ -39,7 +36,7 @@ import { ConversationThread } from './thread/ConversationThread';
 
 export interface SessionTranscriptStageProps {
   scrollContainerRef: React.RefObject<HTMLDivElement | null>;
-  promptInputRef: React.RefObject<CoworkPromptInputRef | null>;
+  onReEdit?: (message: CoworkMessage) => void;
   inlineQuestionPermission?: CoworkPermissionRequest | null;
   onRespondToInlineQuestion?: (result: CoworkPermissionResult) => void | Promise<void>;
   inlinePermission?: CoworkPermissionRequest | null;
@@ -52,13 +49,12 @@ export interface SessionTranscriptStageProps {
  */
 export const SessionTranscriptStage: React.FC<SessionTranscriptStageProps> = ({
   scrollContainerRef,
-  promptInputRef,
+  onReEdit,
   inlineQuestionPermission,
   onRespondToInlineQuestion,
   inlinePermission,
   onRespondToInlinePermission,
 }) => {
-  const dispatch = useDispatch();
   const currentSession = useSelector(selectCurrentSession);
   const isStreaming = useSelector(selectIsStreaming);
   const toolActivities = useSelector(selectCurrentToolActivities);
@@ -77,25 +73,6 @@ export const SessionTranscriptStage: React.FC<SessionTranscriptStageProps> = ({
     sessionArtifacts,
     cwd: currentSession?.cwd,
   });
-
-  const handleReEdit = useCallback(
-    (message: CoworkMessage) => {
-      const input = promptInputRef.current;
-      if (!input) return;
-      if (message.content?.trim()) {
-        input.setValue(message.content);
-      }
-      const imageAttachments = ((message.metadata as CoworkMessageMetadata)?.imageAttachments ??
-        []) as CoworkImageAttachment[];
-      input.setImageAttachments(imageAttachments);
-      const skillIds = (message.metadata as CoworkMessageMetadata)?.skillIds;
-      if (skillIds && skillIds.length > 0) {
-        dispatch(setActiveSkillIds(skillIds));
-      }
-      input.focus();
-    },
-    [dispatch, promptInputRef],
-  );
 
   const markInitialHistoryTailPositioned = useSessionHistoryPagination({
     sessionId,
@@ -143,7 +120,11 @@ export const SessionTranscriptStage: React.FC<SessionTranscriptStageProps> = ({
           unmatchedPermission={unmatchedPermission}
           onRespondToPermission={onRespondToInlinePermission}
           onRespondToQuestion={onRespondToInlineQuestion}
-          onReEdit={remoteManaged ? undefined : handleReEdit}
+          onReEdit={
+            remoteManaged || isStreaming || currentSession.status === CoworkSessionStatus.Running
+              ? undefined
+              : onReEdit
+          }
           onInitialScrollReady={markInitialHistoryTailPositioned}
         />
       </DiffWorkerPoolProvider>

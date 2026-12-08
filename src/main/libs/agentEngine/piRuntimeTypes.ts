@@ -8,6 +8,8 @@ import type { WorkbenchApprovalMode } from '../../../shared/workbenchTask';
 import type { WorkbenchRunReservation } from '../../workbenchTask/taskService';
 import type { PiRunProgressEvent } from './piRunState';
 import type { UIMessageChunk } from 'ai';
+import type { PiPreparedMessageEdit } from './piSessionRollback';
+import type { CoworkMessageReplacement } from '../../coworkStore/messageStore';
 
 const COMPANION_CHAT_SESSION_PREFIX = 'companion-chat-';
 
@@ -108,6 +110,7 @@ export type PiSubmissionResult = { ok: true; output: string | null } | { ok: fal
 
 export type PiStartOptions = {
   skipInitialUserMessage?: boolean;
+  messageEdit?: PiPreparedMessageEdit & { onCommitted(result: CoworkMessageReplacement): void };
   /** Execution skill set for this session (user selection plus expert preset). */
   skillIds?: string[];
   /**
@@ -148,6 +151,7 @@ export type PiStartOptions = {
 };
 
 export type PiContinueOptions = {
+  messageEdit?: PiStartOptions['messageEdit'];
   /** Internal-only admission for the private companion conversation namespace. */
   companionChat?: true;
   systemPrompt?: string;

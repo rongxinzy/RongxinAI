@@ -85,6 +85,7 @@ export const CoworkSessionContinueSchema = {
   input: z
     .object({
       sessionId: z.string().min(1),
+      replaceMessageId: z.string().min(1).max(128).optional(),
       prompt: z.string(),
       systemPrompt: z.string().optional(),
       activeSkillIds: z.array(z.string()).optional(),

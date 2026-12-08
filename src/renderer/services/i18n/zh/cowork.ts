@@ -37,6 +37,9 @@ export const zhCowork: Record<string, string> = {
   coworkStatsOutputTokens: '输出 token',
   coworkWorkspaceLoading: '正在准备工作空间…',
   coworkReEdit: '重新编辑',
+  coworkMessageEditing: '正在编辑消息，发送后将替换此消息及之后的对话。',
+  coworkCancelMessageEdit: '取消编辑',
+  coworkMessageEditFailed: '无法替换这条消息，原对话已保留。',
   // 知远智能体
   cowork: '知远',
   coworkSettings: '知远智能体 设置',

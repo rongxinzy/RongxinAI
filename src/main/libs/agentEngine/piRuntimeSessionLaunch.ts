@@ -10,6 +10,7 @@
 import { observeWorkbench } from '../../workbenchTask/observe';
 
 import path from 'node:path';
+import { addAbortListener } from 'node:events';
 
 import { classifyCoworkError } from '../../../common/coworkError';
 import { normalizeSingleExpertIds } from '../../../shared/cowork/sessionExperts';
@@ -35,6 +36,7 @@ import { getPythonRuntimeService } from '../../pythonRuntime/host';
 import type { PythonRuntimeService } from '../../pythonRuntime/service';
 import { applyApplicationRuntimeEnv } from '../coworkUtil';
 import { PiAgentEventType } from './piStreamConstants';
+import { observePiUserAppend } from './piSessionRollback';
 import { resolvePiSkillRoots } from './piSkillRoots';
 import { PiThinkingLifecycle } from './piThinkingLifecycle';
 import { PiStreamAccumulator } from './piStreamAccumulator';
@@ -55,6 +57,7 @@ import { createPiRuntimeResourceLoader } from './piRuntimeResourceLoader';
 import { openPersistentPiSessionManager, PI_COMPANION_SESSIONS_ROOT_DIR } from './piSessionStore';
 import { buildPiSessionCustomTools } from './piRuntimeSessionCustomTools';
 import {
+  buildPiUserMessage,
   getPiModules,
   normalizeSkillIds,
   persistPiUserMessage,
@@ -85,6 +88,10 @@ export async function startPiRuntimeSession(
   const sessionMode = companionChat ? CoworkSessionMode.Chat : options.sessionMode;
   const confirmationMode = companionChat ? 'text' : (options.confirmationMode ?? 'modal');
   const abortController = new AbortController();
+  const edit = options.messageEdit;
+  using _editAbort = edit && addAbortListener(edit.signal, () => abortController.abort());
+  let editCommitted = false;
+  let imagePromptForEdit: Awaited<ReturnType<typeof preparePiPrompt>> | undefined;
   const initialization: InitializingPiSession = {
     abortController,
     generation: Symbol(sessionId),
@@ -100,6 +107,7 @@ export async function startPiRuntimeSession(
   let nativeAcquisition: PromiseWithResolvers<void> | undefined;
 
   try {
+    edit?.signal.throwIfAborted();
     assertCoworkSubmissionContent({ prompt, imageAttachments: options.imageAttachments });
     if (!companionChat) {
       const capture = host.waitForPriorArtifactCapture(sessionId);
@@ -128,12 +136,14 @@ export async function startPiRuntimeSession(
     if (!isCurrentInitialization()) return;
 
     const selectedExpertId = expertIds[0];
-    const expertSession = selectedExpertId
-      ? host
-          .getStore(sessionId)
-          ?.getSessionExperts(sessionId)
-          .find(row => row.expertId === selectedExpertId)
-      : undefined;
+    const expertSession = edit
+      ? edit.expert
+      : selectedExpertId
+        ? host
+            .getStore(sessionId)
+            ?.getSessionExperts(sessionId)
+            .find(row => row.expertId === selectedExpertId)
+        : undefined;
     const turnExperts = expertSession
       ? [
           {
@@ -145,6 +155,8 @@ export async function startPiRuntimeSession(
       : [];
 
     let imageAttachments = options.imageAttachments;
+    let initialUserMessage: ReturnType<typeof buildPiUserMessage> | undefined;
+    let initialUserMessageId: string | undefined;
     if (!companionChat && !options.skipInitialUserMessage) {
       imageAttachments = imageAttachments?.length
         ? await host.persistImageAttachments(
@@ -156,12 +168,17 @@ export async function startPiRuntimeSession(
         : undefined;
       if (!isCurrentInitialization()) return;
       assertCoworkSubmissionContent({ prompt, imageAttachments });
-      persistPiUserMessage(host, sessionId, prompt, {
+      const metadata = {
         skillIds: options.attachedSkillIds,
         imageAttachments,
         fileAttachments: options.fileAttachments,
         experts: expertIds.length ? turnExperts : undefined,
-      });
+      };
+      if (edit) {
+        initialUserMessage = buildPiUserMessage(prompt, metadata);
+      } else {
+        initialUserMessageId = persistPiUserMessage(host, sessionId, prompt, metadata);
+      }
     }
 
     const workspaceRoot = companionChat
@@ -178,7 +195,8 @@ export async function startPiRuntimeSession(
     // Rebuilds reopen only the native history owned by this SQLite row.
     const piSessionStoreRoot = host.getPiSessionStoreRoot();
     const historyStore = piSessionStoreRoot ? host.getStore(sessionId) : null;
-    const piHistoryKey = historyStore ? historyStore.getPiHistoryKey(sessionId) : null;
+    const piHistoryKey =
+      edit?.historyKey ?? (historyStore ? historyStore.getPiHistoryKey(sessionId) : null);
     const historyRestoreStartedAt = Date.now();
     let restoredNativeHistory = false;
     if (
@@ -205,6 +223,7 @@ export async function startPiRuntimeSession(
       installPiSessionManagerGuards(memoryManager);
       sessionOptions.sessionManager = memoryManager;
     }
+    if (edit && !restoredNativeHistory) throw new Error('The prepared Pi history is unavailable.');
 
     // System prompt — user config only. Skills are discovered and appended
     // by the resource loader (additionalSkillPaths), which renders them via
@@ -459,6 +478,8 @@ export async function startPiRuntimeSession(
     if (!isCurrentInitialization()) return;
 
     const active: ActivePiSession = {
+      piUserMessageIds: historyStore && !companionChat ? new WeakMap() : undefined,
+      pendingPiUserMessageId: initialUserMessageId,
       sessionId,
       piSession: session,
       abortController,
@@ -556,12 +577,64 @@ export async function startPiRuntimeSession(
       `[PiRuntime] Pi session created for ${sessionId} in ${piSessionCreatedAt - piSessionCreateStartedAt}ms`,
     );
 
-    // Subscribe to Pi events before sending the prompt
+    const editEvents: PiEvent[] = [];
+    const observing =
+      (edit || active.piUserMessageIds) &&
+      observePiUserAppend(sessionOptions.sessionManager, (message, entryId) => {
+        if (edit && !editCommitted) {
+          if (!initialUserMessage) throw new Error('The edited user message is unavailable.');
+          let replacement;
+          try {
+            replacement = edit.commit(initialUserMessage, entryId);
+          } catch (error) {
+            // Pi awaits this append before dispatching the model request.
+            void session.abort().catch(() => {});
+            throw error;
+          }
+          editCommitted = true;
+          edit.onCommitted(replacement);
+          host.emit('message', sessionId, replacement.message);
+          for (const event of editEvents.splice(0)) active.eventProjection?.push(event);
+          if (imagePromptForEdit) host.recovery.reportOmittedImages(sessionId, imagePromptForEdit);
+          return;
+        }
+        const rowId = active.piUserMessageIds?.get(message);
+        if (!rowId) return;
+        active.piUserMessageIds?.delete(message);
+        try {
+          historyStore?.messages.bindPiUserEntry(sessionId, rowId, entryId);
+        } catch (error) {
+          console.warn(`[PiRuntime] Failed to bind user message ${rowId} in ${sessionId}:`, error);
+        }
+      });
+    if (edit && !observing) throw new Error('Cannot observe the edited Pi user message.');
+
+    // Subscribe to Pi events before sending the prompt.
     active.unsubscribe = session.subscribe(event => {
       if (abortController.signal.aborted || host.activeSessions.get(sessionId) !== active) {
         return;
       }
+      if (edit && !editCommitted) {
+        if (
+          event.type === PiAgentEventType.AgentStart ||
+          event.type === PiAgentEventType.TurnStart ||
+          event.message?.role === 'user'
+        ) {
+          editEvents.push(event);
+        }
+        return;
+      }
       active.eventProjection?.push(event);
+      if (
+        event.type === PiAgentEventType.MessageStart &&
+        event.message?.role === 'user' &&
+        active.pendingPiUserMessageId &&
+        active.piUserMessageIds &&
+        !active.piUserMessageIds.has(event.message)
+      ) {
+        active.piUserMessageIds.set(event.message, active.pendingPiUserMessageId);
+        active.pendingPiUserMessageId = undefined;
+      }
     });
 
     if (!isCurrentInitialization()) {
@@ -617,6 +690,7 @@ export async function startPiRuntimeSession(
       abortController.signal,
     );
     const initialImagePrompt = preparation instanceof Promise ? await preparation : preparation;
+    if (edit) imagePromptForEdit = initialImagePrompt;
     if (!isCurrentTurn()) return;
     await compactPiSessionIfOversizedBeforePrompt({
       session,
@@ -629,8 +703,9 @@ export async function startPiRuntimeSession(
     });
     if (!isCurrentTurn()) return;
     console.debug(`[PiRuntime] dispatching initial prompt for session ${sessionId}`);
-    host.recovery.reportOmittedImages(sessionId, initialImagePrompt);
+    if (!edit) host.recovery.reportOmittedImages(sessionId, initialImagePrompt);
     await sendPiPrompt(session, initialImagePrompt, undefined);
+    if (edit && !editCommitted) throw new Error('Pi did not accept the edited message.');
   } catch (error) {
     const cancelled = abortController.signal.aborted;
     const ownsActiveSession = activeSession && host.activeSessions.get(sessionId) === activeSession;
@@ -658,9 +733,21 @@ export async function startPiRuntimeSession(
     if (cancelled) return;
     const message = error instanceof Error ? error.message : String(error);
     host.recovery.failWorkbenchRun(sessionId, initialization.workbenchRunId, message);
-    if (reportError) host.recovery.reportSessionError(sessionId, classifyCoworkError(message));
+    if (reportError && (!edit || editCommitted)) {
+      host.recovery.reportSessionError(sessionId, classifyCoworkError(message));
+    }
     throw error;
   } finally {
+    if (
+      edit &&
+      !editCommitted &&
+      activeSession &&
+      host.activeSessions.get(sessionId) === activeSession
+    ) {
+      activeSession.artifactRecorder?.dispose();
+      host.stopNativeSession(sessionId, activeSession);
+      host.activeSessions.delete(sessionId);
+    }
     try {
       unregisteredSession?.dispose?.();
       nativeAcquisition?.resolve();

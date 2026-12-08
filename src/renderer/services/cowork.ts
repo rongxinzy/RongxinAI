@@ -28,6 +28,7 @@ import {
   addMessage,
   addSession,
   appendSessions,
+  applyMessageReplacement,
   clearCurrentSession,
   clearPendingPermissionsForSession,
   deleteSession as deleteSessionAction,
@@ -110,6 +111,7 @@ class CoworkService {
   private latestLoadSessionsRequestId = 0;
   private latestLoadChatSessionsRequestId = 0;
   private latestLoadSessionRequestId = 0;
+  private readonly historyRevisions = new Map<string, number>();
 
   async init(): Promise<void> {
     if (this.initialized) return;
@@ -160,18 +162,28 @@ class CoworkService {
     // Declare the pipeline first so both sides can reference it safely.
     let pipeline: CoworkStreamPipeline | undefined;
 
+    const recoveryRevisions = new WeakMap<CoworkSession['messages'], number>();
     const recovery = new PiUiRecovery({
       readRuntime: sessionId => cowork.getRuntimeSnapshots(sessionId),
       readSession: async sessionId => {
+        const revision = this.historyRevisions.get(sessionId) ?? 0;
         const result = await cowork.getSession(sessionId);
         if (!result.success) throw new Error(result.error || 'Failed to recover session');
-        return result.session ?? null;
+        if (!result.session) return null;
+        const messages = [...result.session.messages];
+        recoveryRevisions.set(messages, revision);
+        return { ...result.session, messages };
       },
       prepare: prepareCoworkSessionRender,
       applyStatus: snapshot =>
         store.dispatch(updateSessionStatus({ ...snapshot, recovered: true })),
-      applySession: (session, preserveLiveContent) =>
-        store.dispatch(recoverSession({ session, preserveLiveContent })),
+      applySession: (session, preserveLiveContent) => {
+        if (
+          recoveryRevisions.get(session.messages) === (this.historyRevisions.get(session.id) ?? 0)
+        ) {
+          store.dispatch(recoverSession({ session, preserveLiveContent }));
+        }
+      },
       flush: () => {
         pipeline?.flush();
       },
@@ -384,11 +396,14 @@ class CoworkService {
       return false;
     }
 
-    store.dispatch(expectRunStart({ sessionId: options.sessionId, startedAt: Date.now() }));
-    store.dispatch(resetArtifactStageUserOverride(options.sessionId));
+    if (!options.replaceMessageId) {
+      store.dispatch(expectRunStart({ sessionId: options.sessionId, startedAt: Date.now() }));
+      store.dispatch(resetArtifactStageUserOverride(options.sessionId));
+    }
 
     const result = await cowork.continueSession({
       sessionId: options.sessionId,
+      replaceMessageId: options.replaceMessageId,
       prompt: options.prompt,
       systemPrompt: options.systemPrompt,
       activeSkillIds: options.activeSkillIds,
@@ -401,6 +416,10 @@ class CoworkService {
     if (!result.success) {
       if (result.code === CoworkSubmissionErrorCode.Compacting) {
         showAppToast(i18nService.t('coworkRunCompacting'));
+        return false;
+      }
+      if (options.replaceMessageId) {
+        showAppToast({ message: i18nService.t('coworkMessageEditFailed'), isError: true });
         return false;
       }
       const terminalError = result.error
@@ -432,6 +451,18 @@ class CoworkService {
       return false;
     }
 
+    if (options.replaceMessageId) {
+      if (!result.replacement) {
+        showAppToast({ message: i18nService.t('coworkMessageEditFailed'), isError: true });
+        return false;
+      }
+      const id = options.sessionId;
+      this.historyRevisions.set(id, (this.historyRevisions.get(id) ?? 0) + 1);
+      store.dispatch(applyMessageReplacement({ sessionId: id, ...result.replacement }));
+      store.dispatch(resetArtifactStageUserOverride(id));
+      this.runSync?.requestRecovery(id);
+      return true;
+    }
     if (result.session?.workspaceId) {
       workspaceService.promoteWorkspace(result.session.workspaceId);
     }
@@ -557,15 +588,19 @@ class CoworkService {
     const cowork = window.electron?.cowork;
     if (!cowork) return null;
     const requestId = ++this.latestLoadSessionRequestId;
+    const revision = this.historyRevisions.get(sessionId) ?? 0;
+    const isCurrent = () =>
+      requestId === this.latestLoadSessionRequestId &&
+      revision === (this.historyRevisions.get(sessionId) ?? 0);
 
     const result = await cowork.getSession(sessionId);
     if (result.success && result.session) {
       // Keep only the latest session load result to avoid stale async overwrites.
-      if (requestId !== this.latestLoadSessionRequestId) {
+      if (!isCurrent()) {
         return result.session;
       }
       await prepareCoworkSessionRender(result.session);
-      if (requestId !== this.latestLoadSessionRequestId) {
+      if (!isCurrent()) {
         return result.session;
       }
       if (result.session.workspaceId) {
@@ -573,7 +608,7 @@ class CoworkService {
         await workspaceService.selectWorkspace(result.session.workspaceId, {
           preserveSessionLoading,
         });
-        if (requestId !== this.latestLoadSessionRequestId) return result.session;
+        if (!isCurrent()) return result.session;
       }
       if (result.session.agentId) {
         store.dispatch(setCurrentAgentId(result.session.agentId));
@@ -619,7 +654,9 @@ class CoworkService {
     const newOffset = Math.max(0, currentOffset - COWORK_MESSAGE_HISTORY_PAGE_SIZE);
     const limit = currentOffset - newOffset;
 
+    const revision = this.historyRevisions.get(sessionId) ?? 0;
     const result = await cowork.getSessionMessages({ sessionId, limit, offset: newOffset });
+    if (revision !== (this.historyRevisions.get(sessionId) ?? 0)) return false;
     if (result.success && result.messages && result.messages.length > 0) {
       store.dispatch(
         prependMessages({

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { useSelector } from 'react-redux';
+import { Button } from '@shared/components/ui/button';
 
 import type { CoworkPermissionMode } from '../../../../shared/cowork/constants';
 import { i18nService } from '../../../services/i18n';
@@ -20,6 +21,9 @@ interface StageComposerProps {
   inputRef: RefObject<CoworkPromptInputRef | null>;
   displayedSessionId: string | null;
   onContinue: CoworkPromptInputProps['onSubmit'];
+  editDraftKey?: string;
+  onCancelEdit: () => void;
+  submittingEdit: boolean;
   sessionPermissionMode?: CoworkPermissionMode;
   onSessionPermissionModeChange: (mode: CoworkPermissionMode) => void;
   awaitingQuestion: boolean;
@@ -32,6 +36,9 @@ export function StageComposer({
   inputRef,
   displayedSessionId,
   onContinue,
+  editDraftKey,
+  onCancelEdit,
+  submittingEdit,
   sessionPermissionMode,
   onSessionPermissionModeChange,
   awaitingQuestion,
@@ -55,13 +62,36 @@ export function StageComposer({
         ...homeProps,
         onSubmit: onContinue,
         sessionId: displayedSessionId,
+        editDraftKey,
         topAccessory:
           !switching && currentSession ? (
-            <PendingMessageQueue sessionId={currentSession.id} isStreaming={isStreaming} />
+            <>
+              {editDraftKey && (
+                <div className="theme-conversation-notice mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <span role="status">{i18nService.t('coworkMessageEditing')}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onCancelEdit}
+                    disabled={submittingEdit}
+                  >
+                    {i18nService.t('coworkCancelMessageEdit')}
+                  </Button>
+                </div>
+              )}
+              <PendingMessageQueue sessionId={currentSession.id} isStreaming={isStreaming} />
+            </>
           ) : null,
         isStreaming: !switching && isStreaming,
         sessionContextPending: switching,
-        disabled: !switching && (managed || awaitingQuestion || awaitingPermission || isCompacting),
+        disabled:
+          !switching &&
+          (managed ||
+            awaitingQuestion ||
+            awaitingPermission ||
+            isCompacting ||
+            Boolean(editDraftKey && (isStreaming || submittingEdit))),
         placeholder: i18nService.t(
           isCompacting
             ? 'coworkRunCompacting'

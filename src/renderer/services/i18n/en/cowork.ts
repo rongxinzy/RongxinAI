@@ -37,6 +37,10 @@ export const enCowork: Record<string, string> = {
   coworkStatsOutputTokens: 'Output tokens',
   coworkWorkspaceLoading: 'Preparing workspace…',
   coworkReEdit: 'Re-edit',
+  coworkMessageEditing:
+    'Editing message. Sending will replace this message and the conversation that follows.',
+  coworkCancelMessageEdit: 'Cancel edit',
+  coworkMessageEditFailed: 'Could not replace this message. The original conversation was kept.',
   // ZhiYuan Agent
   cowork: 'ZhiYuan',
   coworkSettings: 'ZhiYuan Agent Settings',
