@@ -1,6 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { attachConsoleGuards, home, previewSearch } from '../shared/harness.mjs';
-import { historyMessages, installConversation } from '../shared/conversationFixture.mjs';
+import {
+  historyMessages,
+  installConversation,
+  settledHistoryPages,
+  settledTurnMessages,
+} from '../shared/conversationFixture.mjs';
 
 test('Email AI Diagnostics prefills and focuses after the first composer finishes loading', async ({
   page,
@@ -464,6 +469,128 @@ for (const expanded of [true, false]) {
       await expect(group).toHaveAttribute('aria-expanded', 'false');
       await expect(output).toHaveCount(0);
     }
+  });
+}
+
+for (const theme of ['light', 'dark']) {
+  test(`a settled turn shows its duration and expands in layers in ${theme} mode`, async ({
+    page,
+    baseURL,
+  }) => {
+    const errors = [];
+    attachConsoleGuards(page, errors, 'settled-process');
+    await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme });
+    if (theme === 'dark') await page.setViewportSize({ width: 760, height: 700 });
+    await home(page, baseURL, previewSearch());
+    await page.evaluate(async theme => {
+      const { themeService } = await import(
+        new URL('/src/renderer/services/theme.ts', window.location.href).href
+      );
+      themeService.setTheme(theme);
+    }, theme);
+    await expect
+      .poll(() => page.locator('html').evaluate(root => root.classList.contains('dark')))
+      .toBe(theme === 'dark');
+    await installConversation(page, settledTurnMessages(1, 2));
+    const scroller = page.locator('.cowork-conversation-scroll');
+    const summaries = scroller.locator('button[data-conversation-anchor^="settled:"]');
+    const turn = scroller.locator('[data-turn-id="su-1"]');
+    const summary = summaries.first();
+    const group = turn.locator('button[data-conversation-anchor^="group:"]');
+    const reasoning = turn.locator('[data-conversation-anchor="message:sth-1"] button');
+    const processText = turn.getByText('Intermediate progress for settled task 1.', {
+      exact: true,
+    });
+    const thought = turn.getByText('Thinking through settled task 1.', { exact: true });
+
+    await expect(summaries).toHaveCount(2);
+    await expect(summary).toHaveText('Completed · Took 42s');
+    await expect(summaries.last()).toHaveText('Completed');
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
+    await expect(turn.getByText('Final answer for settled task 1.', { exact: true })).toBeVisible();
+    await expect(processText).toBeHidden();
+    await expect(group).toBeHidden();
+
+    await summary.click();
+    await expect(summary).toHaveAttribute('aria-expanded', 'true');
+    await expect(processText).toBeVisible();
+    await expect(group).toHaveAttribute('aria-expanded', 'false');
+    await expect(thought).toBeHidden();
+
+    await group.click();
+    await expect(reasoning).toHaveAttribute('aria-expanded', 'false');
+    await expect(thought).toBeHidden();
+    await reasoning.click();
+    await expect(thought).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const expanded of [false, true]) {
+  test(`prepending history preserves a settled turn with the process ${expanded ? 'expanded' : 'collapsed'}`, async ({
+    page,
+    baseURL,
+  }) => {
+    await home(page, baseURL, previewSearch());
+    const { older, latest } = settledHistoryPages;
+    await installConversation(page, latest, [], { messagesOffset: older.length });
+    const scroller = page.locator('.cowork-conversation-scroll');
+    const summary = scroller.locator('button[data-conversation-anchor^="settled:"]').first();
+    const group = scroller.locator('button[data-conversation-anchor^="group:"]');
+    const step = scroller.locator('[data-conversation-anchor="tool:settled-history-tool-1"]');
+    const anchor = expanded ? step : summary;
+    await expect(summary).toHaveAttribute('aria-expanded', 'false');
+    await expect(summary).toHaveText('Completed');
+    await expect(
+      scroller.getByText('Final report paragraph 32.', { exact: true }),
+    ).toBeInViewport();
+
+    await scroller.hover();
+    await page.mouse.wheel(0, -100_000);
+    await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBe(0);
+    const summaryKey = await summary.getAttribute('data-conversation-anchor');
+    let groupKey;
+    if (expanded) {
+      await summary.click();
+      await group.click();
+      groupKey = await group.getAttribute('data-conversation-anchor');
+      await step.evaluate(element => {
+        const viewport = element.closest('.cowork-conversation-scroll');
+        viewport.scrollTop +=
+          element.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      });
+    }
+    await expect(anchor).toBeInViewport();
+    const anchorTop = (await anchor.boundingBox()).y;
+
+    await page.evaluate(async messages => {
+      const { store } = await import(
+        new URL('/src/renderer/store/index.ts', window.location.href).href
+      );
+      const { prependMessages } = await import(
+        new URL('/src/renderer/store/slices/coworkSlice.ts', window.location.href).href
+      );
+      store.dispatch(
+        prependMessages({ sessionId: 'conversation-regression', messages, newOffset: 0 }),
+      );
+    }, older);
+    await expect(scroller.locator('[data-turn-id]')).toHaveCount(1);
+    await expect(scroller.getByText('Run the settled history task.')).toBeAttached();
+    await expect(summary).toHaveCount(1);
+    await expect(summary).toHaveAttribute('data-conversation-anchor', summaryKey);
+    await expect(summary).toHaveAttribute('aria-expanded', String(expanded));
+    await expect(summary).toHaveText('Completed · Took 42s');
+    if (expanded) {
+      await expect(group).toHaveAttribute('data-conversation-anchor', groupKey);
+      await expect(group).toHaveAttribute('aria-expanded', 'true');
+    }
+    await expect(anchor).toBeInViewport();
+    await expect
+      .poll(async () => Math.abs((await anchor.boundingBox()).y - anchorTop))
+      .toBeLessThan(4);
+    await expect(
+      scroller.getByText('The settled task is complete.', { exact: true }),
+    ).toBeAttached();
   });
 }
 

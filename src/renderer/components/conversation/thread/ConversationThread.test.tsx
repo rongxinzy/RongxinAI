@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { CoworkToolActivityPhase } from '../../../../shared/cowork/toolActivity';
 import { coworkLiveTextStore } from '../../../services/liveTextStore';
 import { i18nService } from '../../../services/i18n';
+import type { CoworkMessage } from '../../../types/cowork';
 import { projectSessionToTurns } from '../model/projectTurns';
 import { ConversationThread } from './ConversationThread';
 
@@ -139,6 +140,81 @@ describe('ConversationThread', () => {
     );
     expect(nav).not.toBeNull();
     expect(nav?.querySelectorAll('button')).toHaveLength(6);
+  });
+
+  test('keeps the settled process and its nested activity group open after history is prepended', () => {
+    const thought: CoworkMessage = {
+      id: 'settled-thought',
+      type: 'assistant',
+      content: 'Review the second file.',
+      timestamp: 3,
+      metadata: { isThinking: true, isFinal: true },
+    };
+    const latest: CoworkMessage[] = [
+      thought,
+      {
+        id: 'settled-read',
+        type: 'tool_use',
+        content: '',
+        timestamp: 4,
+        metadata: { toolName: 'read', toolUseId: 'settled-read' },
+      },
+      {
+        id: 'settled-result',
+        type: 'tool_result',
+        content: 'Read complete.',
+        timestamp: 5,
+        metadata: { toolUseId: 'settled-read' },
+      },
+      {
+        id: 'settled-answer',
+        type: 'assistant',
+        content: 'Analysis complete.',
+        timestamp: 6,
+        metadata: { isFinalAnswer: true },
+      },
+    ];
+    const earlier: CoworkMessage[] = [
+      { id: 'settled-user', type: 'user', content: 'Review both files.', timestamp: 1 },
+      {
+        ...thought,
+        id: 'settled-earlier-thought',
+        content: 'Review the first file.',
+        timestamp: 2,
+      },
+    ];
+    const scrollRef = React.createRef<HTMLDivElement>();
+    const thread = (messages: CoworkMessage[], messagesOffset: number) => (
+      <ConversationThread
+        sessionId="settled-history"
+        messagesOffset={messagesOffset}
+        turns={
+          projectSessionToTurns({
+            messages,
+            toolActivities: [],
+            artifacts: [],
+            previewableTypes: new Set(),
+            isStreaming: false,
+          }).turns
+        }
+        skills={[]}
+        scrollContainerRef={scrollRef}
+      />
+    );
+    const { container, rerender } = render(thread(latest, earlier.length));
+    const summary = 'button[data-conversation-anchor="settled:orphan:settled-thought"]';
+    const group = 'button[data-conversation-anchor="group:reasoning:settled-thought"]';
+
+    fireEvent.click(container.querySelector(summary)!);
+    fireEvent.click(container.querySelector(group)!);
+    rerender(thread([...earlier, ...latest], 0));
+
+    expect(container.querySelector('[data-turn-id="settled-user"]')).not.toBeNull();
+    expect(container.querySelector(summary)?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector(group)?.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      container.querySelector('[data-conversation-anchor="tool:settled-read"]'),
+    ).not.toBeNull();
   });
 
   test('streams live thinking deltas visibly while isStreaming is true before thinking completes', async () => {
