@@ -13,6 +13,7 @@ import type {
 } from '../../../types/cowork';
 import type { Skill } from '../../../types/skill';
 import CoworkPermissionModal from '../../cowork/CoworkPermissionModal';
+import { getSettledAnswerSplit, getSettledProcessGroupId } from '../model/settledAnswer';
 import type { ConversationTurn } from '../model/types';
 import { TurnView } from './TurnView';
 
@@ -103,15 +104,26 @@ class HistoryReadingPosition extends React.Component<{
 const estimateTurnHeight = (turn: ConversationTurn | undefined): number => {
   if (!turn) return 220;
   let height = turn.userMessage ? 84 : 24;
-  for (const part of turn.parts) {
-    if (part.kind === 'reasoning') {
-      height += 52;
-    } else if (part.kind === 'text') {
-      height += Math.max(72, Math.min(960, Math.ceil(part.message.content.length / 4)));
-    } else if (part.kind === 'tool' || part.kind === 'tool_group') {
-      height += 52;
-    } else {
-      height += 72;
+  const settledSplit = getSettledAnswerSplit(turn);
+  if (settledSplit) {
+    // Collapsed summary line plus the final answer; matches the settled render.
+    height += 52;
+    height += Math.max(
+      72,
+      Math.min(960, Math.ceil(settledSplit.finalPart.message.content.length / 4)),
+    );
+    height += settledSplit.errorNotices.length * 72;
+  } else {
+    for (const part of turn.parts) {
+      if (part.kind === 'reasoning') {
+        height += 52;
+      } else if (part.kind === 'text') {
+        height += Math.max(72, Math.min(960, Math.ceil(part.message.content.length / 4)));
+      } else if (part.kind === 'tool' || part.kind === 'tool_group') {
+        height += 52;
+      } else {
+        height += 72;
+      }
     }
   }
   if (turn.deliverables.length > 0) height += 116;
@@ -170,12 +182,19 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
   const firstTurn = turns[0];
   const firstPart = firstTurn?.userMessage ? undefined : firstTurn?.parts[0];
   const partialTurnId = turns.length === 1 && firstPart ? firstTurn?.id : undefined;
+  // A settled partial turn renders one collapsed process group; its key is the
+  // anchor the reading-position restore must keep stable across prepends.
+  const leadingSettledGroupId =
+    firstTurn && !firstTurn.userMessage && getSettledAnswerSplit(firstTurn)
+      ? getSettledProcessGroupId(firstTurn.id)
+      : undefined;
   const leadingGroupId = firstPart?.kind === 'tool_group' ? firstPart.id : undefined;
   const leadingPartId = firstPart?.kind === 'tool_group' ? firstPart.parts[0]?.id : firstPart?.id;
   const [historyKeys, setHistoryKeys] = useState(() => ({
     sessionId,
     messagesOffset,
     partialTurnId,
+    leadingSettledGroupId,
     leadingGroupId,
     leadingPartId,
     continuedTurnId: undefined as string | undefined,
@@ -187,6 +206,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
     historyKeys.sessionId !== sessionId ||
     historyKeys.messagesOffset !== messagesOffset ||
     historyKeys.partialTurnId !== partialTurnId ||
+    historyKeys.leadingSettledGroupId !== leadingSettledGroupId ||
     historyKeys.leadingGroupId !== leadingGroupId ||
     historyKeys.leadingPartId !== leadingPartId
   ) {
@@ -214,6 +234,18 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
           turnKeys.set(turn.id, turnKeys.get(oldTurnId) ?? oldTurnId);
           turnKeys.delete(oldTurnId);
         }
+        const oldSettledGroupId = historyKeys.leadingSettledGroupId;
+        if (oldSettledGroupId) {
+          const nextSettledGroupId = getSettledProcessGroupId(turn.id);
+          if (nextSettledGroupId !== oldSettledGroupId) {
+            expansionKeys = new Map(expansionKeys);
+            expansionKeys.set(
+              nextSettledGroupId,
+              expansionKeys.get(oldSettledGroupId) ?? oldSettledGroupId,
+            );
+            expansionKeys.delete(oldSettledGroupId);
+          }
+        }
         const oldGroupId = historyKeys.leadingGroupId;
         if (oldGroupId && continuation.kind === 'tool_group' && continuation.id !== oldGroupId) {
           expansionKeys = new Map(expansionKeys);
@@ -229,6 +261,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
       sessionId,
       messagesOffset,
       partialTurnId,
+      leadingSettledGroupId,
       leadingGroupId,
       leadingPartId,
       continuedTurnId,
