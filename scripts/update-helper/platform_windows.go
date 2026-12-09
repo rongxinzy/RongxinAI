@@ -3,17 +3,38 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
-const processQueryLimitedInformation = 0x1000
-const stillActive = 259
+const (
+	processQueryLimitedInformation = 0x1000
+	stillActive                    = 259
+	sddlRevision1                  = 1
+	seFileObject                   = 1
+	// LABEL_SECURITY_INFORMATION alone: never combine with PROTECTED_SACL_SECURITY_INFORMATION,
+	// which fails for non-admin users with ERROR_PRIVILEGE_NOT_HELD.
+	labelSecurityInformation = 0x00000010
+	mediumDirIntegritySDDL   = "S:(ML;OICI;NW;;;ME)"
+	mediumFileIntegritySDDL  = "S:(ML;;NW;;;ME)"
+	junctionCreateTimeout    = 30 * time.Second
+)
+
+var (
+	advapi32                                           = syscall.NewLazyDLL("advapi32.dll")
+	procConvertStringSecurityDescriptorToSecurityDescW = advapi32.NewProc("ConvertStringSecurityDescriptorToSecurityDescriptorW")
+	procGetSecurityDescriptorSacl                      = advapi32.NewProc("GetSecurityDescriptorSacl")
+	procSetNamedSecurityInfoW                          = advapi32.NewProc("SetNamedSecurityInfoW")
+	kernel32                                           = syscall.NewLazyDLL("kernel32.dll")
+	procLocalFree                                      = kernel32.NewProc("LocalFree")
+)
 
 func isProcessAlive(pid int) bool {
 	if pid <= 0 {
@@ -177,9 +198,144 @@ func verifyStagedSignature(stagingDir string) error {
 	return nil
 }
 
-// Updates DisplayVersion in the per-user Uninstall registry key matching installDir
+func preserveRuntimeLinks(backupDir, installDir string, logger *fileLogger) error {
+	return preserveResourceJunctions(backupDir, installDir, runtimeJunctionOps{
+		isJunction:     isWindowsDirectoryJunction,
+		readTarget:     os.Readlink,
+		createJunction: createWindowsDirectoryJunction,
+	}, logger)
+}
+
+func isWindowsDirectoryJunction(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false, err
+	}
+	winAttr, ok := info.Sys().(*syscall.Win32FileAttributeData)
+	if !ok {
+		return false, nil
+	}
+	const want = syscall.FILE_ATTRIBUTE_REPARSE_POINT | syscall.FILE_ATTRIBUTE_DIRECTORY
+	return winAttr.FileAttributes&want == want, nil
+}
+
+// Creates an NTFS directory junction via literal env vars (matching scripts/installer/link-runtime-junctions.ps1)
+// so unprivileged users can recreate junctions without Developer Mode or SeCreateSymbolicLinkPrivilege.
+func createWindowsDirectoryJunction(linkPath, targetPath string) error {
+	absLink, err := filepath.Abs(linkPath)
+	if err != nil {
+		return err
+	}
+	absTarget, err := filepath.Abs(targetPath)
+	if err != nil {
+		return err
+	}
+	if strings.ContainsAny(absLink, "\"\r\n\x00") || strings.ContainsAny(absTarget, "\"\r\n\x00") {
+		return fmt.Errorf("invalid character in junction path")
+	}
+
+	cmdExe := "cmd.exe"
+	if sysRoot := strings.TrimSpace(os.Getenv("SystemRoot")); sysRoot != "" {
+		cmdExe = filepath.Join(sysRoot, "System32", "cmd.exe")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), junctionCreateTimeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, cmdExe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow: true,
+		CmdLine:    `cmd.exe /d /v:off /c mklink /J "%ZY_JUNCTION_LINK%" "%ZY_JUNCTION_TARGET%"`,
+	}
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		upper := strings.ToUpper(kv)
+		if strings.HasPrefix(upper, "ZY_JUNCTION_LINK=") || strings.HasPrefix(upper, "ZY_JUNCTION_TARGET=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	cmd.Env = append(env, "ZY_JUNCTION_LINK="+absLink, "ZY_JUNCTION_TARGET="+absTarget)
+
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("mklink /J failed: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func setMediumIntegrityLevel(targetPath string, isDir bool) error {
+	sddl := mediumFileIntegritySDDL
+	if isDir {
+		sddl = mediumDirIntegritySDDL
+	}
+	sddlPtr, err := syscall.UTF16PtrFromString(sddl)
+	if err != nil {
+		return err
+	}
+	var sd uintptr
+	r1, _, callErr := procConvertStringSecurityDescriptorToSecurityDescW.Call(
+		uintptr(unsafe.Pointer(sddlPtr)),
+		uintptr(sddlRevision1),
+		uintptr(unsafe.Pointer(&sd)),
+		0,
+	)
+	if r1 == 0 {
+		return fmt.Errorf("ConvertStringSecurityDescriptorToSecurityDescriptorW(%s): %w", sddl, callErr)
+	}
+	defer procLocalFree.Call(sd)
+
+	var saclPresent uint32
+	var sacl uintptr
+	var saclDefaulted uint32
+	r1, _, callErr = procGetSecurityDescriptorSacl.Call(
+		sd,
+		uintptr(unsafe.Pointer(&saclPresent)),
+		uintptr(unsafe.Pointer(&sacl)),
+		uintptr(unsafe.Pointer(&saclDefaulted)),
+	)
+	if r1 == 0 || saclPresent == 0 || sacl == 0 {
+		return fmt.Errorf("GetSecurityDescriptorSacl(%s): present=%d err=%w", sddl, saclPresent, callErr)
+	}
+
+	pathPtr, err := syscall.UTF16PtrFromString(targetPath)
+	if err != nil {
+		return err
+	}
+	r1, _, _ = procSetNamedSecurityInfoW.Call(
+		uintptr(unsafe.Pointer(pathPtr)),
+		uintptr(seFileObject),
+		uintptr(labelSecurityInformation),
+		0,
+		0,
+		0,
+		sacl,
+	)
+	if r1 != 0 {
+		return fmt.Errorf("SetNamedSecurityInfoW(%s): %w", targetPath, syscall.Errno(r1))
+	}
+	return nil
+}
+
+// Enforces Medium Mandatory Integrity Level on the swapped installDir and relaunch executable
+// and updates DisplayVersion in the per-user Uninstall registry key matching installDir
 // so Windows "Installed Apps" shows the updated version after an in-place directory swap.
-func postSwapHook(installDir, targetVersion string, logger *fileLogger) error {
+func postSwapHook(installDir, relaunchPath, targetVersion string, logger *fileLogger) error {
+	if err := setMediumIntegrityLevel(installDir, true); err != nil {
+		logger.Printf("warning: failed to set Medium integrity level on %s: %v", installDir, err)
+	} else {
+		logger.Printf("applied Medium integrity level to %s", installDir)
+	}
+	if relaunchPath != "" {
+		if info, err := os.Stat(relaunchPath); err == nil && !info.IsDir() {
+			if err := setMediumIntegrityLevel(relaunchPath, false); err != nil {
+				logger.Printf("warning: failed to set Medium integrity level on %s: %v", relaunchPath, err)
+			} else {
+				logger.Printf("applied Medium integrity level to %s", relaunchPath)
+			}
+		}
+	}
+
 	if targetVersion == "" {
 		return nil
 	}
