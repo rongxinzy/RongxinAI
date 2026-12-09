@@ -150,11 +150,13 @@ public sealed class InstallerEngine
     {
         try
         {
+            IntegrityLevel.AssertAtLeastMediumProcessIntegrity();
             InstallDirectoryTransaction.CheckProgramFilesWritePermission(installDir);
             transaction.ValidateOwnership();
             CheckDiskSpace();
             Directory.CreateDirectory(appDataRoot);
             Directory.CreateDirectory(runtimeRoot);
+            IntegrityLevel.EnsureMediumIntegrityDirectory(runtimeRoot);
             await ResolvePayloadDirAsync(cancellationToken);
             await StepStopAppProcesses(cancellationToken);
             // Recover both halves before starting another transaction. A
@@ -621,6 +623,7 @@ public sealed class InstallerEngine
         if (!File.Exists(archivePath)) throw new EngineException("安装包缺少应用程序归档 app.7z");
         var bytesTotal = new FileInfo(archivePath).Length;
         Directory.CreateDirectory(installDir);
+        IntegrityLevel.EnsureMediumIntegrityDirectory(installDir);
         var percentRegex = new Regex(@"(\d+)%", RegexOptions.Compiled);
         var lastReported = -1;
         await ShellProcessRunner.RunAsync(
@@ -638,6 +641,7 @@ public sealed class InstallerEngine
             }, failureMessage: "应用程序解包失败");
         if (!File.Exists(LaunchPath) || !File.Exists(Path.Combine(installDir, "resources", "app.asar")))
             throw new EngineException("安装包缺少必需的应用文件，请重新下载安装包。");
+        IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(LaunchPath);
     }
 
     private void VerifySevenZip()
@@ -822,6 +826,7 @@ public sealed class InstallerEngine
         var uninstallerHost = Path.Combine(payloadDir!, "uninstall.exe");
         if (!File.Exists(uninstallerHost)) throw new EngineException("安装包缺少卸载程序，请重新下载安装包。");
         File.Copy(uninstallerHost, uninstallExe, overwrite: true);
+        IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(uninstallExe);
         var cleanupScript = Path.Combine(payloadDir!, "scripts", "uninstall-cleanup.ps1");
         if (File.Exists(cleanupScript))
         {

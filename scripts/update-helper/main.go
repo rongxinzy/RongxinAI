@@ -113,7 +113,7 @@ func run(cfg config) error {
 		}
 
 		if swapErr == nil {
-			if err := postSwapHook(cfg.installDir, cfg.targetVersion, logger); err != nil {
+			if err := postSwapHook(cfg.installDir, cfg.relaunchPath, cfg.targetVersion, logger); err != nil {
 				logger.Printf("warning: post-swap hook failed: %v", err)
 			}
 		}
@@ -215,6 +215,29 @@ func swapDirectories(installDir, stagingDir string, logger *fileLogger) error {
 		return fmt.Errorf("swap failed (rolled back cleanly): %w", err)
 	}
 
+	// Preserve runtime directory junctions from backupDir before deleting it.
+	if err := preserveRuntimeLinksHook(backupDir, cleanInstall, logger); err != nil {
+		logger.Printf("runtime link preservation failed (%v); rolling back from %s", err, backupDir)
+		failedDir := filepath.Join(parent, fmt.Sprintf("%s.failed.%d", base, time.Now().UnixNano()))
+		var mvErr error
+		for attempt := 0; attempt < 30; attempt++ {
+			mvErr = os.Rename(cleanInstall, failedDir)
+			if mvErr == nil {
+				break
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		if mvErr != nil {
+			return fmt.Errorf("runtime link preservation failed (%v) and moving failed install aside failed (%v)", err, mvErr)
+		}
+		if rbErr := rollbackDirectory(backupDir, cleanInstall, logger); rbErr != nil {
+			return fmt.Errorf("runtime link preservation failed (%v) and rollback failed (%v)", err, rbErr)
+		}
+		// Go's os.RemoveAll removes Windows NTFS mount points via RemoveDirectory without recursing into external targets.
+		_ = os.RemoveAll(failedDir)
+		return fmt.Errorf("runtime link preservation failed (rolled back cleanly): %w", err)
+	}
+
 	// Clean up original staging directory if cross-volume temporary copy was used
 	if isCrossVolume {
 		_ = os.RemoveAll(cleanStaging)
@@ -223,9 +246,75 @@ func swapDirectories(installDir, stagingDir string, logger *fileLogger) error {
 	// Preserve uninstaller files from backup directory before removing it (U-P0-1)
 	preserveUninstaller(backupDir, cleanInstall, logger)
 
-	// Best-effort cleanup of the backup directory.
+	// Best-effort cleanup of the backup directory. On Windows, Go's os.RemoveAll removes
+	// NTFS mount points (IO_REPARSE_TAG_MOUNT_POINT) directly via RemoveDirectory
+	// without recursing into external runtime targets.
 	if err := os.RemoveAll(backupDir); err != nil {
 		logger.Printf("warning: could not remove backup directory %s: %v", backupDir, err)
+	}
+	return nil
+}
+
+type runtimeJunctionOps struct {
+	isJunction     func(path string) (bool, error)
+	readTarget     func(path string) (string, error)
+	createJunction func(linkPath, targetPath string) error
+}
+
+// preserveRuntimeLinksHook allows tests to exercise junction preservation and rollback on any OS.
+var preserveRuntimeLinksHook = preserveRuntimeLinks
+
+func preserveResourceJunctions(backupDir, installDir string, ops runtimeJunctionOps, logger *fileLogger) error {
+	backupResources := filepath.Join(backupDir, "resources")
+	entries, err := os.ReadDir(backupResources)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read backup resources %s: %w", backupResources, err)
+	}
+
+	installResources := filepath.Join(installDir, "resources")
+	for _, entry := range entries {
+		srcPath := filepath.Join(backupResources, entry.Name())
+		isJunc, err := ops.isJunction(srcPath)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", srcPath, err)
+		}
+		if !isJunc {
+			continue
+		}
+
+		dstPath := filepath.Join(installResources, entry.Name())
+		if _, err := os.Lstat(dstPath); err == nil {
+			logger.Printf("resource entry already present in new installation, skipping junction: %s", entry.Name())
+			continue
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("stat destination resource %s: %w", dstPath, err)
+		}
+
+		target, err := ops.readTarget(srcPath)
+		if err != nil {
+			return fmt.Errorf("read junction target %s: %w", srcPath, err)
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Clean(filepath.Join(filepath.Dir(srcPath), target))
+		}
+		targetInfo, err := os.Stat(target)
+		if err != nil {
+			return fmt.Errorf("runtime junction target missing for %s -> %s: %w", entry.Name(), target, err)
+		}
+		if !targetInfo.IsDir() {
+			return fmt.Errorf("runtime junction target is not a directory for %s -> %s", entry.Name(), target)
+		}
+
+		if err := os.MkdirAll(installResources, 0o755); err != nil {
+			return fmt.Errorf("create install resources dir %s: %w", installResources, err)
+		}
+		if err := ops.createJunction(dstPath, target); err != nil {
+			return fmt.Errorf("recreate runtime junction %s -> %s: %w", dstPath, target, err)
+		}
+		logger.Printf("preserved runtime junction %s -> %s", dstPath, target)
 	}
 	return nil
 }

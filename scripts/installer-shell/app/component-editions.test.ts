@@ -27,6 +27,7 @@ test.skipIf(!dotnetAvailable)(
       );
       const sources = [
         'InstallerEngine.cs',
+        'IntegrityLevel.cs',
         'SfxPayload.cs',
         'InstallDirectoryTransaction.cs',
         'InstallRegistrationSnapshot.cs',

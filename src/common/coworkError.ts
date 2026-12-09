@@ -47,6 +47,8 @@ export const CoworkErrorKind = {
   /** Upstream server error (5xx) */
   ServerError: 'server_error',
   StreamInterrupted: 'stream_interrupted',
+  /** Model completed with stopReason=stop but emitted no visible text */
+  EmptyResponse: 'empty_response',
   TurnTimeout: 'turn_timeout',
   FileWriteTruncated: 'file_write_truncated',
   /** Tool execution timeout */
@@ -233,6 +235,13 @@ const RULES: ErrorRule[] = [
       /\baborted\b|operation was aborted|socket hang up|premature close|stream (?:was )?(?:closed|interrupted)|ECONNRESET/i,
   },
 
+  // ── Empty response (HTTP 200 stop without visible text) ─────────────────
+  {
+    kind: CoworkErrorKind.EmptyResponse,
+    pattern:
+      /\[模型未输出内容\]|\[No output\]|returned no visible (?:reply|output)|未生成可见回复|未返回可见回复/i,
+  },
+
   // ── Turn timeout / truncated writes ─────────────────────────────────────
   // Both kinds are also set explicitly by the runtime when it knows the cause;
   // the patterns keep the text-only paths (conversation status lines, IPC
@@ -361,6 +370,7 @@ export function getErrorLogLevel(kind: CoworkErrorKind): ErrorLogLevel {
     case CoworkErrorKind.GatewayDraining:
     case CoworkErrorKind.ServiceRestart:
     case CoworkErrorKind.ToolTimeout:
+    case CoworkErrorKind.EmptyResponse:
       return 'warn';
 
     // Expected states — informational
@@ -390,6 +400,7 @@ export function isTransient(kind: CoworkErrorKind): boolean {
     case CoworkErrorKind.ServiceRestart:
     case CoworkErrorKind.ToolTimeout:
     case CoworkErrorKind.StreamInterrupted:
+    case CoworkErrorKind.EmptyResponse:
       return true;
 
     default:
@@ -432,6 +443,8 @@ export function getUserErrorI18nKey(kind: CoworkErrorKind): string {
       return 'coworkErrorServerError';
     case CoworkErrorKind.StreamInterrupted:
       return 'coworkErrorStreamInterrupted';
+    case CoworkErrorKind.EmptyResponse:
+      return 'coworkErrorEmptyResponse';
     case CoworkErrorKind.TurnTimeout:
       return 'coworkErrorTurnTimeout';
     case CoworkErrorKind.FileWriteTruncated:

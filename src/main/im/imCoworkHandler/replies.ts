@@ -66,6 +66,8 @@ export function formatIMErrorReply(error: CoworkError): string {
       return t('imErrorProviderUnavailable');
     case CoworkErrorKind.StreamInterrupted:
       return t('imErrorStreamInterrupted');
+    case CoworkErrorKind.EmptyResponse:
+      return t('imErrorEmptyResponse');
     default:
       return t('imErrorUnknown', { error: error.message });
   }

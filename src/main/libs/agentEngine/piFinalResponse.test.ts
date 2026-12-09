@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { invalidatesPiFinalResponse, isPiFinalResponse } from './piFinalResponse';
+import {
+  formatPiInvalidFinalResponseDiagnostic,
+  invalidatesPiFinalResponse,
+  isPiEmptyStopResponse,
+  isPiFinalResponse,
+} from './piFinalResponse';
 import { PiAssistantStopReason, PiContentBlockType } from './piToolConstants';
 
 test('tool-call preambles are not final answers even if the provider reports stop', () => {
@@ -70,5 +75,59 @@ test.each([
     };
     expect(isPiFinalResponse(message)).toBe(false);
     expect(invalidatesPiFinalResponse(message)).toBe(true);
+    expect(isPiEmptyStopResponse(message)).toBe(true);
   },
 );
+
+test('isPiEmptyStopResponse distinguishes stop-without-text from aborted/length/tool calls', () => {
+  expect(
+    isPiEmptyStopResponse({
+      stopReason: PiAssistantStopReason.Stop,
+      content: [{ type: PiContentBlockType.Thinking, thinking: 'Internal reasoning' }],
+    }),
+  ).toBe(true);
+  expect(
+    isPiEmptyStopResponse({
+      stopReason: PiAssistantStopReason.Aborted,
+      content: [],
+    }),
+  ).toBe(false);
+  expect(
+    isPiEmptyStopResponse({
+      stopReason: PiAssistantStopReason.Length,
+      content: [],
+    }),
+  ).toBe(false);
+  expect(
+    isPiEmptyStopResponse({
+      stopReason: PiAssistantStopReason.Stop,
+      content: [{ type: PiContentBlockType.ToolCall, name: 'read' }],
+    }),
+  ).toBe(false);
+});
+
+test('formatPiInvalidFinalResponseDiagnostic summarizes stop reason, usage, and block counts without text content', () => {
+  const line = formatPiInvalidFinalResponseDiagnostic(
+    'sess-42',
+    {
+      model: 'glm-5.3-flash',
+      stopReason: PiAssistantStopReason.Stop,
+      rawStopReason: 'stop',
+      usage: { input: 44, output: 260, cacheRead: 31, totalTokens: 304 },
+      content: [
+        { type: PiContentBlockType.Thinking, thinking: 'secret thought' },
+        { type: PiContentBlockType.Text, text: '   ' },
+      ],
+    },
+    'fallback-model',
+  );
+  expect(line).toContain('sessionId=sess-42');
+  expect(line).toContain('model=glm-5.3-flash');
+  expect(line).toContain('stopReason=stop');
+  expect(line).toContain('rawStopReason=stop');
+  expect(line).toContain('usage={input=44,output=260,cacheRead=31,total=304}');
+  expect(line).toContain(
+    'thinkingBlocks=1, thinkingChars=14, textBlocks=1, textChars=3, toolCalls=0',
+  );
+  expect(line).not.toContain('secret thought');
+});

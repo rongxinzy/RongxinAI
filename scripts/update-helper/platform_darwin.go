@@ -55,7 +55,11 @@ func verifyStagedSignature(stagingDir string) error {
 	return nil
 }
 
-func postSwapHook(_ string, _ string, _ *fileLogger) error {
+func preserveRuntimeLinks(_ string, _ string, _ *fileLogger) error {
+	return nil
+}
+
+func postSwapHook(_ string, _ string, _ string, _ *fileLogger) error {
 	return nil
 }
 
