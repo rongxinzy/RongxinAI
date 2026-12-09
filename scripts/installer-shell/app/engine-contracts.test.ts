@@ -312,11 +312,15 @@ test('installer enforces Medium Mandatory Level via pure Win32 P/Invoke without 
   const setInstallDirMic = extract.indexOf(
     'IntegrityLevel.EnsureMediumIntegrityDirectory(installDir);',
   );
-  const runSevenZip = extract.indexOf('SevenZipPath');
+  const setSevenZipMic = extract.indexOf(
+    'IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(SevenZipPath);',
+  );
+  const runSevenZip = extract.indexOf('SevenZipPath, $"x');
   const verifyLaunchExe = extract.indexOf(
     'IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(LaunchPath);',
   );
-  expect(setInstallDirMic).toBeGreaterThan(createInstallDir);
+  expect(setSevenZipMic).toBeGreaterThan(0);
+  expect(setSevenZipMic).toBeLessThan(setInstallDirMic);
   expect(runSevenZip).toBeGreaterThan(setInstallDirMic);
   expect(verifyLaunchExe).toBeGreaterThan(runSevenZip);
 

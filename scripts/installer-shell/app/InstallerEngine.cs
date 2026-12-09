@@ -622,6 +622,7 @@ public sealed class InstallerEngine
         var archivePath = Path.Combine(payloadDir!, "app.7z");
         if (!File.Exists(archivePath)) throw new EngineException("安装包缺少应用程序归档 app.7z");
         var bytesTotal = new FileInfo(archivePath).Length;
+        IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(SevenZipPath);
         Directory.CreateDirectory(installDir);
         IntegrityLevel.EnsureMediumIntegrityDirectory(installDir);
         var percentRegex = new Regex(@"(\d+)%", RegexOptions.Compiled);
