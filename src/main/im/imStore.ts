@@ -165,6 +165,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as DingTalkInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_DINGTALK_CHANNEL_CONFIG, ...config });
       } catch {
         // Ignore parse errors
@@ -227,6 +228,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as FeishuInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_FEISHU_CHANNEL_CONFIG, ...config });
       } catch {
         // Ignore parse errors
@@ -289,6 +291,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as DiscordInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_DISCORD_CHANNEL_CONFIG, ...config });
       } catch {
         // Ignore parse errors
@@ -347,6 +350,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as TelegramInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_TELEGRAM_CHANNEL_CONFIG, ...config });
       } catch {
         // Ignore parse errors
@@ -417,6 +421,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as QQInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_QQ_CONFIG, ...config });
       } catch {
         // Ignore parse errors
@@ -480,6 +485,7 @@ export class IMStore {
     for (const row of rows) {
       try {
         const config = JSON.parse(row.value) as WecomInstanceConfig;
+        if (typeof config?.instanceId !== 'string' || !config.instanceId.trim()) continue;
         instances.push({ ...DEFAULT_WECOM_CONFIG, ...config });
       } catch {
         // Ignore parse errors

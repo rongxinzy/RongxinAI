@@ -20,12 +20,21 @@ const dingtalkPatch = {
   sessionTimeout: 600,
 };
 
+const instanceContracts = [
+  ['dingtalk', imInstanceContract.setDingTalkInstanceConfig],
+  ['feishu', imInstanceContract.setFeishuInstanceConfig],
+  ['telegram', imInstanceContract.setTelegramInstanceConfig],
+  ['qq', imInstanceContract.setQQInstanceConfig],
+  ['discord', imInstanceContract.setDiscordInstanceConfig],
+  ['wecom', imInstanceContract.setWecomInstanceConfig],
+] as const;
+
 describe('im contract args', () => {
   test('setConfig accepts a per-channel instance patch', () => {
     // imService.updateConfig persists e.g. a DingTalk instance edit
     expect(
       imContract.setConfig.args.safeParse([
-        { dingtalk: { instances: [dingtalkPatch] } },
+        { dingtalk: { instances: [{ instanceId: 'inst-1', ...dingtalkPatch }] } },
         { syncGateway: true },
       ]).success,
     ).toBe(true);
@@ -46,7 +55,9 @@ describe('im contract args', () => {
   test('setConfig rejects an invalid policy value', () => {
     expect(
       imContract.setConfig.args.safeParse([
-        { dingtalk: { instances: [{ ...dingtalkPatch, dmPolicy: 'anyone' }] } },
+        {
+          dingtalk: { instances: [{ instanceId: 'inst-1', ...dingtalkPatch, dmPolicy: 'anyone' }] },
+        },
       ]).success,
     ).toBe(false);
     // Nested weixin values are validated too
@@ -67,6 +78,28 @@ describe('im contract args', () => {
     expect(imContract.weixinLoginPoll.args.safeParse(['qr-ticket']).success).toBe(true);
     expect(imContract.weixinLoginPoll.args.safeParse([null]).success).toBe(false);
   });
+});
+
+test.each(instanceContracts)('%s config saves preserve instance metadata', (platform, setter) => {
+  const metadata = { instanceId: 'inst-1', instanceName: 'Bot', workspaceId: 'ws-1' };
+  const snapshot = { [platform]: { instances: [metadata] } };
+  expect(imContract.setConfig.args.parse([snapshot])[0]).toEqual(snapshot);
+
+  for (const instanceId of [undefined, '', ' ']) {
+    expect(
+      imContract.setConfig.args.safeParse([
+        { [platform]: { instances: [{ ...metadata, instanceId }] } },
+      ]).success,
+    ).toBe(false);
+    expect(setter.args.safeParse([instanceId, { workspaceId: metadata.workspaceId }]).success).toBe(
+      false,
+    );
+  }
+
+  const patch = { instanceName: metadata.instanceName, workspaceId: metadata.workspaceId };
+  expect(setter.args.parse([metadata.instanceId, { ...patch, instanceId: 'other' }])[1]).toEqual(
+    patch,
+  );
 });
 
 describe('im instance contract args', () => {
