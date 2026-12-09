@@ -1,4 +1,8 @@
-import { TurnNavigator, type TurnNavigatorItem } from '@shared/components/conversation';
+import {
+  TURN_NAVIGATOR_MIN_TURNS,
+  TurnNavigator,
+  type TurnNavigatorItem,
+} from '@shared/components/conversation';
 import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -18,6 +22,7 @@ import type { ConversationTurn } from '../model/types';
 import { TurnView } from './TurnView';
 
 const CHAT_SCROLL_END_THRESHOLD = 80;
+const TURN_NAVIGATOR_END_THRESHOLD = 2;
 const CHAT_INITIAL_VIEWPORT = { width: 800, height: 600 };
 const MESSAGE_ANCHOR_SELECTOR = '[data-conversation-anchor]';
 
@@ -167,6 +172,8 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
   const threadRootRef = useRef<HTMLDivElement>(null);
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
   const [hasTopScrollFade, setHasTopScrollFade] = useState(false);
+  const [readingTurnIndex, setReadingTurnIndex] = useState<number>();
+  const showTurnNavigator = turns.length >= TURN_NAVIGATOR_MIN_TURNS;
   const historyPositionRef = useRef<{
     sessionId: string | undefined;
     messagesOffset: number;
@@ -294,20 +301,33 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
     scrollEndThreshold: CHAT_SCROLL_END_THRESHOLD,
     enabled: !isExporting,
   });
+  const virtualItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const viewportHeight = virtualizer.scrollRect?.height;
+
+  const updateReadingTurn = useCallback(() => {
+    if (!showTurnNavigator || isExporting || !scrollElement) return;
+    const { scrollTop, scrollHeight, clientHeight } = scrollElement;
+    const atEnd = scrollHeight - clientHeight - scrollTop <= TURN_NAVIGATOR_END_THRESHOLD;
+    setReadingTurnIndex(
+      atEnd ? turns.length - 1 : virtualizer.getVirtualItemForOffset(scrollTop)?.index,
+    );
+  }, [isExporting, scrollElement, showTurnNavigator, turns.length, virtualizer]);
 
   useEffect(() => {
     if (isExporting || !scrollElement) {
       setHasTopScrollFade(false);
       return;
     }
-    const updateTopFade = () => {
+    const updateScrollIndicators = () => {
       const next = scrollElement.scrollTop > 4;
       setHasTopScrollFade(prev => (prev === next ? prev : next));
+      updateReadingTurn();
     };
-    updateTopFade();
-    scrollElement.addEventListener('scroll', updateTopFade, { passive: true });
-    return () => scrollElement.removeEventListener('scroll', updateTopFade);
-  }, [isExporting, scrollElement, sessionId, turns.length]);
+    updateScrollIndicators();
+    scrollElement.addEventListener('scroll', updateScrollIndicators, { passive: true });
+    return () => scrollElement.removeEventListener('scroll', updateScrollIndicators);
+  }, [isExporting, scrollElement, sessionId, updateReadingTurn]);
 
   const isReadingHistory = () => {
     const current = historyPositionRef.current;
@@ -438,14 +458,21 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
     virtualizer,
   ]);
 
+  // Measurements and history restoration can change the reading turn without a scroll event.
+  useLayoutEffect(updateReadingTurn, [
+    sessionId,
+    totalSize,
+    updateReadingTurn,
+    viewportHeight,
+    virtualItems,
+  ]);
+
   const navigatorItems = useMemo<TurnNavigatorItem[]>(
     () =>
       turns.map(turn => {
         const promptPreview = turn.userMessage?.content?.trim().replace(/\s+/g, ' ');
         const label = promptPreview
-          ? promptPreview.length > 36
-            ? `${promptPreview.slice(0, 36)}…`
-            : promptPreview
+          ? promptPreview.replace(/^(.{80}).+$/u, '$1…')
           : i18nService.t('coworkTurnJumpLabel').replace('{index}', String(turn.index + 1));
 
         const state: TurnNavigatorItem['state'] = turn.hasApproval
@@ -476,15 +503,15 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
     [isExporting, markReadingHistory, virtualizer],
   );
 
-  const activeTurnId = turns[turns.length - 1]?.id ?? null;
-  const virtualItems = virtualizer.getVirtualItems();
+  const activeTurnId =
+    turns[isExporting ? turns.length - 1 : (readingTurnIndex ?? turns.length - 1)]?.id;
   const showScrollToBottom = !isExporting && turns.length > 0 && !virtualizer.isAtEnd();
 
   return (
     <div
       ref={threadRootRef}
       role="log"
-      className="relative flex flex-1 flex-col h-full min-h-0 overflow-hidden"
+      className="relative grid h-full min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] overflow-hidden"
     >
       <div
         ref={attachScrollElement}
@@ -512,7 +539,10 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
             markReadingHistory();
           }
         }}
-        className="cowork-conversation-scroll relative flex-1 min-h-0 overflow-y-auto pt-4"
+        className={cn(
+          'cowork-conversation-scroll relative col-start-1 row-start-1 min-h-0 overflow-y-auto pt-4',
+          showTurnNavigator && 'xl:px-6',
+        )}
         style={{ overflowAnchor: 'none' }}
       >
         {isExporting ? (
@@ -539,7 +569,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
             isReadingHistory={isReadingHistory}
             pendingAnchor={readingAnchorRef}
           >
-            <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+            <div className="relative w-full" style={{ height: `${totalSize}px` }}>
               {virtualItems.map(virtualRow => {
                 const turn = turns[virtualRow.index];
                 if (!turn) return null;
@@ -593,7 +623,7 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
       ) : null}
 
       {unmatchedPermission && onRespondToPermission ? (
-        <div className="shrink-0 px-3 pt-3">
+        <div className="col-start-1 row-start-2 px-3 pt-3">
           <div className="mx-auto w-full max-w-[46rem] min-w-[320px]">
             <CoworkPermissionModal
               permission={unmatchedPermission}
@@ -619,16 +649,17 @@ export const ConversationThread: React.FC<ConversationThreadProps> = ({
         </Button>
       ) : null}
 
-      <div className="pointer-events-none absolute inset-y-4 right-2 z-10">
-        <div className="pointer-events-auto max-h-full">
+      {showTurnNavigator ? (
+        <div className="pointer-events-none absolute inset-y-4 right-2 z-10 col-start-1 col-end-2 row-start-1 row-end-2 flex items-center">
           <TurnNavigator
+            className="pointer-events-auto"
             label={i18nService.t('coworkConversationTurns')}
             items={navigatorItems}
             activeTurnId={activeTurnId}
             onSelectTurn={handleSelectTurn}
           />
         </div>
-      </div>
+      ) : null}
     </div>
   );
 };
