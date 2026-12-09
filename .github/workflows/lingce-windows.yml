@@ -1,6 +1,9 @@
 name: Build LingCe Windows package (manual)
 
 on:
+  push:
+    branches: [release/lingce]
+    paths: ['.github/workflows/lingce-windows.yml']
   workflow_dispatch:
     inputs:
       source-ref:
@@ -31,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source-ref }}
+          ref: ${{ inputs.source-ref || github.sha }}
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -73,7 +76,7 @@ jobs:
             -TimeoutMinutes 55 `
             -HeartbeatSeconds 60
         env:
-          APP_BUILD_VERSION: ${{ inputs.app-build-version }}
+          APP_BUILD_VERSION: ${{ inputs.app-build-version || '2026.7.16' }}
           NODE_OPTIONS: '--max-old-space-size=4096'
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           ELECTRON_BUILDER_NSIS_RESOURCES_DIR: ${{ github.workspace }}/build/nsis-resources
@@ -87,7 +90,7 @@ jobs:
       - name: Upload LingCe installer
         uses: actions/upload-artifact@v6
         with:
-          name: lingce-windows-${{ inputs.app-build-version }}-${{ github.run_number }}
+          name: lingce-windows-${{ inputs.app-build-version || '2026.7.16' }}-${{ github.run_number }}
           path: |
             release/*.exe
             release/SHA256SUMS.txt
