@@ -606,4 +606,67 @@ describe('NSIS lean native uninstaller & retired GDI UI', () => {
     expect(builderConfig).not.toContain('uninstallerSidebar');
     expect(builderConfig).toContain('"include": "scripts/nsis-installer.nsh"');
   });
+
+  test('hardens NSIS installs against Low Mandatory Level via pure native Win32 System::Call', () => {
+    const integrityHelper = fs.readFileSync(
+      path.resolve('scripts/installer/nsis-integrity.nsh'),
+      'utf8',
+    );
+    const integrityHelperCode = integrityHelper.replace(/;[^\n]*/g, '');
+    expect(integrityHelper).toContain('!ifndef BUILD_UNINSTALLER');
+    expect(integrityHelper).toContain('Function ZY_CheckProcessIntegrity');
+    expect(integrityHelper).toContain('Function ZY_SetMediumIntegrity');
+    expect(integrityHelper).toContain('Function ZY_VerifyMediumIntegrity');
+    expect(integrityHelper).toContain(
+      'advapi32::SetNamedSecurityInfoW(w r3, i 1, i 0x10, p 0, p 0, p 0, p r6)',
+    );
+    expect(integrityHelper).toContain(
+      'advapi32::GetNamedSecurityInfoW(w r2, i 1, i 0x10, p 0, p 0, p 0, *p .r4, *p .r3)',
+    );
+    expect(integrityHelper).toContain('IntOp $7 $7 & 0x08');
+    expect(integrityHelper).toContain('kernel32::LocalFree(p r4)');
+    expect(integrityHelper).toContain('kernel32::LocalFree(p r3)');
+    expect(integrityHelperCode).not.toMatch(/0x40000000|PROTECTED_SACL_SECURITY_INFORMATION/i);
+    expect(integrityHelperCode).not.toMatch(/Add-Type|powershell/i);
+
+    expect(installerScript).toContain(
+      '!include "${PROJECT_DIR}\\scripts\\installer\\nsis-integrity.nsh"',
+    );
+    expect(installerScript).toContain('!insertmacro ZY_LangString ZY_INTEGRITY_VERIFY_FAILED');
+
+    const customInit = installerScript.slice(
+      installerScript.indexOf('!macro customInit'),
+      installerScript.indexOf('!macroend', installerScript.indexOf('!macro customInit')),
+    );
+    expect(customInit).toContain('Call ZY_CheckProcessIntegrity');
+
+    const prepareStart = installerScript.indexOf('!macro PrepareExistingInstallForExtraction');
+    const prepare = installerScript.slice(
+      prepareStart,
+      installerScript.indexOf('!macroend', prepareStart),
+    );
+    expect(prepare.indexOf('Call ZY_SetMediumIntegrity')).toBeGreaterThan(0);
+    expect(prepare.indexOf('Call ZY_VerifyMediumIntegrity')).toBeGreaterThan(
+      prepare.indexOf('Call ZY_SetMediumIntegrity'),
+    );
+    expect(prepare.indexOf('Call ZY_VerifyMediumIntegrity')).toBeLessThan(
+      prepare.indexOf('!insertmacro ForgetOldInstallRegistry ${TOKEN}'),
+    );
+    expect(prepare).toContain('Delete "${ZY_APPDATA_DIR}\\old-install-path.txt"');
+
+    const customInstallStart = installerScript.indexOf('!macro customInstall\n');
+    const customInstall = installerScript.slice(
+      customInstallStart,
+      installerScript.indexOf('!macroend', customInstallStart),
+    );
+    expect(customInstall).toContain('Push "$INSTDIR"\n  Push "S:(ML;OICI;NW;;;ME)"');
+    expect(customInstall).toContain('Push "${ZY_RUNTIME_DIR}"\n  Push "S:(ML;OICI;NW;;;ME)"');
+    expect(customInstall).toContain(
+      'Push "$INSTDIR\\${PRODUCT_FILENAME}.exe"\n  Push "S:(ML;;NW;;;ME)"',
+    );
+    expect(customInstall).toContain(
+      'Push "$INSTDIR\\Uninstall ${PRODUCT_FILENAME}.exe"\n    Push "S:(ML;;NW;;;ME)"',
+    );
+    expect(customInstall).toContain('StrCpy $R9 "$(ZY_INTEGRITY_VERIFY_FAILED) $1"');
+  });
 });

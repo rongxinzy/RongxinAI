@@ -86,6 +86,10 @@ Var /GLOBAL zyDeleteRealAppData
   "未能保留用户创建的 Skills。安装已停止，原安装目录保持不变。请检查访问权限后重新运行安装器。" \
   "無法保留使用者建立的 Skills。安裝已停止，原安裝目錄保持不變。請檢查存取權限後重新執行安裝程式。" \
   "User-created Skills could not be preserved. Setup stopped without changing the existing installation directory. Check access permissions and run setup again."
+!insertmacro ZY_LangString ZY_INTEGRITY_VERIFY_FAILED \
+  "安装后的应用程序完整性级别校验失败（低完整性标签会导致启动崩溃）。请改选普通安装目录或以正常用户权限重试安装：" \
+  "安裝後的應用程式完整性層級驗證失敗（低完整性標籤會導致啟動崩潰）。請改選一般安裝目錄或以正常使用者權限重試安裝：" \
+  "Installed application integrity verification failed (a Low Mandatory Level label prevents startup). Choose a normal install directory or run setup at normal user integrity:"
 !endif
 
 ; electron-builder's CHECK_APP_RUNNING treats any process whose image path
@@ -188,6 +192,12 @@ Var /GLOBAL zyDeleteRealAppData
 !macroend
 
 !ifndef BUILD_UNINSTALLER
+!ifdef PROJECT_DIR
+  !include "${PROJECT_DIR}\scripts\installer\nsis-integrity.nsh"
+!else
+  !include "installer\nsis-integrity.nsh"
+!endif
+
 !macro OpenTimingLogForAppend HANDLE
   ; NSIS append mode preserves existing data but starts at offset zero.
   FileOpen ${HANDLE} "${ZY_APPDATA_DIR}\install-timing.log" a
@@ -285,6 +295,33 @@ Var /GLOBAL zyDeleteRealAppData
     !insertmacro OpenTimingLogForAppend $8
     FileWrite $8 "phase=old-install-detached elapsed_ms=$5 $3$\r$\n"
     FileClose $8
+    ; Ensure $INSTDIR carries an explicit Medium Mandatory Level ((OI)(CI)M)
+    ; via native Win32 System::Call before unregistering the old version or
+    ; extracting files. Otherwise a Low-IL parent directory propagates Low IL
+    ; to extracted EXEs, crashing Electron/V8 with exit code 3.
+    CreateDirectory "$INSTDIR"
+    Push "$INSTDIR"
+    Push "S:(ML;OICI;NW;;;ME)"
+    Call ZY_SetMediumIntegrity
+    ${If} $0 == "0"
+      Push "$INSTDIR"
+      Call ZY_VerifyMediumIntegrity
+    ${EndIf}
+    ${If} $0 != "0"
+      DetailPrint "[Installer] Failed to ensure Medium integrity on $INSTDIR: $1"
+      ${If} $detachedOldInstallDir != ""
+        RMDir "$INSTDIR"
+        System::Call 'kernel32::MoveFileExW(w "$detachedOldInstallDir", w "$INSTDIR", i 0) i .r2'
+        ${If} $2 != 0
+          Delete "${ZY_APPDATA_DIR}\old-install-path.txt"
+          StrCpy $detachedOldInstallDir ""
+        ${EndIf}
+      ${EndIf}
+      IfSilent +2
+        MessageBox MB_OK|MB_ICONSTOP "$(ZY_LOW_INTEGRITY)$\r$\n$1"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
     !insertmacro ForgetOldInstallRegistry ${TOKEN}
   ${EndIf}
 !macroend
@@ -399,6 +436,11 @@ Var /GLOBAL zyDeleteRealAppData
   IfErrors LowIntegrityDetected
   FileClose $2
   Delete "${ZY_APPDATA_DIR}\.write-probe"
+  Call ZY_CheckProcessIntegrity
+  ${If} $0 != "0"
+    DetailPrint "[Installer] Process integrity check failed: $1"
+    Goto LowIntegrityDetected
+  ${EndIf}
   Goto LowIntegrityProbeDone
   LowIntegrityDetected:
     IfSilent +2
@@ -480,6 +522,57 @@ Var /GLOBAL zyDeleteRealAppData
   FileWrite $2 "phase=custom-install-start app_files_ms=$R6$\r$\n"
   FileClose $2
   CustomInstallStartMarked:
+  ; Enforce Medium Mandatory Level on the install root, runtime root, and
+  ; extracted executables via native Win32 System::Call (zero PowerShell /
+  ; Add-Type / %TEMP% writes), then read back the mandatory label RID to
+  ; guarantee no Low-IL binary can ever ship as a successful install.
+  DetailPrint "[Installer] Ensuring Medium integrity level on installed files"
+  Push "$INSTDIR"
+  Push "S:(ML;OICI;NW;;;ME)"
+  Call ZY_SetMediumIntegrity
+  ${If} $0 == "0"
+    Push "$INSTDIR"
+    Call ZY_VerifyMediumIntegrity
+  ${EndIf}
+  ${If} $0 != "0"
+    StrCpy $R9 "$(ZY_INTEGRITY_VERIFY_FAILED) $1"
+    Goto OfflineComponentInstallFailed
+  ${EndIf}
+  Push "${ZY_RUNTIME_DIR}"
+  Push "S:(ML;OICI;NW;;;ME)"
+  Call ZY_SetMediumIntegrity
+  ${If} $0 == "0"
+    Push "${ZY_RUNTIME_DIR}"
+    Call ZY_VerifyMediumIntegrity
+  ${EndIf}
+  ${If} $0 != "0"
+    StrCpy $R9 "$(ZY_INTEGRITY_VERIFY_FAILED) $1"
+    Goto OfflineComponentInstallFailed
+  ${EndIf}
+  Push "$INSTDIR\${PRODUCT_FILENAME}.exe"
+  Push "S:(ML;;NW;;;ME)"
+  Call ZY_SetMediumIntegrity
+  ${If} $0 == "0"
+    Push "$INSTDIR\${PRODUCT_FILENAME}.exe"
+    Call ZY_VerifyMediumIntegrity
+  ${EndIf}
+  ${If} $0 != "0"
+    StrCpy $R9 "$(ZY_INTEGRITY_VERIFY_FAILED) $1"
+    Goto OfflineComponentInstallFailed
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
+    Push "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
+    Push "S:(ML;;NW;;;ME)"
+    Call ZY_SetMediumIntegrity
+    ${If} $0 == "0"
+      Push "$INSTDIR\Uninstall ${PRODUCT_FILENAME}.exe"
+      Call ZY_VerifyMediumIntegrity
+    ${EndIf}
+    ${If} $0 != "0"
+      StrCpy $R9 "$(ZY_INTEGRITY_VERIFY_FAILED) $1"
+      Goto OfflineComponentInstallFailed
+    ${EndIf}
+  ${EndIf}
   SetOutPath "$PLUGINSDIR"
   !insertmacro ExtractElevatedActionScript
   File /oname=7za.exe "${PROJECT_DIR}\node_modules\7zip-bin\win\x64\7za.exe"

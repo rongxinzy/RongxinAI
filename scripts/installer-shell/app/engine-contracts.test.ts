@@ -273,7 +273,68 @@ test('launch failure remains recoverable and successful launch has an explicit r
   expect(launch).not.toContain('Close()');
   expect(launch).toContain('if (launchStarted) return true;');
   expect(launch).toContain('Arguments = completedUpgrade ? "--updated" : string.Empty');
+  expect(launch).toContain('UseShellExecute = true');
+  expect(launch).not.toContain('UseShellExecute = false');
   expect(installer).toContain('isUpgrade = File.Exists(LaunchPath)');
+});
+
+test('installer enforces Medium Mandatory Level via pure Win32 P/Invoke without admin-only SACL flags', () => {
+  const integrity = read('IntegrityLevel.cs');
+  const integrityCode = integrity.replace(/\/\/[^\n]*/g, '');
+  expect(integrity).toContain('DllImport("advapi32.dll"');
+  expect(integrity).toContain('DllImport("kernel32.dll"');
+  expect(integrity).toContain('LABEL_SECURITY_INFORMATION = 0x00000010');
+  expect(integrityCode).not.toMatch(/PROTECTED_SACL_SECURITY_INFORMATION|0x40000000/i);
+  expect(integrityCode).not.toMatch(/Add-Type|powershell/i);
+  expect(integrity).toContain('DirectoryMediumSddl = "S:(ML;OICI;NW;;;ME)"');
+  expect(integrity).toContain('FileMediumSddl = "S:(ML;;NW;;;ME)"');
+  expect(integrity).toContain('INHERIT_ONLY_ACE = 0x08');
+  expect(integrity).toContain('if (pSacl == IntPtr.Zero) return;');
+  expect(integrity).toContain('if (sd != IntPtr.Zero) LocalFree(sd);');
+
+  const run = installer.slice(
+    installer.indexOf('public async Task RunAsync'),
+    installer.indexOf('private async Task ResolvePayloadDirAsync'),
+  );
+  expect(run.indexOf('IntegrityLevel.AssertAtLeastMediumProcessIntegrity();')).toBeGreaterThan(0);
+  expect(run.indexOf('IntegrityLevel.AssertAtLeastMediumProcessIntegrity();')).toBeLessThan(
+    run.indexOf('InstallDirectoryTransaction.CheckProgramFilesWritePermission(installDir);'),
+  );
+  expect(
+    run.indexOf('IntegrityLevel.EnsureMediumIntegrityDirectory(runtimeRoot);'),
+  ).toBeGreaterThan(run.indexOf('Directory.CreateDirectory(runtimeRoot);'));
+
+  const extract = installer.slice(
+    installer.indexOf('private async Task StepExtractAppPackage'),
+    installer.indexOf('private void VerifySevenZip()'),
+  );
+  const createInstallDir = extract.indexOf('Directory.CreateDirectory(installDir);');
+  const setInstallDirMic = extract.indexOf(
+    'IntegrityLevel.EnsureMediumIntegrityDirectory(installDir);',
+  );
+  const runSevenZip = extract.indexOf('SevenZipPath');
+  const verifyLaunchExe = extract.indexOf(
+    'IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(LaunchPath);',
+  );
+  expect(setInstallDirMic).toBeGreaterThan(createInstallDir);
+  expect(runSevenZip).toBeGreaterThan(setInstallDirMic);
+  expect(verifyLaunchExe).toBeGreaterThan(runSevenZip);
+
+  const register = installer.slice(
+    installer.indexOf('private void StepRegisterUninstall()'),
+    installer.indexOf('private string ReadPayloadVersion()'),
+  );
+  expect(
+    register.indexOf('IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(uninstallExe);'),
+  ).toBeGreaterThan(register.indexOf('File.Copy(uninstallerHost, uninstallExe, overwrite: true);'));
+
+  const main = form.slice(
+    form.indexOf('private static void Main('),
+    form.indexOf('public sealed class SetupForm'),
+  );
+  expect(main).toContain('IntegrityLevel.AssertAtLeastMediumProcessIntegrity();');
+  expect(main).toContain('Environment.ExitCode = 2;');
+  expect(main).toContain('if (!SetupArguments.IsSilent(args))');
 });
 
 test('retry gets a fresh cancellation token and closing waits for the engine to stop', () => {
@@ -390,6 +451,7 @@ test.skipIf(!dotnetAvailable).each([false, true])(
       );
       const sources = [
         'InstallerEngine.cs',
+        'IntegrityLevel.cs',
         'SfxPayload.cs',
         'InstallDirectoryTransaction.cs',
         'InstallRegistrationSnapshot.cs',
@@ -702,6 +764,15 @@ try {
             }).GetAwaiter().GetResult();
         }
         Console.WriteLine("PASS: actual Unicode shortcut creation and target readback on MTA worker");
+
+        IntegrityLevel.AssertAtLeastMediumProcessIntegrity();
+        var micDir = Path.Combine(root, "mic-dir");
+        Directory.CreateDirectory(micDir);
+        IntegrityLevel.EnsureMediumIntegrityDirectory(micDir);
+        var micFile = Path.Combine(micDir, "app.exe");
+        File.WriteAllText(micFile, "fixture");
+        IntegrityLevel.EnsureAndVerifyMediumIntegrityFile(micFile);
+        Console.WriteLine("PASS: actual Windows Medium integrity level check and enforcement");
     }
 
     // Minimal PE32+ envelope with both unsigned and certificate-bearing forms.
@@ -772,6 +843,9 @@ sealed class ContractProgress(Action<EngineEvent> report) : IProgress<EngineEven
         );
         expect(result.stdout).toContain(
           'PASS: actual Unicode shortcut creation and target readback on MTA worker',
+        );
+        expect(result.stdout).toContain(
+          'PASS: actual Windows Medium integrity level check and enforcement',
         );
       }
     } finally {

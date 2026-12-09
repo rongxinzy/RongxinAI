@@ -14,6 +14,24 @@ internal static class Program
         // Install and uninstall share a mutex: neither may mutate component
         // pointers or registration while the other operation is running.
         var uninstallMode = SetupForm.IsUninstallMode(args);
+        try
+        {
+            IntegrityLevel.AssertAtLeastMediumProcessIntegrity();
+        }
+        catch (EngineException ex)
+        {
+            SetupForm.ReportEarlyError(args, ex);
+            if (!SetupArguments.IsSilent(args))
+            {
+                MessageBox.Show(
+                    ex.Message,
+                    uninstallMode ? "知远智能体 卸载程序" : "知远智能体 安装程序",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
+            Environment.ExitCode = 2;
+            return;
+        }
         var mutexName = "ZhiYuanAgentSetup-" + InstallerEngine.AppGuid;
         var mutex = new Mutex(initiallyOwned: true, name: mutexName, out var createdNew);
         if (!createdNew)
@@ -951,12 +969,13 @@ public sealed class SetupForm : Form
         {
             if (lastLaunchPath is null || !File.Exists(lastLaunchPath))
                 throw new FileNotFoundException("Installed application executable is missing");
+            // Break installer process lineage by launching through the Windows Shell.
             using var launched = Process.Start(new ProcessStartInfo
             {
                 FileName = lastLaunchPath,
                 WorkingDirectory = Path.GetDirectoryName(lastLaunchPath)!,
                 Arguments = completedUpgrade ? "--updated" : string.Empty,
-                UseShellExecute = false,
+                UseShellExecute = true,
             });
             if (launched is null) throw new InvalidOperationException("Application did not start");
             launchStarted = true;
@@ -1058,6 +1077,11 @@ public sealed class SetupForm : Form
         using var reader = new StreamReader(resource);
         return reader.ReadToEnd();
     }
+
+    internal static void ReportEarlyError(string[] args, EngineException ex) =>
+        AppendEvent(
+            SetupArguments.EventsLogPath(args),
+            new EngineEvent(Type: "error", Message: ex.Message, Detail: ex.Detail ?? ex.GetType().Name));
 
     private static void AppendEvent(string path, EngineEvent evt)
     {
