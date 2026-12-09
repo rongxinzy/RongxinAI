@@ -1,0 +1,105 @@
+name: Build LingCe Windows package (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source-ref:
+        description: Commit, tag, or branch to build
+        required: true
+        default: release/lingce
+        type: string
+      app-build-version:
+        description: SemVer embedded in the installer
+        required: true
+        default: '2026.7.16'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lingce-windows-package-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source-ref }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.0'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore packaging caches
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.bun/install/cache
+            ~/.npm
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+            resources/uv-win
+            resources/python-win
+            resources/skill-python
+            vendor/engram-runtime
+            vendor/channel-runtime
+          key: lingce-windows-${{ hashFiles('bun.lock', 'package.json', 'SKILLs/**/requirements.txt', 'scripts/setup-*runtime*.js', 'scripts/windows-resource-pack.cjs') }}
+          restore-keys: |
+            lingce-windows-
+      - run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
+      - uses: ./.github/actions/prepare-magpie-runtime
+        with:
+          target: win32-x64
+      - uses: ./.github/actions/prepare-windows-packaging-runtime
+      - name: Build LingCe installer
+        timeout-minutes: 65
+        shell: pwsh
+        run: |
+          & .\scripts\ci\run-with-heartbeat.ps1 `
+            -FilePath 'bun' `
+            -ArgumentList @('run', 'dist:win:lingce') `
+            -TimeoutMinutes 55 `
+            -HeartbeatSeconds 60
+        env:
+          APP_BUILD_VERSION: ${{ inputs.app-build-version }}
+          NODE_OPTIONS: '--max-old-space-size=4096'
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          ELECTRON_BUILDER_NSIS_RESOURCES_DIR: ${{ github.workspace }}/build/nsis-resources
+      - name: Write installer checksum
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem -LiteralPath release -Filter '*.exe' -File)
+          if ($installers.Count -ne 1) { throw "Expected one LingCe installer, found $($installers.Count)" }
+          $hash = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($installers[0].Name)" | Out-File -LiteralPath release/SHA256SUMS.txt -Encoding utf8
+      - name: Upload LingCe installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: lingce-windows-${{ inputs.app-build-version }}-${{ github.run_number }}
+          path: |
+            release/*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve packaging diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: lingce-windows-diagnostics-${{ github.run_number }}
+          path: |
+            release/*.exe
+            ${{ runner.temp }}/zhiyuan-build-logs
+          if-no-files-found: ignore
+          retention-days: 7
