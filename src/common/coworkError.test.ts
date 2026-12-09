@@ -177,3 +177,37 @@ test('extracts 413 status code for standard payload too large errors', () => {
   expect(result.statusCode).toBe(413);
   expect(result.status).toBe(413);
 });
+
+// ─── Empty response vs genuine stream interruption ─────────────────────────
+
+test('empty / thinking-only completion wording classifies as EmptyResponse, not StreamInterrupted', () => {
+  expect(classifyCoworkError('[模型未输出内容] 模型已完成思考但未生成可见回复。').kind).toBe(
+    CoworkErrorKind.EmptyResponse,
+  );
+  expect(
+    classifyCoworkError(
+      '[No output] The model finished thinking but did not generate a visible reply.',
+    ).kind,
+  ).toBe(CoworkErrorKind.EmptyResponse);
+  expect(
+    classifyCoworkError('The model returned no visible reply, so this task stopped.').kind,
+  ).toBe(CoworkErrorKind.EmptyResponse);
+  expect(isTransient(CoworkErrorKind.EmptyResponse)).toBe(true);
+  expect(getErrorLogLevel(CoworkErrorKind.EmptyResponse)).toBe('warn');
+  expect(getUserErrorI18nKey(CoworkErrorKind.EmptyResponse)).toBe('coworkErrorEmptyResponse');
+});
+
+test('genuine network / SSE interruptions still classify as StreamInterrupted', () => {
+  for (const raw of [
+    'socket hang up',
+    'read ECONNRESET',
+    'premature close',
+    'The operation was aborted',
+    'stream was interrupted',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.StreamInterrupted);
+  }
+  expect(getUserErrorI18nKey(CoworkErrorKind.StreamInterrupted)).toBe(
+    'coworkErrorStreamInterrupted',
+  );
+});

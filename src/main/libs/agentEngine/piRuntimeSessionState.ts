@@ -191,6 +191,7 @@ export interface PiEvent {
     model?: string;
     usage?: PiUsage;
     stopReason?: string;
+    rawStopReason?: string;
     errorMessage?: string;
   };
   // message_update carries the fine-grained streaming delta here.

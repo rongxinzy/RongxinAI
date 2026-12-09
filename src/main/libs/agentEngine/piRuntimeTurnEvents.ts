@@ -19,7 +19,9 @@ import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import { handlePiCompactionEvent } from './piCompactionEvents';
 import { PiAssistantEventType } from './piStreamConstants';
 import {
+  formatPiInvalidFinalResponseDiagnostic,
   invalidatesPiFinalResponse,
+  isPiEmptyStopResponse,
   isPiFinalResponse,
   isPiThinkingOnlyResponse,
 } from './piFinalResponse';
@@ -767,16 +769,23 @@ export class PiRuntimeTurnEvents {
       !active.pendingError &&
       !active.errorSurfaced
     ) {
+      const assistantMessage = active.lastAssistantMessage;
+      console.warn(
+        `[PiRuntime] Assistant turn settled without a usable final reply (${formatPiInvalidFinalResponseDiagnostic(sessionId, assistantMessage, active.harnessModelProfile?.model)})`,
+      );
+      const emptyStop = isPiEmptyStopResponse(assistantMessage);
       const message =
-        active.lastAssistantMessage.stopReason === PiAssistantStopReason.Length
+        assistantMessage.stopReason === PiAssistantStopReason.Length
           ? t('coworkOutputTruncated')
-          : active.lastAssistantMessage.stopReason === PiAssistantStopReason.Stop &&
-              isPiThinkingOnlyResponse(active.lastAssistantMessage)
-            ? t('taskThinkingOnly')
+          : emptyStop
+            ? isPiThinkingOnlyResponse(assistantMessage)
+              ? t('taskThinkingOnly')
+              : t('coworkErrorEmptyResponse')
             : t('modelPoolStreamInterrupted');
+      const kind = emptyStop ? CoworkErrorKind.EmptyResponse : CoworkErrorKind.StreamInterrupted;
       active.pendingError = {
         message,
-        classified: makeCoworkError(CoworkErrorKind.StreamInterrupted, message),
+        classified: makeCoworkError(kind, message),
       };
     }
     // Run settled with a deferred or surfaced failure: never complete it.

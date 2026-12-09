@@ -67,6 +67,8 @@ export const enMain2 = {
   localInferenceImportRuntimeDialogTitle: 'Select local inference Backend',
   localInferenceImportRuntimeDialogMessage:
     'Select a local inference backend archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. ZhiYuan Agent will validate the platform and backend type before importing it.',
+  coworkErrorEmptyResponse:
+    'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   coworkErrorUnknown:
     'Task failed due to an unexpected error. Please retry. If the issue persists, check your model configuration.',
   imErrorPrefix: 'Error processing message',
@@ -90,6 +92,8 @@ export const enMain2 = {
     'The local model gateway failed to start. Please restart the desktop app and try again.',
   imErrorStreamInterrupted:
     'The connection to the model was interrupted and this task was stopped. Please send your message again.',
+  imErrorEmptyResponse:
+    'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   imErrorUnknown: 'Error processing message: {error}. Please try again.',
 
   // Image input fallback (see libs/agentEngine/piImageInputFallback.ts)

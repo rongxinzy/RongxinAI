@@ -48,6 +48,7 @@ export const zhMain2 = {
   localInferenceImportRuntimeDialogTitle: '选择本地推理 backend',
   localInferenceImportRuntimeDialogMessage:
     '请选择本地推理 backend 主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。知远智能体 会校验平台和 backend 类型后导入。',
+  coworkErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
   coworkErrorUnknown: '任务执行出错，请重试。如果问题持续出现，请检查模型配置。',
   imErrorPrefix: '处理消息时出错',
 
@@ -66,6 +67,7 @@ export const zhMain2 = {
     '当前会话使用的模型服务已停用或不可用，请检查应用内的模型配置后重试。',
   imErrorGatewayStartFailed: '本地模型网关启动失败，建议重启桌面应用后再试。',
   imErrorStreamInterrupted: '与模型的连接中断，本次任务已停止。请重新发送消息。',
+  imErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
   imErrorUnknown: '处理消息时遇到错误: {error}。请稍后重试。',
 
   // Image input fallback (see libs/agentEngine/piImageInputFallback.ts)

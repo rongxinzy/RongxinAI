@@ -51,7 +51,11 @@ test.each([
     expect(error).not.toHaveBeenCalled();
     listener({ type: 'agent_settled' });
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
-    expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
+    expect(error.mock.calls[0][1].kind).toBe(
+      stopReason === PiAssistantStopReason.Stop
+        ? CoworkErrorKind.EmptyResponse
+        : CoworkErrorKind.StreamInterrupted,
+    );
     expect(error.mock.calls[0][1].message).toBe(
       t(
         stopReason === PiAssistantStopReason.Length
@@ -150,7 +154,7 @@ test.each([
   { label: 'undefined', content: undefined },
   { label: 'whitespace-only text', content: [{ type: PiContentBlockType.Text, text: '  \n\t' }] },
 ])(
-  'settling with stopReason=stop and $label content without thinking reports StreamInterrupted',
+  'settling with stopReason=stop and $label content without thinking reports EmptyResponse and logs diagnostic',
   async ({ content }) => {
     const db = new Database(':memory:');
     initializeWorkbenchTaskSchema(db);
@@ -158,6 +162,7 @@ test.each([
     const runtime = createTestPiRuntime({ workbenchTaskService: service });
     const complete = vi.fn();
     const error = vi.fn();
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     runtime.on('complete', complete);
     runtime.on('error', error);
     try {
@@ -166,18 +171,46 @@ test.each([
       listener({ type: 'turn_start' });
       listener({
         type: 'message_end',
-        message: { role: 'assistant', content, stopReason: PiAssistantStopReason.Stop },
+        message: {
+          role: 'assistant',
+          model: 'glm-5.3-flash',
+          content,
+          stopReason: PiAssistantStopReason.Stop,
+          rawStopReason: 'stop',
+          usage: {
+            input: 44,
+            output: 0,
+            cacheRead: 31,
+            cacheWrite: 0,
+            totalTokens: 44,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+        },
       });
       listener({ type: 'agent_end' });
       listener({ type: 'agent_settled' });
       await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
-      expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
-      expect(error.mock.calls[0][1].message).toBe(t('modelPoolStreamInterrupted'));
+      expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.EmptyResponse);
+      expect(error.mock.calls[0][1].message).toBe(t('coworkErrorEmptyResponse'));
+      expect(
+        warnSpy.mock.calls.some(
+          ([line]) =>
+            typeof line === 'string' &&
+            line.includes('[PiRuntime] Assistant turn settled without a usable final reply') &&
+            line.includes('sessionId=empty-stop') &&
+            line.includes('model=glm-5.3-flash') &&
+            line.includes('stopReason=stop') &&
+            line.includes('rawStopReason=stop') &&
+            line.includes('usage={input=44,output=0,cacheRead=31,total=44}') &&
+            line.includes('thinkingBlocks=0'),
+        ),
+      ).toBe(true);
       expect(complete).not.toHaveBeenCalled();
       expect(service.getCurrent('empty-stop')!.runs[0].status).toBe(
         WorkbenchExecutionStatus.Failed,
       );
     } finally {
+      warnSpy.mockRestore();
       runtime.stopAllSessions();
       db.close();
     }
