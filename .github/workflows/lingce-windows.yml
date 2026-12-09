@@ -3,7 +3,11 @@ name: Build LingCe Windows package (manual)
 on:
   push:
     branches: [release/lingce]
-    paths: ['.github/workflows/lingce-windows.yml']
+    paths:
+      - .github/workflows/lingce-windows.yml
+      - package.json
+      - bun.lock
+      - vendor/aep-sdk-node-0.3.0.tgz
   workflow_dispatch:
     inputs:
       source-ref:
