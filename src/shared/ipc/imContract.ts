@@ -6,10 +6,9 @@
  *
  * Config payloads previously crossed IPC as `unknown`; the schemas here encode
  * the real per-platform config shapes (`src/main/im/types.ts`) that the
- * renderer settings forms send. `setConfig` and the per-instance config setters
- * receive partial patches — main merges them over stored defaults — so only the
- * field types are pinned, not their presence. Results document the envelope
- * fields the renderer reads; they are not stripped at runtime.
+ * renderer settings forms send. Main merges partial patches over stored
+ * defaults, and each instance in a `setConfig` patch requires an ID. Results
+ * document the envelope fields the renderer reads; they are not stripped at runtime.
  */
 import { z } from 'zod';
 
@@ -168,35 +167,56 @@ const IMSettingsSchema = z.object({
   skillsEnabled: z.boolean(),
 });
 
+const instanceFields = {
+  instanceId: z.string().refine(id => id.trim().length > 0),
+  instanceName: z.string(),
+  workspaceId: z.string(),
+};
+const DingTalkInstanceFullSchema = DingTalkConfigSchema.extend(instanceFields);
+const QQInstanceFullSchema = QQConfigSchema.extend(instanceFields);
+const FeishuInstanceFullSchema = FeishuConfigSchema.extend(instanceFields);
+const WecomInstanceFullSchema = WecomConfigSchema.extend(instanceFields);
+const TelegramInstanceFullSchema = TelegramConfigSchema.extend(instanceFields);
+const DiscordInstanceFullSchema = DiscordConfigSchema.extend(instanceFields);
+
 /**
- * `IMGatewayConfigPatch`: per-channel partial patches plus partial weixin
- * (`configPatch.ts` — weixin is a keyed member of the gateway patch, not a
- * separate payload). Only field types are pinned, not presence.
+ * `IMGatewayConfigPatch`: per-channel patches keyed by instance ID, plus
+ * partial Weixin and global settings.
  */
 const IMGatewayConfigPatchSchema = z
   .object({
     dingtalk: z
-      .object({ instances: z.array(DingTalkConfigSchema.partial()) })
+      .object({
+        instances: z.array(DingTalkInstanceFullSchema.partial().required({ instanceId: true })),
+      })
       .partial()
       .optional(),
     feishu: z
-      .object({ instances: z.array(FeishuConfigSchema.partial()) })
+      .object({
+        instances: z.array(FeishuInstanceFullSchema.partial().required({ instanceId: true })),
+      })
       .partial()
       .optional(),
     telegram: z
-      .object({ instances: z.array(TelegramConfigSchema.partial()) })
+      .object({
+        instances: z.array(TelegramInstanceFullSchema.partial().required({ instanceId: true })),
+      })
       .partial()
       .optional(),
     qq: z
-      .object({ instances: z.array(QQConfigSchema.partial()) })
+      .object({ instances: z.array(QQInstanceFullSchema.partial().required({ instanceId: true })) })
       .partial()
       .optional(),
     discord: z
-      .object({ instances: z.array(DiscordConfigSchema.partial()) })
+      .object({
+        instances: z.array(DiscordInstanceFullSchema.partial().required({ instanceId: true })),
+      })
       .partial()
       .optional(),
     wecom: z
-      .object({ instances: z.array(WecomConfigSchema.partial()) })
+      .object({
+        instances: z.array(WecomInstanceFullSchema.partial().required({ instanceId: true })),
+      })
       .partial()
       .optional(),
     weixin: WeixinConfigSchema.partial().optional(),
@@ -218,41 +238,9 @@ const ConnectivityTestResultSchema = z.object({
   checks: z.array(ConnectivityCheckSchema),
 });
 
-/** Instance-scoped configs: channel config plus the per-instance identity. */
-const DingTalkInstanceFullSchema = DingTalkConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-const QQInstanceFullSchema = QQConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-const FeishuInstanceFullSchema = FeishuConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-const WecomInstanceFullSchema = WecomConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-const TelegramInstanceFullSchema = TelegramConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-const DiscordInstanceFullSchema = DiscordConfigSchema.extend({
-  instanceId: z.string(),
-  instanceName: z.string(),
-  workspaceId: z.string(),
-});
-
 /** Per-instance config setter args: patch + optional gateway sync. */
 function instanceConfigSetArgs(config: z.ZodTypeAny) {
-  return z.tuple([z.string(), config, SyncOptionsSchema.optional()]);
+  return z.tuple([instanceFields.instanceId, config, SyncOptionsSchema.optional()]);
 }
 
 function instanceEnvelope<T extends z.ZodType>(instance: T) {
@@ -378,7 +366,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setDingTalkInstanceConfig: {
     channel: ImInstanceIpc.dingtalkSetConfig,
-    args: instanceConfigSetArgs(DingTalkConfigSchema.partial()),
+    args: instanceConfigSetArgs(DingTalkInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
   addQQInstance: {
@@ -393,7 +381,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setQQInstanceConfig: {
     channel: ImInstanceIpc.qqSetConfig,
-    args: instanceConfigSetArgs(QQConfigSchema.partial()),
+    args: instanceConfigSetArgs(QQInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
   addFeishuInstance: {
@@ -408,7 +396,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setFeishuInstanceConfig: {
     channel: ImInstanceIpc.feishuSetConfig,
-    args: instanceConfigSetArgs(FeishuConfigSchema.partial()),
+    args: instanceConfigSetArgs(FeishuInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
   addWecomInstance: {
@@ -423,7 +411,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setWecomInstanceConfig: {
     channel: ImInstanceIpc.wecomSetConfig,
-    args: instanceConfigSetArgs(WecomConfigSchema.partial()),
+    args: instanceConfigSetArgs(WecomInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
   addTelegramInstance: {
@@ -438,7 +426,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setTelegramInstanceConfig: {
     channel: ImInstanceIpc.telegramSetConfig,
-    args: instanceConfigSetArgs(TelegramConfigSchema.partial()),
+    args: instanceConfigSetArgs(TelegramInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
   addDiscordInstance: {
@@ -453,7 +441,7 @@ export const imInstanceContract = defineIpcContract({
   },
   setDiscordInstanceConfig: {
     channel: ImInstanceIpc.discordSetConfig,
-    args: instanceConfigSetArgs(DiscordConfigSchema.partial()),
+    args: instanceConfigSetArgs(DiscordInstanceFullSchema.omit({ instanceId: true }).partial()),
     result: SuccessResultSchema,
   },
 });
