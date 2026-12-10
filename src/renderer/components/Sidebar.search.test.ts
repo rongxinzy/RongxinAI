@@ -39,7 +39,7 @@ vi.mock('../store/selectors/coworkSelectors', () => ({
   selectChatSessionsLoaded: () => true,
   selectCurrentSessionId: () => null,
   selectStreamingSessionIds: () => [],
-  selectUnreadSessionIds: () => [],
+  selectCompletedUnreadSessions: () => ({}),
 }));
 vi.mock('../store/selectors/workModeSelectors', () => ({ selectWorkMode: () => mocks.mode }));
 vi.mock('../services/workspace', () => ({

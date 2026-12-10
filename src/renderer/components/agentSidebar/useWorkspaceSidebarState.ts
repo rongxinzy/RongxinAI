@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import { CoworkSessionSource } from '../../../shared/cowork/constants';
@@ -7,10 +7,10 @@ import { i18nService } from '../../services/i18n';
 import { localStore } from '../../services/store';
 import { RootState } from '../../store';
 import {
+  selectCompletedUnreadSessions,
   selectCoworkSessions,
   selectCurrentSessionId,
   selectStreamingSessionIds,
-  selectUnreadSessionIds,
 } from '../../store/selectors/coworkSelectors';
 import { consumeSidebarWorkspaceExpansions } from '../../store/slices/workspaceSlice';
 import { WorkMode, type WorkMode as WorkModeType } from '../../store/workMode/constants';
@@ -47,7 +47,7 @@ const workspaceGroupKey = (workspaceId: string, scheduled: boolean): string =>
 const toTaskNode = (
   session: CoworkSessionSummary,
   currentSessionId: string | null,
-  unread: Set<string>,
+  completedUnreadSessions: Readonly<Record<string, true | undefined>>,
   streamingSessionIds: ReadonlySet<string>,
   language: 'zh' | 'en',
 ): AgentSidebarTaskNode => ({
@@ -60,7 +60,7 @@ const toTaskNode = (
   pinOrder: session.pinOrder ?? null,
   updatedAt: session.updatedAt,
   createdAt: session.createdAt,
-  indicator: deriveAgentSidebarIndicator(session, unread, streamingSessionIds),
+  indicator: deriveAgentSidebarIndicator(session.id, completedUnreadSessions, streamingSessionIds),
   isSelected: session.id === currentSessionId,
 });
 
@@ -78,8 +78,7 @@ export const useWorkspaceSidebarState = (
   const currentSessionId = useSelector(selectCurrentSessionId);
   const sessions = useSelector(selectCoworkSessions);
   const streamingSessionIds = useSelector(selectStreamingSessionIds);
-  const unreadSessionIds = useDeferredValue(useSelector(selectUnreadSessionIds));
-  const unreadSet = useMemo(() => new Set(unreadSessionIds), [unreadSessionIds]);
+  const completedUnreadSessions = useSelector(selectCompletedUnreadSessions);
   const streamingSessionIdSet = useMemo(() => new Set(streamingSessionIds), [streamingSessionIds]);
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
   const [expandedTaskIds, setExpandedTaskIds] = useState<string[]>([]);
@@ -368,11 +367,18 @@ export const useWorkspaceSidebarState = (
             isLoadingTasks: loadingKeys.includes(groupKey),
             hasLoadError: failedKeys.includes(groupKey),
             tasks: visible.map(session =>
-              toTaskNode(session, currentSessionId, unreadSet, streamingSessionIdSet, language),
+              toTaskNode(
+                session,
+                currentSessionId,
+                completedUnreadSessions,
+                streamingSessionIdSet,
+                language,
+              ),
             ),
           } satisfies WorkspaceSidebarNode;
         }),
     [
+      completedUnreadSessions,
       currentSessionId,
       failedKeys,
       hasMore,
@@ -380,7 +386,6 @@ export const useWorkspaceSidebarState = (
       loadingKeys,
       previews,
       streamingSessionIdSet,
-      unreadSet,
       workspaces,
     ],
   );
@@ -432,7 +437,13 @@ export const useWorkspaceSidebarState = (
             canExpandTasks: false,
             canCollapseTasks: false,
             tasks: tasks.map(session =>
-              toTaskNode(session, currentSessionId, unreadSet, streamingSessionIdSet, language),
+              toTaskNode(
+                session,
+                currentSessionId,
+                completedUnreadSessions,
+                streamingSessionIdSet,
+                language,
+              ),
             ),
           },
         ];
@@ -442,13 +453,13 @@ export const useWorkspaceSidebarState = (
       scheduledWorkspaceNodes: buildSearchNodes(scheduledWorkspaceNodes, true),
     };
   }, [
+    completedUnreadSessions,
     currentSessionId,
     language,
     searchQuery,
     searchSource,
     searching,
     streamingSessionIdSet,
-    unreadSet,
     workspaceNodes,
     scheduledWorkspaceNodes,
   ]);

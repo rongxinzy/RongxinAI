@@ -1,22 +1,13 @@
-import { CoworkSessionStatusValue, type CoworkSessionSummary } from '../../types/cowork';
 import { AgentSidebarIndicator } from './constants';
 
-/**
- * A session shows the running indicator only while its Pi event stream is
- * registered as live. Persisted status is historical and may be stale.
- */
-const isSessionExecuting = (
-  session: CoworkSessionSummary,
-  streamingSessionIds?: ReadonlySet<string>,
-): boolean => streamingSessionIds?.has(session.id) ?? false;
-
+// Workspace summaries can lag behind live run events, especially for background sessions.
 export const deriveAgentSidebarIndicator = (
-  session: CoworkSessionSummary,
-  unreadSessionIds: Set<string>,
-  streamingSessionIds?: ReadonlySet<string>,
+  sessionId: string,
+  completedUnreadSessions: Readonly<Record<string, true | undefined>>,
+  streamingSessionIds: ReadonlySet<string>,
 ) => {
-  if (isSessionExecuting(session, streamingSessionIds)) return AgentSidebarIndicator.Running;
-  if (session.status === CoworkSessionStatusValue.Completed && unreadSessionIds.has(session.id)) {
+  if (streamingSessionIds.has(sessionId)) return AgentSidebarIndicator.Running;
+  if (completedUnreadSessions[sessionId] === true) {
     return AgentSidebarIndicator.CompletedUnread;
   }
   return AgentSidebarIndicator.None;

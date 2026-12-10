@@ -42,6 +42,8 @@ export const selectPendingPermissionForSession = (state: RootState, sessionId: s
 export const selectHasPendingPermissionForSession = (state: RootState, sessionId: string) =>
   selectPendingPermissionForSession(state, sessionId) !== null;
 export const selectUnreadSessionIds = (state: RootState) => state.cowork.unreadSessionIds;
+export const selectCompletedUnreadSessions = (state: RootState) =>
+  state.cowork.completedUnreadSessions;
 
 // --- Derived (memoized) selectors ---
 // These compute new values from the store and use createSelector to avoid

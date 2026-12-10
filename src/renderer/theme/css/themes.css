@@ -5606,6 +5606,12 @@
   color: var(--zy-warning);
   line-height: var(--zy-component-text-xs--line-height);
 }
+:where(:root, [data-theme]) :where(.theme-sidebar-unread-dot) {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background-color: var(--zy-primary);
+}
 :where(:root, [data-theme]) :where(.theme-shell-sidebar .theme-sidebar-row-action) {
   transition-property: color, background-color, border-color, box-shadow, opacity, translate;
   transition-duration: 150ms;
@@ -9058,6 +9064,7 @@ to {
 :where(:root, [data-theme]) :where(.theme-sidebar-workspace-main),
 :where(:root, [data-theme]) :where(.theme-sidebar-caption),
 :where(:root, [data-theme]) :where(.theme-sidebar-approval),
+:where(:root, [data-theme]) :where(.theme-sidebar-unread-dot),
 :where(:root, [data-theme]) :where(.theme-shell-sidebar .theme-sidebar-row-action),
 :where(:root, [data-theme]) :where(.theme-sidebar-resize),
 :where(:root, [data-theme]) :where(.theme-sidebar-resize[data-resizing="true"]),

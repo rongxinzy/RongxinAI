@@ -239,7 +239,10 @@ test('memoized history still reacts to selection, streaming, unread, titles and 
   await waitFor(() =>
     expect(screen.getByTestId(session.id)).toHaveTextContent(AgentSidebarIndicator.Running),
   );
-  act(() => store.dispatch(setCurrentSessionId(null)));
+  act(() => {
+    store.dispatch(setCurrentSessionId(null));
+    store.dispatch(setSessions([]));
+  });
   act(() =>
     store.dispatch(
       updateSessionStatus({ sessionId: session.id, status: CoworkSessionStatusValue.Completed }),
@@ -247,6 +250,12 @@ test('memoized history still reacts to selection, streaming, unread, titles and 
   );
   await waitFor(() =>
     expect(screen.getByTestId(session.id)).toHaveTextContent(AgentSidebarIndicator.CompletedUnread),
+  );
+  act(() => store.dispatch(setSessions([])));
+  expect(screen.getByTestId(session.id)).toHaveTextContent(AgentSidebarIndicator.CompletedUnread);
+  act(() => store.dispatch(setCurrentSessionId(session.id)));
+  expect(screen.getByTestId(session.id)).toHaveTextContent(
+    `"indicator":"${AgentSidebarIndicator.None}"`,
   );
   act(() => {
     mocks.language = 'zh';

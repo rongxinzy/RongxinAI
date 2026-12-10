@@ -38,6 +38,27 @@ function props() {
   };
 }
 
+test('replaces the running spinner with an unread dot until the result is read', () => {
+  const handlers = props();
+  const row = (indicator: AgentSidebarIndicator) =>
+    createElement(AgentTaskRow, { ...handlers, task: { ...handlers.task, indicator } });
+  const { rerender } = render(row(AgentSidebarIndicator.Running));
+
+  const indicator = screen.getByTitle('myAgentSidebarRunning');
+  expect(indicator.querySelector('[data-slot="spinner"]')).toBeInTheDocument();
+  expect(screen.getByRole('treeitem')).toHaveAccessibleDescription('myAgentSidebarRunning');
+
+  rerender(row(AgentSidebarIndicator.CompletedUnread));
+  expect(screen.getByTitle('myAgentSidebarUnreadResult')).toBe(indicator);
+  expect(indicator.querySelector('[data-slot="spinner"]')).not.toBeInTheDocument();
+  expect(indicator.querySelector('.theme-sidebar-unread-dot')).toBeInTheDocument();
+  expect(screen.getByRole('treeitem')).toHaveAccessibleDescription('myAgentSidebarUnreadResult');
+
+  rerender(row(AgentSidebarIndicator.None));
+  expect(indicator).not.toBeInTheDocument();
+  expect(screen.getByRole('treeitem')).not.toHaveAccessibleDescription();
+});
+
 test('selects with native Enter and Space without nesting action buttons', async () => {
   const user = userEvent.setup();
   const handlers = props();

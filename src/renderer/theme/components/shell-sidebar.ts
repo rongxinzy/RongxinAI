@@ -180,6 +180,14 @@ export function shellSidebarAppearances() {
     'shell-sidebar-approval': recipe({
       base: { 'font-size': 'var(--zy-component-text-xs)', color: 'var(--zy-warning)' },
     }),
+    'shell-sidebar-unread-dot': recipe({
+      base: {
+        width: '0.375rem',
+        height: '0.375rem',
+        'border-radius': '50%',
+        'background-color': 'var(--zy-primary)',
+      },
+    }),
     'shell-sidebar-action': recipe({
       base: {
         ...feedback,
