@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   AISphere,
   AISphereError,
+  AISphereModelRuntimeStatus,
   AISphereStatus,
   type AISphereSnapshot,
 } from '../../../shared/aisphere';
@@ -62,7 +63,7 @@ export class AISphereService {
         /* Invalid binding stays closed. */
       }
     }
-    await this.refresh().catch((): void => {});
+    await this.refresh(false).catch((): void => {});
   }
 
   private async ensureGateway(): Promise<void> {
@@ -127,13 +128,34 @@ export class AISphereService {
     );
   }
 
+  runtimeStatus(modelRef: string, owner: string | undefined): string | undefined {
+    const providerId = this.providerId;
+    if (!this.ready || owner !== providerId) return undefined;
+    const prefix = `${providerId}/`;
+    if (!modelRef.startsWith(prefix)) return undefined;
+    return this.models.find(model => model.id === modelRef.slice(prefix.length))?.runtimeStatus;
+  }
+
   defaultModelRef(): string {
     const providerId = this.providerId;
-    if (!this.ready || !providerId || !this.models.length) return '';
+    if (!this.ready || !providerId) return '';
     const selection = this.store?.get<string>(MAGPIE_DEFAULT_MODEL_ID_KEY)?.trim() ?? '';
-    return this.allowedModel(selection, providerId)
-      ? selection
-      : `${providerId}/${this.models[0].id}`;
+    if (
+      this.allowedModel(selection, providerId) &&
+      this.runtimeStatus(selection, providerId) === AISphereModelRuntimeStatus.Running
+    ) {
+      return selection;
+    }
+    const fallback = this.models.find(
+      model => model.runtimeStatus === AISphereModelRuntimeStatus.Running,
+    );
+    return fallback ? `${providerId}/${fallback.id}` : '';
+  }
+
+  private synchronizeDefaultModel(): void {
+    const current = this.store?.get<string>(MAGPIE_DEFAULT_MODEL_ID_KEY)?.trim() ?? '';
+    const next = this.defaultModelRef();
+    if (current !== next) this.store?.set(MAGPIE_DEFAULT_MODEL_ID_KEY, next);
   }
 
   catalog(): ManagedProviderCatalogModel[] {
@@ -321,7 +343,7 @@ export class AISphereService {
       this.models = models;
       this.ready = true;
       this.checkedAt = Date.now();
-      if (switching) this.store?.set(MAGPIE_DEFAULT_MODEL_ID_KEY, this.defaultModelRef());
+      this.synchronizeDefaultModel();
       this.notify();
       return this.snapshot();
     } finally {
@@ -353,7 +375,7 @@ export class AISphereService {
     }
   }
 
-  async refresh(): Promise<void> {
+  async refresh(synchronizeDefault = true): Promise<void> {
     if (this.changing) throw new Error(AISphereError.Busy);
     if (this.pending) return this.pending;
     if (!this.address) return;
@@ -364,6 +386,7 @@ export class AISphereService {
         this.models = models;
         this.ready = true;
         this.checkedAt = Date.now();
+        if (synchronizeDefault) this.synchronizeDefaultModel();
       } catch (error) {
         this.ready = false;
         throw error;
@@ -383,6 +406,9 @@ export class AISphereService {
       if (!this.ready || Date.now() - this.checkedAt > 30000) await this.refresh();
       const selected = this.models.find(item => item.id === model);
       if (!this.ready || !selected) throw new Error(AISphereError.MissingModel);
+      if (selected.runtimeStatus !== AISphereModelRuntimeStatus.Running) {
+        throw new Error(AISphereError.ModelNotRunning);
+      }
       return {
         model: selected,
         release: () => {

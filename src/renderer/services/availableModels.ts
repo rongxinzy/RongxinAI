@@ -58,6 +58,7 @@ export function toCatalogModel(
     supportsImage: model.modalities?.input.includes('image') ?? false,
     supportsThinkingToggle: model.reasoning,
     contextWindow: model.context_window,
+    ...(model.runtime_status ? { runtimeStatus: model.runtime_status } : {}),
     capabilities: {
       imageInput: model.modalities?.input.includes('image')
         ? ModelCapabilityStatus.Supported

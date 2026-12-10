@@ -28,6 +28,7 @@ export interface ManagedProviderCatalogModel {
   readonly displayName: string;
   readonly providerKey: string;
   readonly providerDisplayName: string;
+  readonly runtimeStatus?: string;
   readonly capabilities?: Partial<ModelCapabilities>;
   readonly contextWindow?: number;
   readonly isDefault: boolean;

@@ -383,6 +383,7 @@ export const magpieTranslationsZh = {
   modelsPickerCapWebSearch: '联网检索',
   modelsPickerCapTools: '工具调用',
   modelsPickerContextTokens: '上下文 {tokens}',
+  modelsPickerNotRunning: '未运行',
   modelsPickerDefaultHint: '选择全局默认使用的对话模型。',
   modelsDefaultSectionTitle: '默认对话模型',
   modelsDefaultSectionDesc: '新建会话时默认使用此模型；您随时可以在输入框底部临时切换。',

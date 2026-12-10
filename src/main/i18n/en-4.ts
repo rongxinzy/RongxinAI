@@ -6,6 +6,7 @@ export const enMain4 = {
   coworkRunCompacting: 'Compressing conversation context, please wait',
   aisphereMissingModel:
     'The selected model is not available on AISphere. Refresh and select a platform model.',
+  aisphereModelNotRunning: 'The selected model is not running. Refresh and choose a running model.',
   aisphereUnavailable:
     'Cannot connect to AISphere. Check the platform address and network, then retry.',
   aisphereBusy: 'Stop running tasks before switching the AISphere address.',

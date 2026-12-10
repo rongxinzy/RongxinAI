@@ -3,6 +3,7 @@ import type {
   ModelPickerLabels,
 } from '@shared/components/model-picker/ModelPicker';
 import type { Model } from '../../store/slices/modelSlice';
+import { AISphereModelRuntimeStatus } from '../../../shared/aisphere';
 import { isLocalProviderName, ModelCapabilityStatus } from '../../../shared/providers';
 import { i18nService } from '../i18n';
 
@@ -99,6 +100,8 @@ function isGroupModelEntry(model: Pick<Model, 'id'>): boolean {
 
 export function toModelPickerItem(model: Model): ModelPickerItem {
   const caps = deriveModelCapabilities(model);
+  const notRunning =
+    model.runtimeStatus !== undefined && model.runtimeStatus !== AISphereModelRuntimeStatus.Running;
   return {
     id: model.id,
     name: model.name,
@@ -113,6 +116,8 @@ export function toModelPickerItem(model: Model): ModelPickerItem {
     tools: caps.tools,
     contextLabel: caps.contextLabel,
     capabilitiesSummary: formatModelCapabilitiesSummary(caps),
+    disabled: notRunning,
+    statusLabel: notRunning ? i18nService.t('modelsPickerNotRunning') : undefined,
   };
 }
 

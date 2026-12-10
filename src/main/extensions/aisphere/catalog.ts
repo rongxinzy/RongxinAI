@@ -1,4 +1,8 @@
-import { AISphereError, type AISphereModel } from '../../../shared/aisphere';
+import {
+  AISphereError,
+  AISphereModelRuntimeStatus,
+  type AISphereModel,
+} from '../../../shared/aisphere';
 import { MAX_CONTEXT_TOKENS } from '../../../shared/magpie/contexts';
 import { ModelCapabilityStatus } from '../../../shared/providers';
 
@@ -87,6 +91,10 @@ export function parsePlatformModels(input: unknown): PlatformModel[] {
     return {
       id,
       name: id,
+      runtimeStatus:
+        item.status === undefined
+          ? AISphereModelRuntimeStatus.Unknown
+          : text(item.status, 64).toLowerCase(),
       url: url.href,
       apiKey: text(item.api_key, 16384),
       capabilities: {

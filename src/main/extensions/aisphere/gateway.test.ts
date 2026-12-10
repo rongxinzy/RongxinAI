@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AISphere } from '../../../shared/aisphere';
+import { AISphere, AISphereModelRuntimeStatus } from '../../../shared/aisphere';
 import { AISphereService } from './service';
 import { AISphereRequestPool } from './requestPool';
 import { startAISphereGateway } from './gateway';
@@ -35,6 +35,7 @@ test('gateway uses each model exact endpoint and credential, clamps output, and 
             code: 0,
             model_list: ['a', 'b'].map(name => ({
               name,
+              status: AISphereModelRuntimeStatus.Running,
               url: `http://upstream.test/${name}/complete`,
               api_key: `key-${name}`,
               max_output: 50,

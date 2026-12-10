@@ -1,5 +1,10 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { AISphere, AISphereError, AISphereStatus } from '../../../shared/aisphere';
+import {
+  AISphere,
+  AISphereError,
+  AISphereModelRuntimeStatus,
+  AISphereStatus,
+} from '../../../shared/aisphere';
 import { ZhiyuanManagedProviderBridge } from '../../enterpriseExtension/managedProviderBridge';
 import { resolvePiModel } from '../../libs/agentEngine/piMagpiePiModel';
 import { getPiModules, type PiModelRuntime } from '../../libs/agentEngine/piRuntimeSessionState';
@@ -16,6 +21,7 @@ import { normalizePlatformAddress, parsePlatformModels } from './catalog';
 
 const model = {
   name: 'model-a',
+  status: AISphereModelRuntimeStatus.Running,
   url: 'http://inference.test/full/chat/completions',
   api_key: 'secret-a',
   tool_call: false,
@@ -71,9 +77,14 @@ test('maps limits without treating zero as a zero allowance and rejects ambiguou
   const parsed = parsePlatformModels({ code: 0, model_list: [model] });
   expect(parsed[0]).toMatchObject({
     contextWindow: 262144,
+    runtimeStatus: AISphereModelRuntimeStatus.Running,
     maxInput: undefined,
     maxTokens: undefined,
   });
+  expect(
+    parsePlatformModels({ code: 0, model_list: [{ ...model, status: undefined }] })[0]
+      ?.runtimeStatus,
+  ).toBe(AISphereModelRuntimeStatus.Unknown);
   expect(() => parsePlatformModels({ code: 0, model_list: [model, model] })).toThrow();
   expect(() =>
     parsePlatformModels({ code: 0, model_list: [{ ...model, url: 'file:///tmp/model' }] }),
@@ -141,6 +152,27 @@ test('negotiates same-host model protocols during connection and caches the resu
     'https://platform.test' + AISphere.ModelsPath,
   ]);
   await service.shutdown();
+});
+
+test('only running models can be selected or acquired and refresh updates the default', async () => {
+  const { service, store, setModels, values } = setup();
+  const stopped = { ...model, name: 'stopped', status: AISphereModelRuntimeStatus.Stopped };
+  const running = { ...model, name: 'running', status: AISphereModelRuntimeStatus.Running };
+  setModels([stopped, running]);
+  await service.initialize(store, startTestGateway);
+  await service.connect('https://platform.test');
+  const runningRef = service.catalog().find(item => item.displayName === running.name)!.id;
+  expect(service.defaultModelRef()).toBe(runningRef);
+  expect(values.get(MAGPIE_DEFAULT_MODEL_ID_KEY)).toBe(runningRef);
+  await expect(service.acquire(stopped.name)).rejects.toThrow(AISphereError.ModelNotRunning);
+  const acquired = await service.acquire(running.name);
+  acquired.release();
+
+  setModels([stopped]);
+  await service.refresh();
+  expect(service.defaultModelRef()).toBe('');
+  expect(values.get(MAGPIE_DEFAULT_MODEL_ID_KEY)).toBe('');
+  await expect(service.acquire(stopped.name)).rejects.toThrow(AISphereError.ModelNotRunning);
 });
 
 test('invalid replacement preserves the previous binding and default model', async () => {
@@ -294,6 +326,7 @@ test('opens an existing binding without a canonical pin and publishes the select
       writeDefaultModelId: id => store.set(MAGPIE_DEFAULT_MODEL_ID_KEY, id),
       beforeCatalog: () => bindings.beforeCatalog(),
       allowedModel: model => bindings.allowedModel(model.id, model.owned_by),
+      modelRuntimeStatus: model => service.runtimeStatus(model.id, model.owned_by),
       allowProviderFallback: false,
     },
   );

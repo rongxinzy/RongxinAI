@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { AISphereModelRuntimeStatus } from '../../shared/aisphere';
 import { refreshMagpieModels, selectMagpieDefaultModel, toCatalogModel } from './availableModels';
 import { store } from '../store';
 import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
@@ -25,10 +26,16 @@ const catalog = {
   defaultModelId: 'vendor/model',
 };
 test('uses exact catalog ids and image metadata without constructing provider paths', () => {
-  expect(toCatalogModel(catalog.models[0])).toMatchObject({
+  expect(
+    toCatalogModel({
+      ...catalog.models[0],
+      runtime_status: AISphereModelRuntimeStatus.Running,
+    }),
+  ).toMatchObject({
     id: 'vendor/model',
     name: 'Model',
     supportsImage: true,
+    runtimeStatus: AISphereModelRuntimeStatus.Running,
   });
 });
 test('loads catalog without starting and sets only confirmed default', async () => {

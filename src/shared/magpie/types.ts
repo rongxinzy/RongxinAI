@@ -81,6 +81,7 @@ export interface MagpieModel {
   native_endpoints?: string[];
   context_window?: number;
   max_output_tokens?: number;
+  runtime_status?: string;
   reasoning?: boolean;
   supported_reasoning_levels?: { effort: string }[];
   modalities?: { input: string[]; output: string[] };

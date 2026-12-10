@@ -83,7 +83,9 @@ export async function startAISphereGateway(
               message: t(
                 error instanceof Error && error.message === AISphereError.MissingModel
                   ? AISphereError.MissingModel
-                  : AISphereError.Unavailable,
+                  : error instanceof Error && error.message === AISphereError.ModelNotRunning
+                    ? AISphereError.ModelNotRunning
+                    : AISphereError.Unavailable,
               ),
             },
           }),

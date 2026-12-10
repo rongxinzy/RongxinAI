@@ -22,9 +22,16 @@ export const AISphereStatus = {
 } as const;
 export type AISphereStatus = (typeof AISphereStatus)[keyof typeof AISphereStatus];
 
+export const AISphereModelRuntimeStatus = {
+  Running: 'running',
+  Stopped: 'stopped',
+  Unknown: 'unknown',
+} as const;
+
 export interface AISphereModel {
   id: string;
   name: string;
+  runtimeStatus: string;
   capabilities: Partial<ModelCapabilities>;
   contextWindow?: number;
   maxInput?: number;
@@ -43,6 +50,7 @@ export const AISphereError = {
   InvalidModels: 'aisphereInvalidModels',
   Unavailable: 'aisphereUnavailable',
   MissingModel: 'aisphereMissingModel',
+  ModelNotRunning: 'aisphereModelNotRunning',
   Busy: 'aisphereBusy',
   RequestRejected: 'aisphereRequestRejected',
 } as const;

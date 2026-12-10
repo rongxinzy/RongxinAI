@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { AISphereModelRuntimeStatus } from '../../shared/aisphere';
 import type { LlamaCppAgentEligibility } from '../../shared/llamacpp';
 import { ModelCapabilityStatus } from '../../shared/providers';
 import { t } from '../i18n';
@@ -141,6 +142,7 @@ export interface MagpieModelServiceOptions {
   beforeCatalog?(owner?: AbortSignal): Promise<void>;
   /** Main-owned enterprise policy. Never trust a renderer filter or a routing group's label. */
   allowedModel?(model: MagpieModel): boolean;
+  modelRuntimeStatus?(model: MagpieModel): string | undefined;
   allowProviderFallback?: boolean;
   readLocalGpuEligibility?(modelId: string): LlamaCppAgentEligibility | undefined;
 }
@@ -228,7 +230,10 @@ export class MagpieModelService {
         /* routing metadata is optional for catalog reads */
       }
     }
-    const publishedModels = await this.backend.models();
+    const publishedModels = (await this.backend.models()).map(model => {
+      const runtimeStatus = this.options.modelRuntimeStatus?.(model);
+      return runtimeStatus === undefined ? model : { ...model, runtime_status: runtimeStatus };
+    });
     const allowedModels = publishedModels.filter(model =>
       routingGroupAllowed(model, groupsById, this.options.allowedModel),
     );
@@ -281,8 +286,14 @@ export class MagpieModelService {
     const { catalog, owner, modelsById } = await this.catalogAndRoutes();
     if (catalog.status.state === 'running' && !this.ownsCatalog(owner))
       throw new Error('Model service changed while reading its catalog. Try again.');
-    if (!modelsById.has(modelId))
-      throw new Error('The selected model is unavailable. Refresh the model list.');
+    const selected = modelsById.get(modelId);
+    if (!selected) throw new Error('The selected model is unavailable. Refresh the model list.');
+    if (
+      selected.runtime_status !== undefined &&
+      selected.runtime_status !== AISphereModelRuntimeStatus.Running
+    ) {
+      throw new Error('The selected model is not running. Refresh the model list.');
+    }
     await this.options.writeDefaultModelId(modelId);
     return { ...catalog, defaultModelId: modelId };
   }

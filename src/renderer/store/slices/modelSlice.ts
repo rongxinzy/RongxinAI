@@ -14,6 +14,7 @@ export interface Model {
   capabilities?: Partial<ModelCapabilities>;
   supportsThinkingToggle?: boolean;
   contextWindow?: number;
+  runtimeStatus?: string;
   llamaCppAgentEligibility?: LlamaCppAgentEligibility;
   llamaCppRuntimeContextWindow?: number;
   llamaCppTrainedContextWindow?: number;

@@ -90,4 +90,31 @@ describe('ModelPicker', () => {
     fireEvent.click(option);
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'qwen-local' }));
   });
+
+  test('disables models that are not running and explains their status', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <ModelPicker
+        items={[
+          {
+            id: 'stopped-model',
+            name: 'Stopped model',
+            providerLabel: 'AISphere',
+            disabled: true,
+            statusLabel: 'Not running',
+          },
+        ]}
+        labels={labels}
+        onSelect={onSelect}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select model' }));
+    const option = screen.getByRole('option', { name: 'Stopped model' });
+    expect(option).toHaveAttribute('aria-disabled', 'true');
+    expect(option).toHaveTextContent('Not running');
+    fireEvent.click(option);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
 });

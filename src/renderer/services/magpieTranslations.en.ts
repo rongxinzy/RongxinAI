@@ -410,6 +410,7 @@ export const magpieTranslationsEn = {
   modelsPickerCapWebSearch: 'Web search',
   modelsPickerCapTools: 'Tools',
   modelsPickerContextTokens: 'Context {tokens}',
+  modelsPickerNotRunning: 'Not running',
   modelsPickerDefaultHint: 'Choose the global default chat model.',
   modelsDefaultSectionTitle: 'Default chat model',
   modelsDefaultSectionDesc: 'Used for new chats unless you switch models in the composer.',

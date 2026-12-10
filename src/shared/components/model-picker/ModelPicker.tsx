@@ -27,6 +27,8 @@ export interface ModelPickerItem {
   tools?: boolean;
   contextLabel?: string;
   capabilitiesSummary?: string;
+  disabled?: boolean;
+  statusLabel?: string;
 }
 
 export interface ModelPickerLabels {
@@ -71,15 +73,16 @@ function ModelCapabilityIcons({
     'visionLabel' | 'reasoningLabel' | 'webSearchLabel' | 'toolsLabel'
   >;
 }) {
+  const contextLabel = [item.statusLabel, item.contextLabel].filter(Boolean).join(' · ');
   return (
     <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
       {item.vision && <Eye className="size-3.5" aria-label={labels.visionLabel} />}
       {item.reasoning && <Brain className="size-3.5" aria-label={labels.reasoningLabel} />}
       {item.webSearch && <Globe className="size-3.5" aria-label={labels.webSearchLabel} />}
       {item.tools && <Wrench className="size-3.5" aria-label={labels.toolsLabel} />}
-      {item.contextLabel && (
+      {contextLabel && (
         <span className="ml-0.5 text-[11px] tabular-nums text-muted-foreground">
-          {item.contextLabel}
+          {contextLabel}
         </span>
       )}
     </span>
@@ -199,16 +202,20 @@ export function ModelPickerContent({
                     key={item.id}
                     value={item.id}
                     variant="selector"
+                    disabled={item.disabled}
                     aria-label={item.name}
                     aria-description={[
                       item.providerLabel || item.providerKey || '',
+                      item.statusLabel || '',
                       isSelected ? labels.currentModelLabel : '',
                     ]
                       .filter(Boolean)
                       .join(', ')}
                     onMouseEnter={() => setHoveredItem(item)}
                     onFocus={() => setHoveredItem(item)}
-                    onSelect={() => onSelect(item)}
+                    onSelect={() => {
+                      if (!item.disabled) onSelect(item);
+                    }}
                   >
                     <span className="flex min-w-0 flex-1 items-center gap-2">
                       <ProviderAvatar

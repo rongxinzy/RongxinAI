@@ -124,6 +124,7 @@ export const zhMain3 = {
   modelPoolStreamInterrupted: '回答意外中断，已保留收到的内容。请重试或要求继续。',
 
   aisphereMissingModel: '所选模型不在当前 AISphere 平台列表中，请刷新后重新选择。',
+  aisphereModelNotRunning: '所选模型未运行，请刷新模型列表并选择运行中的模型。',
   aisphereUnavailable: '无法连接 AISphere 平台，请检查平台地址和网络后重试。',
   aisphereBusy: '请先停止正在运行的任务，再切换 AISphere地址。',
 

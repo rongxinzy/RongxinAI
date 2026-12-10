@@ -73,10 +73,12 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
   const modelService = new MagpieModelService(
     manager,
     {
-      readDefaultModelId: resolveDefaultAgentModelRef,
+      readDefaultModelId: () =>
+        organization ? organization.defaultModelRef() : resolveDefaultAgentModelRef(),
       writeDefaultModelId: id => getStore().set(MAGPIE_DEFAULT_MODEL_ID_KEY, id),
       beforeCatalog: owner => bindings.beforeCatalog(owner),
       allowedModel: model => bindings.allowedModel(model.id, model.owned_by),
+      modelRuntimeStatus: model => organization?.runtimeStatus(model.id, model.owned_by),
       allowProviderFallback: !organization,
       readLocalGpuEligibility: id => bindings.localGpuEligibility(id),
     },

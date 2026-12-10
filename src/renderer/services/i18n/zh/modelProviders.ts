@@ -18,6 +18,7 @@ export const zhModelProviders: Record<string, string> = {
   aisphereInvalidModels: '组织平台返回的模型列表无效，请联系管理员。',
   aisphereUnavailable: '无法连接组织平台，请检查地址和网络后重试。',
   aisphereMissingModel: '所选模型不在当前组织模型列表中，请刷新后重新选择。',
+  aisphereModelNotRunning: '所选模型未运行，请刷新模型列表并选择运行中的模型。',
   aisphereBusy: '请先停止正在运行的任务，再切换组织平台地址。',
   aisphereRequestRejected: '该请求不属于当前组织平台。',
   apiKeyMissing: '缺少 API 密钥，请先完成配置',

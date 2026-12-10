@@ -20,6 +20,7 @@ export const enModelProviders: Record<string, string> = {
     'The organization platform returned an invalid model list. Contact your administrator.',
   aisphereUnavailable:
     'Cannot connect to your organization platform. Check the address and network, then retry.',
+  aisphereModelNotRunning: 'The selected model is not running. Refresh and choose a running model.',
   aisphereMissingModel:
     'This model is no longer available. Refresh and select an organization model.',
   aisphereBusy: 'Stop running tasks before switching the organization platform address.',

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { AISphereModelRuntimeStatus } from '../../shared/aisphere';
 import { t } from '../i18n';
 import { MagpieModelService } from './modelService';
 import { ENTERPRISE_HOST_PROVIDER_PREFIX } from './hostProviders';
@@ -322,6 +323,21 @@ describe('single authoritative model service', () => {
     await expect(f.service.selectDefault('private/model')).rejects.toThrow('unavailable');
     await expect(f.service.resolve('private/model')).rejects.toThrow('restricted');
     expect((await f.service.catalog()).models).toEqual([{ id: 'vendor/model' }]);
+  });
+  it('publishes runtime status and rejects a stopped default model', async () => {
+    const f = fixture();
+    const service = new MagpieModelService(
+      { ...f.backend, models: async () => [{ id: 'vendor/model' }] },
+      {
+        readDefaultModelId: () => undefined,
+        writeDefaultModelId: vi.fn(),
+        modelRuntimeStatus: () => AISphereModelRuntimeStatus.Stopped,
+      },
+    );
+    expect((await service.catalog()).models[0]?.runtime_status).toBe(
+      AISphereModelRuntimeStatus.Stopped,
+    );
+    await expect(service.selectDefault('vendor/model')).rejects.toThrow('not running');
   });
   it('never starts a stopped service or accesses upstream providers on a read', async () => {
     const f = fixture();
