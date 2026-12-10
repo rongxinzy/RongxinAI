@@ -84,6 +84,7 @@ const config: KnipConfig = {
         'scripts/notarize.js',
         'scripts/sign-magpie-macos.cjs',
         'electron-builder.enterprise.cjs',
+        'electron-builder.lingce.cjs',
         'electron-builder.windows-signed.cjs',
         'electron-builder.xiaoruan.cjs',
       ],

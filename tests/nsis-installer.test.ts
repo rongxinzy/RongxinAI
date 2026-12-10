@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 const installerScriptPath = path.resolve('scripts/nsis-installer.nsh');
+const lingceInstallerScriptPath = path.resolve('scripts/nsis-installer-lingce.nsh');
 const installerSmokeScriptPath = path.resolve('scripts/ci/windows-installer-smoke.ps1');
 const elevatedActionsScriptPath = path.resolve('scripts/nsis-elevated-actions.ps1');
 const offlineComponentsPath = path.resolve('scripts/nsis-offline-components.json');
@@ -17,6 +18,21 @@ describe('NSIS offline resource and local inference flow', () => {
     const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
 
     expect(installerScript).toContain('ManifestDPIAware true');
+  });
+
+  test('parameterizes data roots and overrides them for LingCe isolation', () => {
+    const installerScript = fs.readFileSync(installerScriptPath, 'utf8');
+    const lingceScript = fs.readFileSync(lingceInstallerScriptPath, 'utf8');
+
+    expect(installerScript).toContain('!define /ifndef ZY_APPDATA_ROOT "$APPDATA\\ZhiYuanAgent"');
+    expect(installerScript).toContain(
+      '!define /ifndef ZY_RUNTIME_ROOT "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+    );
+    expect(lingceScript).toContain('!define ZY_APPDATA_ROOT "$APPDATA\\LingCeAgent"');
+    expect(lingceScript).toContain(
+      '!define ZY_RUNTIME_ROOT "$LOCALAPPDATA\\LingCeAgent\\runtimes"',
+    );
+    expect(lingceScript).toContain('!include "${PROJECT_DIR}\\scripts\\nsis-installer.nsh"');
   });
 
   test('batches component validation while keeping archive payloads conditional on cache misses', () => {
@@ -41,7 +57,7 @@ describe('NSIS offline resource and local inference flow', () => {
       installerScript.match(/-File "\$PLUGINSDIR\\validate-offline-components\.ps1"/g),
     ).toHaveLength(2);
     expect(
-      installerScript.match(/-TimingLogPath "\$APPDATA\\ZhiYuanAgent\\install-timing\.log"/g),
+      installerScript.match(/-TimingLogPath "\${ZY_APPDATA_ROOT}\\install-timing\.log"/g),
     ).toHaveLength(2);
     expect(installerScript).toContain('-Mode cache');
     expect(installerScript).toContain('-Mode expand');
@@ -137,7 +153,7 @@ describe('NSIS offline resource and local inference flow', () => {
     // The switch/link/cleanup PowerShell moved into shared scripts (also used
     // by the WebView2 shell); the NSIS side only stages and -File-invokes them.
     expect(installerScript).toContain(
-      '-File "$PLUGINSDIR\\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\activate-components.ps1" -PluginDir "$PLUGINSDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}"',
     );
     expect(installerScript).toContain(
       '-File "$PLUGINSDIR\\link-runtime-junctions.ps1" -ResourceRoot "$INSTDIR\\resources"',
@@ -151,7 +167,7 @@ describe('NSIS offline resource and local inference flow', () => {
       'File /oname=uninstall-cleanup.ps1 "${PROJECT_DIR}\\scripts\\installer\\uninstall-cleanup.ps1"',
     );
     expect(installerScript).toContain(
-      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}"',
     );
     expect(uninstallCleanupScript).toContain('current.next');
     expect(uninstallCleanupScript).toContain('current.previous');
@@ -270,12 +286,12 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(normalizedInstallerScript).toContain(
       '!macro OpenTimingLogForAppend HANDLE\n' +
         '  ; NSIS append mode preserves existing data but starts at offset zero.\n' +
-        '  FileOpen ${HANDLE} "$APPDATA\\ZhiYuanAgent\\install-timing.log" a\n' +
+        '  FileOpen ${HANDLE} "${ZY_APPDATA_ROOT}\\install-timing.log" a\n' +
         '  FileSeek ${HANDLE} 0 END\n' +
         '!macroend',
     );
     expect(installerScript).not.toMatch(
-      /^\s*FileOpen \$\d+ "\$APPDATA\\ZhiYuanAgent\\install-timing\.log" a$/m,
+      /^\s*FileOpen \$\d+ "\${ZY_APPDATA_ROOT}\\install-timing\.log" a$/m,
     );
     expect(installerScript.match(/!insertmacro OpenTimingLogForAppend \$[28]/g)).toHaveLength(15);
   });
@@ -287,10 +303,10 @@ describe('NSIS offline resource and local inference flow', () => {
     // The only installer-side touch is cleaning a stale marker from older
     // installers so it never redirects a fresh install's first launch.
     expect(installerScript).toContain(
-      'Delete "$APPDATA\\ZhiYuanAgent\\pending-local-inference-install"',
+      'Delete "${ZY_APPDATA_ROOT}\\pending-local-inference-install"',
     );
     expect(installerScript).not.toContain(
-      'FileOpen $2 "$APPDATA\\ZhiYuanAgent\\pending-local-inference-install"',
+      'FileOpen $2 "${ZY_APPDATA_ROOT}\\pending-local-inference-install"',
     );
     expect(installerScript).not.toContain('Var /GLOBAL installLocalInference');
     expect(themeScript).not.toContain('$heroInference');
@@ -377,7 +393,7 @@ describe('NSIS offline resource and local inference flow', () => {
       unInstallStart,
       installerScript.indexOf('!macroend', unInstallStart),
     );
-    expect(unInstallBlock).toContain('RMDir /r "$APPDATA\\ZhiYuanAgent"');
+    expect(unInstallBlock).toContain('RMDir /r "${ZY_APPDATA_ROOT}"');
     expect(unInstallBlock).toContain('--delete-app-data');
     expect(unInstallBlock).not.toContain('DELETE_APP_DATA_ON_UNINSTALL');
     expect(unInstallBlock).toContain('${ifNot} ${Errors}');
@@ -426,7 +442,7 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(prepare.slice(migration, detach)).toContain('Quit');
     expect(prepare).not.toContain('Copy-Item');
     expect(prepare).toContain(
-      '-Source "$INSTDIR\\resources\\SKILLs" -Destination "$APPDATA\\ZhiYuanAgent\\SKILLs"',
+      '-Source "$INSTDIR\\resources\\SKILLs" -Destination "${ZY_APPDATA_ROOT}\\SKILLs"',
     );
     const init = installer.slice(
       installer.indexOf('!macro customInit'),
@@ -454,7 +470,7 @@ describe('NSIS offline resource and local inference flow', () => {
     );
     expect(macroBlock).toContain('-File "$PLUGINSDIR\\manage-install-processes.ps1"');
     expect(macroBlock).toContain('-InstallDir "$INSTDIR"');
-    expect(macroBlock).toContain('$LOCALAPPDATA\\ZhiYuanAgent\\runtimes');
+    expect(macroBlock).toContain('${ZY_RUNTIME_ROOT}');
     expect(macroBlock).not.toContain('-Command');
     expect(macroBlock).toContain('GetCurrentProcessId');
     expect(macroBlock).toContain('-SelfPid $9 -Mode stop');
@@ -528,7 +544,7 @@ describe('NSIS offline resource and local inference flow', () => {
     expect(customInitBlock).toContain('phase=run-start');
     expect(customInitBlock).toContain('!insertmacro OpenTimingLogForAppend $8');
     expect(installerScript).not.toMatch(
-      /FileOpen \$8 "\$APPDATA\\ZhiYuanAgent\\install-timing\.log" w/,
+      /FileOpen \$8 "\${ZY_APPDATA_ROOT}\\install-timing\.log" w/,
     );
     const customInstallBlock = installerScript.slice(
       installerScript.indexOf('!macro customInstall'),
@@ -632,7 +648,7 @@ describe('NSIS offline resource and local inference flow', () => {
 
     // The NSIS macro now only stages and -File-invokes the shared script.
     expect(uninstallBlock).toContain(
-      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "$LOCALAPPDATA\\ZhiYuanAgent\\runtimes"',
+      '-File "$PLUGINSDIR\\uninstall-cleanup.ps1" -InstallDir "$INSTDIR" -RuntimeRoot "${ZY_RUNTIME_ROOT}"',
     );
     expect(uninstallBlock).toContain('SetOutPath "$TEMP"');
     expect(uninstallBlock).toContain('Pop $0');
@@ -832,9 +848,7 @@ describe('NSIS custom installer UI wiring', () => {
     expect(themeScript).toContain('${IfNot} ${Silent}');
     // The license text is guarded at compile time and the link degrades to a
     // notice when it was not staged.
-    expect(themeScript).toContain(
-      '!if /fileexists "${PROJECT_DIR}\\build\\installer-assets\\license.txt"',
-    );
+    expect(themeScript).toContain('!if /fileexists "${ZY_BRAND_ASSETS_DIR}\\license.txt"');
     expect(pagesScript).toContain('$(ZY_LICENSE_MISSING)');
   });
 

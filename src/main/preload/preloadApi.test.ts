@@ -192,8 +192,9 @@ describe('preload entry', () => {
     const spy = vi.spyOn(contextBridge, 'exposeInMainWorld');
     await import('../preload');
 
-    expect(spy).toHaveBeenCalledTimes(1);
-    const [key, api] = spy.mock.calls[0];
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenNthCalledWith(1, '__APP_EDITION__', expect.any(String));
+    const [key, api] = spy.mock.calls[1];
     expect(key).toBe('electron');
     expect(Object.keys(api).sort()).toEqual([
       'activity',
