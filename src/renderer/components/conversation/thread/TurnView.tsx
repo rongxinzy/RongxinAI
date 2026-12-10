@@ -1,6 +1,7 @@
 import { MessageActions } from '@shared/components/conversation';
 import { Alert, AlertDescription } from '@shared/components/ui/alert';
 import { Button } from '@shared/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { Check, Copy, Info, TriangleAlert } from 'lucide-react';
 import React, { useCallback, useState } from 'react';
 
@@ -83,6 +84,7 @@ const NoticePartView: React.FC<{ part: NoticeTurnPart }> = ({ part }) => {
 
 const CopyResponseButton: React.FC<{ content: string }> = ({ content }) => {
   const [copied, setCopied] = useState(false);
+  const copyLabel = i18nService.t('copy');
 
   const handleCopy = useCallback(async () => {
     try {
@@ -95,20 +97,26 @@ const CopyResponseButton: React.FC<{ content: string }> = ({ content }) => {
   }, [content]);
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      aria-label={i18nService.t('copy')}
-      title={i18nService.t('copy')}
-      onClick={() => void handleCopy()}
-    >
-      {copied ? (
-        <Check className="theme-conversation-icon" />
-      ) : (
-        <Copy className="theme-conversation-icon" />
-      )}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={copyLabel}
+            onClick={() => void handleCopy()}
+          >
+            {copied ? (
+              <Check className="theme-conversation-icon" />
+            ) : (
+              <Copy className="theme-conversation-icon" />
+            )}
+          </Button>
+        }
+      />
+      <TooltipContent>{copyLabel}</TooltipContent>
+    </Tooltip>
   );
 };
 

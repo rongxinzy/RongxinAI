@@ -1,6 +1,7 @@
 import { Message, MessageContent } from '@shared/components/ai-elements/message';
 import { MessageActions } from '@shared/components/conversation';
 import { Button } from '@shared/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { Check, Copy, Pencil } from 'lucide-react';
 import React, { useCallback, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -116,6 +117,8 @@ export const UserPromptBubble: React.FC<UserPromptBubbleProps> = React.memo(
     }, [message.content]);
 
     const hasTextOrSkill = Boolean(textContent.trim()) || messageSkills.length > 0;
+    const copyLabel = i18nService.t('copy');
+    const reEditLabel = i18nService.t('coworkReEdit');
 
     return (
       <div
@@ -156,31 +159,43 @@ export const UserPromptBubble: React.FC<UserPromptBubbleProps> = React.memo(
               </>
             }
           >
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={i18nService.t('copy')}
-              title={i18nService.t('copy')}
-              onClick={() => void handleCopy()}
-            >
-              {copied ? (
-                <Check className="theme-conversation-icon" />
-              ) : (
-                <Copy className="theme-conversation-icon" />
-              )}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={copyLabel}
+                    onClick={() => void handleCopy()}
+                  >
+                    {copied ? (
+                      <Check className="theme-conversation-icon" />
+                    ) : (
+                      <Copy className="theme-conversation-icon" />
+                    )}
+                  </Button>
+                }
+              />
+              <TooltipContent>{copyLabel}</TooltipContent>
+            </Tooltip>
             {onReEdit ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={i18nService.t('coworkReEdit')}
-                title={i18nService.t('coworkReEdit')}
-                onClick={() => onReEdit(message)}
-              >
-                <Pencil className="theme-conversation-icon" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={reEditLabel}
+                      onClick={() => onReEdit(message)}
+                    >
+                      <Pencil className="theme-conversation-icon" />
+                    </Button>
+                  }
+                />
+                <TooltipContent>{reEditLabel}</TooltipContent>
+              </Tooltip>
             ) : null}
           </MessageActions>
         </div>
