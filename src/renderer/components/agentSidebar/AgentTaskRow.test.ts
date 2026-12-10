@@ -74,6 +74,39 @@ test('selects with native Enter and Space without nesting action buttons', async
   expect(handlers.onSelect).toHaveBeenCalledTimes(2);
 });
 
+test('shows the title and pin tooltips in the existing tab order', async () => {
+  const user = userEvent.setup();
+  const handlers = props();
+  const { rerender } = render(createElement(AgentTaskRow, handlers));
+  const row = screen.getByRole('treeitem', { name: handlers.task.title });
+  const pin = screen.getByRole('button', { name: 'coworkPinSession' });
+  const openTooltip = () => document.querySelector('[data-slot="tooltip-content"][data-open]');
+
+  await user.tab();
+  expect(row).toHaveFocus();
+  await waitFor(() => expect(openTooltip()).toHaveTextContent(handlers.task.title));
+  expect(openTooltip()).toHaveClass('theme-hover-card-content');
+  expect(handlers.onSelect).not.toHaveBeenCalled();
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(openTooltip()).toBeNull());
+  expect(row).toHaveFocus();
+
+  await user.tab();
+  expect(pin).toHaveFocus();
+  await waitFor(() => expect(openTooltip()).toHaveTextContent('coworkPinSession'));
+  expect(openTooltip()).toHaveClass('theme-tooltip-content');
+  expect(openTooltip()?.querySelector('.theme-tooltip-arrow')).toBeInTheDocument();
+
+  rerender(createElement(AgentTaskRow, { ...handlers, task: { ...handlers.task, pinned: true } }));
+  expect(pin).toHaveAccessibleName('coworkUnpinSession');
+  expect(openTooltip()).toHaveTextContent('coworkUnpinSession');
+
+  await user.keyboard('{Enter}');
+  expect(handlers.onTogglePin).toHaveBeenCalledWith(false);
+  expect(handlers.onSelect).not.toHaveBeenCalled();
+});
+
 test('keeps batch selection on the row and the separate checkbox', async () => {
   const user = userEvent.setup();
   const handlers = props();
