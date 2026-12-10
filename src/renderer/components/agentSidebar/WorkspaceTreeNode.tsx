@@ -6,6 +6,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
 import {
   Ellipsis,
@@ -79,6 +80,7 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
   const [shouldRenderTasks, setShouldRenderTasks] = useState(workspace.isExpanded);
   const [isTaskGroupVisible, setIsTaskGroupVisible] = useState(workspace.isExpanded);
   const [menuOpen, setMenuOpen] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
   const previousExpandedRef = useRef(workspace.isExpanded);
   const canRemove =
     typeof onRemoveWorkspace === 'function' && !isScratchWorkspacePath(workspace.path);
@@ -119,34 +121,42 @@ const WorkspaceTreeNode: React.FC<WorkspaceTreeNodeProps> = ({
       aria-current={isActiveWorkspace ? 'true' : undefined}
     >
       <div
+        ref={rowRef}
         data-slot="workspace-tree-row"
         data-active={isActiveWorkspace || undefined}
         className="theme-sidebar-workspace group sticky top-0 z-20 flex w-full items-center"
       >
-        <Button
-          variant="ghost"
-          size="navigation"
-          className="theme-sidebar-workspace-main min-w-0 flex-1 justify-start gap-2.5"
-          onClick={() => {
-            // 2026/09/21 lixiang  有定位回调时切换右侧项目；当前项目再点则折叠/展开
-            if (onSelectWorkspace) {
-              onSelectWorkspace(workspace);
-              return;
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="navigation"
+                className="theme-sidebar-workspace-main min-w-0 flex-1 justify-start gap-2.5"
+                onClick={() => {
+                  // 2026/09/21 lixiang  有定位回调时切换右侧项目；当前项目再点则折叠/展开
+                  if (onSelectWorkspace) {
+                    onSelectWorkspace(workspace);
+                    return;
+                  }
+                  onToggleExpanded(workspace.id);
+                }}
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center">
+                  {workspace.isExpanded ? (
+                    <FolderOpen className="size-4" strokeWidth={1.75} />
+                  ) : (
+                    <Folder className="size-4" strokeWidth={1.75} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{workspace.name}</span>
+              </Button>
             }
-            onToggleExpanded(workspace.id);
-          }}
-        >
-          <span className="flex size-4 shrink-0 items-center justify-center">
-            {workspace.isExpanded ? (
-              <FolderOpen className="size-4" strokeWidth={1.75} />
-            ) : (
-              <Folder className="size-4" strokeWidth={1.75} />
-            )}
-          </span>
-          <span className="min-w-0 flex-1 truncate" title={workspace.path}>
-            {workspace.name}
-          </span>
-        </Button>
+          />
+          <TooltipContent variant="card" anchor={rowRef} side="right" sideOffset={8}>
+            <span className="min-w-0 wrap-anywhere">{workspace.path}</span>
+          </TooltipContent>
+        </Tooltip>
         <div className="flex h-8 shrink-0 items-center gap-0.5 pr-1">
           {showCreateTask && (
             <Button

@@ -1,3 +1,4 @@
+import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip';
 import { Button } from '@shared/components/ui/button';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import {
@@ -9,9 +10,10 @@ import {
 } from '@shared/components/ui/dropdown-menu';
 import { Input } from '@shared/components/ui/input';
 import { Spinner } from '@shared/components/ui/spinner';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
 import { Ellipsis, ListChecks, Loader, Pencil, Pin, Share, Trash2 } from 'lucide-react';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 
 import { i18nService } from '../../services/i18n';
 import type { RootState } from '../../store';
@@ -56,6 +58,9 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [titleTooltip] = useState(TooltipPrimitive.createHandle);
+  const titleTriggerId = useId();
+  const rowRef = useRef<HTMLDivElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -72,6 +77,7 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
 
   const handleRowClick = (event: React.MouseEvent<HTMLButtonElement>) => {
     if (isRenaming) return;
+    titleTooltip.close();
     if (event.detail > 0) {
       // Release pointer-triggered focus so :focus-within does not keep hover actions
       // and timestamps permanently visible over the selected row's title.
@@ -115,6 +121,7 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
 
   return (
     <div
+      ref={rowRef}
       className={`theme-surface-agent-row sidebar-session-row group relative ${
         isNested ? 'pl-6.5 w-full' : 'pl-0 w-full'
       } flex items-center ${
@@ -140,24 +147,33 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
           className="theme-page-agent-task-row-input-1 min-w-0 flex-1"
         />
       ) : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="navigation"
-          className="theme-sidebar-task-main min-w-0 flex-1 justify-start"
-          role="treeitem"
-          aria-level={isNested ? 2 : 1}
-          aria-selected={isSelected}
-          aria-description={showIndicator ? indicatorLabel : undefined}
-          onClick={handleRowClick}
-        >
-          <OverflowingSessionTitle title={task.title} />
-          {hasPendingPermission && (
-            <span className="theme-sidebar-approval shrink-0">
-              {i18nService.t('workbenchTaskStatusWaitingApproval')}
-            </span>
-          )}
-        </Button>
+        <Tooltip handle={titleTooltip}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="navigation"
+            className="theme-sidebar-task-main min-w-0 flex-1 justify-start"
+            role="treeitem"
+            aria-level={isNested ? 2 : 1}
+            aria-selected={isSelected}
+            aria-description={showIndicator ? indicatorLabel : undefined}
+            onClick={handleRowClick}
+            onFocus={event => {
+              if (event.currentTarget.matches(':focus-visible')) titleTooltip.open(titleTriggerId);
+            }}
+            onBlur={() => titleTooltip.close()}
+          >
+            <OverflowingSessionTitle title={task.title} triggerId={titleTriggerId} />
+            {hasPendingPermission && (
+              <span className="theme-sidebar-approval shrink-0">
+                {i18nService.t('workbenchTaskStatusWaitingApproval')}
+              </span>
+            )}
+          </Button>
+          <TooltipContent variant="card" anchor={rowRef} side="right" sideOffset={8}>
+            <span className="min-w-0 wrap-anywhere">{task.title}</span>
+          </TooltipContent>
+        </Tooltip>
       )}
 
       {!isBatchMode && !isRenaming && hasPendingPermission && (
@@ -203,27 +219,33 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
       {!isBatchMode && !isRenaming && (
         <div className="absolute right-1 top-1/2 flex h-6 w-[52px] -translate-y-1/2 items-center justify-end">
           <div className="absolute right-0 flex items-center gap-0.5">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={event => {
-                event.stopPropagation();
-                event.currentTarget.blur();
-                void onTogglePin(!task.pinned);
-              }}
-              className={cn(
-                'theme-sidebar-row-action pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto',
-                task.pinned && 'theme-page-agent-task-row-button-variant-2',
-              )}
-              aria-label={pinLabel}
-              title={pinLabel}
-            >
-              <Pin
-                className={cn('size-3.5', task.pinned && 'fill-current')}
-                strokeWidth={1.75}
-                aria-hidden="true"
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={event => {
+                      event.stopPropagation();
+                      event.currentTarget.blur();
+                      void onTogglePin(!task.pinned);
+                    }}
+                    className={cn(
+                      'theme-sidebar-row-action pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto',
+                      task.pinned && 'theme-page-agent-task-row-button-variant-2',
+                    )}
+                    aria-label={pinLabel}
+                  >
+                    <Pin
+                      className={cn('size-3.5', task.pinned && 'fill-current')}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </Button>
+                }
               />
-            </Button>
+              <TooltipContent>{pinLabel}</TooltipContent>
+            </Tooltip>
             <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
               <DropdownMenuTrigger
                 render={
