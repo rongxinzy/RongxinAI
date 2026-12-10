@@ -5,12 +5,14 @@
 
 import type {
   AssistantMessage,
+  Message,
   Model,
   RetryPolicy,
   TranscriptContext,
   Usage,
 } from '@earendil-works/pi-ai';
-import type { CompactionSettings, SessionEntry } from '@earendil-works/pi-coding-agent';
+import type { CompactionSettings } from '@earendil-works/pi-coding-agent';
+import { safeSlice } from '../../../shared/lib/safeSlice';
 import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 import {
   CUT_POINT_ROLES,
@@ -111,14 +113,135 @@ function formatFileOperationsFromPreparation(fileOps: CompactionPreparation['fil
   };
 }
 
-/**
- * Recursively splits oversized summarization source text at line/word/surrogate-safe
- * boundaries so checkpoint generation always stays inside the model window, and
- * rejects truncated (`stopReason === 'length'`) or unreduced summaries atomically.
- */
-export async function completeBoundedSummary(
-  model: Model<any>,
-  source: string,
+interface SummarySource {
+  text: string;
+  split: () => [SummarySource, SummarySource] | undefined;
+}
+
+function textSummarySource(text: string, prefix = ''): SummarySource {
+  return {
+    text: `${prefix}${text}`,
+    split() {
+      const half = estimateWeightedTokens(text) * 2;
+      let middle = 0;
+      let weight = 0;
+      while (middle < text.length - 1 && weight < half) {
+        weight += text.charCodeAt(middle++) <= 0x7f ? 1 : 5;
+      }
+      let boundary = text.lastIndexOf('\n', middle - 1);
+      if (boundary < Math.floor(middle / 2)) boundary = text.lastIndexOf(' ', middle - 1);
+      if (boundary >= Math.floor(middle / 2)) middle = boundary + 1;
+      const left = safeSlice(text, middle);
+      if (!left || left.length >= text.length) return undefined;
+      return [textSummarySource(left, prefix), textSummarySource(text.slice(left.length), prefix)];
+    },
+  };
+}
+
+function groupSummarySources(parts: SummarySource[]): SummarySource {
+  return {
+    text: parts.map(part => part.text).join('\n\n'),
+    split() {
+      if (parts.length < 2) return parts[0]?.split();
+      const weights = parts.map(part => estimateWeightedTokens(part.text));
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      let best = 1;
+      let left = 0;
+      let imbalance = Infinity;
+      for (let index = 1; index < parts.length; index++) {
+        left += weights[index - 1]!;
+        const difference = Math.abs(total - 2 * left);
+        if (difference < imbalance) {
+          imbalance = difference;
+          best = index;
+        }
+      }
+      return [groupSummarySources(parts.slice(0, best)), groupSummarySources(parts.slice(best))];
+    },
+  };
+}
+
+function splitSummaryBatch(
+  entries: { message: Message; text: string }[],
+  serialize: (messages: Message[]) => string,
+): ReturnType<SummarySource['split']> {
+  const resultIds = new Set(
+    entries.flatMap(({ message }) => (message.role === 'toolResult' ? [message.toolCallId] : [])),
+  );
+  const calls = new Map<string, string>();
+  const parts: SummarySource[] = [];
+  for (const { message, text } of entries) {
+    if (message.role === 'assistant') {
+      const standalone = message.content.filter(block => {
+        if (block.type !== 'toolCall' || !resultIds.has(block.id)) return true;
+        calls.set(block.id, serialize([{ ...message, content: [block] }]));
+        return false;
+      });
+      const body = serialize([{ ...message, content: standalone }]);
+      if (body) parts.push(textSummarySource(body));
+    } else if (message.role === 'toolResult') {
+      const prefix = `[Tool ${message.toolName}, call ${message.toolCallId}${message.isError ? ', error' : ''}]\n`;
+      const result = textSummarySource(text, prefix);
+      const call = calls.get(message.toolCallId);
+      // Keep each pair together even when the original parallel batch cannot fit.
+      parts.push(
+        call
+          ? {
+              text: `${prefix}${call}\n\n${text}`,
+              split: () => [textSummarySource(call, prefix), result],
+            }
+          : result,
+      );
+    } else {
+      parts.push(textSummarySource(text));
+    }
+  }
+  return groupSummarySources(parts).split();
+}
+
+function buildSummaryTurns(
+  messages: Message[],
+  serialize: (messages: Message[]) => string,
+): SummarySource[] {
+  const lastResult = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (message.role === 'toolResult') lastResult.set(message.toolCallId, index);
+  });
+
+  const turns: SummarySource[] = [];
+  let batches: SummarySource[] = [];
+  for (let start = 0; start < messages.length;) {
+    if (messages[start]!.role === 'user' && batches.length > 0) {
+      turns.push(groupSummarySources(batches));
+      batches = [];
+    }
+    // A batch spans the assistant message and every matching result in the projection.
+    let end = start;
+    for (let index = start; index <= end; index++) {
+      const message = messages[index]!;
+      if (message.role !== 'assistant') continue;
+      for (const block of message.content) {
+        if (block.type === 'toolCall') end = Math.max(end, lastResult.get(block.id) ?? end);
+      }
+    }
+    const entries = messages
+      .slice(start, end + 1)
+      .map(message => ({ message, text: serialize([message]) }))
+      .filter(entry => entry.text.length > 0);
+    start = end + 1;
+    if (entries.length === 0) continue;
+    batches.push({
+      text: entries.map(entry => entry.text).join('\n\n'),
+      split: () => splitSummaryBatch(entries, serialize),
+    });
+  }
+  if (batches.length > 0) turns.push(groupSummarySources(batches));
+  return turns;
+}
+
+async function completeBoundedSummary(
+  model: { contextWindow: number; maxTokens: number },
+  source: SummarySource,
   buildContext: (text: string) => TranscriptContext,
   complete: (context: TranscriptContext) => Promise<AssistantMessage>,
   signal?: AbortSignal,
@@ -126,12 +249,12 @@ export async function completeBoundedSummary(
 ): Promise<AssistantMessage> {
   const { isContextOverflow } = await loadPiAi();
   let usage: Usage | undefined;
-  const summarize = async (text: string, part = false): Promise<AssistantMessage> => {
+  const summarize = async (source: SummarySource, part = false): Promise<AssistantMessage> => {
     signal?.throwIfAborted();
     const prefix = part
       ? 'This is a contiguous excerpt or ordered partial summaries. It may start or end inside a message. Summarize only the information present.\n\n'
       : '';
-    const context = buildContext(`${prefix}${text}`);
+    const context = buildContext(`${prefix}${source.text}`);
     let available: number;
     try {
       available = clampMagpieMaxTokensToContext(
@@ -168,22 +291,23 @@ export async function completeBoundedSummary(
         return response;
       }
     }
-    let middle = Math.floor(text.length / 2);
-    let boundary = text.lastIndexOf('\n', middle - 1);
-    if (boundary < Math.floor(middle / 2)) boundary = text.lastIndexOf(' ', middle - 1);
-    if (boundary >= Math.floor(middle / 2)) middle = boundary + 1;
-    const before = text.charCodeAt(middle - 1);
-    const after = text.charCodeAt(middle);
-    if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
-      middle--;
-    }
-    if (middle <= 0 || middle >= text.length) {
+    const split = source.split();
+    if (!split) {
       throw new Error('Summary instructions leave no room for source text in the model context');
     }
-    const left = await summarize(text.slice(0, middle), true);
-    const right = await summarize(text.slice(middle), true);
-    const merged = `<earlier-summary>\n${extractContentText(left.content)}\n</earlier-summary>\n<later-summary>\n${extractContentText(right.content)}\n</later-summary>`;
-    if (merged.length >= text.length) {
+    const left = await summarize(split[0], true);
+    const right = await summarize(split[1], true);
+    const earlier = textSummarySource(
+      `<earlier-summary>\n${extractContentText(left.content)}\n</earlier-summary>`,
+    );
+    const later = textSummarySource(
+      `<later-summary>\n${extractContentText(right.content)}\n</later-summary>`,
+    );
+    const merged: SummarySource = {
+      text: `${earlier.text}\n${later.text}`,
+      split: () => [earlier, later],
+    };
+    if (merged.text.length >= source.text.length) {
       throw new Error('Summarization did not reduce the oversized history');
     }
     return summarize(merged, true);
@@ -294,14 +418,22 @@ export async function runBoundedCompaction(params: {
     label: string,
     wrapPrefix: (source: string) => string,
   ): Promise<{ text: string; usage: Usage }> => {
-    const serialized = serializeConversation(convertToLlm(messages));
-    let source = `${wrapPrefix(serialized)}`;
-    if (includePreviousSummary && previousSummary) {
-      source += `<previous-summary>\n${previousSummary}\n</previous-summary>`;
-    }
+    const converted = convertToLlm(messages);
+    const previous =
+      includePreviousSummary && previousSummary
+        ? `<previous-summary>\n${previousSummary}\n</previous-summary>`
+        : '';
+    const source = {
+      text: `${wrapPrefix(serializeConversation(converted))}${previous}`.trimEnd(),
+      split() {
+        const parts = buildSummaryTurns(converted, serializeConversation);
+        if (previous) parts.push(textSummarySource(previous));
+        return groupSummarySources(parts).split();
+      },
+    };
     const response = await completeBoundedSummary(
       model,
-      source.trimEnd(),
+      source,
       text => buildSummarizationContext(`${text}\n\n${instructionsPrompt}`),
       complete,
       signal,

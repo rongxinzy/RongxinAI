@@ -4,7 +4,6 @@ import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import {
   contentText,
-  normalizeContext,
   type AssistantMessage,
   type Model,
   type TextContent,
@@ -13,11 +12,11 @@ import {
 import { SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import {
   compactPiSessionIfOversizedBeforePrompt,
-  completeBoundedSummary,
   computePiCompactionDefaults,
   enforcePostCompactionSummaryIntegrity,
   installPiCompactionSettingsGuard,
   installPiSessionManagerGuards,
+  runBoundedCompaction,
 } from './piBoundedCompaction';
 import { estimateWeightedTokens } from './piBoundedCompactionBudgets';
 
@@ -184,56 +183,161 @@ test('installPiSessionManagerGuards normalizes legacy strings without altering J
   }
 });
 
-test('completeBoundedSummary splits on word boundaries, rejects length-truncated chunks, and stops at single-newline floor', async () => {
-  const inputs: string[] = [];
-  const source = `${'a'.repeat(2000)} MARKER_ABCDEF ${'b'.repeat(2000)}`;
-  const buildCtx = (text: string): TranscriptContext =>
-    normalizeContext({ messages: [{ role: 'user', content: text, timestamp: 0 }] });
-
-  const merged = await completeBoundedSummary(makeModel(1024), source, buildCtx, async request => {
-    const msg = request.messages.find(m => m.role === 'user')!;
-    inputs.push(contentText(msg.content as TextContent[]));
-    return makeAssistantMessage('condensed');
+function runSummaryProbe(
+  messages: Parameters<typeof runBoundedCompaction>[0]['preparation']['messagesToSummarize'],
+  respond: (text: string) => AssistantMessage,
+  options: { splitTurn?: boolean; model?: Model<'openai-completions'> } = {},
+) {
+  return runBoundedCompaction({
+    model: options.model ?? makeModel(4096, 256),
+    preparation: {
+      firstKeptEntryId: 'keep',
+      tokensBefore: 3000,
+      messagesToSummarize: options.splitTurn ? [] : messages,
+      turnPrefixMessages: options.splitTurn ? messages : [],
+      isSplitTurn: options.splitTurn ?? false,
+      fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+      settings: { enabled: true, reserveTokens: 1000, keepRecentTokens: 1000 },
+    },
+    streamFn: (_model, request: TranscriptContext) => ({
+      result: async () =>
+        respond(contentText(request.messages.find(message => message.role === 'user')!.content)),
+    }),
   });
-  expect(contentText(merged.content as TextContent[])).toBe('condensed');
-  expect(inputs.length).toBeGreaterThan(1);
-  expect(inputs.some(text => text.includes('MARKER_ABCDEF'))).toBe(true);
+}
 
+const contextOverflow = () =>
+  makeAssistantMessage('', { stopReason: 'error', errorMessage: 'Context window exceeded' });
+
+test('compaction sends fitting history once and balances overflow splits by estimated tokens at user turns', async () => {
+  const messages = [
+    { role: 'user' as const, content: `TURN-1 ${'a'.repeat(600)}`, timestamp: 1 },
+    { role: 'user' as const, content: `TURN-2 ${'b'.repeat(600)}`, timestamp: 2 },
+    { role: 'user' as const, content: `TURN-3 ${'中'.repeat(400)}`, timestamp: 3 },
+  ];
+  const inputs: string[] = [];
+  await runSummaryProbe(messages, text => {
+    inputs.push(text);
+    return makeAssistantMessage();
+  });
+  expect(inputs).toHaveLength(1);
+  expect(inputs[0]).toContain('TURN-3');
+
+  inputs.length = 0;
+  const output = await runSummaryProbe(messages, text => {
+    inputs.push(text);
+    return inputs.length === 1 ? contextOverflow() : makeAssistantMessage();
+  });
+  expect(inputs).toHaveLength(4);
+  expect(inputs[1]).toContain('TURN-1');
+  expect(inputs[1]).toContain('TURN-2');
+  expect(inputs[1]).not.toContain('TURN-3');
+  expect(inputs[2]).toContain('TURN-3');
+  expect(inputs[2]).not.toContain('TURN-2');
+  expect(inputs[3]).toContain('<earlier-summary>');
+  expect(output.usage.totalTokens).toBe(440);
+  expect(output.firstKeptEntryId).toBe('keep');
+});
+
+test('compaction splits a long turn prefix between complete parallel tool batches without editing messages', async () => {
+  const result = (id: string, text: string) => ({
+    role: 'toolResult' as const,
+    toolCallId: id,
+    toolName: 'read',
+    content: [{ type: 'text' as const, text }],
+    isError: false,
+    timestamp: 3,
+  });
+  const call = (id: string, marker: string) => ({
+    type: 'toolCall' as const,
+    id,
+    name: 'read',
+    arguments: { path: marker },
+  });
+  const messages = [
+    { role: 'user' as const, content: 'Inspect the files', timestamp: 1 },
+    makeAssistantMessage('', { content: [call('a', 'CALL-A'), call('b', 'CALL-B')] }),
+    result('b', `RESULT-B ${'b'.repeat(500)}`),
+    result('a', `RESULT-A ${'a'.repeat(500)}`),
+    makeAssistantMessage('', { content: [call('c', 'CALL-C')] }),
+    result('c', `RESULT-C ${'c'.repeat(1100)}`),
+  ];
+  const original = structuredClone(messages);
+  const inputs: string[] = [];
+  const output = await runSummaryProbe(
+    messages,
+    text => {
+      inputs.push(text);
+      return inputs.length === 1 ? contextOverflow() : makeAssistantMessage();
+    },
+    { splitTurn: true },
+  );
+
+  expect(inputs).toHaveLength(4);
+  for (const marker of ['CALL-A', 'CALL-B', 'RESULT-A', 'RESULT-B']) {
+    expect(inputs[1]).toContain(marker);
+    expect(inputs[2]).not.toContain(marker);
+  }
+  expect(inputs[2]).toContain('CALL-C');
+  expect(inputs[2]).toContain('RESULT-C');
+  expect(output.summary).toContain('Turn Context (split turn)');
+  expect(messages).toEqual(original);
+
+  const accepted: string[] = [];
+  await runSummaryProbe(messages, text => {
+    if (text.includes('RESULT-A') && text.includes('RESULT-B')) return contextOverflow();
+    accepted.push(text);
+    return makeAssistantMessage();
+  });
+  expect(accepted.find(text => text.includes('RESULT-A'))).toContain('CALL-A');
+  expect(accepted.find(text => text.includes('RESULT-B'))).toContain('CALL-B');
+  expect(accepted.find(text => text.includes('RESULT-B'))).not.toContain('CALL-A');
+  expect(messages).toEqual(original);
+});
+
+test('compaction splits an oversized single tool result into excerpts labeled with its call ID', async () => {
+  const accepted: string[] = [];
+  await runSummaryProbe(
+    [
+      makeAssistantMessage('', {
+        content: [{ type: 'toolCall', id: 'log-1', name: 'bash', arguments: { command: 'test' } }],
+      }),
+      {
+        role: 'toolResult',
+        toolCallId: 'log-1',
+        toolName: 'bash',
+        isError: true,
+        content: [
+          { type: 'text', text: `LOG-HEAD\n${'🏮'.repeat(200)}\n${'中'.repeat(200)}\nLOG-TAIL` },
+        ],
+        timestamp: 2,
+      },
+    ],
+    text => {
+      if (text.includes('LOG-HEAD') && text.includes('LOG-TAIL')) return contextOverflow();
+      accepted.push(text);
+      return makeAssistantMessage();
+    },
+  );
+
+  for (const marker of ['LOG-HEAD', 'LOG-TAIL']) {
+    const excerpt = accepted.find(text => text.includes(marker));
+    expect(excerpt).toContain('[Tool bash, call log-1, error]');
+    expect(excerpt?.isWellFormed()).toBe(true);
+  }
+});
+
+test('compaction rejects incomplete generation and stops when an irreducible excerpt overflows', async () => {
+  const messages = [{ role: 'user' as const, content: 'x', timestamp: 1 }];
   await expect(
-    completeBoundedSummary(makeModel(4096), 'chunk1 chunk2', buildCtx, async () =>
-      makeAssistantMessage('partial', { stopReason: 'length' }),
-    ),
+    runSummaryProbe(messages, () => makeAssistantMessage('partial', { stopReason: 'length' })),
   ).rejects.toThrow('summary is incomplete');
 
-  let newlineRequests = 0;
-  await expect(
-    completeBoundedSummary(
-      makeModel(8192),
-      'x\ny',
-      text => buildCtx(`${text}\n\n# Instructions\nSummarize.`),
-      async request => {
-        const text = contentText(request.messages[0]!.content as TextContent[]);
-        const start = text.startsWith('This is a contiguous excerpt')
-          ? text.indexOf('\n\n') + 2
-          : 0;
-        const excerpt = text.slice(start, text.lastIndexOf('\n\n# Instructions'));
-        if (excerpt === '\n') {
-          newlineRequests++;
-          return makeAssistantMessage('', {
-            stopReason: 'error',
-            errorMessage: 'Context window exceeded',
-          });
-        }
-        return excerpt.includes('\n')
-          ? makeAssistantMessage('', {
-              stopReason: 'error',
-              errorMessage: 'Context window exceeded',
-            })
-          : makeAssistantMessage('condensed');
-      },
-    ),
-  ).rejects.toThrow('Summary instructions leave no room for source text in the model context');
-  expect(newlineRequests).toBe(1);
+  const complete = vi.fn(contextOverflow);
+  await expect(runSummaryProbe(messages, complete)).rejects.toThrow(
+    'Summary instructions leave no room for source text in the model context',
+  );
+  expect(complete.mock.calls.length).toBeLessThan(8);
 });
 
 test('getCompactionSettings avoids full-conversation scan until keepRecentTokens is accessed and caches by leaf', () => {
