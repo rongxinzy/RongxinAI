@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { Folder } from 'lucide-react';
 import type { ComponentProps } from 'react';
 import { cn } from '@shared/lib/utils';
@@ -23,16 +24,24 @@ export function PromptWorkspaceSelector({
   ...popoverProps
 }: PromptWorkspaceSelectorProps) {
   return (
-    <FolderSelectorPopover {...popoverProps} side="bottom" align="start">
-      <PromptSelectorButton
-        label={label}
-        title={label}
-        icon={<Folder className="size-4" strokeWidth={1.75} />}
-        compact={compact}
-        disabled={disabled}
-        aria-invalid={warning || undefined}
-        className={cn(warning && 'theme-prompt-folder-warning')}
-      />
-    </FolderSelectorPopover>
+    <Tooltip>
+      <FolderSelectorPopover {...popoverProps} side="bottom" align="start">
+        <TooltipTrigger
+          render={
+            <PromptSelectorButton
+              label={label}
+              icon={<Folder className="size-4" strokeWidth={1.75} />}
+              compact={compact}
+              disabled={disabled}
+              aria-invalid={warning || undefined}
+              className={cn(warning && 'theme-prompt-folder-warning')}
+            />
+          }
+        />
+      </FolderSelectorPopover>
+      <TooltipContent>
+        <span className="min-w-0 wrap-anywhere">{label}</span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
