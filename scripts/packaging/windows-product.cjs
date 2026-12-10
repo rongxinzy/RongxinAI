@@ -12,10 +12,23 @@ const enterpriseProduct = {
   packageName: 'zhiyuan-agent-enterprise',
 };
 
-function resolveWindowsProduct(root, enterprise = process.env.ZHIYUAN_ENTERPRISE_BUILD === '1') {
+const lingceProduct = {
+  productName: '灵策智能体',
+  executableName: '灵策智能体',
+  appId: 'com.lingce.app',
+  packageName: 'lingce-agent',
+};
+
+function resolveWindowsProduct(
+  root,
+  enterprise = process.env.ZHIYUAN_ENTERPRISE_BUILD === '1',
+  edition = process.env.APP_EDITION,
+) {
   const base = JSON.parse(fs.readFileSync(path.join(root, 'electron-builder.json'), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const config = enterprise ? { ...base, ...enterpriseProduct } : base;
+  const lingce = !enterprise && edition === 'lingce';
+  const overlay = enterprise ? enterpriseProduct : lingce ? lingceProduct : {};
+  const config = { ...base, ...overlay };
   if (config.nsis.artifactName !== '${productName}-Setup-${version}.${ext}') {
     throw new Error('Unexpected Windows NSIS artifact configuration');
   }
@@ -31,13 +44,22 @@ function resolveWindowsProduct(root, enterprise = process.env.ZHIYUAN_ENTERPRISE
   const hex = guidBytes.toString('hex');
   const appGuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   return {
+    editionId: lingce ? 'lingce' : enterprise ? 'enterprise' : 'community',
     appId: config.appId,
     appGuid,
     productName: config.productName,
     executableName: `${config.executableName}.exe`,
     installDirectoryName: config.packageName || base.extraMetadata?.name || pkg.name,
+    dataDirectoryName: lingce ? 'LingCeAgent' : 'ZhiYuanAgent',
+    publisher: lingce ? '灵策' : '知远智能体 (ZhiYuan Agent)',
+    shortName: lingce ? '灵策' : '知远',
+    englishName: lingce ? 'LingCe Agent' : 'ZhiYuan Agent',
+    wordmarkPath: lingce
+      ? 'public/lingce-logo-light-1600.png'
+      : 'public/zhiyuan-logo-light-1600.png',
+    iconPath: lingce ? 'build/icons-lingce/png/256x256.png' : 'build/icons/png/256x256.png',
     version: pkg.version,
-    setupFileName: `ZhiYuanAgent-Setup-${pkg.version}.exe`,
+    setupFileName: `${lingce ? 'LingCeAgent' : 'ZhiYuanAgent'}-Setup-${pkg.version}.exe`,
     updaterFileName: `${config.productName}-Setup-${pkg.version}.exe`,
     sourceFileName: `${config.productName}-Setup-${pkg.version}.__uninstaller.exe`,
     installedFileName: `Uninstall ${config.productName}.exe`,
@@ -55,4 +77,4 @@ if (require.main === module) {
   );
 }
 
-module.exports = { enterpriseProduct, resolveWindowsProduct };
+module.exports = { enterpriseProduct, lingceProduct, resolveWindowsProduct };

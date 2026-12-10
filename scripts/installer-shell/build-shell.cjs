@@ -15,7 +15,7 @@ const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const appDir = path.join(projectRoot, 'scripts', 'installer-shell', 'app');
-const previewDir = path.join(projectRoot, 'scripts', 'installer-shell', 'preview');
+const productDir = path.join(projectRoot, 'scripts', 'installer-shell', 'out-product');
 const outDir = path.join(projectRoot, 'scripts', 'installer-shell', 'out');
 const localDotnet = path.join(projectRoot, '.cache', 'dotnet', 'dotnet.exe');
 const dotnet = process.env.ZHIYUAN_DOTNET || (fs.existsSync(localDotnet) ? localDotnet : 'dotnet');
@@ -62,15 +62,12 @@ const uiDir = path.join(outDir, 'ui');
 const assetDir = path.join(uiDir, 'assets');
 fs.rmSync(uiDir, { recursive: true, force: true });
 fs.mkdirSync(assetDir, { recursive: true });
-fs.copyFileSync(path.join(previewDir, 'index.html'), path.join(uiDir, 'index.html'));
+fs.copyFileSync(path.join(productDir, 'index.html'), path.join(uiDir, 'index.html'));
 fs.copyFileSync(
-  path.join(projectRoot, 'public', 'zhiyuan-logo-light-1600.png'),
+  path.join(productDir, 'wordmark.png'),
   path.join(assetDir, 'zhiyuan-logo-light-1600.png'),
 );
-fs.copyFileSync(
-  path.join(projectRoot, 'build', 'icons', 'png', '256x256.png'),
-  path.join(assetDir, '256x256.png'),
-);
+fs.copyFileSync(path.join(productDir, 'icon.png'), path.join(assetDir, '256x256.png'));
 console.log(`[installer-shell] staged UI at ${uiDir}`);
 
 const exe = path.join(outDir, 'ZhiYuanSetupShell.exe');

@@ -14,11 +14,13 @@ const {
   reportMeasurement,
 } = require('./distribution-budget.cjs');
 const { resolveInferenceEdition } = require('../resolve-nsis-offline-components.cjs');
+const { resolveWindowsProduct } = require('../packaging/windows-product.cjs');
 
 const root = path.resolve(__dirname, '..', '..');
 const signed = process.argv.includes('--signed');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-const setup = path.join(root, 'release', `ZhiYuanAgent-Setup-${version}.exe`);
+const product = resolveWindowsProduct(root);
+const setup = path.join(root, 'release', product.setupFileName);
 const uninstall = path.join(__dirname, 'out', 'ZhiYuanUninstall.exe');
 
 function run(command, args) {
@@ -72,6 +74,7 @@ const nsisBudget = verifyFinalNsisBudget(
   path.join(root, 'release'),
   finalBudget.componentArchiveBytes,
   edition,
+  product.setupFileName,
 );
 console.log(`[installer-shell] final NSIS updater budget ${JSON.stringify(nsisBudget)}`);
 // Always measured. These lines are the only input for changing a cpu limit

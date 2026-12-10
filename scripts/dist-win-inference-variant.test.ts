@@ -192,6 +192,7 @@ test('LingCe uses the shared Windows preparation and its own NSIS target', () =>
       '--publish',
       'never',
     ],
+    ['scripts/installer-shell/build-distribution.cjs'],
   ]);
   for (const { options } of f.calls) {
     expect(options.env).toMatchObject({

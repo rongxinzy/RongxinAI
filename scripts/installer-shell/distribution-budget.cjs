@@ -165,6 +165,7 @@ function verifyFinalNsisBudget(
   releaseDir,
   componentArchiveBytes,
   edition = resolveInferenceEdition(),
+  setupFileName = 'ZhiYuanAgent-Setup-',
 ) {
   const componentsDir = path.resolve(releaseDir, '..', 'build-tar', 'windows-components');
   const nsisComponentDeduction = fs.existsSync(path.join(componentsDir, 'manifest.json'))
@@ -176,7 +177,7 @@ function verifyFinalNsisBudget(
       entry =>
         entry.isFile() &&
         /\.exe$/i.test(entry.name) &&
-        !/^ZhiYuanAgent-Setup-/i.test(entry.name) &&
+        !entry.name.startsWith(setupFileName) &&
         !/Uninstall/i.test(entry.name),
     );
   if (updaters.length !== 1)

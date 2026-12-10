@@ -253,7 +253,7 @@ try {
   );
   if (componentArchiveBytes !== null)
     assertSetupBudget(unsignedSetupBytes, componentArchiveBytes, setupBudgetEdition);
-  const outPath = path.resolve(outArg || `ZhiYuanAgent-Setup-${packageVersion}.exe`);
+  const outPath = path.resolve(outArg || resolveWindowsProduct(projectRoot).setupFileName);
   appendPayload(shellExe, payloadZip, outPath, { maxBytes: setupBudget.maxInstallerBytes });
   const report = writeSetupManifest(outPath, packageVersion, {
     maxBytes: setupBudget.maxInstallerBytes,

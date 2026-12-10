@@ -21,14 +21,14 @@
     <!-- The packaged single file must render its UI without a sidecar ui/
          directory: the page and its two brand assets ship as embedded
          resources and are materialized next to the self-extracted payload. -->
-    <EmbeddedResource Include="..\preview\index.html" LogicalName="ui.index.html" />
+    <EmbeddedResource Include="..\out-product\index.html" LogicalName="ui.index.html" />
     <EmbeddedResource Include="..\..\..\LICENSE" LogicalName="ui.license" />
-    <EmbeddedResource Include="..\..\..\public\zhiyuan-logo-light-1600.png" LogicalName="ui.assets.logo" />
-    <EmbeddedResource Include="..\..\..\build\icons\png\256x256.png" LogicalName="ui.assets.icon" />
+    <EmbeddedResource Include="..\out-product\wordmark.png" LogicalName="ui.assets.logo" />
+    <EmbeddedResource Include="..\out-product\icon.png" LogicalName="ui.assets.icon" />
   </ItemGroup>
 
   <Target Name="GenerateInstallerProduct" BeforeTargets="CoreCompile">
-    <Exec Command="node &quot;$(MSBuildProjectDirectory)\..\generate-product.cjs&quot; &quot;$(MSBuildProjectDirectory)\$(IntermediateOutputPath)InstallerProduct.g.cs&quot;" />
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)\..\generate-product.cjs&quot; &quot;$(MSBuildProjectDirectory)\$(IntermediateOutputPath)InstallerProduct.g.cs&quot; &quot;$(MSBuildProjectDirectory)\..\out-product&quot;" />
     <ItemGroup>
       <Compile Include="$(IntermediateOutputPath)InstallerProduct.g.cs" />
     </ItemGroup>

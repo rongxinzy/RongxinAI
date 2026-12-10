@@ -25,7 +25,7 @@ function packageWindowsInstaller(run, { signed, enterprise, xiaoruan, lingce, ed
     '--publish',
     'never',
   ]);
-  if (!xiaoruan && !lingce) {
+  if (!xiaoruan) {
     run(process.execPath, [
       'scripts/installer-shell/build-distribution.cjs',
       ...(signed ? ['--signed'] : []),

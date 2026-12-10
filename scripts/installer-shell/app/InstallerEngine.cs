@@ -43,7 +43,7 @@ public sealed class EngineException : Exception
 /// component logic itself lives in the shared scripts under scripts/installer
 /// (the same files the NSIS installer -File-invokes), so both installers
 /// produce the same on-disk shape: junctions under &lt;install&gt;\resources
-/// pointing into the content-addressed cache in %LOCALAPPDATA%\ZhiYuanAgent\runtimes.
+/// pointing into the content-addressed cache in the product's local data root.
 /// </summary>
 public sealed class InstallerEngine
 {
@@ -51,7 +51,7 @@ public sealed class InstallerEngine
     public const string AppGuid = InstallerProduct.AppGuid;
     public const string AppExeName = InstallerProduct.AppExeName;
     public const string DisplayName = InstallerProduct.DisplayName;
-    public const string Publisher = "知远智能体 (ZhiYuan Agent)";
+    public const string Publisher = InstallerProduct.Publisher;
 
     internal static readonly string InstallRegistryKey = $@"Software\{AppGuid}";
     internal static readonly string UninstallRegistryKey =
@@ -134,10 +134,10 @@ public sealed class InstallerEngine
         this.progress = progress;
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         appDataRoot = appDataRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZhiYuanAgent")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), InstallerProduct.DataDirectoryName)
             : Path.GetFullPath(appDataRootOverride);
         runtimeRoot = runtimeRootOverride is null
-            ? Path.Combine(localAppData, "ZhiYuanAgent", "runtimes")
+            ? Path.Combine(localAppData, InstallerProduct.DataDirectoryName, "runtimes")
             : Path.GetFullPath(runtimeRootOverride);
         InstallDirectoryTransaction.ValidateRoots(this.installDir, runtimeRoot, appDataRoot);
         transaction = new InstallDirectoryTransaction(this.installDir);
@@ -377,7 +377,7 @@ public sealed class InstallerEngine
     /// prefix (sidecars survive a killed main process), then wait up to 10s.</summary>
     private async Task StepStopAppProcesses(CancellationToken ct)
     {
-        ReportPhase("正在停止运行中的知远进程");
+        ReportPhase($"正在停止运行中的{InstallerProduct.ShortName}进程");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try
@@ -401,7 +401,7 @@ public sealed class InstallerEngine
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* bounded stop timed out */ }
-        throw new EngineException("检测到知远进程仍在运行，且无法自动关闭。");
+        throw new EngineException($"检测到{InstallerProduct.ShortName}进程仍在运行，且无法自动关闭。");
     }
 
     private IEnumerable<Process> FindInstallRootProcesses()
@@ -433,7 +433,7 @@ public sealed class InstallerEngine
     }
 
     /// <summary>Step 2 — port of the SKILLs migration: user-created Skills copy
-    /// to %APPDATA%\ZhiYuanAgent\SKILLs, bundled entries skipped.</summary>
+    /// to the product's roaming data directory, bundled entries skipped.</summary>
     private Task StepMigrateUserSkills(CancellationToken ct)
     {
         ReportPhase("正在迁移用户创建的 Skills");
@@ -488,7 +488,7 @@ public sealed class InstallerEngine
         {
             var running = FindInstallRootProcesses().Sum(proc => { proc.Dispose(); return 1; });
             var message = running > 0
-                ? "检测到知远进程仍在运行，且无法自动关闭。请手动退出知远后重试。"
+                ? $"检测到{InstallerProduct.ShortName}进程仍在运行，且无法自动关闭。请手动退出{InstallerProduct.ShortName}后重试。"
                 : "无法更新安装目录，目录正被其他程序占用。请关闭占用该目录的窗口或程序后重试：" + installDir;
             throw new EngineException(message, $"running={running}\n{DescribeFailure(ex)}");
         }
@@ -629,7 +629,7 @@ public sealed class InstallerEngine
 
     /// <summary>Step 11 — port of RunElevatedAction(INSTALL_VC): registry probe,
     /// then a runas helper for the bundled redistributable. Failures downgrade
-    /// to a warning, matching the NSIS "知远仍会完成安装" semantics.</summary>
+    /// to a warning, matching the NSIS best-effort completion semantics.</summary>
     private async Task StepInstallVcRuntime(CancellationToken ct)
     {
         ReportPhase("正在安装 Microsoft Visual C++ 运行时");

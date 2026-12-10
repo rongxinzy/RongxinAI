@@ -31,10 +31,10 @@ public sealed class UninstallerEngine
         this.installDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(installDir));
         this.progress = progress;
         var appDataRoot = appDataRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZhiYuanAgent")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), InstallerProduct.DataDirectoryName)
             : Path.GetFullPath(appDataRootOverride);
         runtimeRoot = runtimeRootOverride is null
-            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZhiYuanAgent", "runtimes")
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), InstallerProduct.DataDirectoryName, "runtimes")
             : Path.GetFullPath(runtimeRootOverride);
         InstallDirectoryTransaction.ValidateRoots(this.installDir, runtimeRoot, appDataRoot);
         skipCleanup = new HashSet<string>(
@@ -89,7 +89,7 @@ public sealed class UninstallerEngine
     /// deleted. Waits up to ~10s for handles to release.</summary>
     private async Task StepStopAppProcesses(CancellationToken ct)
     {
-        ReportPhase("正在停止运行中的知远进程");
+        ReportPhase($"正在停止运行中的{InstallerProduct.ShortName}进程");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
         try
@@ -112,7 +112,7 @@ public sealed class UninstallerEngine
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { /* bounded stop timed out */ }
-        throw new EngineException("检测到知远进程仍在运行，且无法自动关闭。");
+        throw new EngineException($"检测到{InstallerProduct.ShortName}进程仍在运行，且无法自动关闭。");
     }
 
     private IEnumerable<Process> FindInstallRootProcesses()

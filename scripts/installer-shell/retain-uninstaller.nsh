@@ -8,6 +8,9 @@
 !if "${APP_ID}" == "com.zhiyuanagent.enterprise"
 !define ZY_RETAIN_NATIVE_HOST
 !endif
+!if "${APP_ID}" == "com.lingce.app"
+!define ZY_RETAIN_NATIVE_HOST
+!endif
 !ifdef ZY_RETAIN_NATIVE_HOST
 !ifdef UNINSTALLER_OUT_FILE
 !ifdef BUILD_UNINSTALLER

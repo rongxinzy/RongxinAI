@@ -4,8 +4,12 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { enterpriseProduct, resolveWindowsProduct } = require('./windows-product.cjs');
-const { productSource } = require('../installer-shell/generate-product.cjs');
+const {
+  enterpriseProduct,
+  lingceProduct,
+  resolveWindowsProduct,
+} = require('./windows-product.cjs');
+const { productSource, productHtmlSource } = require('../installer-shell/generate-product.cjs');
 const root = path.resolve(__dirname, '../..');
 
 test('both installer engines use the electron-builder product and UUID namespace', () => {
@@ -24,6 +28,29 @@ test('both installer engines use the electron-builder product and UUID namespace
     expect(product.installedFileName).toBe(`Uninstall ${product.productName}.exe`);
     expect(product.setupFileName).not.toBe(product.updaterFileName);
   }
+});
+
+test('LingCe gets isolated product metadata and branded WebView2 content', () => {
+  const community = resolveWindowsProduct(root, false);
+  const lingce = resolveWindowsProduct(root, false, 'lingce');
+  expect(lingce).toMatchObject({
+    editionId: 'lingce',
+    appId: lingceProduct.appId,
+    productName: lingceProduct.productName,
+    executableName: `${lingceProduct.executableName}.exe`,
+    installDirectoryName: 'lingce-agent',
+    dataDirectoryName: 'LingCeAgent',
+    publisher: '灵策',
+    setupFileName: 'LingCeAgent-Setup-2026.7.16.exe',
+  });
+  expect(lingce.appGuid).not.toBe(community.appGuid);
+  expect(productSource(lingce)).toContain('DataDirectoryName = "LingCeAgent"');
+  const html = productHtmlSource(
+    lingce,
+    '<div>知远智能体 / 知远 / ZhiYuan Agent / ZhiYuan processes</div>',
+  );
+  expect(html).toBe('<div>灵策智能体 / 灵策 / LingCe Agent / LingCe processes</div>');
+  expect(productHtmlSource(community, '<div>知远智能体</div>')).toBe('<div>知远智能体</div>');
 });
 
 test.each([false, true])(

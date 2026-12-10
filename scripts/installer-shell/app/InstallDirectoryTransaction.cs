@@ -40,7 +40,7 @@ internal sealed class InstallDirectoryTransaction
             var isDirectory = path == directory || path == resources;
             if ((isDirectory ? !Directory.Exists(path) : !File.Exists(path)) ||
                 (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-                throw new EngineException("所选目录包含其他文件或链接，请选择空目录或已有的知远安装目录。");
+                throw new EngineException($"所选目录包含其他文件或链接，请选择空目录或已有的{InstallerProduct.ShortName}安装目录。");
         }
     }
 

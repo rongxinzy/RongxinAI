@@ -125,7 +125,7 @@ public sealed class SetupForm : Form
     /// front (the window title is unique per mode and set in the ctor).</summary>
     public static void ActivateExistingWindow(bool uninstallMode)
     {
-        var title = uninstallMode ? "知远智能体 卸载程序" : "知远智能体 安装程序";
+        var title = uninstallMode ? $"{InstallerEngine.DisplayName} 卸载程序" : $"{InstallerEngine.DisplayName} 安装程序";
         var handle = FindWindow(null, title);
         if (handle == IntPtr.Zero) return;
         ShowWindow(handle, SW_RESTORE);
@@ -155,7 +155,7 @@ public sealed class SetupForm : Form
         skipCleanupOf = ValueAfter(args, "--skip-cleanup-of");
         eventsLogPath = SetupArguments.EventsLogPath(args);
 
-        Text = uninstallMode ? "知远智能体 卸载程序" : "知远智能体 安装程序";
+        Text = uninstallMode ? $"{InstallerEngine.DisplayName} 卸载程序" : $"{InstallerEngine.DisplayName} 安装程序";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(WindowWidth, WindowHeight);
@@ -265,9 +265,9 @@ public sealed class SetupForm : Form
                 MessageBox.Show(
                     this,
                     chinese
-                        ? "无法加载 Microsoft Edge WebView2 运行环境，安装界面无法显示。\n\n知远智能体需要 WebView2 Runtime，请从微软官网安装后重新运行安装程序：\nhttps://developer.microsoft.com/microsoft-edge/webview2/"
+                        ? $"无法加载 Microsoft Edge WebView2 运行环境，安装界面无法显示。\n\n{InstallerProduct.DisplayName}需要 WebView2 Runtime，请从微软官网安装后重新运行安装程序：\nhttps://developer.microsoft.com/microsoft-edge/webview2/"
                         : "Microsoft Edge WebView2 Runtime is required to show the setup UI but could not be loaded.\n\nInstall Microsoft Edge WebView2 Runtime from Microsoft and run the setup again:\nhttps://developer.microsoft.com/microsoft-edge/webview2/",
-                    chinese ? "知远智能体 安装程序" : "ZhiYuan Agent Setup",
+                    chinese ? $"{InstallerProduct.DisplayName} 安装程序" : $"{InstallerProduct.EnglishName} Setup",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
                 BeginInvoke(Close);

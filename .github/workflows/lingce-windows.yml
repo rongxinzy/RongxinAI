@@ -88,9 +88,13 @@ jobs:
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem -LiteralPath release -Filter '*.exe' -File)
-          if ($installers.Count -ne 1) { throw "Expected one LingCe installer, found $($installers.Count)" }
-          $hash = (Get-FileHash -LiteralPath $installers[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($installers[0].Name)" | Out-File -LiteralPath release/SHA256SUMS.txt -Encoding utf8
+          if ($installers.Count -ne 2) { throw "Expected NSIS and WebView2 installers, found $($installers.Count) executables" }
+          if (@($installers | Where-Object Name -Like 'LingCeAgent-Setup-*.exe').Count -ne 1) { throw 'LingCe WebView2 installer is missing' }
+          $lines = @($installers | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          })
+          $lines | Out-File -LiteralPath release/SHA256SUMS.txt -Encoding utf8
       - name: Upload LingCe installer
         uses: actions/upload-artifact@v6
         with:

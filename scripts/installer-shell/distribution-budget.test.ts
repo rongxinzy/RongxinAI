@@ -100,6 +100,16 @@ test('the NSIS final gate reads the sole updater without modifying its bytes', (
   expect(() => verifyFinalNsisBudget(dir, 8)).toThrow(/found 0/);
 });
 
+test('the NSIS final gate excludes a custom WebView2 shell by exact product filename', () => {
+  const dir = root();
+  const name = '灵策智能体-Setup-2026.7.16.exe';
+  writeFileSync(path.join(dir, name), 'NSIS updater');
+  writeFileSync(path.join(dir, 'LingCeAgent-Setup-2026.7.16.exe'), 'webview shell');
+  expect(verifyFinalNsisBudget(dir, 8, 'lite', 'LingCeAgent-Setup-2026.7.16.exe')).toMatchObject({
+    file: name,
+  });
+});
+
 test.each([
   [-1, 1],
   [100, 0],
