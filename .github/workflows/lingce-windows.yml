@@ -8,6 +8,7 @@ on:
       - package.json
       - bun.lock
       - vendor/aep-sdk-node-0.3.0.tgz
+      - src/main/extensions/aisphere/**
   workflow_dispatch:
     inputs:
       source-ref:
@@ -101,6 +102,15 @@ jobs:
           name: lingce-windows-${{ inputs.app-build-version || '2026.7.16' }}-${{ github.run_number }}
           path: |
             release/*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload LingCe WebView2 installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: lingce-webview2-${{ inputs.app-build-version || '2026.7.16' }}-${{ github.run_number }}
+          path: |
+            release/LingCeAgent-Setup-*.exe
             release/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

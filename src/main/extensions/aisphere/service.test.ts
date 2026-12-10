@@ -102,6 +102,47 @@ test('starts closed and only exposes verified models, never their real key or en
   });
 });
 
+test('negotiates same-host model protocols during connection and caches the result', async () => {
+  const localModel = { ...model, url: 'http://platform.test/full/chat/completions' };
+  const calls: string[] = [];
+  const fetcher = vi.fn(async (url: string) => {
+    calls.push(url);
+    if (url.endsWith(AISphere.VerifyPath)) return Response.json({ data: 'ok' });
+    if (url.endsWith(AISphere.ModelsPath)) {
+      return Response.json({ code: 0, model_list: [localModel] });
+    }
+    return new Response(null, { status: url.startsWith('https:') ? 200 : 405 });
+  });
+  const service = new AISphereService(fetcher);
+  const store = new Map<string, unknown>();
+  await service.initialize(
+    {
+      get: <T>(key: string) => store.get(key) as T | undefined,
+      set: (key, value) => {
+        store.set(key, value);
+      },
+    },
+    startTestGateway,
+  );
+  await service.connect('https://platform.test');
+  expect(calls).toEqual([
+    'https://platform.test' + AISphere.VerifyPath,
+    'https://platform.test' + AISphere.ModelsPath,
+    localModel.url,
+    'https://platform.test/full/chat/completions',
+  ]);
+  const acquired = await service.acquire(model.name);
+  expect(acquired.model.url).toBe('https://platform.test/full/chat/completions');
+  acquired.release();
+  calls.length = 0;
+  await service.refresh();
+  expect(calls).toEqual([
+    'https://platform.test' + AISphere.VerifyPath,
+    'https://platform.test' + AISphere.ModelsPath,
+  ]);
+  await service.shutdown();
+});
+
 test('invalid replacement preserves the previous binding and default model', async () => {
   const { service, store, fetcher, values } = setup();
   await service.initialize(store, startTestGateway);

@@ -41,6 +41,7 @@ export class AISphereService {
   private gateway?: Gateway;
   private openingGateway?: Promise<Gateway>;
   private startGateway?: () => Promise<Gateway>;
+  private readonly secureModelOrigins = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private gatewayToken = randomBytes(32).toString('hex');
   get token(): string {
@@ -204,6 +205,80 @@ export class AISphereService {
     }
   }
 
+  private async probeSecureEndpoint(model: PlatformModel): Promise<boolean> {
+    const probe = async (url: string) => {
+      const response = await this.fetcher(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${model.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: model.id,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+          stream: false,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      await response.body?.cancel().catch((): void => {});
+      return response;
+    };
+    const secureUrl = new URL(model.url);
+    secureUrl.protocol = 'https:';
+    if (secureUrl.port === '80') secureUrl.port = '';
+    try {
+      const original = await probe(model.url);
+      if (original.ok || original.status !== 405) return false;
+      return (await probe(secureUrl.href)).ok;
+    } catch {
+      try {
+        return (await probe(secureUrl.href)).ok;
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  private async negotiateModelProtocols(
+    address: string,
+    models: PlatformModel[],
+  ): Promise<PlatformModel[]> {
+    const platform = new URL(address);
+    const candidates = new Map<string, PlatformModel>();
+    for (const model of models) {
+      const endpoint = new URL(model.url);
+      if (endpoint.protocol !== 'http:' || endpoint.hostname !== platform.hostname) continue;
+      if (this.secureModelOrigins.has(endpoint.origin)) {
+        const secureUrl = new URL(model.url);
+        secureUrl.protocol = 'https:';
+        if (secureUrl.port === '80') secureUrl.port = '';
+        model.url = secureUrl.href;
+      } else {
+        candidates.set(endpoint.origin, model);
+      }
+    }
+    const pending = [...candidates.entries()];
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(4, pending.length) }, async () => {
+        while (next < pending.length) {
+          const [origin, model] = pending[next++]!;
+          if (await this.probeSecureEndpoint(model)) this.secureModelOrigins.add(origin);
+        }
+      }),
+    );
+    for (const model of models) {
+      const endpoint = new URL(model.url);
+      if (!this.secureModelOrigins.has(endpoint.origin)) continue;
+      const secureUrl = new URL(model.url);
+      secureUrl.protocol = 'https:';
+      if (secureUrl.port === '80') secureUrl.port = '';
+      model.url = secureUrl.href;
+    }
+    return models;
+  }
+
   private async discover(address: string): Promise<PlatformModel[]> {
     try {
       const identity = await this.json(address + AISphere.VerifyPath);
@@ -215,7 +290,9 @@ export class AISphereService {
       ) {
         throw new Error(AISphereError.InvalidPlatform);
       }
-      return parsePlatformModels(await this.json(address + AISphere.ModelsPath));
+      const models = parsePlatformModels(await this.json(address + AISphere.ModelsPath));
+      if (address !== this.address) this.secureModelOrigins.clear();
+      return await this.negotiateModelProtocols(address, models);
     } catch (error) {
       if (
         error instanceof Error &&
@@ -267,6 +344,7 @@ export class AISphereService {
       this.models = [];
       this.ready = false;
       this.checkedAt = 0;
+      this.secureModelOrigins.clear();
       await this.closeGateway();
       this.notify();
       return this.snapshot();
