@@ -52,6 +52,8 @@ interface CoworkState {
   draftAttachments: Record<string, DraftAttachment[]>;
   promptFocusRequest: (PromptFocusRequest & { id: string }) | null;
   unreadSessionIds: string[];
+  /** Unread completions survive changes to the active workspace's session list. */
+  completedUnreadSessions: Record<string, true | undefined>;
   /** Session-scoped streaming state survives stale SQLite reloads during a live stream. */
   streamingSessionIds: string[];
   /** Live message snapshots for active streams, including sessions not currently open. */
@@ -76,6 +78,7 @@ const initialState: CoworkState = {
   draftAttachments: {},
   promptFocusRequest: null,
   unreadSessionIds: [],
+  completedUnreadSessions: {},
   streamingSessionIds: [],
   streamingSessions: {},
   toolActivitiesBySession: {},
@@ -101,6 +104,7 @@ const initialState: CoworkState = {
 const markSessionRead = (state: CoworkState, sessionId: string | null) => {
   if (!sessionId) return;
   state.unreadSessionIds = state.unreadSessionIds.filter(id => id !== sessionId);
+  delete state.completedUnreadSessions[sessionId];
 };
 
 const markSessionUnread = (state: CoworkState, sessionId: string) => {
@@ -592,7 +596,10 @@ const coworkSlice = createSlice({
         }
       }
 
-      if (status === CoworkSessionStatusValue.Completed && !action.payload.recovered) {
+      if (status !== CoworkSessionStatusValue.Completed) {
+        delete state.completedUnreadSessions[sessionId];
+      } else if (!action.payload.recovered && state.currentSessionId !== sessionId) {
+        state.completedUnreadSessions[sessionId] = true;
         markSessionUnread(state, sessionId);
       }
     },

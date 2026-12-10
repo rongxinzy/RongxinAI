@@ -115,7 +115,13 @@ svg.lucide { width: var(--size-icon); height: var(--size-icon); stroke-width: 1.
 .thread { padding-left: 36px; }
 .thread .meta { font-size: var(--text-xs); color: var(--zy-text-muted); opacity: 0; }
 .thread:hover .meta, .thread:focus-visible .meta { opacity: 1; }
-.thread .running { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--zy-primary); }
+.thread-status { display: grid; place-items: center; flex: 0 0 24px; margin-inline-start: auto; }
+.thread-status .thread-spinner { color: var(--zy-text-primary); }
+.thread-unread-dot { width: 6px; height: 6px; border-radius: var(--radius-full); background: var(--zy-primary); }
+@keyframes thread-spin { to { rotate: 360deg; } }
+@media (prefers-reduced-motion: no-preference) {
+  .thread-spinner { animation: thread-spin 1s linear infinite; }
+}
 .time-label { padding: var(--sp-2) var(--sp-2h) var(--sp-1) 36px; font-size: var(--text-xs); line-height: var(--text-xs--lh); color: var(--zy-text-muted); }
 .more { font-size: var(--text-xs); color: var(--zy-text-muted); padding-left: 36px; }
 

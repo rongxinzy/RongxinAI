@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
 import { Input } from '@shared/components/ui/input';
+import { Spinner } from '@shared/components/ui/spinner';
 import { cn } from '@shared/lib/utils';
 import { Ellipsis, ListChecks, Loader, Pencil, Pin, Share, Trash2 } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
@@ -94,18 +95,22 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
     setIsRenaming(false);
   };
 
-  const indicatorLabel =
-    task.indicator === AgentSidebarIndicator.Running
-      ? i18nService.t('myAgentSidebarRunning')
-      : i18nService.t('myAgentSidebarUnreadResult');
-  const relativeTime = formatAgentTaskRelativeTime(task.updatedAt || task.createdAt);
   const isRunning = task.indicator === AgentSidebarIndicator.Running;
+  const indicatorLabel = i18nService.t(
+    isRunning ? 'myAgentSidebarRunning' : 'myAgentSidebarUnreadResult',
+  );
+  const relativeTime = formatAgentTaskRelativeTime(task.updatedAt || task.createdAt);
   const pinLabel = task.pinned
     ? i18nService.t('coworkUnpinSession')
     : i18nService.t('coworkPinSession');
   const hasPendingPermission = useSelector((state: RootState) =>
     selectHasPendingPermissionForSession(state, task.id),
   );
+  const showIndicator =
+    !isBatchMode &&
+    !isRenaming &&
+    !hasPendingPermission &&
+    task.indicator !== AgentSidebarIndicator.None;
   const showRelativeTime = !isRunning && !hasPendingPermission;
 
   return (
@@ -143,6 +148,7 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
           role="treeitem"
           aria-level={isNested ? 2 : 1}
           aria-selected={isSelected}
+          aria-description={showIndicator ? indicatorLabel : undefined}
           onClick={handleRowClick}
         >
           <OverflowingSessionTitle title={task.title} />
@@ -165,17 +171,6 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
           <Loader className="size-3 animate-spin" />
         </span>
       )}
-      {!isBatchMode && !isRenaming && !hasPendingPermission && isRunning && (
-        <span
-          className={cn(
-            'inline-flex size-6 shrink-0 items-center justify-center transition-opacity group-hover:pointer-events-none group-hover:opacity-0',
-            menuOpen && 'pointer-events-none opacity-0',
-          )}
-          title={indicatorLabel}
-        >
-          <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
-        </span>
-      )}
       {!isBatchMode && !isRenaming && showRelativeTime && (
         <span
           className={cn(
@@ -185,6 +180,15 @@ const AgentTaskRow: React.FC<AgentTaskRowProps> = ({
           title={relativeTime.full}
         >
           {relativeTime.compact}
+        </span>
+      )}
+      {showIndicator && (
+        <span
+          className="inline-flex size-6 shrink-0 items-center justify-center"
+          title={indicatorLabel}
+          aria-hidden="true"
+        >
+          {isRunning ? <Spinner /> : <span className="theme-sidebar-unread-dot" />}
         </span>
       )}
       {!isBatchMode && !isRenaming && (

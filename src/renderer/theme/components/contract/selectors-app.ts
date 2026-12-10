@@ -37,6 +37,7 @@ const SHELL_SIDEBAR_SELECTORS = {
   'shell-sidebar-workspace-main': '.theme-sidebar-workspace-main',
   'shell-sidebar-caption': '.theme-sidebar-caption',
   'shell-sidebar-approval': '.theme-sidebar-approval',
+  'shell-sidebar-unread-dot': '.theme-sidebar-unread-dot',
   'shell-sidebar-action': '.theme-shell-sidebar .theme-sidebar-row-action',
   'shell-sidebar-resize': '.theme-sidebar-resize',
   'shell-sidebar-resizing': '.theme-sidebar-resize[data-resizing="true"]',

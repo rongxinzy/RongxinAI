@@ -18,6 +18,8 @@ import coworkReducer, {
   clearCurrentSessionForWorkspaceChange,
   clearPendingPermissionsForSession,
   clearLoadingSessionId,
+  deleteSession,
+  deleteSessions,
   enqueuePendingPermission,
   setConfig,
   setCurrentSession,
@@ -300,6 +302,21 @@ test('updateSessionStatus marks completed inactive sessions unread', () => {
   );
 
   expect(completedState.unreadSessionIds).toEqual(['session-1']);
+  expect(completedState.completedUnreadSessions).toEqual({ 'session-1': true });
+
+  for (const status of [CoworkSessionStatusValue.Idle, CoworkSessionStatusValue.Error]) {
+    const updated = coworkReducer(
+      completedState,
+      updateSessionStatus({ sessionId: 'session-1', status }),
+    );
+    expect(updated.completedUnreadSessions).toEqual({});
+  }
+  expect(coworkReducer(completedState, deleteSession('session-1')).completedUnreadSessions).toEqual(
+    {},
+  );
+  expect(
+    coworkReducer(completedState, deleteSessions(['session-1'])).completedUnreadSessions,
+  ).toEqual({});
 });
 
 test('updateSessionStatus does not mark the active completed session unread', () => {
@@ -331,6 +348,7 @@ test('updateSessionStatus does not mark the active completed session unread', ()
   );
 
   expect(completedState.unreadSessionIds).toEqual([]);
+  expect(completedState.completedUnreadSessions).toEqual({});
 });
 
 test('updateSessionStatus marks the active session as streaming while it is running', () => {
