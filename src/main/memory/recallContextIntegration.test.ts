@@ -27,7 +27,15 @@ const temporaryDirectories: string[] = [];
 
 afterEach(async () => {
   for (const directory of temporaryDirectories.splice(0)) {
-    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 120, retryDelay: 250 });
+    for (let attempt = 0; attempt < 120; attempt++) {
+      try {
+        fs.rmSync(directory, { recursive: true, force: true });
+        break;
+      } catch (error) {
+        if (attempt === 119) throw error;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    }
   }
 });
 
