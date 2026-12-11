@@ -8,6 +8,7 @@
  */
 
 import { observeWorkbench } from '../../workbenchTask/observe';
+import type { AgentSession } from '@earendil-works/pi-coding-agent';
 
 import path from 'node:path';
 import { addAbortListener } from 'node:events';
@@ -47,6 +48,7 @@ import { collectImagePathReferences } from './piImageInputFallback';
 import {
   compactPiSessionIfOversizedBeforePrompt,
   installPiSessionManagerGuards,
+  installPiSingleUserCompactionGuard,
 } from './piBoundedCompaction';
 import { DEFAULT_PI_LOCAL_MAX_TOKENS, resolvePiModel } from './piMagpiePiModel';
 import { PiSkillRuntimeCapabilitiesToolName } from './piSkillRuntimeCapabilitiesTool';
@@ -558,6 +560,7 @@ export async function startPiRuntimeSession(
       mcpConfigGeneration,
     };
     activeSession = active;
+    installPiSingleUserCompactionGuard(result.session as unknown as AgentSession, active);
 
     // Session ownership stays on main; display transforms preserve SDK event order.
     active.eventProjection = new PiEventProjection<PiEvent>(
