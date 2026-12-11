@@ -33,7 +33,7 @@ function createUserDataDirectory(): string {
 afterEach(() => {
   vi.useRealTimers();
   for (const directory of temporaryDirectories.splice(0)) {
-    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 });
 
