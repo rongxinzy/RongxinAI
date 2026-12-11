@@ -1,11 +1,11 @@
 name: Set up pinned Velopack CLI
-description: Install pinned Velopack vpk 1.2.161 and expose it on GITHUB_PATH
+description: Install pinned Velopack vpk 1.3.39-g8d2844f and expose it on GITHUB_PATH
 
 inputs:
   version:
     description: Pinned vpk NuGet tool version
     required: false
-    default: '1.2.161'
+    default: '1.3.39-g8d2844f'
 
 runs:
   using: composite

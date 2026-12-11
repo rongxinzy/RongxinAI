@@ -58,7 +58,7 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
         version: '2026.12.11',
         dependencies: {
           'better-sqlite3': '13.0.3',
-          velopack: '1.2.161',
+          velopack: '1.3.39-g8d2844f',
         },
         devDependencies: {
           react: '19.0.0',
@@ -81,7 +81,7 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
     await fsp.mkdir(vpNativeDir, { recursive: true });
     await fsp.writeFile(
       path.join(project, 'node_modules', 'velopack', 'package.json'),
-      JSON.stringify({ name: 'velopack', version: '1.2.161' }),
+      JSON.stringify({ name: 'velopack', version: '1.3.39-g8d2844f' }),
     );
     await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_win_x64_msvc.node'), 'win64');
     await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_osx.node'), 'osx');
