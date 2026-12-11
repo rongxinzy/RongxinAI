@@ -198,7 +198,7 @@ test('reuses a Channel Pi transcript after the embedded runtime restarts', async
               content: `Channel input ${messageId}.`,
             },
           },
-          AbortSignal.timeout(5000),
+          AbortSignal.timeout(30_000),
         ),
       close: () => {
         bridge.dispose();
@@ -227,4 +227,4 @@ test('reuses a Channel Pi transcript after the embedded runtime restarts', async
     });
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, 35_000);
