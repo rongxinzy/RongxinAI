@@ -36,7 +36,9 @@ Stable promotion is manual via `promote.yml` (no rebuild). See [RELEASING.md](..
 definitions (`scripts/packaging/**`, `src/main/toolchains/**`, `src/main/updater/**`,
 `scripts/build-windows.cjs`, `scripts/build-macos.cjs`, etc.) run deterministic L2 seed,
 L1 staging, and real `vpk 1.2.161` pack smoke tests on `windows-latest` and `macos-latest`.
-Manual full unsigned matrix verification runs via **workflow_dispatch** on `build-platforms.yml`.
+A dependent Windows job also exercises real cold install, standalone Setup upgrade, HTTP delta
+update, and native uninstall with L2/L3 preservation checks. Manual full unsigned matrix
+verification runs via **workflow_dispatch** on `build-platforms.yml`.
 
 Nightly uses the same memory scenario with additional MemLab analysis. Main pushes
 repeat baseline checks without duplicate installation jobs.
@@ -47,11 +49,10 @@ Manual checks supplement the PR checks; they do not replace the PR merge-commit 
 
 ## Windows PR latency
 
-PR installation checks retain installer size, clean-PATH runtime probes, cold install,
-cache-hit upgrade and uninstall. Compression qualification runs on manual and weekly
-Windows builds, and is mandatory before both candidate assembly and tag publication.
-The shared action retains its JSON report and enforces the existing size, extraction
-time, content identity and Python import criteria.
+PR installation checks retain installer and feed integrity, cold install, standalone Setup
+upgrade, HTTP delta update and native uninstall. The lifecycle driver retains JSON reports,
+screenshots and installer logs, and verifies file content identity, clean-PATH toolchain startup,
+L2 cleanup and L3 user-data preservation.
 
 PRs only restore packaging caches; they do not archive and upload them after testing.
 Monday's Windows build (02:23 UTC) and manual builds on main save missing cache entries
