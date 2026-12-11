@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { expect, test } from 'vitest';
 
 import { compareVersions, isZipFile, normalizeFolderName, resolveWithin } from './skillMarkdown';
@@ -29,9 +30,9 @@ test('isZipFile matches the .zip extension case-insensitively', () => {
 });
 
 test('resolveWithin resolves targets under the root', () => {
-  expect(resolveWithin('/root', 'child')).toBe('/root/child');
-  expect(resolveWithin('/root', '/root/abs')).toBe('/root/abs');
-  expect(resolveWithin('/root', '/root')).toBe('/root');
+  expect(resolveWithin('/root', 'child')).toBe(path.resolve('/root', 'child'));
+  expect(resolveWithin('/root', '/root/abs')).toBe(path.resolve('/root', '/root/abs'));
+  expect(resolveWithin('/root', '/root')).toBe(path.resolve('/root'));
 });
 
 test('resolveWithin rejects targets escaping the root', () => {

@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { CompanionTasks } from './tasks';
 import { initializeCompanionSchema } from './schema';
@@ -118,7 +118,9 @@ test('checks the directory before committing the task and launching Pi once', as
     });
   const submission = f.service.submit(f.profile, f.request);
   try {
-    expect(await Promise.race([entered.promise, submission])).toBe('/tmp/companion-task-workspace');
+    expect(await Promise.race([entered.promise, submission])).toBe(
+      resolve('/tmp/companion-task-workspace'),
+    );
     expect(f.db.inTransaction).toBe(false);
     expect(f.db.prepare('SELECT count(*) AS n FROM cowork_sessions').get()).toEqual({ n: 0 });
     expect(f.start).not.toHaveBeenCalled();
