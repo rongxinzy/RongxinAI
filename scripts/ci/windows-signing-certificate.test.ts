@@ -84,7 +84,13 @@ Import-Module (Join-Path $PSHOME 'Modules/PKI/PKI.psd1')
 $subject = 'CN=CI public certificate fixture ' + $env:WINDOWS_CERT_FIXTURE_ID
 if (@(Get-ChildItem Cert:\\CurrentUser\\My | Where-Object { $_.Subject -ceq $subject }).Count -ne 0) { throw 'Fixture certificate identity already exists' }
 @{ subject = $subject; thumbprint = $null } | ConvertTo-Json | Set-Content -LiteralPath $env:WINDOWS_CERT_FIXTURE_RECORD
-$certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $subject -CertStoreLocation Cert:\\CurrentUser\\My -KeyExportPolicy NonExportable
+$rsa = [Security.Cryptography.RSA]::Create(2048)
+$request = [Security.Cryptography.X509Certificates.CertificateRequest]::new($subject, $rsa, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+$certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddYears(1))
+$store = [Security.Cryptography.X509Certificates.X509Store]::new('My', 'CurrentUser')
+$store.Open('ReadWrite')
+$store.Add($certificate)
+$store.Close()
 $storePath = 'Cert:\\CurrentUser\\My\\' + $certificate.Thumbprint
 try {
   @{ subject = $subject; thumbprint = $certificate.Thumbprint } | ConvertTo-Json | Set-Content -LiteralPath $env:WINDOWS_CERT_FIXTURE_RECORD
@@ -109,6 +115,7 @@ try {
   Write-Output 'PASS: public certificate verified without a signing store or private key'
 } finally {
   if (Test-Path -LiteralPath $storePath) { Remove-Item -LiteralPath $storePath -Force -DeleteKey }
+  $rsa.Dispose()
 }
 `,
       );
