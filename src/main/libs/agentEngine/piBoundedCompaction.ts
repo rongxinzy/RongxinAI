@@ -393,7 +393,7 @@ export async function runBoundedCompaction(params: {
     previousSummary,
     fileOps,
   } = preparation;
-  if (!firstKeptEntryId) {
+  if (!firstKeptEntryId && messagesToSummarize.length === 0) {
     throw new Error('First kept entry has no UUID - session may need migration');
   }
   const [{ retryAssistantCall, uuidv7 }, { convertToLlm, serializeConversation }] =

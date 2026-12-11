@@ -186,12 +186,12 @@ test('installPiSessionManagerGuards normalizes legacy strings without altering J
 function runSummaryProbe(
   messages: Parameters<typeof runBoundedCompaction>[0]['preparation']['messagesToSummarize'],
   respond: (text: string) => AssistantMessage,
-  options: { splitTurn?: boolean; model?: Model<'openai-completions'> } = {},
+  options: { splitTurn?: boolean; model?: Model<'openai-completions'>; firstKeptEntryId?: string } = {},
 ) {
   return runBoundedCompaction({
     model: options.model ?? makeModel(4096, 256),
     preparation: {
-      firstKeptEntryId: 'keep',
+      firstKeptEntryId: options.firstKeptEntryId ?? 'keep',
       tokensBefore: 3000,
       messagesToSummarize: options.splitTurn ? [] : messages,
       turnPrefixMessages: options.splitTurn ? messages : [],
@@ -237,6 +237,17 @@ test('compaction sends fitting history once and balances overflow splits by esti
   expect(inputs[3]).toContain('<earlier-summary>');
   expect(output.usage.totalTokens).toBe(440);
   expect(output.firstKeptEntryId).toBe('keep');
+});
+
+test('compaction accepts a summary-only continuation boundary', async () => {
+  const output = await runSummaryProbe(
+    [{ role: 'user', content: 'Oversized first request', timestamp: 1 }],
+    () => makeAssistantMessage(),
+    { firstKeptEntryId: '' },
+  );
+
+  expect(output.firstKeptEntryId).toBe('');
+  expect(output.summary).toBeTruthy();
 });
 
 test('compaction splits a long turn prefix between complete parallel tool batches without editing messages', async () => {
