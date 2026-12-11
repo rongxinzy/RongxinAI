@@ -111,3 +111,64 @@ jobs:
             test -f "$SMOKE_INSTALL/current/ZhiYuan.exe"
             "$SMOKE_INSTALL/Update.exe" uninstall --silent --rootDir "$SMOKE_INSTALL"
           fi
+
+  windows-real-lifecycle:
+    name: Real Windows install, delta update, and uninstall
+    needs: lifecycle-gate
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source-ref || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.0'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
+      - uses: ./.github/actions/setup-vpk
+      - uses: ./.github/actions/prepare-magpie-runtime
+        with:
+          target: win32-x64
+      - uses: ./.github/actions/prepare-windows-packaging-runtime
+      - name: Set up bundled Skill Python dependencies
+        shell: pwsh
+        run: bun run setup:skill-python-runtime
+      - name: Build three real application releases with deltas
+        shell: bash
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
+        run: |
+          set -euo pipefail
+          packages="$RUNNER_TEMP/zhiyuan-acceptance-packages"
+          channel_dir="release/velopack/win-x64-lite-stable"
+          mkdir -p "$packages"
+          node scripts/build-windows.cjs --version 1.0.0
+          cp -a "$channel_dir" "$packages/v1"
+          rm -f "$packages/v1/ZhiYuanAgent-win-x64-lite-stable-Portable.zip"
+          node scripts/build-windows.cjs --skip-build --skip-rebuild --version 1.0.1
+          cp -a "$channel_dir" "$packages/v2"
+          rm -f "$packages/v2/ZhiYuanAgent-win-x64-lite-stable-Portable.zip"
+          node scripts/build-windows.cjs --skip-build --skip-rebuild --version 1.0.2
+          cp -a "$channel_dir" "$packages/v3"
+          bun run packaging:publish -- verify-local --channel win-x64-lite-stable --dir "$packages/v3" --version 1.0.2
+      - name: Exercise cold install, Setup upgrade, HTTP delta update, and native uninstall
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p acceptance-diagnostics/velopack-lifecycle
+          node scripts/packaging/velopack-lifecycle/run-lifecycle.mjs > acceptance-diagnostics/velopack-lifecycle/lifecycle.log 2>&1
+      - name: Upload real lifecycle evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-velopack-lifecycle
+          path: acceptance-diagnostics/velopack-lifecycle/
+          if-no-files-found: ignore
+          retention-days: 7
