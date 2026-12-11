@@ -19,40 +19,35 @@ function readFlag(flag) {
   return index >= 0 && argv[index + 1] ? argv[index + 1] : '';
 }
 
-function resolveSignToolPath() {
-  const kitsRoot = path.join(
-    process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)',
-    'Windows Kits',
-    '10',
-    'bin',
-  );
-  if (fs.existsSync(kitsRoot)) {
-    const candidates = fs
-      .readdirSync(kitsRoot, { withFileTypes: true })
-      .filter(entry => entry.isDirectory())
-      .map(entry => path.join(kitsRoot, entry.name, 'x64', 'signtool.exe'))
-      .filter(candidate => fs.existsSync(candidate))
-      .sort();
-    if (candidates.length > 0) {
-      return candidates[candidates.length - 1];
+function sha256FileStreamed(filePath) {
+  const hash = crypto.createHash('sha256');
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, buf.length, null);
+      if (n <= 0) break;
+      hash.update(n === buf.length ? buf : buf.subarray(0, n));
     }
+  } finally {
+    fs.closeSync(fd);
   }
-  return 'signtool.exe';
+  return hash.digest('hex');
 }
 
-function resolveWindowsSignTemplate(env) {
-  const explicit = env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE?.trim();
-  if (explicit) return explicit;
+function resolveWindowsSignParams(env) {
+  if (env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE?.trim()) return '';
+  if (env.ZHIYUAN_WINDOWS_SIGN_PARAMS?.trim()) return env.ZHIYUAN_WINDOWS_SIGN_PARAMS.trim();
   if (!signed) return '';
   const thumbprint = (env.CERTUM_CERT_THUMBPRINT || '').replace(/[^0-9A-Fa-f]/g, '').toUpperCase();
   if (!/^[0-9A-F]{40}$/.test(thumbprint)) {
     throw new Error(
-      '--signed requires a 40-character CERTUM_CERT_THUMBPRINT or ZHIYUAN_WINDOWS_SIGN_TEMPLATE.',
+      '--signed requires a 40-character CERTUM_CERT_THUMBPRINT, ZHIYUAN_WINDOWS_SIGN_PARAMS, or ZHIYUAN_WINDOWS_SIGN_TEMPLATE.',
     );
   }
   const timestampUrl = env.ZHIYUAN_WINDOWS_TIMESTAMP_URL?.trim() || 'http://time.certum.pl';
-  const signTool = resolveSignToolPath();
-  return `"${signTool}" sign /v /fd sha256 /sha1 ${thumbprint} /tr ${timestampUrl} /td sha256 {{file}}`;
+  // Passed via `vpk --signParams` so Velopack invokes signtool directly without cmd.exe quoting.
+  return `/v /fd sha256 /sha1 ${thumbprint} /tr ${timestampUrl} /td sha256`;
 }
 
 function writeInstallerChecksums(outputDir) {
@@ -63,14 +58,24 @@ function writeInstallerChecksums(outputDir) {
     .map(entry => entry.name)
     .sort();
   if (installers.length === 0) return;
-  const lines = installers.map(name => {
-    const hash = crypto
-      .createHash('sha256')
-      .update(fs.readFileSync(path.join(outputDir, name)))
-      .digest('hex');
-    return `${hash}  ${name}`;
-  });
+  const lines = installers.map(
+    name => `${sha256FileStreamed(path.join(outputDir, name))}  ${name}`,
+  );
   fs.writeFileSync(path.join(outputDir, 'SHA256SUMS.txt'), `${lines.join('\n')}\n`, 'utf8');
+}
+
+function pruneStaleBaseNupkgs(outputDir, currentVersion) {
+  if (!currentVersion || !fs.existsSync(outputDir)) return;
+  const marker = `-${currentVersion}-`;
+  for (const entry of fs.readdirSync(outputDir, { withFileTypes: true })) {
+    if (
+      entry.isFile() &&
+      entry.name.toLowerCase().endsWith('.nupkg') &&
+      !entry.name.includes(marker)
+    ) {
+      fs.rmSync(path.join(outputDir, entry.name), { force: true });
+    }
+  }
 }
 
 const env = {
@@ -86,15 +91,16 @@ const edition = (
 const channel = (readFlag('--channel') || env.ZHIYUAN_RELEASE_CHANNEL || 'stable')
   .trim()
   .toLowerCase();
-const version = (readFlag('--version') || env.APP_BUILD_VERSION || '').trim();
+const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+const version = (readFlag('--version') || env.APP_BUILD_VERSION || pkgVersion).trim();
 const velopackChannel = `win-x64-${edition}-${channel}`;
 const outDir = readFlag('--out')
   ? path.resolve(readFlag('--out'))
   : path.join(root, 'release', 'velopack', velopackChannel);
 
-const signTemplate = resolveWindowsSignTemplate(env);
-if (signTemplate) {
-  env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE = signTemplate;
+const signParams = resolveWindowsSignParams(env);
+if (signParams) {
+  env.ZHIYUAN_WINDOWS_SIGN_PARAMS = signParams;
 }
 
 function run(command, args) {
@@ -105,6 +111,12 @@ function run(command, args) {
 }
 
 if (!skipBuild) {
+  // CI installs with `--ignore-scripts`, so ensure Electron runtime binary is present before staging.
+  const electronDist = path.join(root, 'node_modules', 'electron', 'dist');
+  const electronInstall = path.join(root, 'node_modules', 'electron', 'install.js');
+  if (!fs.existsSync(electronDist) && fs.existsSync(electronInstall)) {
+    run(process.execPath, [electronInstall]);
+  }
   ensureWindowsJobRunner({ projectRoot: root });
   for (const task of [
     'channel:runtime:win-x64',
@@ -172,4 +184,5 @@ run('bun', [
   ...(enterprise ? ['--enterprise', '--msi'] : []),
 ]);
 
+pruneStaleBaseNupkgs(outDir, version);
 writeInstallerChecksums(outDir);

@@ -30,19 +30,12 @@ on:
         required: true
       MODELSCOPE_TOKENS:
         required: false
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
 
 permissions:
   contents: read
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-  R2_BUCKET: zhiyuan-releases
 
 jobs:
   windows-release:
@@ -90,7 +83,9 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
       - name: Test optional enterprise extension
         if: ${{ inputs.enterprise-extension }}
+        shell: bash
         run: |
+          set -euo pipefail
           bun run typecheck:enterprise
           bun run test:enterprise
       - uses: actions/setup-dotnet@v5
@@ -111,21 +106,19 @@ jobs:
       - uses: ./.github/actions/prepare-windows-cuda
         if: ${{ !inputs.enterprise-extension }}
       - name: Prepare previous Windows beta bases for Velopack deltas
-        if: ${{ !inputs.enterprise-extension && secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        if: ${{ !inputs.enterprise-extension }}
         shell: bash
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          APP_BUILD_VERSION: ${{ inputs.app-build-version }}
         run: |
           set -euo pipefail
-          if command -v aws >/dev/null 2>&1; then
-            for edition in lite cuda; do
-              ch="win-x64-${edition}-beta"
-              bun run packaging:publish -- prepare-delta --bucket "$R2_BUCKET" --channel "$ch" --out "release/velopack/${ch}"
-            done
-          fi
+          for edition in lite cuda; do
+            ch="win-x64-${edition}-beta"
+            bun run packaging:publish -- prepare-delta \
+              --channel "$ch" \
+              --out "release/velopack/${ch}" \
+              --version "$APP_BUILD_VERSION" || echo "::warning::Unable to fetch delta base for ${ch}; falling back to full package"
+          done
       - name: Connect Certum SimplySign
         id: certum-signing
         uses: ./.github/actions/setup-certum-signing
@@ -153,12 +146,14 @@ jobs:
           version: ${{ inputs.app-build-version }}
       - name: Verify optional packaged enterprise extension
         if: ${{ inputs.enterprise-extension }}
+        shell: bash
         env:
           ZHIYUAN_ELECTRON_PACKAGE_DIR: release/app-stage-win32-x64-lite
           ZHIYUAN_RELEASE_DIR: release/velopack/win-x64-lite-stable
           ZHIYUAN_REQUIRE_ELECTRON_PACKAGE: '1'
           ZHIYUAN_ELECTRON_RC_EVIDENCE_FILE: release/electron-rc-evidence.json
         run: |
+          set -euo pipefail
           node enterprise/scripts/verify-electron-package.mjs
           node enterprise/scripts/verify-electron-rc.mjs
           node enterprise/scripts/verify-release-artifacts.mjs

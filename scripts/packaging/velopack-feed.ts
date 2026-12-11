@@ -64,9 +64,20 @@ export function assertSafeFileName(fileName: string): void {
   }
 }
 
+/** Stream-hash a file in 1 MiB chunks so >2 GiB CUDA packages never hit Node Buffer limits. */
 export function sha256File(filePath: string): string {
   const hash = crypto.createHash('sha256');
-  hash.update(fs.readFileSync(filePath));
+  const fd = fs.openSync(filePath, 'r');
+  const buf = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (;;) {
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, null);
+      if (bytesRead <= 0) break;
+      hash.update(bytesRead === buf.length ? buf : buf.subarray(0, bytesRead));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
   return hash.digest('hex');
 }
 
@@ -147,8 +158,14 @@ export function verifyLocalFeedAssets(
     );
   }
 
+  // When expectedVersion is given, only require on-disk verification for that release's files
+  // so preserved historical feed entries from prior releases do not need to be downloaded.
+  const assetsToVerify = expectedVersion
+    ? feed.Assets.filter(asset => asset.Version === expectedVersion)
+    : feed.Assets;
+
   const nupkgSet = new Set<string>();
-  for (const asset of feed.Assets) {
+  for (const asset of assetsToVerify) {
     const assetPath = path.join(feedDir, asset.FileName);
     if (!fs.existsSync(assetPath)) {
       throw new Error(`Feed asset missing on disk: ${assetPath}`);
@@ -195,11 +212,16 @@ export function resolveStandaloneInstallerRename(
   return `${fileName.slice(0, index)}-${toChannel}${fileName.slice(index + token.length)}`;
 }
 
-export function latestFullVersion(feed: VelopackReleaseFeed | null): string | null {
+export function latestFullVersion(
+  feed: VelopackReleaseFeed | null,
+  strictlyBefore?: string,
+): string | null {
   if (!feed) return null;
-  const versions = feed.Assets.filter(asset => asset.Type === FeedAssetType.Full).map(
-    asset => asset.Version,
-  );
+  const versions = feed.Assets.filter(
+    asset =>
+      asset.Type === FeedAssetType.Full &&
+      (!strictlyBefore || semver.lt(asset.Version, strictlyBefore)),
+  ).map(asset => asset.Version);
   if (versions.length === 0) return null;
   versions.sort((left, right) => semver.rcompare(left, right));
   return versions[0] ?? null;
@@ -208,9 +230,17 @@ export function latestFullVersion(feed: VelopackReleaseFeed | null): string | nu
 export function mergeVelopackFeeds(
   existing: VelopackReleaseFeed | null,
   incoming: VelopackReleaseFeed,
-  options: { targetVersion: string; keepReleases?: number; allowRollback?: boolean },
+  options: {
+    targetVersion: string;
+    keepReleases?: number;
+    allowRollback?: boolean;
+    includeTargetDeltas?: boolean;
+  },
 ): VelopackReleaseFeed {
   const keepReleases = options.keepReleases ?? DEFAULT_KEEP_RELEASES;
+  if (!Number.isInteger(keepReleases) || keepReleases < 1) {
+    throw new Error(`Invalid keepReleases value: ${keepReleases}`);
+  }
   const currentLatest = latestFullVersion(existing);
   if (currentLatest && !options.allowRollback && semver.lt(options.targetVersion, currentLatest)) {
     throw new Error(
@@ -218,7 +248,12 @@ export function mergeVelopackFeeds(
     );
   }
 
-  const targetAssets = incoming.Assets.filter(asset => asset.Version === options.targetVersion);
+  const includeDeltas = options.includeTargetDeltas ?? true;
+  const targetAssets = incoming.Assets.filter(
+    asset =>
+      asset.Version === options.targetVersion &&
+      (includeDeltas || asset.Type === FeedAssetType.Full),
+  );
   if (!targetAssets.some(asset => asset.Type === FeedAssetType.Full)) {
     throw new Error(`Incoming feed is missing a Full package for ${options.targetVersion}.`);
   }
@@ -238,7 +273,7 @@ export function mergeVelopackFeeds(
   const distinctVersions = [...new Set([...byFileName.values()].map(asset => asset.Version))].sort(
     (left, right) => semver.rcompare(left, right),
   );
-  const keptVersions = new Set(distinctVersions.slice(0, Math.max(1, keepReleases)));
+  const keptVersions = new Set(distinctVersions.slice(0, keepReleases));
 
   const merged = [...byFileName.values()]
     .filter(asset => keptVersions.has(asset.Version))
@@ -255,22 +290,21 @@ export function mergeVelopackFeeds(
 export function planVelopackCleanup(
   activeFeeds: Record<string, VelopackReleaseFeed>,
   r2Objects: S3ObjectEntry[],
-  options: { nowMs?: number; graceDays?: number; keepReleases?: number } = {},
+  options: { nowMs?: number; graceDays?: number } = {},
 ): { keepKeys: string[]; deleteKeys: string[] } {
   const nowMs = options.nowMs ?? Date.now();
-  const graceMs = (options.graceDays ?? DEFAULT_CLEANUP_GRACE_DAYS) * 24 * 60 * 60 * 1000;
-  const keepReleases = options.keepReleases ?? DEFAULT_KEEP_RELEASES;
+  const graceDays = options.graceDays ?? DEFAULT_CLEANUP_GRACE_DAYS;
+  if (!Number.isInteger(graceDays) || graceDays < 0) {
+    throw new Error(`Invalid graceDays value: ${graceDays}`);
+  }
+  const graceMs = graceDays * 24 * 60 * 60 * 1000;
 
+  // Protect EVERY asset referenced by ANY live feed so cleanup never causes 404s.
+  // Feed retention count is bounded when feeds are published/promoted.
   const activeReferencedKeys = new Set<string>();
   for (const [channel, feed] of Object.entries(activeFeeds)) {
-    const versions = [...new Set(feed.Assets.map(asset => asset.Version))].sort((left, right) =>
-      semver.rcompare(left, right),
-    );
-    const kept = new Set(versions.slice(0, Math.max(1, keepReleases)));
     for (const asset of feed.Assets) {
-      if (kept.has(asset.Version)) {
-        activeReferencedKeys.add(`${VELOPACK_R2_PREFIX}/${channel}/${asset.FileName}`);
-      }
+      activeReferencedKeys.add(`${VELOPACK_R2_PREFIX}/${channel}/${asset.FileName}`);
     }
   }
 
@@ -283,8 +317,9 @@ export function planVelopackCleanup(
       keepKeys.push(entry.Key);
       continue;
     }
+    // Fail closed: missing or invalid LastModified is protected rather than deleted.
     const lastModifiedMs = entry.LastModified ? Date.parse(entry.LastModified) : Number.NaN;
-    const withinGrace = Number.isFinite(lastModifiedMs) && nowMs - lastModifiedMs < graceMs;
+    const withinGrace = !Number.isFinite(lastModifiedMs) || nowMs - lastModifiedMs < graceMs;
     if (activeReferencedKeys.has(entry.Key) || withinGrace) {
       keepKeys.push(entry.Key);
     } else {
@@ -333,9 +368,12 @@ export function collectGitHubReleaseAssets(options: {
       throw new Error(`No standalone installer found in ${channelDir}`);
     }
     for (const fileName of verified.installerFiles) {
-      const destName = fileName.includes(options.version)
-        ? fileName
-        : `${path.parse(fileName).name}-${options.version}${path.parse(fileName).ext}`;
+      // Strip channel suffix (`-beta` / `-stable`) so promoted GitHub releases stay channel-neutral.
+      const neutralBase = path.parse(fileName).name.replace(/-(?:beta|stable)(?=-Setup$|$)/i, '');
+      const ext = path.parse(fileName).ext;
+      const destName = neutralBase.includes(options.version)
+        ? `${neutralBase}${ext}`
+        : `${neutralBase}-${options.version}${ext}`;
       const srcPath = path.join(channelDir, fileName);
       const destPath = path.join(options.outputDir, destName);
       fs.copyFileSync(srcPath, destPath, fs.constants.COPYFILE_EXCL);

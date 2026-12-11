@@ -32,7 +32,7 @@ jobs:
       - name: Install AWS CLI
         run: pipx install 'awscli>=1.45.10,<2'
       - name: Prune unreferenced Velopack packages in R2
-        run: bun run packaging:publish -- cleanup --bucket "$R2_BUCKET" --keep-releases 5 --grace-days 7
+        run: bun run packaging:publish -- cleanup --bucket "$R2_BUCKET" --grace-days 7
       - name: Read xiaoruan release inventory
         id: xiaoruan_inventory
         env:

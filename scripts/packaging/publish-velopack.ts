@@ -1,10 +1,13 @@
-import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
+import { VELOPACK_FEED_BASE_URL } from './product-identity';
+import { createAwsCliS3Storage, type S3StoragePort } from './r2-storage';
 import {
   DEFAULT_CLEANUP_GRACE_DAYS,
   DEFAULT_COMMUNITY_CHANNEL_BASES,
@@ -24,116 +27,154 @@ import {
   planVelopackCleanup,
   resolveContentType,
   resolveStandaloneInstallerRename,
+  sha256File,
   verifyLocalFeedAssets,
-  type S3ObjectEntry,
   type VelopackReleaseFeed,
   type VerifiedFeedSummary,
 } from './velopack-feed';
 
-export interface S3StoragePort {
-  getObject(bucket: string, key: string): Buffer | null;
-  putObject(
-    bucket: string,
-    key: string,
-    bodyPath: string,
-    options: { contentType: string; cacheControl: string },
-  ): void;
-  copyObject(
-    bucket: string,
-    sourceKey: string,
-    destKey: string,
-    options: { contentType: string; cacheControl: string },
-  ): void;
-  listObjects(bucket: string, prefix: string): S3ObjectEntry[];
-  deleteObjects(bucket: string, keys: string[]): void;
-}
+export type { S3StoragePort } from './r2-storage';
 
-export function prepareDeltaBase(
-  storage: S3StoragePort,
-  options: { bucket: string; channel: string; outputDir: string },
-): { downloadedVersion: string | null; downloadedFile: string | null } {
+export async function prepareDeltaBaseFromHttp(options: {
+  channel: string;
+  outputDir: string;
+  targetVersion?: string;
+  feedBaseUrl?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ downloadedVersion: string | null; downloadedFile: string | null }> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const baseUrl = (options.feedBaseUrl ?? VELOPACK_FEED_BASE_URL).replace(/\/+$/, '');
   const feedFileName = feedFileNameForChannel(options.channel);
-  const feedKey = `${VELOPACK_R2_PREFIX}/${options.channel}/${feedFileName}`;
-  const rawFeed = storage.getObject(options.bucket, feedKey);
-  if (!rawFeed) {
-    console.log(`[VelopackPublish] no existing feed at ${feedKey}; building initial full release.`);
+  const feedUrl = `${baseUrl}/${encodeURIComponent(options.channel)}/${encodeURIComponent(feedFileName)}`;
+
+  const feedRes = await fetchFn(feedUrl);
+  if (feedRes.status === 404) {
+    console.log(`[VelopackPublish] no existing feed at ${feedUrl}; building initial full release.`);
     return { downloadedVersion: null, downloadedFile: null };
   }
-  const feed = parseVelopackFeed(rawFeed.toString('utf8'));
-  const latest = latestFullVersion(feed);
-  const fullAsset = latest
-    ? feed.Assets.find(asset => asset.Version === latest && asset.Type === FeedAssetType.Full)
+  if (!feedRes.ok) {
+    throw new Error(`Failed to fetch Velopack feed ${feedUrl}: HTTP ${feedRes.status}`);
+  }
+  const feed = parseVelopackFeed(await feedRes.text());
+  const baseVersion = latestFullVersion(feed, options.targetVersion);
+  const fullAsset = baseVersion
+    ? feed.Assets.find(asset => asset.Version === baseVersion && asset.Type === FeedAssetType.Full)
     : undefined;
   if (!fullAsset) {
     return { downloadedVersion: null, downloadedFile: null };
   }
 
-  const nupkgKey = `${VELOPACK_R2_PREFIX}/${options.channel}/${fullAsset.FileName}`;
-  const nupkgBytes = storage.getObject(options.bucket, nupkgKey);
-  if (!nupkgBytes) {
+  const assetUrl = `${baseUrl}/${encodeURIComponent(options.channel)}/${encodeURIComponent(fullAsset.FileName)}`;
+  const assetRes = await fetchFn(assetUrl);
+  if (!assetRes.ok || !assetRes.body) {
     console.warn(
-      `[VelopackPublish] previous full asset missing at ${nupkgKey}; skipping delta base.`,
+      `[VelopackPublish] previous full asset unavailable at ${assetUrl}; skipping delta base.`,
     );
     return { downloadedVersion: null, downloadedFile: null };
   }
 
   fs.mkdirSync(options.outputDir, { recursive: true });
-  fs.writeFileSync(path.join(options.outputDir, feedFileName), rawFeed);
-  fs.writeFileSync(path.join(options.outputDir, fullAsset.FileName), nupkgBytes);
+  const destAsset = path.join(options.outputDir, fullAsset.FileName);
+  const tmpAsset = `${destAsset}.part`;
+  try {
+    await pipeline(
+      Readable.fromWeb(assetRes.body as unknown as Parameters<typeof Readable.fromWeb>[0]),
+      fs.createWriteStream(tmpAsset),
+    );
+    const stat = fs.statSync(tmpAsset);
+    const actualSha = sha256File(tmpAsset);
+    if (
+      stat.size !== fullAsset.Size ||
+      actualSha.toLowerCase() !== fullAsset.SHA256.toLowerCase()
+    ) {
+      throw new Error(`Delta base integrity mismatch for ${fullAsset.FileName}`);
+    }
+    fs.renameSync(tmpAsset, destAsset);
+  } catch (error) {
+    fs.rmSync(tmpAsset, { force: true });
+    throw error;
+  }
+
+  // Write a single-entry base feed containing ONLY the downloaded base so vpk generates the delta cleanly.
+  fs.writeFileSync(
+    path.join(options.outputDir, feedFileName),
+    `${JSON.stringify({ Assets: [fullAsset] }, null, 2)}\n`,
+    'utf8',
+  );
   console.log(
-    `[VelopackPublish] prepared delta base ${fullAsset.FileName} (v${fullAsset.Version}) in ${options.outputDir}`,
+    `[VelopackPublish] prepared HTTPS delta base ${fullAsset.FileName} (v${fullAsset.Version})`,
   );
   return { downloadedVersion: fullAsset.Version, downloadedFile: fullAsset.FileName };
 }
 
 export function publishChannelRelease(
   storage: S3StoragePort,
-  options: { bucket: string; channel: string; dir: string; version: string },
+  options: { bucket: string; channel: string; dir: string; version: string; keepReleases?: number },
 ): VerifiedFeedSummary {
   const verified = verifyLocalFeedAssets(options.dir, options.channel, options.version);
+  const feedKey = `${VELOPACK_R2_PREFIX}/${options.channel}/${verified.feedFileName}`;
+  const rawExisting = storage.getObject(options.bucket, feedKey);
+  const existingFeed = rawExisting ? parseVelopackFeed(rawExisting.toString('utf8')) : null;
+  const mergedFeed = mergeVelopackFeeds(existingFeed, verified.feed, {
+    targetVersion: options.version,
+    keepReleases: options.keepReleases ?? DEFAULT_KEEP_RELEASES,
+    allowRollback: true,
+  });
 
-  const payloadFiles = [
-    ...verified.nupkgFiles,
-    ...verified.installerFiles,
-    ...(fs.existsSync(path.join(options.dir, 'SHA256SUMS.txt')) ? ['SHA256SUMS.txt'] : []),
-  ];
-
-  // Upload payloads before mutating any feed index.
-  for (const fileName of payloadFiles) {
-    const filePath = path.join(options.dir, fileName);
-    const key = `${VELOPACK_R2_PREFIX}/${options.channel}/${fileName}`;
-    const isMutable = INSTALLER_FILE_RE.test(fileName) || fileName === 'SHA256SUMS.txt';
-    storage.putObject(options.bucket, key, filePath, {
-      contentType: resolveContentType(fileName),
-      cacheControl: isMutable ? MUTABLE_CACHE_CONTROL : IMMUTABLE_CACHE_CONTROL,
-    });
-  }
-
-  // Archive immutable generation snapshot for promotion/rollback auditability.
-  const feedPath = path.join(options.dir, verified.feedFileName);
-  storage.putObject(
-    options.bucket,
-    `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${options.channel}/${verified.feedFileName}`,
-    feedPath,
-    { contentType: 'application/json', cacheControl: IMMUTABLE_CACHE_CONTROL },
-  );
-
-  // Publish live channel feed LAST with no-store.
-  storage.putObject(
-    options.bucket,
-    `${VELOPACK_R2_PREFIX}/${options.channel}/${verified.feedFileName}`,
-    feedPath,
-    { contentType: 'application/json', cacheControl: MUTABLE_CACHE_CONTROL },
-  );
-
-  const assetsJsonPath = path.join(options.dir, `assets.${options.channel}.json`);
-  if (fs.existsSync(assetsJsonPath)) {
+  // 1. Upload immutable .nupkg payloads for target version only.
+  for (const fileName of verified.nupkgFiles) {
     storage.putObject(
       options.bucket,
-      `${VELOPACK_R2_PREFIX}/${options.channel}/assets.${options.channel}.json`,
-      assetsJsonPath,
-      { contentType: 'application/json', cacheControl: MUTABLE_CACHE_CONTROL },
+      `${VELOPACK_R2_PREFIX}/${options.channel}/${fileName}`,
+      path.join(options.dir, fileName),
+      { contentType: 'application/octet-stream', cacheControl: IMMUTABLE_CACHE_CONTROL },
     );
+  }
+
+  // 2. Archive immutable versioned installers + update live channel installers.
+  for (const fileName of verified.installerFiles) {
+    const filePath = path.join(options.dir, fileName);
+    const contentType = resolveContentType(fileName);
+    storage.putObject(
+      options.bucket,
+      `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${options.channel}/${fileName}`,
+      filePath,
+      { contentType, cacheControl: IMMUTABLE_CACHE_CONTROL },
+    );
+    storage.putObject(
+      options.bucket,
+      `${VELOPACK_R2_PREFIX}/${options.channel}/${fileName}`,
+      filePath,
+      { contentType, cacheControl: MUTABLE_CACHE_CONTROL },
+    );
+  }
+
+  const shaPath = path.join(options.dir, 'SHA256SUMS.txt');
+  if (fs.existsSync(shaPath)) {
+    storage.putObject(
+      options.bucket,
+      `${VELOPACK_R2_PREFIX}/${options.channel}/SHA256SUMS.txt`,
+      shaPath,
+      { contentType: 'text/plain; charset=utf-8', cacheControl: MUTABLE_CACHE_CONTROL },
+    );
+  }
+
+  // 3. Archive immutable merged generation snapshot, then publish live channel feed LAST.
+  const tmpFeed = path.join(os.tmpdir(), `vpk-feed-${crypto.randomUUID()}.json`);
+  try {
+    fs.writeFileSync(tmpFeed, `${JSON.stringify(mergedFeed, null, 2)}\n`, 'utf8');
+    storage.putObject(
+      options.bucket,
+      `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${options.channel}/${verified.feedFileName}`,
+      tmpFeed,
+      { contentType: 'application/json', cacheControl: IMMUTABLE_CACHE_CONTROL },
+    );
+    storage.putObject(options.bucket, feedKey, tmpFeed, {
+      contentType: 'application/json',
+      cacheControl: MUTABLE_CACHE_CONTROL,
+    });
+  } finally {
+    fs.rmSync(tmpFeed, { force: true });
   }
 
   console.log(
@@ -153,98 +194,213 @@ export function promoteReleaseToStable(
   },
 ): { promotedChannels: string[] } {
   const channelBases = options.channelBases ?? DEFAULT_COMMUNITY_CHANNEL_BASES;
-  const previousSnapshots: Array<{ key: string; bytes: Buffer | null }> = [];
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'velopack-promote-'));
 
+  interface PlannedPromotion {
+    betaChannel: string;
+    stableChannel: string;
+    stableFeedKey: string;
+    stableFeedFile: string;
+    previousFeedBytes: Buffer | null;
+    mergedStable: VelopackReleaseFeed;
+    nupkgsToCopy: string[];
+    installers: Array<{
+      archiveKey: string;
+      liveKey: string;
+      contentType: string;
+      previousKey: string | null;
+    }>;
+  }
+
+  // Phase 1: Validate ALL channels and build complete promotion plan before mutating any live key.
+  const plans: PlannedPromotion[] = [];
   try {
-    const promotedChannels: string[] = [];
     for (const base of channelBases) {
       const betaChannel = `${base}-beta`;
       const stableChannel = `${base}-stable`;
       const betaFeedFile = feedFileNameForChannel(betaChannel);
       const stableFeedFile = feedFileNameForChannel(stableChannel);
-
-      const genBetaKey = `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${betaChannel}/${betaFeedFile}`;
+      const genBetaPrefix = `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${betaChannel}/`;
+      const genBetaKey = `${genBetaPrefix}${betaFeedFile}`;
       const rawBetaFeed = storage.getObject(options.bucket, genBetaKey);
       if (!rawBetaFeed) {
         throw new Error(`Beta generation snapshot not found in R2: ${genBetaKey}`);
       }
       const betaFeed = parseVelopackFeed(rawBetaFeed.toString('utf8'));
-
       const stableFeedKey = `${VELOPACK_R2_PREFIX}/${stableChannel}/${stableFeedFile}`;
-      const rawExistingStable = storage.getObject(options.bucket, stableFeedKey);
-      const existingStable = rawExistingStable
-        ? parseVelopackFeed(rawExistingStable.toString('utf8'))
+      const previousFeedBytes = storage.getObject(options.bucket, stableFeedKey);
+      const existingStable = previousFeedBytes
+        ? parseVelopackFeed(previousFeedBytes.toString('utf8'))
         : null;
+
+      // Only carry target Deltas into stable when stable already has the exact base version beta diffed from.
+      const betaBaseVersion = latestFullVersion(betaFeed, options.version);
+      const stableHasExactBase = Boolean(
+        betaBaseVersion &&
+        existingStable?.Assets.some(
+          asset => asset.Version === betaBaseVersion && asset.Type === FeedAssetType.Full,
+        ),
+      );
+      const includeTargetDeltas = !options.allowRollback && stableHasExactBase;
 
       const mergedStable = mergeVelopackFeeds(existingStable, betaFeed, {
         targetVersion: options.version,
-        keepReleases: options.keepReleases,
+        keepReleases: options.keepReleases ?? DEFAULT_KEEP_RELEASES,
         allowRollback: options.allowRollback,
+        includeTargetDeltas,
       });
 
-      const targetAssets = betaFeed.Assets.filter(asset => asset.Version === options.version);
+      const stableKeys = new Set(
+        storage
+          .listObjects(options.bucket, `${VELOPACK_R2_PREFIX}/${stableChannel}/`)
+          .map(o => o.Key),
+      );
+      const targetAssets = mergedStable.Assets.filter(asset => asset.Version === options.version);
+      const nupkgsToCopy: string[] = [];
       for (const asset of targetAssets) {
+        const destKey = `${VELOPACK_R2_PREFIX}/${stableChannel}/${asset.FileName}`;
+        if (!stableKeys.has(destKey)) {
+          nupkgsToCopy.push(asset.FileName);
+        }
+      }
+
+      const genObjects = storage.listObjects(options.bucket, genBetaPrefix);
+      const installers = genObjects
+        .filter(obj => INSTALLER_FILE_RE.test(path.posix.basename(obj.Key)))
+        .map(obj => {
+          const origName = path.posix.basename(obj.Key);
+          const renamed = resolveStandaloneInstallerRename(origName, betaChannel, stableChannel);
+          const liveKey = `${VELOPACK_R2_PREFIX}/${stableChannel}/${renamed}`;
+          return {
+            archiveKey: obj.Key,
+            liveKey,
+            contentType: resolveContentType(renamed),
+            previousKey: stableKeys.has(liveKey) ? liveKey : null,
+          };
+        });
+      if (installers.length === 0) {
+        throw new Error(`Archived installers missing under ${genBetaPrefix}`);
+      }
+
+      plans.push({
+        betaChannel,
+        stableChannel,
+        stableFeedKey,
+        stableFeedFile,
+        previousFeedBytes,
+        mergedStable,
+        nupkgsToCopy,
+        installers,
+      });
+    }
+
+    // Phase 2a: Copy immutable .nupkg assets (safe, non-destructive).
+    for (const plan of plans) {
+      for (const fileName of plan.nupkgsToCopy) {
         storage.copyObject(
           options.bucket,
-          `${VELOPACK_R2_PREFIX}/${betaChannel}/${asset.FileName}`,
-          `${VELOPACK_R2_PREFIX}/${stableChannel}/${asset.FileName}`,
+          `${VELOPACK_R2_PREFIX}/${plan.betaChannel}/${fileName}`,
+          `${VELOPACK_R2_PREFIX}/${plan.stableChannel}/${fileName}`,
           { contentType: 'application/octet-stream', cacheControl: IMMUTABLE_CACHE_CONTROL },
         );
       }
-
-      const betaObjects = storage.listObjects(
-        options.bucket,
-        `${VELOPACK_R2_PREFIX}/${betaChannel}/`,
-      );
-      for (const obj of betaObjects) {
-        const fileName = path.posix.basename(obj.Key);
-        if (!INSTALLER_FILE_RE.test(fileName)) continue;
-        const renamed = resolveStandaloneInstallerRename(fileName, betaChannel, stableChannel);
-        storage.copyObject(
-          options.bucket,
-          obj.Key,
-          `${VELOPACK_R2_PREFIX}/${stableChannel}/${renamed}`,
-          { contentType: resolveContentType(renamed), cacheControl: MUTABLE_CACHE_CONTROL },
-        );
-      }
-
-      const mergedFeedPath = path.join(tempDir, stableFeedFile);
-      fs.writeFileSync(mergedFeedPath, `${JSON.stringify(mergedStable, null, 2)}\n`, 'utf8');
-
-      storage.putObject(
-        options.bucket,
-        `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${stableChannel}/${stableFeedFile}`,
-        mergedFeedPath,
-        { contentType: 'application/json', cacheControl: IMMUTABLE_CACHE_CONTROL },
-      );
-
-      previousSnapshots.push({ key: stableFeedKey, bytes: rawExistingStable });
-      storage.putObject(options.bucket, stableFeedKey, mergedFeedPath, {
-        contentType: 'application/json',
-        cacheControl: MUTABLE_CACHE_CONTROL,
-      });
-      promotedChannels.push(stableChannel);
     }
 
+    // Phase 2b: Switch live installers & feeds with per-channel rollback snapshots.
+    const switched: Array<{
+      feedKey: string;
+      previousFeedBytes: Buffer | null;
+      installerBackups: Array<{ liveKey: string; backupKey: string | null; contentType: string }>;
+    }> = [];
+
+    try {
+      for (const plan of plans) {
+        const installerBackups: Array<{
+          liveKey: string;
+          backupKey: string | null;
+          contentType: string;
+        }> = [];
+        for (const inst of plan.installers) {
+          let backupKey: string | null = null;
+          if (inst.previousKey) {
+            backupKey = `${VELOPACK_GENERATIONS_PREFIX}/_rollback/${path.posix.basename(inst.liveKey)}`;
+            storage.copyObject(options.bucket, inst.liveKey, backupKey, {
+              contentType: inst.contentType,
+              cacheControl: MUTABLE_CACHE_CONTROL,
+            });
+          }
+          installerBackups.push({
+            liveKey: inst.liveKey,
+            backupKey,
+            contentType: inst.contentType,
+          });
+          storage.copyObject(options.bucket, inst.archiveKey, inst.liveKey, {
+            contentType: inst.contentType,
+            cacheControl: MUTABLE_CACHE_CONTROL,
+          });
+        }
+
+        const mergedFeedPath = path.join(tempDir, plan.stableFeedFile);
+        fs.writeFileSync(mergedFeedPath, `${JSON.stringify(plan.mergedStable, null, 2)}\n`, 'utf8');
+        storage.putObject(
+          options.bucket,
+          `${VELOPACK_GENERATIONS_PREFIX}/${options.version}/${plan.stableChannel}/${plan.stableFeedFile}`,
+          mergedFeedPath,
+          { contentType: 'application/json', cacheControl: IMMUTABLE_CACHE_CONTROL },
+        );
+
+        switched.push({
+          feedKey: plan.stableFeedKey,
+          previousFeedBytes: plan.previousFeedBytes,
+          installerBackups,
+        });
+        storage.putObject(options.bucket, plan.stableFeedKey, mergedFeedPath, {
+          contentType: 'application/json',
+          cacheControl: MUTABLE_CACHE_CONTROL,
+        });
+      }
+    } catch (error) {
+      for (const item of switched) {
+        try {
+          if (item.previousFeedBytes) {
+            const p = path.join(tempDir, `rb-${path.posix.basename(item.feedKey)}`);
+            fs.writeFileSync(p, item.previousFeedBytes);
+            storage.putObject(options.bucket, item.feedKey, p, {
+              contentType: 'application/json',
+              cacheControl: MUTABLE_CACHE_CONTROL,
+            });
+          } else {
+            storage.deleteObjects(options.bucket, [item.feedKey]);
+          }
+        } catch (rbErr) {
+          console.error(`[VelopackPublish] rollback feed failed for ${item.feedKey}:`, rbErr);
+        }
+        for (const inst of item.installerBackups) {
+          try {
+            if (inst.backupKey) {
+              storage.copyObject(options.bucket, inst.backupKey, inst.liveKey, {
+                contentType: inst.contentType,
+                cacheControl: MUTABLE_CACHE_CONTROL,
+              });
+            } else {
+              storage.deleteObjects(options.bucket, [inst.liveKey]);
+            }
+          } catch (rbErr) {
+            console.error(
+              `[VelopackPublish] rollback installer failed for ${inst.liveKey}:`,
+              rbErr,
+            );
+          }
+        }
+      }
+      throw error;
+    }
+
+    const promotedChannels = plans.map(p => p.stableChannel);
     console.log(
       `[VelopackPublish] promoted v${options.version} to stable (${promotedChannels.join(', ')})`,
     );
     return { promotedChannels };
-  } catch (error) {
-    for (const snapshot of previousSnapshots) {
-      if (snapshot.bytes) {
-        const rollbackPath = path.join(tempDir, `rollback-${path.posix.basename(snapshot.key)}`);
-        fs.writeFileSync(rollbackPath, snapshot.bytes);
-        storage.putObject(options.bucket, snapshot.key, rollbackPath, {
-          contentType: 'application/json',
-          cacheControl: MUTABLE_CACHE_CONTROL,
-        });
-      } else {
-        storage.deleteObjects(options.bucket, [snapshot.key]);
-      }
-    }
-    throw error;
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -252,7 +408,7 @@ export function promoteReleaseToStable(
 
 export function cleanupVelopackStorage(
   storage: S3StoragePort,
-  options: { bucket: string; keepReleases?: number; graceDays?: number; dryRun?: boolean },
+  options: { bucket: string; graceDays?: number; dryRun?: boolean },
 ): { kept: number; deleted: number; deleteKeys: string[] } {
   const objects = storage.listObjects(options.bucket, `${VELOPACK_R2_PREFIX}/`);
   const activeFeeds: Record<string, VelopackReleaseFeed> = {};
@@ -267,11 +423,7 @@ export function cleanupVelopackStorage(
     activeFeeds[match[1]] = parseVelopackFeed(raw.toString('utf8'));
   }
 
-  const plan = planVelopackCleanup(activeFeeds, objects, {
-    keepReleases: options.keepReleases,
-    graceDays: options.graceDays,
-  });
-
+  const plan = planVelopackCleanup(activeFeeds, objects, { graceDays: options.graceDays });
   if (!options.dryRun && plan.deleteKeys.length > 0) {
     storage.deleteObjects(options.bucket, plan.deleteKeys);
   }
@@ -285,128 +437,33 @@ export function cleanupVelopackStorage(
   };
 }
 
-function runAws(args: string[]): { status: number; stdout: string; stderr: string } {
-  const result = spawnSync('aws', args, { encoding: 'utf8' });
-  if (result.error) {
-    throw new Error(`Failed to invoke aws CLI: ${result.error.message}`);
-  }
-  return {
-    status: result.status ?? 1,
-    stdout: result.stdout ?? '',
-    stderr: result.stderr ?? '',
-  };
-}
-
-export function createAwsCliS3Storage(): S3StoragePort {
-  return {
-    getObject(bucket, key) {
-      const tmp = path.join(os.tmpdir(), `vpk-s3-get-${crypto.randomUUID()}`);
-      try {
-        const res = runAws(['s3api', 'get-object', '--bucket', bucket, '--key', key, tmp]);
-        if (res.status !== 0) {
-          if (/NoSuchKey|Not Found|404/i.test(res.stderr)) return null;
-          throw new Error(`aws s3api get-object failed for ${key}: ${res.stderr}`);
-        }
-        return fs.readFileSync(tmp);
-      } finally {
-        fs.rmSync(tmp, { force: true });
-      }
-    },
-    putObject(bucket, key, bodyPath, options) {
-      const res = runAws([
-        's3api',
-        'put-object',
-        '--bucket',
-        bucket,
-        '--key',
-        key,
-        '--body',
-        bodyPath,
-        '--content-type',
-        options.contentType,
-        '--cache-control',
-        options.cacheControl,
-      ]);
-      if (res.status !== 0) {
-        throw new Error(`aws s3api put-object failed for ${key}: ${res.stderr}`);
-      }
-    },
-    copyObject(bucket, sourceKey, destKey, options) {
-      const copySource = `${bucket}/${sourceKey.split('/').map(encodeURIComponent).join('/')}`;
-      const res = runAws([
-        's3api',
-        'copy-object',
-        '--bucket',
-        bucket,
-        '--copy-source',
-        copySource,
-        '--key',
-        destKey,
-        '--metadata-directive',
-        'REPLACE',
-        '--content-type',
-        options.contentType,
-        '--cache-control',
-        options.cacheControl,
-      ]);
-      if (res.status !== 0) {
-        throw new Error(`aws s3api copy-object failed (${sourceKey} -> ${destKey}): ${res.stderr}`);
-      }
-    },
-    listObjects(bucket, prefix) {
-      const objects: S3ObjectEntry[] = [];
-      let token = '';
-      for (;;) {
-        const args = ['s3api', 'list-objects-v2', '--bucket', bucket, '--prefix', prefix];
-        if (token) args.push('--continuation-token', token);
-        const res = runAws(args);
-        if (res.status !== 0) {
-          throw new Error(`aws s3api list-objects-v2 failed for ${prefix}: ${res.stderr}`);
-        }
-        const page = JSON.parse(res.stdout || '{}') as {
-          Contents?: S3ObjectEntry[];
-          IsTruncated?: boolean;
-          NextContinuationToken?: string;
-        };
-        for (const item of page.Contents ?? []) {
-          objects.push({ Key: item.Key, LastModified: item.LastModified });
-        }
-        if (!page.IsTruncated || !page.NextContinuationToken) break;
-        token = page.NextContinuationToken;
-      }
-      return objects;
-    },
-    deleteObjects(bucket, keys) {
-      const chunkSize = 500;
-      for (let i = 0; i < keys.length; i += chunkSize) {
-        const batch = keys.slice(i, i + chunkSize).map(Key => ({ Key }));
-        const payload = JSON.stringify({ Objects: batch, Quiet: true });
-        const res = runAws(['s3api', 'delete-objects', '--bucket', bucket, '--delete', payload]);
-        if (res.status !== 0) {
-          throw new Error(`aws s3api delete-objects failed: ${res.stderr}`);
-        }
-      }
-    },
-  };
-}
-
 function readFlag(argv: string[], flag: string): string {
   const index = argv.indexOf(flag);
   return index >= 0 && argv[index + 1] ? argv[index + 1] : '';
 }
 
-function runCli(argv: string[]): void {
+function parseNonNegInt(raw: string, fallback: number, name: string, min = 0): number {
+  if (!raw) return fallback;
+  if (!/^\d+$/.test(raw)) throw new Error(`Invalid integer for ${name}: "${raw}"`);
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new Error(`${name} must be an integer >= ${min}, got "${raw}"`);
+  }
+  return value;
+}
+
+async function runCli(argv: string[]): Promise<void> {
   const [command, ...rest] = argv;
   const bucket = readFlag(rest, '--bucket') || process.env.R2_BUCKET || 'zhiyuan-releases';
   const storage = createAwsCliS3Storage();
 
   if (command === 'verify-local') {
     const channel = readFlag(rest, '--channel');
-    const dir = path.resolve(readFlag(rest, '--dir'));
+    const rawDir = readFlag(rest, '--dir');
     const version = readFlag(rest, '--version') || undefined;
-    if (!channel || !dir)
+    if (!channel || !rawDir)
       throw new Error('Usage: verify-local --channel <ch> --dir <dir> [--version <ver>]');
-    const summary = verifyLocalFeedAssets(dir, channel, version);
+    const summary = verifyLocalFeedAssets(path.resolve(rawDir), channel, version);
     console.log(
       `[VelopackPublish] verified ${summary.channel}: ${summary.nupkgFiles.length} nupkg, ${summary.installerFiles.length} installer`,
     );
@@ -414,47 +471,70 @@ function runCli(argv: string[]): void {
   }
   if (command === 'prepare-delta') {
     const channel = readFlag(rest, '--channel');
-    const outputDir = path.resolve(readFlag(rest, '--out'));
-    if (!channel || !outputDir) {
-      throw new Error('Usage: prepare-delta --bucket <bkt> --channel <ch> --out <dir>');
-    }
-    prepareDeltaBase(storage, { bucket, channel, outputDir });
+    const rawOut = readFlag(rest, '--out');
+    const targetVersion = readFlag(rest, '--version') || undefined;
+    const feedBaseUrl = readFlag(rest, '--feed-base-url') || undefined;
+    if (!channel || !rawOut)
+      throw new Error('Usage: prepare-delta --channel <ch> --out <dir> [--version <ver>]');
+    await prepareDeltaBaseFromHttp({
+      channel,
+      outputDir: path.resolve(rawOut),
+      targetVersion,
+      feedBaseUrl,
+    });
     return;
   }
   if (command === 'publish') {
     const channel = readFlag(rest, '--channel');
-    const dir = path.resolve(readFlag(rest, '--dir'));
+    const rawDir = readFlag(rest, '--dir');
     const version = readFlag(rest, '--version');
-    if (!channel || !dir || !version) {
+    const keepReleases = parseNonNegInt(
+      readFlag(rest, '--keep-releases'),
+      DEFAULT_KEEP_RELEASES,
+      '--keep-releases',
+      1,
+    );
+    if (!channel || !rawDir || !version) {
       throw new Error('Usage: publish --bucket <bkt> --channel <ch> --dir <dir> --version <ver>');
     }
-    publishChannelRelease(storage, { bucket, channel, dir, version });
+    publishChannelRelease(storage, {
+      bucket,
+      channel,
+      dir: path.resolve(rawDir),
+      version,
+      keepReleases,
+    });
     return;
   }
   if (command === 'promote') {
     const version = readFlag(rest, '--version');
     const channelsRaw = readFlag(rest, '--channels');
     const allowRollback = rest.includes('--allow-rollback');
-    if (!version) {
+    const keepReleases = parseNonNegInt(
+      readFlag(rest, '--keep-releases'),
+      DEFAULT_KEEP_RELEASES,
+      '--keep-releases',
+      1,
+    );
+    if (!version)
       throw new Error(
         'Usage: promote --bucket <bkt> --version <ver> [--channels csv] [--allow-rollback]',
       );
-    }
     const channelBases = channelsRaw
       ? channelsRaw
           .split(',')
           .map(item => item.trim())
           .filter(Boolean)
       : DEFAULT_COMMUNITY_CHANNEL_BASES;
-    promoteReleaseToStable(storage, { bucket, version, channelBases, allowRollback });
+    promoteReleaseToStable(storage, { bucket, version, channelBases, allowRollback, keepReleases });
     return;
   }
   if (command === 'collect-github-assets') {
-    const candidatesRoot = path.resolve(readFlag(rest, '--dir'));
-    const outputDir = path.resolve(readFlag(rest, '--out'));
+    const rawDir = readFlag(rest, '--dir');
+    const rawOut = readFlag(rest, '--out');
     const version = readFlag(rest, '--version');
     const channelsRaw = readFlag(rest, '--channels');
-    if (!candidatesRoot || !outputDir || !version) {
+    if (!rawDir || !rawOut || !version) {
       throw new Error('Usage: collect-github-assets --dir <root> --out <dir> --version <ver>');
     }
     const expectedChannels = channelsRaw
@@ -463,21 +543,31 @@ function runCli(argv: string[]): void {
           .map(item => item.trim())
           .filter(Boolean)
       : DEFAULT_COMMUNITY_CHANNEL_BASES.map(base => `${base}-beta`);
-    collectGitHubReleaseAssets({ candidatesRoot, outputDir, version, expectedChannels });
+    collectGitHubReleaseAssets({
+      candidatesRoot: path.resolve(rawDir),
+      outputDir: path.resolve(rawOut),
+      version,
+      expectedChannels,
+    });
     return;
   }
   if (command === 'cleanup') {
-    const keepReleases = Number(readFlag(rest, '--keep-releases') || DEFAULT_KEEP_RELEASES);
-    const graceDays = Number(readFlag(rest, '--grace-days') || DEFAULT_CLEANUP_GRACE_DAYS);
+    const graceDays = parseNonNegInt(
+      readFlag(rest, '--grace-days'),
+      DEFAULT_CLEANUP_GRACE_DAYS,
+      '--grace-days',
+      0,
+    );
     const dryRun = rest.includes('--dry-run');
-    cleanupVelopackStorage(storage, { bucket, keepReleases, graceDays, dryRun });
+    cleanupVelopackStorage(storage, { bucket, graceDays, dryRun });
     return;
   }
   if (command === 'legacy-cutoff') {
-    const out = path.resolve(readFlag(rest, '--out'));
+    const rawOut = readFlag(rest, '--out');
     const downloadUrl = readFlag(rest, '--download-url') || 'https://rongxzyai.com/download';
     const cutoffVersion = readFlag(rest, '--cutoff-version') || undefined;
-    if (!out) throw new Error('Usage: legacy-cutoff --out <file> [--download-url <url>]');
+    if (!rawOut) throw new Error('Usage: legacy-cutoff --out <file> [--download-url <url>]');
+    const out = path.resolve(rawOut);
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(
       out,
@@ -486,14 +576,11 @@ function runCli(argv: string[]): void {
     );
     return;
   }
-
-  throw new Error(
-    `Unknown command "${command ?? ''}". Expected: prepare-delta | publish | promote | collect-github-assets | cleanup | legacy-cutoff`,
-  );
+  throw new Error(`Unknown command "${command ?? ''}"`);
 }
 
 const isEntrypoint =
   process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isEntrypoint) {
-  runCli(process.argv.slice(2));
+  await runCli(process.argv.slice(2));
 }

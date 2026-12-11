@@ -31,6 +31,8 @@ export interface VelopackPackPlanOptions {
   edition: PackagingEdition;
   releaseChannel: ReleaseChannel;
   enterprise: boolean;
+  /** Windows native signtool parameters passed via `vpk --signParams` (no cmd.exe quoting). */
+  windowsSignParams?: string;
   /** Windows Certum sign template, e.g. `signtool sign /sha1 ... {{file}}`. */
   windowsSignTemplate?: string;
   /** macOS Developer ID Application signing identity. */
@@ -39,6 +41,8 @@ export interface VelopackPackPlanOptions {
   macSignInstallIdentity?: string;
   /** macOS notarytool keychain profile name. */
   macNotaryProfile?: string;
+  /** macOS keychain path containing the Developer ID identity & notary profile. */
+  macKeychain?: string;
   /** Build an enterprise MSI alongside Setup.exe on Windows. */
   buildMsi?: boolean;
   /** Optional custom splash image (.png/.jpg/.gif) for Windows Setup.exe. */
@@ -53,6 +57,21 @@ export interface VelopackCommandPlan {
   channel: string;
   packId: string;
   mainExe: string;
+}
+
+/**
+ * Windows Installer (MSI) requires `ProductVersion` components in `0..255.0..255.0..65535`.
+ * Maps CalVer majors (`>= 2000`, e.g. `2026.12.11` -> `26.12.11.0`) into valid MSI bounds.
+ */
+export function resolveMsiVersion(version: string): string | null {
+  const match = version.match(/^(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  const rawMajor = Number(match[1]);
+  const minor = Math.min(255, Number(match[2]));
+  const patch = Math.min(65535, Number(match[3]));
+  if (rawMajor <= 255) return null;
+  const mappedMajor = rawMajor >= 2000 && rawMajor <= 2255 ? rawMajor - 2000 : rawMajor % 256;
+  return `${mappedMajor}.${minor}.${patch}.0`;
 }
 
 /**
@@ -121,10 +140,16 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
 
     if (options.buildMsi ?? options.enterprise) {
       args.push('--msi');
+      const msiVersion = resolveMsiVersion(options.version);
+      if (msiVersion) {
+        args.push('--msiVersion', msiVersion);
+      }
     }
 
     if (options.windowsSignTemplate?.trim()) {
       args.push('--signTemplate', options.windowsSignTemplate.trim());
+    } else if (options.windowsSignParams?.trim()) {
+      args.push('--signParams', options.windowsSignParams.trim());
     }
   } else {
     args.push('--runtime', `osx-${options.arch}`);
@@ -140,6 +165,9 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
     }
     if (options.macNotaryProfile?.trim()) {
       args.push('--notaryProfile', options.macNotaryProfile.trim());
+    }
+    if (options.macKeychain?.trim()) {
+      args.push('--keychain', options.macKeychain.trim());
     }
   }
 
@@ -238,6 +266,7 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
   let outputDir = '';
   let version = process.env.APP_BUILD_VERSION?.trim() || pkg.version;
   let buildMsi: boolean | undefined;
+  let windowsSignParams = process.env.ZHIYUAN_WINDOWS_SIGN_PARAMS;
   let windowsSignTemplate = process.env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -249,6 +278,7 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
     else if (arg === '--version' && argv[i + 1]) version = argv[++i];
     else if (arg === '--pack-dir' && argv[i + 1]) packDir = path.resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) outputDir = path.resolve(argv[++i]);
+    else if (arg === '--sign-params' && argv[i + 1]) windowsSignParams = argv[++i];
     else if (arg === '--sign-template' && argv[i + 1]) windowsSignTemplate = argv[++i];
     else if (arg === '--enterprise') enterprise = true;
     else if (arg === '--msi') buildMsi = true;
@@ -277,10 +307,12 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
     releaseChannel,
     enterprise,
     buildMsi,
+    windowsSignParams,
     windowsSignTemplate,
     macSignAppIdentity: process.env.APPLE_SIGN_APP_IDENTITY,
     macSignInstallIdentity: process.env.APPLE_SIGN_INSTALL_IDENTITY,
     macNotaryProfile: process.env.APPLE_NOTARY_PROFILE,
+    macKeychain: process.env.APPLE_KEYCHAIN,
   };
 }
 

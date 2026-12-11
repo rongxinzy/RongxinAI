@@ -15,7 +15,6 @@ test('online-update-cleanup uses Velopack R2 pruning without legacy desync steps
   const steps = workflow.jobs.cleanup.steps;
   const joined = steps.map(step => `${step.uses ?? ''}\n${step.run ?? ''}`).join('\n');
   expect(joined).toContain('packaging:publish -- cleanup');
-  expect(joined).toContain('--keep-releases 5');
   expect(joined).toContain('--grace-days 7');
   expect(joined).not.toContain('prepare-updater-runtime');
   expect(joined).not.toContain('desync');

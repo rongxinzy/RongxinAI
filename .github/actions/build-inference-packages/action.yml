@@ -62,18 +62,6 @@ inputs:
     description: Optional ModelScope tokens
     required: false
     default: ''
-  R2-ACCESS-KEY-ID:
-    description: Optional R2 access key for cross-release delta preparation
-    required: false
-    default: ''
-  R2-SECRET-ACCESS-KEY:
-    description: Optional R2 secret key for cross-release delta preparation
-    required: false
-    default: ''
-  CLOUDFLARE-ACCOUNT-ID:
-    description: Optional Cloudflare account ID for R2 delta preparation
-    required: false
-    default: ''
 
 outputs:
   thumbprint:
@@ -212,6 +200,7 @@ runs:
         security unlock-keychain -p "$keychain_pass" "$keychain"
         security import "$cert_file" -P "$CSC_KEY_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
         security list-keychain -d user -s "$keychain" $(security list-keychain -d user | tr -d '"')
+        security default-keychain -d user -s "$keychain"
         security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
         rm -f "$cert_file"
 
@@ -228,6 +217,7 @@ runs:
 
         {
           echo 'ZHIYUAN_MAC_SIGNED=true'
+          echo "APPLE_KEYCHAIN=$keychain"
           echo "APPLE_SIGN_APP_IDENTITY=$app_id"
           if [[ -n "$install_id" ]]; then
             echo "APPLE_SIGN_INSTALL_IDENTITY=$install_id"
@@ -239,20 +229,17 @@ runs:
       shell: bash
       run: scripts/ci/block-stapler-http3-udp443.sh
     - name: Prepare previous macOS beta base for Velopack delta
-      if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' && inputs.R2-ACCESS-KEY-ID != '' && inputs.R2-SECRET-ACCESS-KEY != '' && inputs.CLOUDFLARE-ACCOUNT-ID != '' }}
+      if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' }}
       shell: bash
       env:
-        AWS_ACCESS_KEY_ID: ${{ inputs.R2-ACCESS-KEY-ID }}
-        AWS_SECRET_ACCESS_KEY: ${{ inputs.R2-SECRET-ACCESS-KEY }}
-        AWS_DEFAULT_REGION: auto
-        AWS_ENDPOINT_URL_S3: https://${{ inputs.CLOUDFLARE-ACCOUNT-ID }}.r2.cloudflarestorage.com
-        R2_BUCKET: zhiyuan-releases
+        APP_BUILD_VERSION: ${{ inputs.app-build-version }}
       run: |
         set -euo pipefail
-        if command -v aws >/dev/null 2>&1; then
-          ch="osx-${{ inputs.arch }}-${{ inputs.inference-edition }}-beta"
-          bun run packaging:publish -- prepare-delta --bucket "$R2_BUCKET" --channel "$ch" --out "release/velopack/${ch}"
-        fi
+        ch="osx-${{ inputs.arch }}-${{ inputs.inference-edition }}-beta"
+        bun run packaging:publish -- prepare-delta \
+          --channel "$ch" \
+          --out "release/velopack/${ch}" \
+          --version "$APP_BUILD_VERSION" || echo "::warning::Unable to fetch delta base for ${ch}; falling back to full package"
     - name: Build macOS packages
       shell: bash
       if: ${{ inputs.platform == 'macos' && (inputs.mode == 'verify' || inputs.mode == 'release') }}

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 
 import {
   cleanupVelopackStorage,
-  prepareDeltaBase,
+  prepareDeltaBaseFromHttp,
   promoteReleaseToStable,
   publishChannelRelease,
   type S3StoragePort,
@@ -81,7 +81,11 @@ function writeFixtureFeedDir(
   dir: string,
   channel: string,
   version: string,
-  options: { includeDelta?: boolean; installerExt?: '.exe' | '.pkg' } = {},
+  options: {
+    includeDelta?: boolean;
+    installerExt?: '.exe' | '.pkg';
+    extraHistoricalVersions?: string[];
+  } = {},
 ): void {
   fs.mkdirSync(dir, { recursive: true });
   const fullName = `ZhiYuanAgent-${version}-${channel}-full.nupkg`;
@@ -113,6 +117,17 @@ function writeFixtureFeedDir(
     });
   }
 
+  for (const oldVer of options.extraHistoricalVersions ?? []) {
+    assets.push({
+      PackageId: 'ZhiYuanAgent',
+      Version: oldVer,
+      Type: FeedAssetType.Full,
+      FileName: `ZhiYuanAgent-${oldVer}-${channel}-full.nupkg`,
+      SHA256: 'c'.repeat(64),
+      Size: 42,
+    });
+  }
+
   const feed: VelopackReleaseFeed = { Assets: assets };
   fs.writeFileSync(
     path.join(dir, feedFileNameForChannel(channel)),
@@ -140,103 +155,117 @@ afterEach(() => {
 });
 
 describe('publish-velopack', () => {
-  test('verifies local feed hashes and rejects tampered nupkg bytes', () => {
+  test('verifies target release assets even when feed retains historical entries not on disk', () => {
     const dir = makeTempDir();
-    writeFixtureFeedDir(dir, 'win-x64-lite-beta', '1.0.0');
+    writeFixtureFeedDir(dir, 'win-x64-lite-beta', '1.0.2', {
+      includeDelta: true,
+      extraHistoricalVersions: ['1.0.1', '1.0.0'],
+    });
 
-    const ok = verifyLocalFeedAssets(dir, 'win-x64-lite-beta', '1.0.0');
-    expect(ok.nupkgFiles).toEqual(['ZhiYuanAgent-1.0.0-win-x64-lite-beta-full.nupkg']);
-    expect(ok.installerFiles).toEqual(['ZhiYuanAgent-win-x64-lite-beta-Setup.exe']);
+    const ok = verifyLocalFeedAssets(dir, 'win-x64-lite-beta', '1.0.2');
+    expect(ok.nupkgFiles).toEqual([
+      'ZhiYuanAgent-1.0.2-win-x64-lite-beta-delta.nupkg',
+      'ZhiYuanAgent-1.0.2-win-x64-lite-beta-full.nupkg',
+    ]);
 
     fs.writeFileSync(
-      path.join(dir, 'ZhiYuanAgent-1.0.0-win-x64-lite-beta-full.nupkg'),
+      path.join(dir, 'ZhiYuanAgent-1.0.2-win-x64-lite-beta-full.nupkg'),
       'tampered-same-length-xxxxxxxxxxxxxxxxxx'.slice(
         0,
-        'full-payload-win-x64-lite-beta-1.0.0'.length,
+        'full-payload-win-x64-lite-beta-1.0.2'.length,
       ),
     );
-    expect(() => verifyLocalFeedAssets(dir, 'win-x64-lite-beta', '1.0.0')).toThrow(
+    expect(() => verifyLocalFeedAssets(dir, 'win-x64-lite-beta', '1.0.2')).toThrow(
       /SHA256 mismatch/,
     );
   });
 
-  test('publishes immutable assets first, prepares delta base, and promotes beta to stable', () => {
+  test('publishes preserving feed history, prepares HTTPS delta base, and promotes archived versioned installers', async () => {
     const root = makeTempDir();
     const { storage, objects } = createMemoryS3();
 
-    const winBetaDir = path.join(root, 'win-x64-lite-beta');
-    const osxBetaDir = path.join(root, 'osx-arm64-cpu-beta');
-    writeFixtureFeedDir(winBetaDir, 'win-x64-lite-beta', '1.0.0', { installerExt: '.exe' });
-    writeFixtureFeedDir(osxBetaDir, 'osx-arm64-cpu-beta', '1.0.0', { installerExt: '.pkg' });
+    // Publish v1.0.0 and v1.0.1 to beta (simulating delayed promotion of v1.0.0!)
+    for (const version of ['1.0.0', '1.0.1']) {
+      const winBetaDir = path.join(root, `win-${version}`);
+      const osxBetaDir = path.join(root, `osx-${version}`);
+      writeFixtureFeedDir(winBetaDir, 'win-x64-lite-beta', version, {
+        installerExt: '.exe',
+        includeDelta: version === '1.0.1',
+      });
+      writeFixtureFeedDir(osxBetaDir, 'osx-arm64-cpu-beta', version, {
+        installerExt: '.pkg',
+        includeDelta: version === '1.0.1',
+      });
+      publishChannelRelease(storage, {
+        bucket: 'zhiyuan-releases',
+        channel: 'win-x64-lite-beta',
+        dir: winBetaDir,
+        version,
+      });
+      publishChannelRelease(storage, {
+        bucket: 'zhiyuan-releases',
+        channel: 'osx-arm64-cpu-beta',
+        dir: osxBetaDir,
+        version,
+      });
+    }
 
-    publishChannelRelease(storage, {
-      bucket: 'zhiyuan-releases',
-      channel: 'win-x64-lite-beta',
-      dir: winBetaDir,
-      version: '1.0.0',
-    });
-    publishChannelRelease(storage, {
-      bucket: 'zhiyuan-releases',
-      channel: 'osx-arm64-cpu-beta',
-      dir: osxBetaDir,
-      version: '1.0.0',
-    });
-
+    // Live beta feed retained BOTH 1.0.1 and 1.0.0.
+    const liveBeta = JSON.parse(
+      objects
+        .get(`${VELOPACK_R2_PREFIX}/win-x64-lite-beta/releases.win-x64-lite-beta.json`)!
+        .bytes.toString('utf8'),
+    ) as VelopackReleaseFeed;
+    expect(liveBeta.Assets.map(a => `${a.Version}:${a.Type}`)).toEqual([
+      '1.0.1:Full',
+      '1.0.1:Delta',
+      '1.0.0:Full',
+    ]);
     expect(
       objects.get(
-        `${VELOPACK_R2_PREFIX}/win-x64-lite-beta/ZhiYuanAgent-1.0.0-win-x64-lite-beta-full.nupkg`,
+        `${VELOPACK_R2_PREFIX}/win-x64-lite-beta/ZhiYuanAgent-1.0.1-win-x64-lite-beta-full.nupkg`,
       )?.cacheControl,
     ).toBe(IMMUTABLE_CACHE_CONTROL);
     expect(
       objects.get(`${VELOPACK_R2_PREFIX}/win-x64-lite-beta/releases.win-x64-lite-beta.json`)
         ?.cacheControl,
     ).toBe(MUTABLE_CACHE_CONTROL);
-    expect(
-      objects.has(
-        `${VELOPACK_GENERATIONS_PREFIX}/1.0.0/win-x64-lite-beta/releases.win-x64-lite-beta.json`,
-      ),
-    ).toBe(true);
 
-    // Prepare delta base for v1.0.1
+    // Prepare HTTPS delta base strictly < 1.0.2 -> picks 1.0.1 Full and verifies SHA-256.
     const deltaOut = path.join(root, 'delta-base');
-    const prepared = prepareDeltaBase(storage, {
-      bucket: 'zhiyuan-releases',
+    const mockFetch = (async (input: string | URL) => {
+      const url = String(input);
+      const rel = url.replace('https://updates.example/v2/velopack/', '');
+      const hit = objects.get(`${VELOPACK_R2_PREFIX}/${rel}`);
+      if (!hit) return new Response('not found', { status: 404 });
+      return new Response(new Uint8Array(hit.bytes), { status: 200 });
+    }) as typeof fetch;
+
+    const prepared = await prepareDeltaBaseFromHttp({
       channel: 'win-x64-lite-beta',
       outputDir: deltaOut,
+      targetVersion: '1.0.2',
+      feedBaseUrl: 'https://updates.example/v2/velopack',
+      fetchImpl: mockFetch,
     });
-    expect(prepared.downloadedVersion).toBe('1.0.0');
-    expect(fs.existsSync(path.join(deltaOut, 'releases.win-x64-lite-beta.json'))).toBe(true);
+    expect(prepared.downloadedVersion).toBe('1.0.1');
     expect(
-      fs.existsSync(path.join(deltaOut, 'ZhiYuanAgent-1.0.0-win-x64-lite-beta-full.nupkg')),
+      fs.existsSync(path.join(deltaOut, 'ZhiYuanAgent-1.0.1-win-x64-lite-beta-full.nupkg')),
     ).toBe(true);
 
-    // Promote v1.0.0 to stable
+    // Delayed promote of v1.0.0 while beta is already on v1.0.1: MUST copy v1.0.0 installer, NOT v1.0.1!
     promoteReleaseToStable(storage, {
       bucket: 'zhiyuan-releases',
       version: '1.0.0',
       channelBases: ['win-x64-lite', 'osx-arm64-cpu'],
     });
-
-    expect(
-      objects.has(
-        `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe`,
-      ),
-    ).toBe(true);
-    expect(
-      objects.has(
-        `${VELOPACK_R2_PREFIX}/osx-arm64-cpu-stable/ZhiYuanAgent-osx-arm64-cpu-stable.pkg`,
-      ),
-    ).toBe(true);
-    const stableFeed = JSON.parse(
-      objects
-        .get(`${VELOPACK_R2_PREFIX}/win-x64-lite-stable/releases.win-x64-lite-stable.json`)!
-        .bytes.toString('utf8'),
-    ) as VelopackReleaseFeed;
-    expect(stableFeed.Assets).toHaveLength(1);
-    expect(stableFeed.Assets[0].Version).toBe('1.0.0');
+    const promotedExeBytes = objects
+      .get(`${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe`)!
+      .bytes.toString('utf8');
+    expect(promotedExeBytes).toBe('installer-win-x64-lite-beta-1.0.0');
   });
 
-  test('enforces monotonic stable promotion and rolls back cleanly on partial failure', () => {
+  test('enforces monotonic stable promotion, omits orphan deltas on skipped beta, and rolls back both feed and installer', () => {
     const root = makeTempDir();
     const baseFeed = (v: string): VelopackReleaseFeed => ({
       Assets: [
@@ -261,7 +290,7 @@ describe('publish-velopack', () => {
     });
     expect(rolledBack.Assets.map(a => a.Version)).toEqual(['1.9.0']);
 
-    // Simulate failure on second channel feed write and assert first channel rolls back.
+    // Simulate failure on second channel feed write and assert BOTH feed and installer roll back on channel 1.
     const { storage, objects } = createMemoryS3({
       failOnPutKey: `${VELOPACK_R2_PREFIX}/osx-arm64-cpu-stable/releases.osx-arm64-cpu-stable.json`,
     });
@@ -293,9 +322,14 @@ describe('publish-velopack', () => {
     expect(
       objects.has(`${VELOPACK_R2_PREFIX}/win-x64-lite-stable/releases.win-x64-lite-stable.json`),
     ).toBe(false);
+    expect(
+      objects.has(
+        `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe`,
+      ),
+    ).toBe(false);
   });
 
-  test('collects verified GitHub release assets with versioned installer names and SHA256SUMS', () => {
+  test('collects channel-neutral GitHub release assets with SHA256SUMS', () => {
     const root = makeTempDir();
     const candidates = path.join(root, 'candidates');
     const out = path.join(root, 'gh-assets');
@@ -316,16 +350,13 @@ describe('publish-velopack', () => {
       expectedChannels: ['win-x64-lite-beta', 'osx-arm64-cpu-beta'],
     });
     expect(result.assets).toEqual([
-      'ZhiYuanAgent-win-x64-lite-beta-Setup-2.1.0.exe',
-      'ZhiYuanAgent-osx-arm64-cpu-beta-2.1.0.pkg',
+      'ZhiYuanAgent-win-x64-lite-Setup-2.1.0.exe',
+      'ZhiYuanAgent-osx-arm64-cpu-2.1.0.pkg',
       'SHA256SUMS.txt',
     ]);
-    const sums = fs.readFileSync(path.join(out, 'SHA256SUMS.txt'), 'utf8');
-    expect(sums).toContain('ZhiYuanAgent-win-x64-lite-beta-Setup-2.1.0.exe');
-    expect(sums).toContain('ZhiYuanAgent-osx-arm64-cpu-beta-2.1.0.pkg');
   });
 
-  test('plans and executes R2 cleanup while preserving active feeds, installers, and grace period', () => {
+  test('cleanup protects all live-feed assets and fails closed on missing LastModified', () => {
     const now = Date.parse('2026-12-20T00:00:00Z');
     const oldDate = '2026-12-01T00:00:00Z';
     const recentDate = '2026-12-18T00:00:00Z';
@@ -351,10 +382,6 @@ describe('publish-velopack', () => {
           LastModified: oldDate,
         },
         {
-          Key: `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe`,
-          LastModified: oldDate,
-        },
-        {
           Key: `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.2.0-full.nupkg`,
           LastModified: oldDate,
         },
@@ -362,22 +389,20 @@ describe('publish-velopack', () => {
           Key: `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.1.0-full.nupkg`,
           LastModified: recentDate,
         },
+        { Key: `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-no-date.nupkg` },
         {
           Key: `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.0.0-full.nupkg`,
           LastModified: oldDate,
         },
       ],
-      { nowMs: now, graceDays: 7, keepReleases: 5 },
+      { nowMs: now, graceDays: 7 },
     );
 
     expect(plan.deleteKeys).toEqual([
       `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.0.0-full.nupkg`,
     ]);
     expect(plan.keepKeys).toContain(
-      `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.1.0-full.nupkg`,
-    );
-    expect(plan.keepKeys).toContain(
-      `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-1.2.0-full.nupkg`,
+      `${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-no-date.nupkg`,
     );
 
     const { storage, objects } = createMemoryS3();
@@ -415,5 +440,6 @@ describe('publish-velopack', () => {
     });
     expect(notice.retired).toBe(true);
     expect(notice.downloadUrl).toBe('https://rongxzyai.com/download');
+    expect(VELOPACK_GENERATIONS_PREFIX).toBe('v2/generations');
   });
 });

@@ -50,12 +50,6 @@ on:
         required: false
       APPLE_TEAM_ID:
         required: false
-      R2_ACCESS_KEY_ID:
-        required: false
-      R2_SECRET_ACCESS_KEY:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
-        required: false
 
 permissions:
   contents: read
@@ -145,16 +139,20 @@ jobs:
           MACOS-CSC-KEY-PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
           MACOS-CSC-LINK: ${{ secrets.MACOS_CSC_LINK }}
           MODELSCOPE-TOKENS: ${{ secrets.MODELSCOPE_TOKENS }}
-          R2-ACCESS-KEY-ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2-SECRET-ACCESS-KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          CLOUDFLARE-ACCOUNT-ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Verify signed and notarized macOS release
         if: ${{ inputs.mode == 'release' && matrix.platform == 'macos' && env.ZHIYUAN_MAC_SIGNED == 'true' }}
         shell: bash
         run: |
           set -euo pipefail
-          app_path="release/app-stage-darwin-${{ matrix.arch }}-${{ matrix.inference_edition }}/ZhiYuan.app"
-          [[ -d "$app_path" ]] || { echo "Packaged macOS app was not found at $app_path" >&2; exit 1; }
+          out_dir="release/velopack/osx-${{ matrix.arch }}-${{ matrix.inference_edition }}-beta"
+          extract_dir="$RUNNER_TEMP/verify-mac-app"
+          rm -rf "$extract_dir"
+          mkdir -p "$extract_dir"
+          archive="$(find "$out_dir" -maxdepth 1 \( -name '*-Portable.zip' -o -name '*-full.nupkg' \) | head -n 1)"
+          [[ -n "$archive" ]] || { echo "No packed macOS archive found in $out_dir" >&2; exit 1; }
+          ditto -xk "$archive" "$extract_dir"
+          app_path="$(find "$extract_dir" -maxdepth 4 -type d -name '*.app' -print -quit)"
+          [[ -d "$app_path" ]] || { echo "Signed macOS .app was not found inside $archive" >&2; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app_path"
           for attempt in 1 2 3; do
             if xcrun stapler validate "$app_path"; then break; fi
@@ -164,7 +162,13 @@ jobs:
             fi
             sleep $((attempt * 10))
           done
-          node scripts/ci/verify-packaged-magpie-signature.mjs "$app_path" "darwin-${{ matrix.arch }}"
+          magpie_bin="$app_path/Contents/Resources/magpie/darwin-${{ matrix.arch }}/magpie"
+          [[ -f "$magpie_bin" ]] || { echo "Packaged Magpie binary missing: $magpie_bin" >&2; exit 1; }
+          codesign --verify --strict --verbose=2 "$magpie_bin"
+          magpie_info="$(codesign -dv --verbose=4 "$magpie_bin" 2>&1)"
+          grep -q 'Authority=Developer ID Application:' <<< "$magpie_info"
+          grep -Eq 'flags=.*\bruntime\b' <<< "$magpie_info"
+          rm -rf "$extract_dir"
       - name: Verify Velopack feed and artifact integrity
         shell: bash
         env:
