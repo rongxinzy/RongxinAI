@@ -140,25 +140,22 @@ CI also enforces these gates on every pull request:
 
 ## Packaging
 
-Packaging is platform-specific. Every installer bundles a pinned model gateway that is built from source before packaging. The build needs the exact Go SDK pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json) (currently Go 1.26.8), plus Git and tar; the builder rejects any other Go version and never downloads a toolchain. Packaging fails with an explicit error when the gateway binary for the target is missing or does not match its manifest. `--target` accepts `win32-x64`, `darwin-arm64`, `linux-x64` and other platform keys, or `all`; see [`resources/magpie/README.md`](resources/magpie/README.md).
+Packaging uses Velopack (`vpk 1.2.161`, installed via .NET 8 SDK: `dotnet tool install -g vpk --version 1.2.161`) on Windows and macOS; standard Linux packaging is retired. Every installer bundles a pinned model gateway built from source with the exact Go SDK pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json) (currently Go 1.26.8), plus Git and tar; the builder rejects any other Go version and never downloads a toolchain. See [`resources/magpie/README.md`](resources/magpie/README.md).
 
 Build and verify the gateway for the target, then package:
 
 ```bash
 bun run magpie:build --target win32-x64 --go /path/to/go
 bun run magpie:verify --target win32-x64
-bun run dist:win               # lite edition (= dist:win:offline / dist:win:lite), unsigned
-bun run dist:win:cpu           # cpu edition: bundled llama.cpp CPU + Vulkan
-bun run dist:win:cuda          # cuda edition: RTX 40 / CUDA 12.4 llama.cpp + CPU fallback
-bun run dist:win:signed        # Certum-signed lite; :cpu / :cuda suffixes for the other editions
-bun run dist:linux:cpu         # or dist:linux:cuda; Linux has no lite edition
-bun run dist:kylin:x64         # Kylin V11 x86_64 RPM package, Chinese UI by default
-bun run dist:mac:arm64         # or dist:mac:x64; macOS ships the cpu edition only
+bun run dist:win                             # lite edition, unsigned Velopack package
+bun run dist:win:cpu                         # cpu edition: bundled llama.cpp CPU + Vulkan
+bun run dist:win:cuda                        # cuda edition: RTX 40 / CUDA 12.4 llama.cpp + CPU fallback
+bun run dist:win:enterprise                  # generic enterprise edition (Setup.exe + offline .msi)
+node scripts/build-windows.cjs --signed      # Certum-signed build (set ZHIYUAN_UPDATE_VARIANT for cuda)
+bun run dist:mac:arm64                       # or dist:mac:x64; macOS ships the cpu (Metal) edition
 ```
 
-Kylin V11 packages are built on a native Kylin V11 x86_64 self-hosted runner. Register the runner with `self-hosted`, `linux`, `x64`, and `kylin-v11` labels, or pass a JSON label array through the reusable workflow's `runner-labels` input. The package is an RPM `.rpm`; it is published as a GitHub Release asset but intentionally stays outside the signed Ubuntu AppImage auto-update channel. For a standalone CI build, run the "Build Kylin V11 package (reusable)" workflow manually and download the `kylin-v11-x64-rpm` artifact from the workflow run.
-
-See [README.md](README.md#editions) for the edition matrix.
+See [README.md](README.md#editions) and [RELEASING.md](RELEASING.md) for the edition matrix and release channels.
 
 You normally do not need to create an installer for a small change. If packaging behavior changed, test it on the target operating system and describe the result in the pull request.
 

@@ -146,7 +146,14 @@ Vitest 直接运行 `llamacppManager/` 下的运行时、模型库、下载和�
 
 ### 模型市场目录
 
-`resources/model-catalog.sqlite` 是预填充的发布输入，由 Electron Builder 复制到应用资源目录。首次使用直接读取随包版本。本地搜索、详情和安装元数据解析不依赖云目录，模型权重按文件版本从 ModelScope 下载并校验。打包前后均校验至少 100 个不同仓库，数据库大小不超过 100 MB。
+`resources/model-catalog.sqlite` 是预填充的发布输入，由打包组装脚本（`scripts/packaging/build-app-dir.ts`）复制到应用 L1 资源目录。首次使用直接读取随包版本。本地搜索、详情和安装元数据解析不依赖云目录，模型权重按文件版本从 ModelScope 下载并校验。打包前后均校验至少 100 个不同仓库，数据库大小不超过 100 MB。
+
+### 打包、离线工具链与更新（L1/L2/L3 + Velopack）
+
+- **L1（只读应用本体）**：`scripts/packaging/build-app-dir.ts` 以 Two-`package.json` 组装 `dist/`、`dist-electron/`、精简原生运行时依赖、`resources/app-manifest.json` 与只读离线种子 `resources/offline-seeds/*.tar.zst`。运行期严禁改写 L1，确保 Velopack 二进制增量校验稳定。
+- **L2（内容寻址工具链缓存）**：`src/main/toolchains/toolchainManager.ts` 在首启按需将确定性 `.tar.zst` 种子原子解包到 `%LocalAppData%\ZhiYuanAgent\toolchains\`（macOS：`~/Library/Application Support/ZhiYuanAgent/toolchains/`），支持应用内迁盘（`toolchains-location.json`）并在卸载时经 `src/main/updater/velopackBootstrap.ts` 自动清理。
+- **L3（用户数据）**：SQLite、会话与设置保留在 `userData`，升级与卸载均不破坏。
+- **跨平台打包与更新**：Windows 与 macOS 统一使用 `vpk 1.2.161`（`scripts/packaging/pack-velopack.ts`）与 `velopack` N-API SDK（`src/main/updater/velopackUpdater.ts`），经静态 R2 feed（`/v2/velopack/<channel>/`）分发全量与增量包，详见 [RELEASING.md](../../RELEASING.md)。
 
 更新随包版本时，先取得上游发布快照 JSON，再运行 `bun run scripts/build-model-catalog.cjs /path/to/current-snapshot.json`。检查 `PRAGMA integrity_check` 和模型数量后提交更新后的数据库。上游使用 `scripts/publish-model-catalog.cjs` 生成完整快照和可选增量，再发布到 `/v1/catalog/feed`。
 

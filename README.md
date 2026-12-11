@@ -148,20 +148,21 @@ Every installer bundles a pinned model gateway that is built from source with an
 
 #### Editions
 
-The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled llama.cpp runtime ships. All editions bundle the offline components; nothing is downloaded on demand.
+The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled llama.cpp runtime ships. Packaging uses Velopack (`vpk 1.2.161`) with deterministic L2 `.tar.zst` offline seeds; all editions remain fully offline-capable on first install.
 
 | Edition | Platforms | Bundled local inference |
 | --- | --- | --- |
-| `lite` | Windows x64 only | None (no llama.cpp) |
+| `lite` | Windows x64 | None (no llama.cpp) |
 | `cpu` | Windows x64, macOS arm64 and x64 | llama.cpp CPU + Vulkan on Windows; Metal on macOS |
 | `cuda` | Windows x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback |
 
 | Command | Output |
 | --- | --- |
-| `bun run dist:win` / `dist:win:offline` / `dist:win:lite` | Unsigned Windows x64 lite build: the WebView2 installer `ZhiYuanAgent-Setup-<version>.exe` plus the NSIS updater |
-| `bun run dist:win:cpu` / `dist:win:cuda` | Same, cpu or cuda edition |
-| `bun run dist:win:signed` / `dist:win:signed:cuda` | Certum-signed lite / cuda; requires `CERTUM_CERT_THUMBPRINT`, used by the release workflow |
-| `bun run dist:mac:arm64` / `dist:mac:x64` | macOS packages; the release workflow builds them as the cpu edition |
+| `bun run dist:win` | Unsigned Windows x64 lite Velopack release (`Setup.exe`, `*.nupkg`, `releases.*.json`, `SHA256SUMS.txt`) |
+| `bun run dist:win:cpu` / `bun run dist:win:cuda` | Same, `cpu` or `cuda` edition |
+| `bun run dist:win:enterprise` | Generic Windows enterprise Velopack release (`Setup.exe` + offline `.msi`) |
+| `node scripts/build-windows.cjs --signed` | Certum-signed Windows build (requires `CERTUM_CERT_THUMBPRINT`, used by the release workflow) |
+| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack packages (`.pkg`, `*.nupkg`, `releases.*.json`); release builds ship the `cpu` (Metal) edition |
 
 Packaging also involves platform runtimes, resources, and signing configuration; see [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md), and [`package.json`](package.json).
 

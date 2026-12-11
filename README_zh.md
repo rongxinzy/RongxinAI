@@ -140,24 +140,23 @@ bun run llamacpp:runtime:download
 
 #### 版本
 
-版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定随包内置哪种 llama.cpp 运行时。所有版本都内置离线组件，不做按需下载。
+版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定随包内置哪种 llama.cpp 运行时。安装包统一采用 Velopack（`vpk 1.2.161`）与确定性 L2 `.tar.zst` 离线种子，所有版本首装均保持完全离线可用。
 
 | 版本 | 平台 | 内置本地推理 |
 | --- | --- | --- |
-| `lite` | 仅 Windows x64 | 无（不含 llama.cpp） |
-| `cpu` | Windows x64、Linux x64、macOS arm64 与 x64 | Windows/Linux 为 llama.cpp CPU + Vulkan；macOS 为 Metal |
-| `cuda` | Windows x64、Linux x64 | 面向 RTX 40（sm_89）、CUDA 12.4 构建的 llama.cpp，附带所需 CUDA 运行库和 CPU 回退 |
+| `lite` | Windows x64 | 无（不含 llama.cpp） |
+| `cpu` | Windows x64、macOS arm64 与 x64 | Windows 为 llama.cpp CPU + Vulkan；macOS 为 Metal |
+| `cuda` | Windows x64 | 面向 RTX 40（sm_89）、CUDA 12.4 构建的 llama.cpp，附带所需 CUDA 运行库和 CPU 回退 |
 
 | 命令 | 产物 |
 | --- | --- |
-| `bun run dist:win` / `dist:win:offline` / `dist:win:lite` | 未签名 Windows x64 lite 构建：WebView2 安装器 `ZhiYuanAgent-Setup-<version>.exe` 与 NSIS 更新器 |
-| `bun run dist:win:cpu` / `dist:win:cuda` | 同上，cpu 或 cuda 版 |
-| `bun run dist:win:signed` / `dist:win:signed:cuda` | Certum 签名的 lite / cuda；需要 `CERTUM_CERT_THUMBPRINT`，由发布流水线使用 |
-| `ZHIYUAN_UPDATE_VARIANT=lite bun run dist:linux` / `bun run dist:linux:cuda` | Linux deb + AppImage，lite 或 cuda（`dist:linux:cuda` 会用 `scripts/build-llamacpp-cuda-rtx40.sh` 在本机编译 CUDA llama-server） |
-| `bun run dist:kylin:x64` | 麒麟 V11 x86_64 RPM 安装包，使用 CPU 本地推理并默认中文界面 |
-| `bun run dist:mac:arm64` / `dist:mac:x64` | macOS 安装包；发布流水线按 cpu 版构建 |
+| `bun run dist:win` | 未签名 Windows x64 lite Velopack 产物（`Setup.exe`、`*.nupkg`、`releases.*.json`、`SHA256SUMS.txt`） |
+| `bun run dist:win:cpu` / `bun run dist:win:cuda` | 同上，`cpu` 或 `cuda` 版 |
+| `bun run dist:win:enterprise` | 企业版通用 Windows Velopack 产物（`Setup.exe` + 离线 `.msi`） |
+| `node scripts/build-windows.cjs --signed` | Certum 签名构建（需 `CERTUM_CERT_THUMBPRINT`，由发布流水线调用） |
+| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack 产物（`.pkg`、`*.nupkg`、`releases.*.json`）；发布流水线按 `cpu`（Metal）版构建 |
 
-麒麟包必须在一台原生 Kylin V11 x86_64 构建机或自托管 runner 上构建，并将 runner 标记为 `self-hosted`、`linux`、`x64`、`kylin-v11`。打包还涉及平台运行时、资源与签名配置，详见[贡献指南](CONTRIBUTING.md)、[RELEASING.md](RELEASING.md) 及 [`package.json`](package.json)。
+打包还涉及平台运行时、资源与签名配置，详见[贡献指南](CONTRIBUTING.md)、[RELEASING.md](RELEASING.md) 及 [`package.json`](package.json)。
 
 ### 项目结构
 

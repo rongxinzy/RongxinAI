@@ -1,11 +1,12 @@
 # Packaged Linux E2E smoke
 
-Headless smoke for the **packaged** Electron app (not dev `electron .`), using Playwright `_electron`, isolated `userData`, and `xvfb`.
+> **Note:** Standard Linux distribution packaging is retired. This harness remains for local headless Linux Electron E2E smoke testing only.
+
+Headless smoke for a local Linux Electron build, using Playwright `_electron`, isolated `userData`, and `xvfb`.
 
 ## Prerequisites
 
-- `bun run dist:linux` (produces `release/linux-unpacked/知远`)
-- Linux GUI libraries (same set as `.github/workflows/linux-install-pr.yml`)
+- Linux GUI libraries (`libgtk-3-0`, `libnotify4`, `libnss3`, `libxss1`, `libxtst6`, `libgbm1`, `libatspi2.0-0`, `libsecret-1-0`, `xdg-utils`, `xvfb`)
 - `xvfb`
 - `sqlite3` CLI (legacy DB seeding/assertions; avoids loading Electron-linked `better-sqlite3` from system Node)
 - Optional cloud scenarios: `GLM_API_KEY_1` or `GLM_API_KEY_2` (never logged or committed)
@@ -16,7 +17,7 @@ Headless smoke for the **packaged** Electron app (not dev `electron .`), using P
 ```bash
 bun install
 node node_modules/electron/install.js
-bun run dist:linux
+bun run build
 xvfb-run -a bun run test:e2e:packaged-linux
 ```
 
