@@ -1,81 +1,109 @@
 name: Verify Windows package
-description: Shared signed installer acceptance for community and enterprise builds
+description: Shared signed Velopack package verification for community and enterprise builds
+
 inputs:
   certificate-thumbprint:
     required: true
-    description: Expected Certum signer
+    description: Expected Certum signer SHA-1 thumbprint
   certificate-path:
     required: false
     default: ''
-    description: Public certificate restored from a package checkpoint
-  artifact-suffix:
+    description: Public certificate DER path restored from a package checkpoint
+  edition:
     required: false
-    default: '${{ github.job }}-${{ github.run_attempt }}'
-    description: Unique edition identity for compression evidence
+    default: lite
+    description: Windows edition (lite or cuda)
+  channel:
+    required: false
+    default: stable
+    description: Release channel (beta or stable)
+  enterprise:
+    required: false
+    default: 'false'
+    description: Whether this package is the enterprise edition
+  version:
+    required: false
+    default: ''
+    description: Expected release SemVer embedded in app-manifest.json and Velopack feed
+
 runs:
   using: composite
   steps:
-    - name: Verify signatures, size, and bundled runtimes
+    - name: Verify Authenticode signatures and public certificate pin
       shell: pwsh
       env:
         EXPECTED_THUMBPRINT: ${{ inputs.certificate-thumbprint }}
         CERTIFICATE_PATH: ${{ inputs.certificate-path }}
+        EDITION: ${{ inputs.edition }}
+        CHANNEL: ${{ inputs.channel }}
+        ENTERPRISE: ${{ inputs.enterprise }}
+        EXPECTED_VERSION: ${{ inputs.version }}
       run: |
-        $product = (node scripts/packaging/windows-product.cjs) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer product' }
-        node scripts/ci/verify-packaged-app-version.mjs $product.version
-        if ($LASTEXITCODE -ne 0) { throw 'Packaged version verification failed' }
-        $env:ZHIYUAN_ELECTRON_EXECUTABLE_NAME = [IO.Path]::GetFileNameWithoutExtension($product.executableName)
-        $certificateArgs = @()
-        if ($env:CERTIFICATE_PATH) { $certificateArgs = @('-CertificatePath', $env:CERTIFICATE_PATH) }
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/verify-windows-authenticode.ps1 -ProjectRoot $pwd -ExpectedThumbprint $env:EXPECTED_THUMBPRINT -ExecutableName $env:ZHIYUAN_ELECTRON_EXECUTABLE_NAME @certificateArgs
-        if ($LASTEXITCODE -ne 0) { throw 'Signature verification failed' }
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/windows-installer-size-smoke.ps1 -ProjectRoot $pwd
-        if ($LASTEXITCODE -ne 0) { throw 'Installer size measurement failed' }
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/windows-runtime-smoke.ps1 -ProjectRoot $pwd
-        if ($LASTEXITCODE -ne 0) { throw 'Bundled runtime verification failed' }
-    - uses: ./.github/actions/verify-windows-compression
-      with:
-        artifact-suffix: ${{ inputs.artifact-suffix }}
-    - name: Prepare native uninstall acceptance
-      shell: powershell
-      run: ./scripts/ci/windows-shell-uninstall.ps1 -Action prepare
-    - name: Verify NSIS cold install and cache-hit upgrade
-      shell: pwsh
-      run: |
-        $product = (node scripts/packaging/windows-product.cjs) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer product' }
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/windows-installer-smoke.ps1 -InstallDirName $product.installDirectoryName
-        if ($LASTEXITCODE -ne 0) { throw 'NSIS install acceptance failed' }
-    - name: Verify final WebView2 installer interactively
-      shell: pwsh
-      run: |
-        node scripts/ci/windows-shell-interactive.mjs
-        if ($LASTEXITCODE -ne 0) { throw 'WebView2 interactive acceptance failed' }
-        $product = (node scripts/packaging/windows-product.cjs) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer product' }
-        $setup = Join-Path release $product.setupFileName
-        $app = Join-Path $env:RUNNER_TEMP "zhiyuan-shell-acceptance/安装路径/$($product.executableName)"
-        node scripts/ci/windows-shell-evidence.mjs acceptance-diagnostics/shell-interactive $setup $app
-        if ($LASTEXITCODE -ne 0) { throw 'Final installer evidence does not match this build' }
-    - name: Verify document reading in the installed application
-      shell: pwsh
-      run: |
-        $product = (node scripts/packaging/windows-product.cjs) | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve installer product' }
-        $app = Join-Path $env:RUNNER_TEMP "zhiyuan-shell-acceptance/安装路径/$($product.executableName)"
-        node scripts/ci/verify-installed-document-reader.mjs $app
-        if ($LASTEXITCODE -ne 0) { throw 'Installed document reader acceptance failed' }
-    - name: Verify native uninstall preserves user data
-      shell: powershell
-      env:
-        EXPECTED_THUMBPRINT: ${{ inputs.certificate-thumbprint }}
-      run: ./scripts/ci/windows-shell-uninstall.ps1 -Action verify -ExpectedThumbprint $env:EXPECTED_THUMBPRINT
-    - name: Write final installer checksums
-      shell: pwsh
-      run: |
-        $lines = Get-ChildItem release -Filter '*.exe' -File | ForEach-Object {
-          $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($_.Name)"
+        $ErrorActionPreference = 'Stop'
+        . ./scripts/ci/windows-signing-certificate.ps1
+        $certArgs = @{ ExpectedThumbprint = $env:EXPECTED_THUMBPRINT }
+        if ($env:CERTIFICATE_PATH) { $certArgs.CertificatePath = $env:CERTIFICATE_PATH }
+        $expectedCert = Resolve-WindowsSigningCertificate @certArgs
+        $expectedDer = [Convert]::ToBase64String($expectedCert.RawData)
+
+        $velopackChannel = "win-x64-$($env:EDITION)-$($env:CHANNEL)"
+        $velopackDir = Join-Path $PWD "release/velopack/$velopackChannel"
+        if (-not (Test-Path -LiteralPath $velopackDir -PathType Container)) {
+          throw "Velopack output directory not found: $velopackDir"
         }
-        $lines | Set-Content release/SHA256SUMS.txt -Encoding utf8NoBOM
+
+        $signTargets = @(Get-ChildItem -LiteralPath $velopackDir -File | Where-Object { $_.Extension -in '.exe', '.msi' })
+        if ($signTargets.Count -eq 0) {
+          throw "No signed Windows installer (.exe/.msi) found in $velopackDir"
+        }
+        if ($env:ENTERPRISE -eq 'true') {
+          if (-not ($signTargets | Where-Object { $_.Extension -eq '.msi' })) {
+            throw "Enterprise Windows build must emit an .msi installer alongside Setup.exe in $velopackDir"
+          }
+        }
+
+        foreach ($file in $signTargets) {
+          $sig = Get-AuthenticodeSignature -FilePath $file.FullName
+          if ($sig.Status -ne 'Valid') {
+            throw "Authenticode signature invalid for $($file.Name): $($sig.Status) ($($sig.StatusMessage))"
+          }
+          $actualDer = [Convert]::ToBase64String($sig.SignerCertificate.RawData)
+          if ($actualDer -cne $expectedDer) {
+            throw "Authenticode signer DER mismatch for $($file.Name)"
+          }
+          if ($null -eq $sig.TimeStamperCertificate) {
+            throw "Authenticode timestamp missing for $($file.Name)"
+          }
+          Write-Output "Verified signed artifact: $($file.Name)"
+        }
+
+        $manifestPath = Join-Path $PWD "release/app-stage-win32-x64-$($env:EDITION)/resources/app-manifest.json"
+        if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+          throw "Missing staged app-manifest.json at $manifestPath"
+        }
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $expectedPackId = if ($env:ENTERPRISE -eq 'true') { 'ZhiYuanAgentEnterprise' } else { 'ZhiYuanAgent' }
+        if ($manifest.packId -ne $expectedPackId) {
+          throw "app-manifest.json packId mismatch: expected $expectedPackId, got $($manifest.packId)"
+        }
+        if ($env:EXPECTED_VERSION -and $manifest.version -ne $env:EXPECTED_VERSION) {
+          throw "app-manifest.json version mismatch: expected $($env:EXPECTED_VERSION), got $($manifest.version)"
+        }
+        Write-Output "Verified app-manifest.json: $($manifest.packId) v$($manifest.version) ($($manifest.edition))"
+
+    - name: Verify Velopack feed hashes and installer checksums
+      shell: bash
+      env:
+        EDITION: ${{ inputs.edition }}
+        CHANNEL: ${{ inputs.channel }}
+        EXPECTED_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        velopack_channel="win-x64-${EDITION}-${CHANNEL}"
+        velopack_dir="release/velopack/${velopack_channel}"
+        version_args=()
+        if [[ -n "${EXPECTED_VERSION:-}" ]]; then
+          version_args=(--version "$EXPECTED_VERSION")
+        fi
+        bun run packaging:publish -- verify-local --channel "$velopack_channel" --dir "$velopack_dir" "${version_args[@]}"
+        test -f "${velopack_dir}/SHA256SUMS.txt"

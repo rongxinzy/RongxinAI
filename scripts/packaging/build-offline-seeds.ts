@@ -87,9 +87,11 @@ export function resolveDefaultSeedSources(options: {
   ];
 
   if (options.edition === 'cpu' || options.edition === 'cuda') {
+    const vendorEditionDir = path.join(options.projectRoot, 'vendor', 'llamacpp', options.edition);
+    const legacyBundledDir = path.join(options.projectRoot, 'resources', 'llamacpp-bundled');
     sources.push({
       kind: ToolchainKind.LlamaCpp,
-      sourceDir: path.join(options.projectRoot, 'resources', 'llamacpp-bundled'),
+      sourceDir: fs.existsSync(vendorEditionDir) ? vendorEditionDir : legacyBundledDir,
       archiveFile: `llamacpp-${options.edition}.tar.zst`,
       version: options.version,
       entryExecutable: 'manifest.json',

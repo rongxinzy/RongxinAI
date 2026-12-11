@@ -79,6 +79,8 @@ describe('pack-velopack', () => {
     expect(plan.packId).toBe('ZhiYuanAgentEnterprise');
     expect(plan.mainExe).toBe('ZhiYuanEnterprise.exe');
     expect(plan.args).toContain('--msi');
+    expect(plan.args).toContain('--msiVersion');
+    expect(plan.args).toContain('26.12.11.0');
     // Enterprise builds must not rely on online VC++ bootstrapper downloads.
     expect(plan.args).not.toContain('--framework');
   });
@@ -98,6 +100,7 @@ describe('pack-velopack', () => {
       macSignAppIdentity: 'Developer ID Application: Test',
       macSignInstallIdentity: 'Developer ID Installer: Test',
       macNotaryProfile: 'zhiyuan-notary',
+      macKeychain: '/tmp/test.keychain-db',
     });
 
     expect(plan.channel).toBe('osx-arm64-lite-beta');
@@ -105,6 +108,8 @@ describe('pack-velopack', () => {
     expect(plan.args).toContain('--signAppIdentity');
     expect(plan.args).toContain('--signInstallIdentity');
     expect(plan.args).toContain('--notaryProfile');
+    expect(plan.args).toContain('--keychain');
+    expect(plan.args).toContain('/tmp/test.keychain-db');
   });
 
   test('assertPackDirMatchesPlan rejects missing or mismatched app-manifest.json', async () => {

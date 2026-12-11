@@ -13,7 +13,7 @@ const checksumFile = path.join(releaseDirectory, 'SHA256SUMS.txt');
 
 const entries = await fs.readdir(releaseDirectory, { withFileTypes: true });
 const installers = entries
-  .filter(entry => entry.isFile() && entry.name.toLowerCase().endsWith('.exe'))
+  .filter(entry => entry.isFile() && /\.(?:exe|msi)$/i.test(entry.name))
   .map(entry => entry.name)
   .sort();
 assert.ok(installers.length > 0, `No Windows installer found in ${releaseDirectory}.`);
@@ -50,7 +50,7 @@ function parseChecksumFile(value) {
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(Boolean)) {
-    const match = line.match(/^([a-f0-9]{64})\s{2}(.+\.exe)$/i);
+    const match = line.match(/^([a-f0-9]{64})\s{2}(.+\.(?:exe|msi))$/i);
     assert.ok(match, `Invalid SHA256SUMS.txt line: ${line}`);
     const [, digest, name] = match;
     assert.ok(!result.has(name), `Duplicate checksum entry for ${name}.`);

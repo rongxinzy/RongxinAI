@@ -27,19 +27,16 @@ GitHub check for pull requests.
 
 ## Release and nightly checks
 
-Tag releases (`release.yml`) run memory regression, full quality gates, and platform
-packaging with Linux deb install smoke, Windows signing/install/uninstall checks, and
-beta-channel publish. Stable promotion is manual via `promote.yml` (no rebuild). See
-[RELEASING.md](../RELEASING.md).
+Tag releases (`release.yml`) require green `ci-gate` and `release-preflight.yml` attestation,
+then build signed Windows (`build-windows-release.yml`) and macOS (`build-inference-editions.yml`)
+Velopack packages in parallel and publish all beta feeds under `/v2/velopack/<channel>/`.
+Stable promotion is manual via `promote.yml` (no rebuild). See [RELEASING.md](../RELEASING.md).
 
-**Inference edition packaging (`build-platforms.yml`, not required):** pull requests
-that touch packaging definitions (`electron-builder*`, `vendor/llamacpp/**`, release/build
-workflows, `scripts/release/**`, and other packaging-specific scripts) run the full
-7-leg verify matrix. Pull requests that only change dependencies, bundled assets, or
-non-packaging scripts under `scripts/**` / `resources/**` run one Linux x64 **cpu**
-smoke leg. Unrelated PRs do not run this workflow. A nightly schedule on `main` and
-**workflow_dispatch** run the full matrix; tag releases already build every edition via
-`release.yml`.
+**Packaging PR gate (`greenfield-packaging-pr.yml`):** pull requests touching packaging
+definitions (`scripts/packaging/**`, `src/main/toolchains/**`, `src/main/updater/**`,
+`scripts/build-windows.cjs`, `scripts/build-macos.cjs`, etc.) run deterministic L2 seed,
+L1 staging, and real `vpk 1.2.161` pack smoke tests on `windows-latest` and `macos-latest`.
+Manual full unsigned matrix verification runs via **workflow_dispatch** on `build-platforms.yml`.
 
 Nightly uses the same memory scenario with additional MemLab analysis. Main pushes
 repeat baseline checks without duplicate installation jobs.

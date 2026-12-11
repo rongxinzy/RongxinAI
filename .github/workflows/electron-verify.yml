@@ -24,7 +24,6 @@ jobs:
           path: |
             ~/.bun/install/cache
             ~/.cache/electron
-            ~/.cache/electron-builder
           key: copy-v2-electron-verify-${{ runner.os }}-1.4.0-${{ hashFiles('bun.lock') }}
           restore-keys: |
             copy-v2-electron-verify-${{ runner.os }}-1.4.0-

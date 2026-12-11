@@ -1,0 +1,27 @@
+name: Set up pinned Velopack CLI
+description: Install pinned Velopack vpk 1.2.161 and expose it on GITHUB_PATH
+
+inputs:
+  version:
+    description: Pinned vpk NuGet tool version
+    required: false
+    default: '1.2.161'
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Velopack CLI (vpk)
+      shell: bash
+      env:
+        VPK_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        TOOL_DIR="$RUNNER_TEMP/vpk-tools"
+        if [[ ! -x "$TOOL_DIR/vpk" && ! -x "$TOOL_DIR/vpk.exe" ]]; then
+          dotnet tool install --tool-path "$TOOL_DIR" vpk --version "$VPK_VERSION"
+        fi
+        if [[ "$RUNNER_OS" == "Windows" ]]; then
+          cygpath -w "$TOOL_DIR" >> "$GITHUB_PATH"
+        else
+          echo "$TOOL_DIR" >> "$GITHUB_PATH"
+        fi

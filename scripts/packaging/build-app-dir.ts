@@ -67,6 +67,8 @@ export interface BuildAppDirOptions {
   arch: PackagingArch;
   edition: PackagingEdition;
   enterprise: boolean;
+  /** Optional SemVer override (defaults to `APP_BUILD_VERSION` or root `package.json#version`). */
+  version?: string;
   offlineSeedsDir?: string;
   /** Assemble the real Electron runtime binary (`ZhiYuan.exe` / `ZhiYuan.app`) into `outputDir`. */
   withElectron?: boolean;
@@ -242,7 +244,7 @@ async function copyFilteredTree(
           const realTarget = await fsp.realpath(nextSrc);
           const realStat = await fsp.stat(realTarget);
           if (realStat.isDirectory()) {
-            await visit(realTarget, relPosix);
+            await visit(realTarget, nextDest, relPosix);
           } else if (realStat.isFile()) {
             await fsp.copyFile(realTarget, nextDest);
             count += 1;
@@ -423,6 +425,8 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
   };
 
   const identity: ProductIdentity = resolveProductIdentity(options.enterprise);
+  const resolvedVersion =
+    options.version?.trim() || process.env.APP_BUILD_VERSION?.trim() || rootPkg.version;
 
   await fsp.rm(options.outputDir, { recursive: true, force: true });
   await fsp.mkdir(options.outputDir, { recursive: true });
@@ -434,7 +438,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
       outputDir: options.outputDir,
       platform: options.platform,
       identity,
-      version: rootPkg.version,
+      version: resolvedVersion,
     });
     resourcesDir = assembled.resourcesDir;
   }
@@ -474,7 +478,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
   const minimalPkg = {
     name: identity.enterprise ? 'zhiyuan-agent-enterprise' : rootPkg.name,
     productName: identity.displayName,
-    version: rootPkg.version,
+    version: resolvedVersion,
     main: 'dist-electron/main.js',
     private: true,
     zhiyuanUpdateVariant: options.edition,
@@ -549,7 +553,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
     schemaVersion: APP_MANIFEST_SCHEMA_VERSION,
     packId: identity.packId,
     appId: identity.appId,
-    version: rootPkg.version,
+    version: resolvedVersion,
     executableName: resolveMainExecutableFileName(identity, options.platform),
     displayName: identity.displayName,
     platform: options.platform,
@@ -568,7 +572,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
   );
 
   console.log(
-    `[BuildAppDir] staged ${identity.packId} v${rootPkg.version} (${options.platform}-${options.arch}-${options.edition}): ${appTree.files} app files, ${resourcesFileCount} resource files`,
+    `[BuildAppDir] staged ${identity.packId} v${resolvedVersion} (${options.platform}-${options.arch}-${options.edition}): ${appTree.files} app files, ${resourcesFileCount} resource files`,
   );
   return manifest;
 }
@@ -583,6 +587,7 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
   let withElectron = false;
   let outputDir = '';
   let offlineSeedsDir: string | undefined;
+  let version: string | undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -592,6 +597,8 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
       arch = argv[++i] as PackagingArch;
     } else if (arg === '--edition' && argv[i + 1]) {
       edition = argv[++i] as PackagingEdition;
+    } else if (arg === '--version' && argv[i + 1]) {
+      version = argv[++i];
     } else if (arg === '--enterprise') {
       enterprise = true;
     } else if (arg === '--with-electron') {
@@ -613,6 +620,7 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
     arch,
     edition,
     enterprise,
+    version,
     withElectron,
     offlineSeedsDir,
   };

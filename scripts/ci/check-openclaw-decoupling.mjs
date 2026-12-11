@@ -26,7 +26,6 @@ const forbiddenPublicAssets = ['public/popo.png', 'public/love.png', 'public/han
 const buildRoots = ['scripts', 'resources'];
 const magpieBuildAction = '.github/actions/prepare-magpie-runtime/action.yml';
 const workflowFiles = [
-  '.github/workflows/linux-install-pr.yml',
   '.github/workflows/release.yml',
   '.github/workflows/greenfield-packaging-pr.yml',
   magpieBuildAction,

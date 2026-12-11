@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       mode:
-        description: 'release runs signing and candidate assembly; verify runs unsigned validation builds'
+        description: 'release runs signing and Velopack feed verification; verify runs unsigned validation builds'
         type: string
         default: verify
       fail-fast:
@@ -27,10 +27,6 @@ on:
         description: 'Include Windows lite/cuda matrix legs'
         type: boolean
         default: true
-      build-linux:
-        description: 'Include Linux cuda matrix legs'
-        type: boolean
-        default: true
       windows-release-staged:
         description: 'Release mode only: Windows is built by build-windows-release.yml'
         type: boolean
@@ -41,10 +37,6 @@ on:
       CERTUM_OTP_URI:
         required: false
       CERTUM_CERT_THUMBPRINT:
-        required: false
-      UPDATE_MANIFEST_KEY_ID:
-        required: false
-      UPDATE_MANIFEST_PUBLIC_KEY_BASE64:
         required: false
       MODELSCOPE_TOKENS:
         required: false
@@ -75,7 +67,6 @@ jobs:
         env:
           BUILD_MACOS: ${{ inputs.build-macos }}
           BUILD_WINDOWS: ${{ inputs.build-windows }}
-          BUILD_LINUX: ${{ inputs.build-linux }}
           WINDOWS_RELEASE_STAGED: ${{ inputs.windows-release-staged }}
           MODE: ${{ inputs.mode }}
         shell: bash
@@ -85,24 +76,17 @@ jobs:
 
           if [[ "$BUILD_WINDOWS" == "true" && ! ( "$MODE" == "release" && "$WINDOWS_RELEASE_STAGED" == "true" ) ]]; then
             for edition in lite cuda; do
-              # CUDA 12.4 nvcc rejects the VS 2026 (MSVC 14.5x) toolchain on
-              # windows-latest; the CUDA leg builds on windows-2022 (VS 2022).
+              # CUDA 12.4 nvcc requires VS 2022 on windows-2022.
               runner='windows-latest'
               if [[ "$edition" == 'cuda' ]]; then runner='windows-2022'; fi
-              matrix+="${separator}{\"platform\":\"windows\",\"runner\":\"${runner}\",\"artifact\":\"windows-${edition}-build\",\"runtime_target\":\"win-x64\",\"inference_edition\":\"${edition}\",\"target\":\"win32-x64-${edition}\"}"
+              matrix+="${separator}{\"platform\":\"windows\",\"runner\":\"${runner}\",\"artifact\":\"windows-${edition}-build\",\"runtime_target\":\"win-x64\",\"arch\":\"x64\",\"inference_edition\":\"${edition}\",\"target\":\"win32-x64-${edition}\",\"velopack_base\":\"win-x64-${edition}\"}"
               separator=','
             done
           fi
-          # Windows lite/cuda, Linux cuda only, macOS cpu/Metal (arm64 + x64) = 5 legs.
-          # Keep in sync with scripts/release/inference-edition-targets.mjs.
-          if [[ "$BUILD_LINUX" == "true" ]]; then
-            matrix+="${separator}{\"platform\":\"linux\",\"runner\":\"ubuntu-24.04\",\"artifact\":\"linux-cuda-build\",\"runtime_target\":\"linux-x64\",\"inference_edition\":\"cuda\",\"target\":\"linux-x64-cuda\"}"
-            separator=','
-          fi
           if [[ "$BUILD_MACOS" == "true" ]]; then
-            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-latest\",\"artifact\":\"macos-arm64-cpu-build\",\"runtime_target\":\"mac-arm64\",\"arch\":\"arm64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-arm64-cpu\"}"
+            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-latest\",\"artifact\":\"macos-arm64-cpu-build\",\"runtime_target\":\"mac-arm64\",\"arch\":\"arm64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-arm64-cpu\",\"velopack_base\":\"osx-arm64-cpu\"}"
             separator=','
-            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-15-intel\",\"artifact\":\"macos-x64-cpu-build\",\"runtime_target\":\"mac-x64\",\"arch\":\"x64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-x64-cpu\"}"
+            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-15-intel\",\"artifact\":\"macos-x64-cpu-build\",\"runtime_target\":\"mac-x64\",\"arch\":\"x64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-x64-cpu\",\"velopack_base\":\"osx-x64-cpu\"}"
           fi
 
           matrix+=']}'
@@ -125,10 +109,6 @@ jobs:
       - name: Resolve immutable source commit
         id: source-commit
         shell: bash
-        # pull_request runs check out the PR head (source-ref), while GITHUB_SHA
-        # is the synthetic merge commit. Every acceptance script that binds
-        # evidence to "this build" (uninstall lease, retained-uninstaller
-        # manifest, shell evidence) must use the commit actually built.
         run: |
           commit="$(git rev-parse HEAD)"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
@@ -159,14 +139,20 @@ jobs:
           MACOS-CSC-KEY-PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
           MACOS-CSC-LINK: ${{ secrets.MACOS_CSC_LINK }}
           MODELSCOPE-TOKENS: ${{ secrets.MODELSCOPE_TOKENS }}
-          UPDATE-MANIFEST-KEY-ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
-          UPDATE-MANIFEST-PUBLIC-KEY-BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
       - name: Verify signed and notarized macOS release
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'macos' && env.ZHIYUAN_MAC_AUTO_UPDATE_ENABLED == 'true' }}
+        if: ${{ inputs.mode == 'release' && matrix.platform == 'macos' && env.ZHIYUAN_MAC_SIGNED == 'true' }}
         shell: bash
         run: |
-          app_path="$(find release -maxdepth 3 -type d -name '*.app' -print -quit)"
-          [[ -n "$app_path" ]] || { echo 'Packaged macOS app was not found' >&2; exit 1; }
+          set -euo pipefail
+          out_dir="release/velopack/osx-${{ matrix.arch }}-${{ matrix.inference_edition }}-beta"
+          extract_dir="$RUNNER_TEMP/verify-mac-app"
+          rm -rf "$extract_dir"
+          mkdir -p "$extract_dir"
+          archive="$(find "$out_dir" -maxdepth 1 \( -name '*-Portable.zip' -o -name '*-full.nupkg' \) | head -n 1)"
+          [[ -n "$archive" ]] || { echo "No packed macOS archive found in $out_dir" >&2; exit 1; }
+          ditto -xk "$archive" "$extract_dir"
+          app_path="$(find "$extract_dir" -maxdepth 4 -type d -name '*.app' -print -quit)"
+          [[ -d "$app_path" ]] || { echo "Signed macOS .app was not found inside $archive" >&2; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app_path"
           for attempt in 1 2 3; do
             if xcrun stapler validate "$app_path"; then break; fi
@@ -176,166 +162,45 @@ jobs:
             fi
             sleep $((attempt * 10))
           done
-          node scripts/ci/verify-packaged-magpie-signature.mjs "$app_path" "darwin-${{ matrix.arch }}"
-          if spctl --assess --type execute --verbose=4 "$app_path"; then
-            echo 'Gatekeeper assessment accepted the notarized app'
-          else
-            echo '::warning title=Gatekeeper assessment failed::spctl returned non-zero after codesign, stapler, and Magpie verification succeeded; treating as flaky CI Gatekeeper policy assessment' >&2
-          fi
-      - name: Verify Windows Authenticode signatures
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: powershell
-        run: >-
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File scripts/ci/verify-windows-authenticode.ps1
-          -ProjectRoot '${{ github.workspace }}'
-          -ExpectedThumbprint '${{ steps.build-inference-packages.outputs.thumbprint }}'
-      - name: Verify Windows release size and runtimes
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: powershell
-        env:
-          ZHIYUAN_UPDATE_VARIANT: ${{ matrix.inference_edition }}
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/windows-installer-size-smoke.ps1 -ProjectRoot '${{ github.workspace }}'
-          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ci/windows-runtime-smoke.ps1 -ProjectRoot '${{ github.workspace }}'
-      - name: Verify Windows package runtimes with a clean PATH
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        shell: powershell
-        env:
-          ZHIYUAN_UPDATE_VARIANT: ${{ matrix.inference_edition }}
-        run: >-
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File scripts/ci/windows-runtime-smoke.ps1
-          -ProjectRoot ${{ github.workspace }}
-      - name: Qualify Windows compression before release assembly
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        uses: ./.github/actions/verify-windows-compression
-      - name: Prepare isolated native uninstall acceptance (verify)
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        shell: powershell
-        run: ./scripts/ci/windows-shell-uninstall.ps1 -Action prepare
-      - name: Prepare isolated native uninstall acceptance (release)
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: powershell
-        env:
-          ZHIYUAN_SOURCE_COMMIT: ${{ steps.source-commit.outputs.commit }}
-        run: >-
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File scripts/ci/windows-shell-uninstall.ps1 -Action prepare
-      - name: Verify Windows cold install, cache-hit upgrade, and uninstall
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: powershell
-        run: >-
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File scripts/ci/windows-installer-smoke.ps1
-          -ProjectRoot '${{ github.workspace }}'
-      - name: Verify the packaged renderer in a virtual Ubuntu desktop
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'linux' }}
-        run: >-
-          node scripts/verify-linux-renderer.mjs
-          release/linux-unpacked
-          release/linux-render-smoke.png
-      - name: Verify the final WebView2 installer interactively
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        shell: pwsh
-        run: |
-          node scripts/ci/windows-shell-interactive.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Shell interactive acceptance failed.' }
-          $installer = @(Get-ChildItem -LiteralPath release -Filter 'ZhiYuanAgent-Setup-*.exe' -File)
-          if ($installer.Count -ne 1) { throw 'Expected exactly one shell installer.' }
-          $installed = Join-Path $env:RUNNER_TEMP 'zhiyuan-shell-acceptance/安装路径/知远.exe'
-          node scripts/ci/windows-shell-evidence.mjs acceptance-diagnostics/shell-interactive $installer[0].FullName $installed
-          if ($LASTEXITCODE -ne 0) { throw 'Shell evidence is invalid.' }
-      - name: Verify the final signed WebView2 installer interactively
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: pwsh
-        env:
-          ZHIYUAN_SOURCE_COMMIT: ${{ steps.source-commit.outputs.commit }}
-        run: |
-          node scripts/ci/windows-shell-interactive.mjs
-          if ($LASTEXITCODE -ne 0) { throw 'Signed shell interactive acceptance failed.' }
-          $installer = @(Get-ChildItem -LiteralPath release -Filter 'ZhiYuanAgent-Setup-*.exe' -File)
-          if ($installer.Count -ne 1) { throw 'Expected exactly one signed shell installer.' }
-          $installed = Join-Path $env:RUNNER_TEMP 'zhiyuan-shell-acceptance/安装路径/知远.exe'
-          node scripts/ci/windows-shell-evidence.mjs acceptance-diagnostics/shell-interactive $installer[0].FullName $installed
-          if ($LASTEXITCODE -ne 0) { throw 'Signed shell evidence is invalid.' }
-      - name: Verify native uninstall preserves user data
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        shell: powershell
-        run: ./scripts/ci/windows-shell-uninstall.ps1 -Action verify
-      - name: Verify signed native uninstall preserves user data
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'windows' }}
-        shell: powershell
-        env:
-          ZHIYUAN_SOURCE_COMMIT: ${{ steps.source-commit.outputs.commit }}
-        run: >-
-          powershell -NoProfile -ExecutionPolicy Bypass
-          -File scripts/ci/windows-shell-uninstall.ps1 -Action verify
-          -ExpectedThumbprint '${{ steps.build-inference-packages.outputs.thumbprint }}'
-      - name: Upload shell acceptance evidence
-        if: ${{ always() && inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: shell-acceptance-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.target }}
-          path: acceptance-diagnostics
-          if-no-files-found: error
-          retention-days: 7
-      - name: Upload signed shell acceptance evidence
-        if: ${{ always() && inputs.mode == 'release' && matrix.platform == 'windows' }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: signed-shell-acceptance-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.target }}
-          path: acceptance-diagnostics
-          if-no-files-found: error
-          retention-days: 7
-      - name: Accept final Linux release packages
-        if: ${{ inputs.mode == 'release' && matrix.platform == 'linux' }}
-        timeout-minutes: 10
+          magpie_bin="$app_path/Contents/Resources/magpie/darwin-${{ matrix.arch }}/magpie"
+          [[ -f "$magpie_bin" ]] || { echo "Packaged Magpie binary missing: $magpie_bin" >&2; exit 1; }
+          codesign --verify --strict --verbose=2 "$magpie_bin"
+          magpie_info="$(codesign -dv --verbose=4 "$magpie_bin" 2>&1)"
+          grep -q 'Authority=Developer ID Application:' <<< "$magpie_info"
+          grep -Eq 'flags=.*\bruntime\b' <<< "$magpie_info"
+          rm -rf "$extract_dir"
+      - name: Verify Velopack feed and artifact integrity
         shell: bash
         env:
-          APP_BUILD_VERSION: ${{ inputs.app-build-version }}
-          ZHIYUAN_SOURCE_COMMIT: ${{ steps.source-commit.outputs.commit }}
-        run: node scripts/ci/linux-release-acceptance.mjs accept
-      - name: Upload Linux release acceptance evidence
-        if: ${{ always() && inputs.mode == 'release' && matrix.platform == 'linux' }}
+          CHANNEL_SUFFIX: ${{ inputs.mode == 'release' && 'beta' || 'stable' }}
+          EXPECTED_VERSION: ${{ inputs.mode == 'release' && inputs.app-build-version || '' }}
+        run: |
+          set -euo pipefail
+          ch="${{ matrix.velopack_base }}-${CHANNEL_SUFFIX}"
+          version_args=()
+          if [[ -n "$EXPECTED_VERSION" ]]; then
+            version_args=(--version "$EXPECTED_VERSION")
+          fi
+          bun run packaging:publish -- verify-local --channel "$ch" --dir "release/velopack/${ch}" "${version_args[@]}"
+      - name: Upload release Velopack channel artifacts
+        if: ${{ inputs.mode == 'release' }}
         uses: actions/upload-artifact@v6
         with:
-          name: linux-release-acceptance-${{ matrix.inference_edition }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: release/linux-release-acceptance/
+          name: velopack-release-${{ inputs.app-build-version }}-${{ matrix.velopack_base }}-beta
+          path: release/velopack/${{ matrix.velopack_base }}-beta/
           if-no-files-found: error
-          retention-days: 7
-      - name: Assemble inference candidate
-        id: assemble-inference-candidate
-        if: ${{ inputs.mode == 'release' }}
-        uses: ./.github/actions/assemble-inference-candidate
-        with:
-          app-build-version: ${{ inputs.app-build-version }}
-          mode: ${{ inputs.mode }}
-          arch: ${{ matrix.arch }}
-          inference-edition: ${{ matrix.inference_edition }}
-          platform: ${{ matrix.platform }}
-          target: ${{ matrix.target }}
-          source-commit: ${{ steps.source-commit.outputs.commit }}
-      - uses: actions/upload-artifact@v6
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'macos' }}
-        with:
-          name: ${{ matrix.artifact }}
-          path: release/*.dmg
-          retention-days: 7
-      - uses: actions/upload-artifact@v6
-        if: ${{ inputs.mode == 'verify' && matrix.platform == 'windows' }}
-        with:
-          name: ${{ matrix.artifact }}
-          path: release/*.exe
-          retention-days: 7
-      - uses: actions/upload-artifact@v6
-        if: ${{ always() && inputs.mode == 'verify' && matrix.platform == 'linux' }}
+          retention-days: 14
+      - name: Upload verify installer artifacts
+        if: ${{ inputs.mode == 'verify' }}
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.artifact }}
           path: |
-            release/*.AppImage
-            release/*.deb
-            release/linux-render-smoke.png
+            release/velopack/${{ matrix.velopack_base }}-stable/*.exe
+            release/velopack/${{ matrix.velopack_base }}-stable/*.pkg
+            release/velopack/${{ matrix.velopack_base }}-stable/releases.*.json
+            release/velopack/${{ matrix.velopack_base }}-stable/SHA256SUMS.txt
+          if-no-files-found: error
           retention-days: 7
       - name: Save llama.cpp runtime
         if: success()

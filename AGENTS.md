@@ -92,7 +92,7 @@ bun run test:full                # 发版前完整测试（含真实 Electron AB
 bun run compile:electron         # 仅主进程编译
 bun run theme:generate           # 改 token/recipe/生成器后必跑
 bun run rebuild:electron-native  # 原生模块（better-sqlite3/node-pty）变更后必跑
-bun run dist:mac|dist:win|dist:linux
+bun run dist:mac|dist:win
 ```
 
 - **浏览器预览模式**：改渲染器 UI 优先用 `bun run web:preview` 调试（仅 DEV 且无 preload 时加载 `src/renderer/browserMock/`，生产构建不含 mock）。改动 `Window['electron']`（`src/renderer/types/electron.d.ts`）或 preload 契约后，必跑 `bun run web:preview:codegen` 并提交 `src/renderer/browserMock/generated/`；校验命令：`web:preview:codegen:check`、`web:preview:contract`、`web:preview:check`（首次需 `bunx playwright install chromium`，支持 URL 参数 `previewScenario` / `previewEdition` / `previewSkipBoot`）。
