@@ -27,13 +27,12 @@ test('inference-edition workflow builds and verifies Magpie before packaging', (
   const buildStep = editionsWorkflow.indexOf(prepare);
   expect(buildStep).toBeGreaterThan(-1);
   expect(editionsWorkflow).toContain(
-    "target: ${{ matrix.platform == 'linux' && 'linux-x64' || matrix.platform == 'windows' && 'win32-x64' || (matrix.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}",
+    "target: ${{ matrix.platform == 'windows' && 'win32-x64' || (matrix.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}",
   );
   for (const packagingStep of [
     'name: Build Windows (verify)',
     'name: Build Windows release (lite)',
     'name: Build macOS packages',
-    'name: Build Linux packages',
   ]) {
     const index = editionsWorkflow.indexOf(packagingStep);
     expect(index, packagingStep).toBeGreaterThan(buildStep);

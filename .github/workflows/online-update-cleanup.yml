@@ -13,6 +13,9 @@ permissions:
   actions: write
   contents: read
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
 jobs:
   cleanup:
     runs-on: ubuntu-latest
@@ -23,190 +26,13 @@ jobs:
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       AWS_DEFAULT_REGION: auto
       AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
-      UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
-      UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          check-latest: true
-      - name: Install release tools
-        run: |
-          pipx install 'awscli>=1.45.10,<2'
-          npm ci --prefix scripts/release --ignore-scripts --no-audit --no-fund
-      - uses: ./.github/actions/prepare-updater-runtime
-        with:
-          target: linux-x64
-          desync-only: 'true'
-          add-to-path: 'true'
-      - name: Read manifests and release inventory
-        id: inventory
-        run: |
-          mkdir -p manifest/cleanup
-          set +e
-          aws s3api head-object --bucket "$R2_BUCKET" --key channels/stable-pointer.json \
-            > manifest/stable-pointer-head.json 2> manifest/stable-pointer-head.err
-          pointer_status=$?
-          set -e
-          if [[ $pointer_status -eq 0 ]]; then
-            aws s3api get-object --bucket "$R2_BUCKET" --key channels/stable-pointer.json \
-              manifest/stable-pointer.json > /dev/null
-            generation="$(jq -er 'select(.schemaVersion == 1) | .generation | select(type == "string" and test("^[A-Za-z0-9._-]+$"))' manifest/stable-pointer.json)"
-            echo "generation=$generation" >> "$GITHUB_OUTPUT"
-            aws s3api get-object --bucket "$R2_BUCKET" \
-              --key "generations/${generation}/legacy/stable.json" manifest/stable.json > /dev/null
-            pointer=true
-            echo 'pointer=true' >> "$GITHUB_OUTPUT"
-          elif grep -Eq '404|Not Found|NoSuchKey' manifest/stable-pointer-head.err; then
-            aws s3api get-object --bucket "$R2_BUCKET" --key channels/stable.json \
-              manifest/stable.json > /dev/null
-            pointer=false
-            echo 'pointer=false' >> "$GITHUB_OUTPUT"
-            echo 'generation=-' >> "$GITHUB_OUTPUT"
-          else
-            cat manifest/stable-pointer-head.err >&2
-            exit "$pointer_status"
-          fi
-
-          previous_key=channels/stable.previous.json
-          if [[ "$pointer" == 'true' ]]; then
-            set +e
-            aws s3api head-object --bucket "$R2_BUCKET" --key channels/stable.previous-pointer.json \
-              > manifest/previous-head.json 2> manifest/previous-head.err
-            previous_status=$?
-            set -e
-            if [[ $previous_status -eq 0 ]]; then
-              aws s3api get-object --bucket "$R2_BUCKET" --key channels/stable.previous-pointer.json \
-                manifest/previous-pointer.json > /dev/null
-              previous_generation="$(jq -er 'select(.schemaVersion == 1) | .generation | select(type == "string" and test("^[A-Za-z0-9._-]+$"))' manifest/previous-pointer.json)"
-              protect_previous="$(node scripts/release/cleanup-retention.mjs manifest/previous-head.json)"
-              if [[ "$protect_previous" == 'true' ]]; then
-                echo "previous_generation=$previous_generation" >> "$GITHUB_OUTPUT"
-                aws s3api get-object --bucket "$R2_BUCKET" \
-                  --key "generations/${previous_generation}/legacy/stable.json" manifest/previous.json > /dev/null
-                echo 'previous=true' >> "$GITHUB_OUTPUT"
-              else
-                # The planner may already have removed this expired generation.
-                echo 'previous=false' >> "$GITHUB_OUTPUT"
-                echo 'previous_generation=-' >> "$GITHUB_OUTPUT"
-              fi
-            elif grep -Eq '404|Not Found|NoSuchKey' manifest/previous-head.err; then
-              echo 'previous=false' >> "$GITHUB_OUTPUT"
-              echo 'previous_generation=-' >> "$GITHUB_OUTPUT"
-            else
-              cat manifest/previous-head.err >&2
-              exit "$previous_status"
-            fi
-          else
-            set +e
-            aws s3api head-object --bucket "$R2_BUCKET" --key "$previous_key" \
-              > manifest/previous-head.json 2> manifest/previous-head.err
-            previous_status=$?
-            set -e
-            if [[ $previous_status -eq 0 ]]; then
-              aws s3api get-object --bucket "$R2_BUCKET" --key "$previous_key" manifest/previous.json > /dev/null
-              echo 'previous=true' >> "$GITHUB_OUTPUT"
-              echo 'previous_generation=-' >> "$GITHUB_OUTPUT"
-            elif grep -Eq '404|Not Found|NoSuchKey' manifest/previous-head.err; then
-              echo 'previous=false' >> "$GITHUB_OUTPUT"
-              echo 'previous_generation=-' >> "$GITHUB_OUTPUT"
-            else
-              cat manifest/previous-head.err >&2
-              exit "$previous_status"
-            fi
-          fi
-
-          inventory_files=()
-          for prefix in releases/ generations/ chunks/; do
-            label="${prefix%/}"
-            page=1
-            continuation_token=''
-            while :; do
-              page_path="manifest/cleanup/${label}-objects-${page}.json"
-              inventory_files+=("$page_path")
-              list_args=(--bucket "$R2_BUCKET" --prefix "$prefix" --max-keys 1000)
-              if [[ -n "$continuation_token" ]]; then
-                list_args+=(--continuation-token "$continuation_token")
-              fi
-              aws s3api list-objects-v2 "${list_args[@]}" > "$page_path"
-
-              if [[ "$(jq -r '.IsTruncated // false' "$page_path")" != 'true' ]]; then
-                break
-              fi
-              continuation_token="$(jq -r '.NextContinuationToken // empty' "$page_path")"
-              if [[ -z "$continuation_token" ]]; then
-                echo "R2 returned a truncated listing without a continuation token for $prefix" >&2
-                exit 1
-              fi
-              page=$((page + 1))
-            done
-          done
-          jq -s '{Contents: [.[].Contents[]?]}' "${inventory_files[@]}" \
-            > manifest/r2-objects.json
-      - name: Collect active desync chunks (Mark)
-        id: mark_chunks
-        run: |
-          set -euo pipefail
-          active_chunks_file='-'
-          if command -v desync >/dev/null 2>&1; then
-            mkdir -p manifest/cleanup/indices
-            : > manifest/cleanup/active-chunks.txt
-            manifests_to_scan=(manifest/stable.json)
-            if [[ '${{ steps.inventory.outputs.previous }}' == 'true' ]]; then
-              manifests_to_scan+=(manifest/previous.json)
-            fi
-            if aws s3api head-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json >/dev/null 2>&1; then
-              aws s3api get-object --bucket "$R2_BUCKET" --key channels/beta-pointer.json manifest/beta-pointer.json >/dev/null
-              beta_gen="$(jq -er '.generation' manifest/beta-pointer.json)"
-              aws s3api get-object --bucket "$R2_BUCKET" --key "generations/${beta_gen}/legacy/beta.json" manifest/beta.json >/dev/null
-              manifests_to_scan+=(manifest/beta.json)
-            fi
-            idx_num=0
-            for mfile in "${manifests_to_scan[@]}"; do
-              while IFS= read -r key; do
-                [[ -n "$key" ]] || continue
-                idx_num=$((idx_num + 1))
-                local_idx="manifest/cleanup/indices/idx-${idx_num}.caidx"
-                aws s3api get-object --bucket "$R2_BUCKET" --key "$key" "$local_idx" >/dev/null
-                desync list-chunks "$local_idx" >> manifest/cleanup/active-chunks.txt
-              done < <(node -e "
-                const fs = require('node:fs');
-                const col = JSON.parse(fs.readFileSync(process.argv[1], 'utf8'));
-                for (const env of col.manifests || []) {
-                  const p = JSON.parse(Buffer.from(env.payload, 'base64url').toString('utf8'));
-                  const u = p?.artifact?.desync?.indexUrl;
-                  if (u) console.log(decodeURIComponent(new URL(u).pathname.slice(1)));
-                }
-              " "$mfile")
-            done
-            sort -u -o manifest/cleanup/active-chunks.txt manifest/cleanup/active-chunks.txt
-            active_chunks_file='manifest/cleanup/active-chunks.txt'
-          fi
-          echo "active_chunks_file=$active_chunks_file" >> "$GITHUB_OUTPUT"
-      - name: Plan expired object cleanup
-        run: |
-          previous_path='-'
-          previous_head_path='-'
-          if [[ '${{ steps.inventory.outputs.previous }}' == 'true' ]]; then
-            previous_path='manifest/previous.json'
-            previous_head_path='manifest/previous-head.json'
-          fi
-          node scripts/release/plan-r2-cleanup.mjs \
-            manifest/stable.json \
-            "$previous_path" \
-            "$previous_head_path" \
-            '${{ steps.inventory.outputs.generation }}' \
-            '${{ steps.inventory.outputs.previous_generation }}' \
-            manifest/r2-objects.json \
-            manifest/cleanup \
-            '${{ steps.mark_chunks.outputs.active_chunks_file }}'
-      - name: Delete expired unreferenced objects
-        run: |
-          for batch in manifest/cleanup/delete-*.json; do
-            [[ -e "$batch" ]] || continue
-            aws s3api delete-objects --bucket "$R2_BUCKET" --delete "file://$batch"
-          done
+      - uses: ./.github/actions/setup-bun-workspace
+      - name: Install AWS CLI
+        run: pipx install 'awscli>=1.45.10,<2'
+      - name: Prune unreferenced Velopack packages in R2
+        run: bun run packaging:publish -- cleanup --bucket "$R2_BUCKET" --keep-releases 5 --grace-days 7
       - name: Read xiaoruan release inventory
         id: xiaoruan_inventory
         env:

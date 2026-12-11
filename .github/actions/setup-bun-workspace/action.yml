@@ -35,9 +35,7 @@ runs:
       with:
         path: |
           ~/.cache/electron
-          ~/.cache/electron-builder
           ~/AppData/Local/electron/Cache
-          ~/AppData/Local/electron-builder/Cache
         key: electron-downloads-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
         restore-keys: |
           electron-downloads-v1-${{ runner.os }}-${{ runner.arch }}-

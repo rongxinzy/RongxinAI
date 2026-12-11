@@ -54,8 +54,6 @@ test('signed Windows acceptance is opt-in, source-validated and has no publicati
     'CERTUM_USER_ID',
     'CERTUM_OTP_URI',
     'CERTUM_CERT_THUMBPRINT',
-    'UPDATE_MANIFEST_KEY_ID',
-    'UPDATE_MANIFEST_PUBLIC_KEY_BASE64',
   ]);
   for (const [key, value] of Object.entries(build.secrets || {})) {
     expect(value).toBe('${{ secrets.' + key + ' }}');
@@ -73,10 +71,9 @@ test('unsigned defaults and protected release signing environment remain intact'
     'fail-fast': false,
     'build-macos': '${{ inputs.build_macos }}',
     'build-windows': '${{ inputs.build_windows }}',
-    'build-linux': '${{ inputs.build_linux }}',
   });
   expect(unsigned.secrets).toEqual({ MODELSCOPE_TOKENS: '${{ secrets.MODELSCOPE_TOKENS }}' });
-  for (const name of ['build_macos', 'build_windows', 'build_linux']) {
+  for (const name of ['build_macos', 'build_windows']) {
     expect(workflow.on.workflow_dispatch?.inputs[name].default).toBe(true);
   }
   const callee = readWorkflow('build-windows-release.yml');

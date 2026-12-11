@@ -44,17 +44,9 @@ const config: KnipConfig = {
         'scripts/write-windows-dev-shortcut.cjs',
         'scripts/prepare-visual-blind-review.mjs',
         'scripts/ci/validate-docx-smoke.mjs',
-        // Invoked by the shared composite Windows acceptance action.
+        // Invoked by packaging workflows and diagnostics, not static imports.
         'scripts/ci/verify-packaged-app-version.mjs',
         'scripts/ci/measure-llamacpp-bundled.cjs',
-        // Invoked from release.yml and publish workflows, not static imports.
-        'scripts/release/print-release-candidate-layout.mjs',
-        'scripts/release/print-required-release-targets.mjs',
-        'scripts/release/stage-downloaded-release-candidates.sh',
-        'scripts/release/fetch-generation-build-metadata.sh',
-        'scripts/release/publish-platform-beta-release.sh',
-        'scripts/release/merge-update-manifest-collection.mjs',
-        'scripts/release/verify-release-candidate.mjs',
         'scripts/ci/with-download-retries.sh',
         'tests/setup/rebuild-sqlite-for-node.cjs',
         // Bundled by `bun build` in the bench:stream script; Knip does not parse that form.
@@ -124,6 +116,7 @@ const config: KnipConfig = {
     '@earendil-works/pi-agent-core',
     // Kept in lockfile until next dependency refresh so CI reuses the cached bun.lock bundle.
     'thinking-orbs',
+    'electron-builder',
   ],
   // llama.cpp sources stay untouched. Suppress findings instead of editing them.
   // Root-level only: workspace ignoreIssues are not applied to ".".

@@ -9,15 +9,13 @@ export function readInferenceWorkflow(root = process.cwd()) {
     path.join(root, '.github/workflows/build-inference-editions.yml'),
     'utf8',
   );
-  for (const action of ['build-inference-packages', 'assemble-inference-candidate']) {
+  for (const action of ['build-inference-packages']) {
     const blocks = workflow.split(/(?=^      - )/m);
     const calls = blocks.filter(block => block.includes(`uses: ./.github/actions/${action}\n`));
     if (calls.length !== 1) throw new Error(`Expected one connected ${action} action`);
     const call = calls[0];
     const condition = call.match(/^        if: (.+)$/m)?.[1];
-    const expected =
-      action === 'assemble-inference-candidate' ? "${{ inputs.mode == 'release' }}" : undefined;
-    if (condition !== expected) throw new Error(`Unexpected ${action} call condition`);
+    if (condition !== undefined) throw new Error(`Unexpected ${action} call condition`);
     const bindings = new Map(
       [...call.matchAll(/^          ([\w-]+): \$\{\{ (.+) \}\}$/gm)].map(match => [
         match[1],

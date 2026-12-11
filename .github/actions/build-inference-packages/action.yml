@@ -1,84 +1,91 @@
 name: Build inference packages
-description: Shared inference packaging steps with explicit caller bindings
+description: Shared Velopack inference packaging steps for Windows and macOS
+
 inputs:
   app-build-version:
     description: Caller inputs.app-build-version
     required: false
     default: ''
   mode:
-    description: Caller inputs.mode
+    description: Caller inputs.mode (verify or release)
     required: false
-    default: ''
+    default: 'verify'
   arch:
-    description: Caller matrix.arch
+    description: Target arch (x64 or arm64)
     required: false
-    default: ''
+    default: 'x64'
   inference-edition:
-    description: Caller matrix.inference_edition
+    description: Inference edition (lite, cpu, or cuda)
     required: false
-    default: ''
+    default: 'lite'
   platform:
-    description: Caller matrix.platform
+    description: Platform (windows or macos)
     required: false
     default: ''
   runtime-target:
-    description: Caller matrix.runtime_target
+    description: Runtime target (win-x64, mac-arm64, mac-x64)
     required: false
     default: ''
   APPLE-APP-SPECIFIC-PASSWORD:
-    description: Caller secrets.APPLE_APP_SPECIFIC_PASSWORD
+    description: Apple notary app-specific password
     required: false
     default: ''
   APPLE-ID:
-    description: Caller secrets.APPLE_ID
+    description: Apple ID email
     required: false
     default: ''
   APPLE-TEAM-ID:
-    description: Caller secrets.APPLE_TEAM_ID
+    description: Apple Developer Team ID
     required: false
     default: ''
   CERTUM-CERT-THUMBPRINT:
-    description: Caller secrets.CERTUM_CERT_THUMBPRINT
+    description: Certum SHA-1 thumbprint
     required: false
     default: ''
   CERTUM-OTP-URI:
-    description: Caller secrets.CERTUM_OTP_URI
+    description: Certum TOTP URI
     required: false
     default: ''
   CERTUM-USER-ID:
-    description: Caller secrets.CERTUM_USER_ID
+    description: Certum user ID
     required: false
     default: ''
   MACOS-CSC-KEY-PASSWORD:
-    description: Caller secrets.MACOS_CSC_KEY_PASSWORD
+    description: Password for base64 macOS .p12 certificate
     required: false
     default: ''
   MACOS-CSC-LINK:
-    description: Caller secrets.MACOS_CSC_LINK
+    description: Base64 macOS .p12 certificate
     required: false
     default: ''
   MODELSCOPE-TOKENS:
-    description: Caller secrets.MODELSCOPE_TOKENS
+    description: Optional ModelScope tokens
     required: false
     default: ''
-  UPDATE-MANIFEST-KEY-ID:
-    description: Caller secrets.UPDATE_MANIFEST_KEY_ID
+  R2-ACCESS-KEY-ID:
+    description: Optional R2 access key for cross-release delta preparation
     required: false
     default: ''
-  UPDATE-MANIFEST-PUBLIC-KEY-BASE64:
-    description: Caller secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64
+  R2-SECRET-ACCESS-KEY:
+    description: Optional R2 secret key for cross-release delta preparation
     required: false
     default: ''
+  CLOUDFLARE-ACCOUNT-ID:
+    description: Optional Cloudflare account ID for R2 delta preparation
+    required: false
+    default: ''
+
 outputs:
   thumbprint:
-    description: Same-job thumbprint
+    description: Same-job Certum thumbprint
     value: ${{ steps.certum-signing.outputs.thumbprint }}
   cache-hit:
-    description: Same-job cache-hit
+    description: Same-job llama.cpp cache-hit
     value: ${{ steps.llama-runtime.outputs.cache-hit }}
   cache-primary-key:
-    description: Same-job cache-primary-key
+    description: Same-job llama.cpp cache-primary-key
     value: ${{ steps.llama-runtime.outputs.cache-primary-key }}
+
 runs:
   using: composite
   steps:
@@ -94,52 +101,38 @@ runs:
           ~/.bun/install/cache
           ~/.npm
           ~/.cache/electron
-          ~/.cache/electron-builder
           ~/Library/Caches/electron
-          ~/Library/Caches/electron-builder
           ~/AppData/Local/electron/Cache
-          ~/AppData/Local/electron-builder/Cache
           resources/uv-mac
-          resources/uv-linux
+          resources/uv-win
           resources/python-mac
-          resources/python-linux
+          resources/python-win
           resources/skill-python
           vendor/engram-runtime
           vendor/channel-runtime
-        key: copy-v2-packaging-${{ runner.os }}-${{ inputs.runtime-target }}-node24-bun1.4.0-${{ hashFiles('bun.lock', 'package.json', 'SKILLs/**/requirements.txt', 'scripts/setup-*runtime*.js') }}
+        key: copy-v3-velopack-${{ runner.os }}-${{ inputs.runtime-target }}-node24-bun1.4.0-${{ hashFiles('bun.lock', 'package.json', 'SKILLs/**/requirements.txt', 'scripts/setup-*runtime*.js') }}
         restore-keys: |
-          copy-v2-packaging-${{ runner.os }}-${{ inputs.runtime-target }}-node24-bun1.4.0-
-    - name: Install Electron system dependencies
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-      if: ${{ inputs.platform == 'linux' }}
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y \
-          libatspi2.0-0 libgbm1 libgtk-3-0 libnotify4 libnss3 libsecret-1-0 \
-          libxss1 libxtst6 libuuid1 xdg-utils xvfb libfuse2t64
+          copy-v3-velopack-${{ runner.os }}-${{ inputs.runtime-target }}-node24-bun1.4.0-
     - run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
       shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-    - uses: ./.github/actions/prepare-magpie-runtime
-      with:
-        target: ${{ inputs.platform == 'linux' && 'linux-x64' || inputs.platform == 'windows' && 'win32-x64' || (inputs.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}
-    - if: ${{ inputs.platform != 'linux' }}
-      uses: ./.github/actions/prepare-updater-runtime
-      with:
-        target: ${{ inputs.platform == 'windows' && 'win32-x64' || (inputs.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}
-        add-to-path: 'true'
-    - name: Set up installer shell SDK
-      if: ${{ inputs.platform == 'windows' }}
-      uses: actions/setup-dotnet@v5
+    - uses: actions/setup-dotnet@v5
       with:
         dotnet-version: '8.0.x'
+    - uses: ./.github/actions/setup-vpk
+    - uses: ./.github/actions/prepare-magpie-runtime
+      with:
+        target: ${{ inputs.platform == 'windows' && 'win32-x64' || (inputs.arch == 'arm64' && 'darwin-arm64' || 'darwin-x64') }}
     - if: ${{ inputs.platform == 'windows' }}
       uses: ./.github/actions/prepare-windows-packaging-runtime
     - name: Set up POSIX runtimes
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-      if: ${{ inputs.platform != 'windows' }}
+      shell: bash
+      if: ${{ inputs.platform == 'macos' }}
       run: |
         bash scripts/ci/with-download-retries.sh bun run setup:posix-uv-runtime
         bash scripts/ci/with-download-retries.sh bun run setup:posix-python-runtime
+    - name: Set up bundled Skill Python dependencies
+      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
+      run: bun run setup:skill-python-runtime
     - name: Sync vendor llama.cpp CPU edition
       shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
       if: ${{ inputs.inference-edition != 'lite' }}
@@ -149,29 +142,6 @@ runs:
     - name: Prepare pinned Windows CUDA runtime
       if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'windows' }}
       uses: ./.github/actions/prepare-windows-cuda
-    - name: Restore Linux CUDA llama.cpp runtime
-      if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'linux' }}
-      id: linux-cuda-runtime
-      uses: actions/cache/restore@v5
-      with:
-        path: vendor/llamacpp/cuda
-        key: linux-cuda-v1-ubuntu2204-cuda12.4.1-sm89-${{ hashFiles('package.json', 'resources/llamacpp-backends/manifest.json', 'scripts/ci/build-llamacpp-cuda-linux-in-docker.sh', 'scripts/build-llamacpp-cuda-rtx40.sh', 'scripts/ci/stage-linux-cuda-runtime-libs.sh', 'scripts/finalize-llamacpp-cuda-edition.cjs', 'scripts/finalize-llamacpp-cuda-edition.lib.cjs') }}
-    - name: Build RTX 40 CUDA llama.cpp runtime (Linux, Docker CUDA 12.4 / Ubuntu 22.04)
-      if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'linux' && steps.linux-cuda-runtime.outputs.cache-hit != 'true' }}
-      shell: bash
-      run: bash scripts/ci/build-llamacpp-cuda-linux-in-docker.sh
-    - name: Finalize CUDA llama.cpp edition bundle
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-      if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'linux' && steps.linux-cuda-runtime.outputs.cache-hit != 'true' }}
-      run: node scripts/finalize-llamacpp-cuda-edition.cjs
-      env:
-        LLAMACPP_CUDA_PLATFORM: ${{ inputs.platform == 'windows' && 'win32' || 'linux' }}
-    - name: Save Linux CUDA llama.cpp runtime
-      if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'linux' && steps.linux-cuda-runtime.outputs.cache-hit != 'true' }}
-      uses: actions/cache/save@v5
-      with:
-        path: vendor/llamacpp/cuda
-        key: ${{ steps.linux-cuda-runtime.outputs.cache-primary-key }}
     - name: Connect Certum SimplySign
       if: ${{ inputs.mode == 'release' && inputs.platform == 'windows' }}
       id: certum-signing
@@ -181,98 +151,116 @@ runs:
         otp-uri: ${{ inputs.CERTUM-OTP-URI }}
         certificate-thumbprint: ${{ inputs.CERTUM-CERT-THUMBPRINT }}
     - name: Build Windows (verify)
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
+      shell: pwsh
       if: ${{ inputs.mode == 'verify' && inputs.platform == 'windows' }}
-      run: bun run dist:win:${{ inputs.inference-edition }}
+      run: node scripts/build-windows.cjs
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
-        CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        ZHIYUAN_UPDATE_VARIANT: ${{ inputs.inference-edition }}
+        ZHIYUAN_RELEASE_CHANNEL: stable
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
     - name: Build Windows release (lite)
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
+      shell: pwsh
       if: ${{ inputs.mode == 'release' && inputs.platform == 'windows' && inputs.inference-edition == 'lite' }}
-      run: bun run dist:win:signed
+      run: node scripts/build-windows.cjs --signed
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
+        ZHIYUAN_UPDATE_VARIANT: lite
+        ZHIYUAN_RELEASE_CHANNEL: beta
         APP_BUILD_VERSION: ${{ inputs.app-build-version }}
         CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
-        UPDATE_MANIFEST_KEY_ID: ${{ inputs.UPDATE-MANIFEST-KEY-ID }}
-        UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ inputs.UPDATE-MANIFEST-PUBLIC-KEY-BASE64 }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
     - name: Build Windows release (cuda)
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
+      shell: pwsh
       if: ${{ inputs.mode == 'release' && inputs.platform == 'windows' && inputs.inference-edition == 'cuda' }}
-      run: bun run dist:win:signed:cuda
+      run: node scripts/build-windows.cjs --signed
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
+        ZHIYUAN_UPDATE_VARIANT: cuda
+        ZHIYUAN_RELEASE_CHANNEL: beta
         APP_BUILD_VERSION: ${{ inputs.app-build-version }}
         CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
-        UPDATE_MANIFEST_KEY_ID: ${{ inputs.UPDATE-MANIFEST-KEY-ID }}
-        UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ inputs.UPDATE-MANIFEST-PUBLIC-KEY-BASE64 }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
-    - name: Validate optional macOS signing credentials
+    - name: Prepare optional macOS signing and notarization credentials
       if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' }}
       shell: bash
-      run: |
-        values=("$CSC_LINK" "$CSC_KEY_PASSWORD" "$APPLE_ID" "$APPLE_APP_SPECIFIC_PASSWORD" "$APPLE_TEAM_ID")
-        provided=0
-        for value in "${values[@]}"; do [[ -n "$value" ]] && provided=$((provided + 1)); done
-        if [[ $provided -eq 0 ]]; then
-          echo 'ZHIYUAN_MAC_AUTO_UPDATE_ENABLED=false' >> "$GITHUB_ENV"
-          echo 'CSC_IDENTITY_AUTO_DISCOVERY=false' >> "$GITHUB_ENV"
-          echo '::warning title=Unsigned macOS release::Apple signing credentials are unavailable.'
-        elif [[ $provided -ne ${#values[@]} ]]; then
-          echo 'macOS signing credentials are only partially configured' >&2
-          exit 1
-        else
-          echo 'ZHIYUAN_MAC_AUTO_UPDATE_ENABLED=true' >> "$GITHUB_ENV"
-          echo 'CSC_IDENTITY_AUTO_DISCOVERY=true' >> "$GITHUB_ENV"
-        fi
       env:
         CSC_LINK: ${{ inputs.MACOS-CSC-LINK }}
         CSC_KEY_PASSWORD: ${{ inputs.MACOS-CSC-KEY-PASSWORD }}
         APPLE_ID: ${{ inputs.APPLE-ID }}
         APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.APPLE-APP-SPECIFIC-PASSWORD }}
         APPLE_TEAM_ID: ${{ inputs.APPLE-TEAM-ID }}
-    # Intel macOS runners: stapler CloudKit ticket fetch over HTTP/3/UDP fails intermittently.
-    # https://github.com/actions/runner-images/issues/14924
+      run: |
+        set -euo pipefail
+        values=("$CSC_LINK" "$CSC_KEY_PASSWORD" "$APPLE_ID" "$APPLE_APP_SPECIFIC_PASSWORD" "$APPLE_TEAM_ID")
+        provided=0
+        for value in "${values[@]}"; do [[ -n "$value" ]] && provided=$((provided + 1)); done
+        if [[ $provided -eq 0 ]]; then
+          echo 'ZHIYUAN_MAC_SIGNED=false' >> "$GITHUB_ENV"
+          echo '::warning title=Unsigned macOS release::Apple signing credentials are unavailable.'
+          exit 0
+        elif [[ $provided -ne ${#values[@]} ]]; then
+          echo 'macOS signing credentials are only partially configured' >&2
+          exit 1
+        fi
+        keychain="$RUNNER_TEMP/velopack-signing.keychain-db"
+        keychain_pass="$(openssl rand -hex 24)"
+        cert_file="$RUNNER_TEMP/mac-cert.p12"
+        printf '%s' "$CSC_LINK" | base64 --decode > "$cert_file"
+        security create-keychain -p "$keychain_pass" "$keychain"
+        security set-keychain-settings -lut 3600 "$keychain"
+        security unlock-keychain -p "$keychain_pass" "$keychain"
+        security import "$cert_file" -P "$CSC_KEY_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+        security list-keychain -d user -s "$keychain" $(security list-keychain -d user | tr -d '"')
+        security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain"
+        rm -f "$cert_file"
+
+        app_id="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' | head -n 1)"
+        [[ -n "$app_id" ]] || { echo 'Developer ID Application identity not found in imported certificate' >&2; exit 1; }
+        install_id="$(security find-identity -v "$keychain" | sed -n 's/.*"\(Developer ID Installer:[^"]*\)".*/\1/p' | head -n 1 || true)"
+
+        notary_profile='zhiyuan-notary'
+        xcrun notarytool store-credentials "$notary_profile" \
+          --apple-id "$APPLE_ID" \
+          --team-id "$APPLE_TEAM_ID" \
+          --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+          --keychain "$keychain"
+
+        {
+          echo 'ZHIYUAN_MAC_SIGNED=true'
+          echo "APPLE_SIGN_APP_IDENTITY=$app_id"
+          if [[ -n "$install_id" ]]; then
+            echo "APPLE_SIGN_INSTALL_IDENTITY=$install_id"
+          fi
+          echo "APPLE_NOTARY_PROFILE=$notary_profile"
+        } >> "$GITHUB_ENV"
     - name: Block UDP/443 for stapler (macOS x64)
-      if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' && inputs.arch == 'x64' && env.ZHIYUAN_MAC_AUTO_UPDATE_ENABLED == 'true' }}
+      if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' && inputs.arch == 'x64' && env.ZHIYUAN_MAC_SIGNED == 'true' }}
       shell: bash
       run: scripts/ci/block-stapler-http3-udp443.sh
+    - name: Prepare previous macOS beta base for Velopack delta
+      if: ${{ inputs.mode == 'release' && inputs.platform == 'macos' && inputs.R2-ACCESS-KEY-ID != '' && inputs.R2-SECRET-ACCESS-KEY != '' && inputs.CLOUDFLARE-ACCOUNT-ID != '' }}
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.R2-ACCESS-KEY-ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.R2-SECRET-ACCESS-KEY }}
+        AWS_DEFAULT_REGION: auto
+        AWS_ENDPOINT_URL_S3: https://${{ inputs.CLOUDFLARE-ACCOUNT-ID }}.r2.cloudflarestorage.com
+        R2_BUCKET: zhiyuan-releases
+      run: |
+        set -euo pipefail
+        if command -v aws >/dev/null 2>&1; then
+          ch="osx-${{ inputs.arch }}-${{ inputs.inference-edition }}-beta"
+          bun run packaging:publish -- prepare-delta --bucket "$R2_BUCKET" --channel "$ch" --out "release/velopack/${ch}"
+        fi
     - name: Build macOS packages
       shell: bash
       if: ${{ inputs.platform == 'macos' && (inputs.mode == 'verify' || inputs.mode == 'release') }}
-      run: |
-        if [[ "$PACKAGING_MODE" != 'release' || "${ZHIYUAN_MAC_AUTO_UPDATE_ENABLED:-}" != 'true' ]]; then
-          unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
-          export CSC_IDENTITY_AUTO_DISCOVERY=false
-          export ZHIYUAN_MAC_AUTO_UPDATE_ENABLED=false
-        fi
-        node scripts/ensure-build-version.js
-        bun run "dist:mac:$MACOS_ARCH"
+      run: node scripts/build-macos.cjs "--${MACOS_ARCH}"
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
-        PACKAGING_MODE: ${{ inputs.mode }}
         MACOS_ARCH: ${{ inputs.arch }}
         ZHIYUAN_UPDATE_VARIANT: ${{ inputs.inference-edition }}
+        ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.mode == 'release' && 'beta' || 'stable' }}
         APP_BUILD_VERSION: ${{ inputs.mode == 'release' && inputs.app-build-version || '' }}
-        UPDATE_MANIFEST_KEY_ID: ${{ inputs.mode == 'release' && inputs.UPDATE-MANIFEST-KEY-ID || '' }}
-        UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ inputs.mode == 'release' && inputs.UPDATE-MANIFEST-PUBLIC-KEY-BASE64 || '' }}
-        CSC_LINK: ${{ inputs.mode == 'release' && inputs.MACOS-CSC-LINK || '' }}
-        CSC_KEY_PASSWORD: ${{ inputs.mode == 'release' && inputs.MACOS-CSC-KEY-PASSWORD || '' }}
-        APPLE_ID: ${{ inputs.mode == 'release' && inputs.APPLE-ID || '' }}
-        APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.mode == 'release' && inputs.APPLE-APP-SPECIFIC-PASSWORD || '' }}
-        APPLE_TEAM_ID: ${{ inputs.mode == 'release' && inputs.APPLE-TEAM-ID || '' }}
-        MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
-    - name: Build Linux packages
-      shell: bash
-      if: ${{ inputs.platform == 'linux' && (inputs.mode == 'verify' || inputs.mode == 'release') }}
-      run: bun run dist:linux
-      env:
-        ZHIYUAN_UPDATE_VARIANT: ${{ inputs.inference-edition }}
-        NODE_OPTIONS: '--max-old-space-size=4096'
-        APP_BUILD_VERSION: ${{ inputs.mode == 'release' && inputs.app-build-version || '' }}
-        UPDATE_MANIFEST_KEY_ID: ${{ inputs.mode == 'release' && inputs.UPDATE-MANIFEST-KEY-ID || '' }}
-        UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ inputs.mode == 'release' && inputs.UPDATE-MANIFEST-PUBLIC-KEY-BASE64 || '' }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}

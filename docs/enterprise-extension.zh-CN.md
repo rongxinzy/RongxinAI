@@ -20,7 +20,7 @@ Bundle 导出 `createZhiyuanEnterpriseExtension`。返回对象声明 `apiVersio
 
 ## 构建边界
 
-私有仓库负责扩展 bundle、企业测试、发布清单、签名输入和 Electron Builder 覆盖配置，并必须锁定准确的 Zhiyuan tag 与 commit。企业构建不能覆盖 `src/` 文件、不能在打包时修改公开应用源码，也不能依赖未版本化分支。
+私有仓库负责扩展 bundle、企业测试与发布清单，并必须锁定准确的 Zhiyuan tag 与 commit。企业构建不能覆盖 `src/` 文件、不能在打包时修改公开应用源码，也不能依赖未版本化分支。
 
 API v1 有意只开放生命周期和非敏感宿主上下文。认证 IPC、托管模型投影、Skill 收敛和管控事件操作必须作为明确的版本化能力逐步加入，不能直接导入 Renderer 状态或应用私有内部模块。
 
@@ -38,10 +38,10 @@ Preload 桥只允许 `snapshot`、`login`、`changePassword` 和 `logout`。主�
 
 ## 企业版 Windows 通用安装包
 
-本仓库的 `Build Zhiyuan Enterprise Windows package (manual)` 入口校验 `version`（例如 `v1.0.0`）和可从 main 到达的 `source_ref` 后，以 `enterprise-extension: true` 调用普通版 `build-windows-release.yml`，无需填写 AEP 地址。两版共用运行时准备、签名、WebView2 安装器和安装验收；企业选项只额外构建 `enterprise/`，通过 `electron-builder.enterprise.cjs` 加入扩展并选择独立产品标识。本地 `bun run dist:win:enterprise` 与普通版离线/签名构建共用 `scripts/build-windows.cjs`。首次构建需先准备锁定的 Go 工具链、执行 `bun run magpie:build -- --target win32-x64`，并安装 .NET 8 SDK。
+本仓库的 `Build Zhiyuan Enterprise Windows package (manual)` 入口校验 `version`（例如 `v1.0.0`）和可从 main 到达的 `source_ref` 后，以 `enterprise-extension: true` 调用普通版 `build-windows-release.yml`，无需填写 AEP 地址。两版共用运行时准备、Certum 签名、Velopack 打包流水线和签名/产物验收；企业选项额外构建 `enterprise/`，经 `scripts/packaging/product-identity.ts` 切换独立产品标识（`ZhiYuanEnterprise.exe`），省略在线 VC++ 引导并同时产出离线 `Setup.exe` 与 `.msi`。本地 `bun run dist:win:enterprise` 与普通版离线/签名构建共用 `scripts/build-windows.cjs`。首次构建需先准备锁定的 Go 工具链、执行 `bun run magpie:build -- --target win32-x64`，并安装 .NET 8 SDK 与 `vpk 1.2.161`。
 
 AEP 服务端地址在企业版客户端登录页填写，可在退出登录后随时修改。地址通过主进程校验后原子保存到企业版 `userData/zhiyuan-enterprise/connection.json`，退出、重启和升级后保留，并在登录页自动回填；即使服务器暂时离线也会保存合法地址。密码不写入该配置，刷新令牌通过系统加密存储并按服务端地址隔离。分离部署的 Agent 控制地址由服务元数据发现并保存，切换服务端时重新发现，不沿用上一个部署的地址。安装包内的配置没有默认服务端地址。
 
 旧 `Sign Zhiyuan Enterprise Windows package` 入口仍校验私有仓库未签名构建的 run ID 与版本，随后复用上述通用安装包流程。该来源 commit 仅作为交接溯源；客户端源码使用触发签名时本仓库的精确 main commit，不再重建私有仓库中的旧客户端，也不再接受打包时注入地址。
 
-共用验收 action 在上传前校验证书、运行时、NSIS 冷安装/升级、实际 WebView2 安装器和原生卸载，企业版另加企业资源与版本校验。WebView2 安装器（`ZhiYuanAgent-Setup-<version>.exe`）、独立命名的 NSIS 更新包、`SHA256SUMS.txt` 和验收记录作为 Actions artifact 保留 14 天。签名使用本仓库 `release` 环境既有的 Certum 凭据。两种安装引擎的程序名、安装目录和注册表标识从同一份产品配置生成。
+共用验收 action（`.github/actions/verify-windows-package`）在上传前校验 Certum 公钥指纹与时间戳、`app-manifest.json`、Velopack feed SHA-256 及 `SHA256SUMS.txt`，企业版另运行 `enterprise/scripts/verify-electron-package.mjs`、`verify-electron-rc.mjs` 与 `verify-release-artifacts.mjs`。签名后的 `Setup.exe`、`.msi`、`SHA256SUMS.txt` 和验收记录作为 Actions artifact 保留 14 天。签名使用本仓库 `release` 环境既有的 Certum 凭据。

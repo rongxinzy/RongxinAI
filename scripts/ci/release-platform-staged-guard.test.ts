@@ -22,8 +22,8 @@ test('release builds platforms independently and publishes one complete generati
   expect(releaseWorkflow).not.toContain('publish-linux:');
   expect(releaseWorkflow).toContain('fail-fast: false');
   expect(releaseWorkflow).toContain('build-windows-release.yml');
-  expect(releaseWorkflow).toContain('collect-github-release-assets.mjs');
-  expect(releaseWorkflow).toContain('upload-release-candidate.mjs');
+  expect(releaseWorkflow).toContain('packaging:publish -- publish');
+  expect(releaseWorkflow).toContain('packaging:publish -- collect-github-assets');
   expect(releaseWorkflow).not.toContain('kylin-v11-x64-rpm');
   expect(RELEASE_PLATFORM_STAGES).toEqual(['win32', 'darwin']);
 });

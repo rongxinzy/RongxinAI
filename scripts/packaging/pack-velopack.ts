@@ -236,8 +236,9 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
   let enterprise = process.env.ZHIYUAN_ENTERPRISE_BUILD === '1';
   let packDir = '';
   let outputDir = '';
-  let version = pkg.version;
+  let version = process.env.APP_BUILD_VERSION?.trim() || pkg.version;
   let buildMsi: boolean | undefined;
+  let windowsSignTemplate = process.env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -248,6 +249,7 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
     else if (arg === '--version' && argv[i + 1]) version = argv[++i];
     else if (arg === '--pack-dir' && argv[i + 1]) packDir = path.resolve(argv[++i]);
     else if (arg === '--out' && argv[i + 1]) outputDir = path.resolve(argv[++i]);
+    else if (arg === '--sign-template' && argv[i + 1]) windowsSignTemplate = argv[++i];
     else if (arg === '--enterprise') enterprise = true;
     else if (arg === '--msi') buildMsi = true;
   }
@@ -275,7 +277,7 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
     releaseChannel,
     enterprise,
     buildMsi,
-    windowsSignTemplate: process.env.ZHIYUAN_WINDOWS_SIGN_TEMPLATE,
+    windowsSignTemplate,
     macSignAppIdentity: process.env.APPLE_SIGN_APP_IDENTITY,
     macSignInstallIdentity: process.env.APPLE_SIGN_INSTALL_IDENTITY,
     macNotaryProfile: process.env.APPLE_NOTARY_PROFILE,
