@@ -1,0 +1,79 @@
+name: Greenfield Packaging Gate
+
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    paths:
+      - 'package.json'
+      - 'bun.lock'
+      - 'scripts/electron-runtime-dependencies.mjs'
+      - 'scripts/ci/check-electron-runtime-dependencies.*'
+      - 'scripts/packaging/**'
+      - 'src/main/paths/**'
+      - 'src/main/toolchains/**'
+      - 'src/main/updater/**'
+      - 'src/main/pythonRuntime/**'
+      - 'src/main/libs/pythonRuntime.ts'
+      - 'src/main/libs/uvRuntime.ts'
+      - 'src/main/libs/skillPythonRuntime.ts'
+      - 'src/main/libs/llamacppBundledRuntime.ts'
+      - 'SKILLs/skills.config.json'
+      - 'MCPs/**'
+      - '.github/workflows/greenfield-packaging-pr.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      source-ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: greenfield-packaging-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  HUSKY: '0'
+
+jobs:
+  lifecycle-gate:
+    name: Velopack lifecycle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source-ref || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.0'
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Install dependencies
+        run: bun install --frozen-lockfile --ignore-scripts --backend copyfile
+      - name: Verify production bundles and runtime allowlist
+        run: bun run build
+      - name: Run greenfield packaging, toolchain, and updater test suites
+        run: bun run test:packaging:greenfield
+      - name: Install pinned Velopack CLI (vpk 1.2.161)
+        shell: bash
+        run: |
+          dotnet tool install --global vpk --version 1.2.161
+          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
+      - name: Verify vpk CLI availability and native Velopack addon load
+        shell: bash
+        run: |
+          vpk --version
+          node -e "const v = require('velopack'); v.VelopackApp.build().setArgs([]).run(); console.log('Velopack native addon OK');"

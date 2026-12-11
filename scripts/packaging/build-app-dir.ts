@@ -1,0 +1,507 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { ELECTRON_RUNTIME_DEPENDENCIES } from '../electron-runtime-dependencies.mjs';
+import { OFFLINE_SEEDS_DIR_NAME } from '../../src/main/toolchains/constants';
+import {
+  PackagingArch,
+  PackagingEdition,
+  PackagingPlatform,
+  resolveMainExecutableFileName,
+  resolveProductIdentity,
+  type ProductIdentity,
+} from './product-identity';
+
+export const APP_MANIFEST_FILE_NAME = 'app-manifest.json';
+export const APP_MANIFEST_SCHEMA_VERSION = 1;
+
+const EXCLUDED_DIR_NAMES = new Set([
+  '.cache',
+  '.git',
+  '.github',
+  '.mypy_cache',
+  '.pytest_cache',
+  '.ruff_cache',
+  '.venv',
+  '__pycache__',
+  '__tests__',
+  'test',
+  'tests',
+]);
+
+const FORBIDDEN_BASENAME_RE =
+  /^(?:\.env(?:\..+)?|\.connection|\.server\.(?:log|pid)|.*\.local\.json|.*\.map|.*\.d\.[cm]?ts|.*\.test\.[jt]sx?|.*\.spec\.[jt]sx?|(?:.*(?:^|[._-]))?tokens?\.json|modelscope\.tokens.*\.json)$/i;
+
+const VELOPACK_NATIVE_FILENAME_FOR_TARGET: Record<string, string> = {
+  'win32-x64': 'velopack_nodeffi_win_x64_msvc.node',
+  'win32-arm64': 'velopack_nodeffi_win_arm64_msvc.node',
+  'darwin-x64': 'velopack_nodeffi_osx.node',
+  'darwin-arm64': 'velopack_nodeffi_osx.node',
+};
+
+export interface L1ResourceMapping {
+  from: string;
+  to: string;
+  required: boolean;
+  excludeRelativePrefixes?: string[];
+}
+
+export interface BuildAppDirOptions {
+  projectRoot: string;
+  outputDir: string;
+  platform: PackagingPlatform;
+  arch: PackagingArch;
+  edition: PackagingEdition;
+  enterprise: boolean;
+  offlineSeedsDir?: string;
+  /** Override runtime dependency allowlist (defaults to ELECTRON_RUNTIME_DEPENDENCIES + velopack). */
+  runtimeDependencies?: string[];
+  /** Custom resource mappings override (primarily for tests). */
+  resourceMappings?: L1ResourceMapping[];
+}
+
+export interface StagedAppManifest {
+  schemaVersion: number;
+  packId: string;
+  appId: string;
+  version: string;
+  executableName: string;
+  displayName: string;
+  platform: PackagingPlatform;
+  arch: PackagingArch;
+  edition: PackagingEdition;
+  enterprise: boolean;
+  runtimeDependencies: string[];
+  appFileCount: number;
+  resourcesFileCount: number;
+  appTreeSha256: string;
+}
+
+export function shouldExcludeFromL1(relativePosixPath: string, entryName: string): boolean {
+  const segments = relativePosixPath.split('/');
+  if (segments.some(segment => EXCLUDED_DIR_NAMES.has(segment.toLowerCase()))) {
+    return true;
+  }
+  return FORBIDDEN_BASENAME_RE.test(entryName);
+}
+
+export function resolveDefaultResourceMappings(options: {
+  projectRoot: string;
+  platform: PackagingPlatform;
+  enterprise: boolean;
+  offlineSeedsDir?: string;
+}): L1ResourceMapping[] {
+  const isWin = options.platform === PackagingPlatform.Win32;
+  const mappings: L1ResourceMapping[] = [
+    {
+      from: path.join(options.projectRoot, 'SKILLs'),
+      to: 'SKILLs',
+      required: true,
+    },
+    {
+      from: path.join(options.projectRoot, 'MCPs'),
+      to: 'MCPs',
+      required: true,
+      excludeRelativePrefixes: ['feishu/runtime'],
+    },
+    {
+      from: path.join(options.projectRoot, 'vendor', 'channel-runtime', 'current'),
+      to: 'channel-runtime',
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'vendor', 'engram-runtime', 'current'),
+      to: 'memory',
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'resources', 'model-catalog.sqlite'),
+      to: 'model-catalog.sqlite',
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'build', 'icons', 'win', 'icon.ico'),
+      to: path.join('app-icons', 'icon.ico'),
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'build', 'icons', 'png', '256x256.png'),
+      to: path.join('app-icons', 'icon.png'),
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'resources', 'tray'),
+      to: 'tray',
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'resources', 'ocr'),
+      to: 'ocr',
+      required: false,
+    },
+    {
+      from: path.join(options.projectRoot, 'resources', 'magpie', 'upstream.json'),
+      to: path.join('magpie', 'upstream.json'),
+      required: false,
+    },
+  ];
+
+  if (isWin) {
+    mappings.push({
+      from: path.join(options.projectRoot, 'resources', 'python-runtime', 'job-runner.exe'),
+      to: path.join('python-runtime', 'job-runner.exe'),
+      required: false,
+    });
+  }
+
+  if (options.offlineSeedsDir) {
+    mappings.push({
+      from: options.offlineSeedsDir,
+      to: OFFLINE_SEEDS_DIR_NAME,
+      required: true,
+    });
+  }
+
+  if (options.enterprise) {
+    mappings.push({
+      from: path.join(options.projectRoot, 'resources', 'zhiyuan-enterprise'),
+      to: 'zhiyuan-enterprise',
+      required: true,
+    });
+  }
+
+  return mappings;
+}
+
+async function copyFilteredTree(
+  srcPath: string,
+  destPath: string,
+  options: {
+    excludeRelativePrefixes?: string[];
+    filter?: (relPosix: string, entryName: string) => boolean;
+  } = {},
+): Promise<number> {
+  const stat = await fsp.lstat(srcPath);
+  if (stat.isFile()) {
+    await fsp.mkdir(path.dirname(destPath), { recursive: true });
+    await fsp.copyFile(srcPath, destPath);
+    return 1;
+  }
+  if (!stat.isDirectory()) return 0;
+
+  let count = 0;
+  const prefixes = (options.excludeRelativePrefixes ?? []).map(prefix =>
+    prefix.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase(),
+  );
+
+  const visit = async (
+    currentSrc: string,
+    currentDest: string,
+    relPrefix: string,
+  ): Promise<void> => {
+    await fsp.mkdir(currentDest, { recursive: true });
+    const entries = await fsp.readdir(currentSrc, { withFileTypes: true });
+    entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+
+    for (const entry of entries) {
+      const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const lowerRel = relPosix.toLowerCase();
+      if (prefixes.some(prefix => lowerRel === prefix || lowerRel.startsWith(`${prefix}/`))) {
+        continue;
+      }
+      if (shouldExcludeFromL1(relPosix, entry.name)) {
+        continue;
+      }
+      if (options.filter && !options.filter(relPosix, entry.name)) {
+        continue;
+      }
+
+      const nextSrc = path.join(currentSrc, entry.name);
+      const nextDest = path.join(currentDest, entry.name);
+      const entryStat = await fsp.lstat(nextSrc);
+      if (entryStat.isDirectory()) {
+        await visit(nextSrc, nextDest, relPosix);
+      } else if (entryStat.isSymbolicLink()) {
+        const target = await fsp.readlink(nextSrc);
+        await fsp.symlink(target, nextDest);
+      } else if (entryStat.isFile()) {
+        await fsp.copyFile(nextSrc, nextDest);
+        count += 1;
+      }
+    }
+  };
+
+  await visit(srcPath, destPath, '');
+  return count;
+}
+
+/**
+ * Collect the transitive production dependency graph starting from `roots` using the workspace's
+ * hoisted `node_modules`. Only these packages are staged into L1 `app/node_modules`, preventing
+ * renderer/dev dependencies from ever entering the packaged app.
+ */
+function resolveTransitiveRuntimePackages(
+  projectNodeModules: string,
+  roots: string[],
+): Map<string, string> {
+  const visited = new Map<string, string>();
+  const queue = [...roots];
+
+  while (queue.length > 0) {
+    const pkgName = queue.shift();
+    if (!pkgName || visited.has(pkgName)) continue;
+    const pkgDir = path.join(projectNodeModules, ...pkgName.split('/'));
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) continue;
+
+    visited.set(pkgName, pkgDir);
+    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as {
+      dependencies?: Record<string, string>;
+      optionalDependencies?: Record<string, string>;
+    };
+    for (const dep of Object.keys(pkgJson.dependencies ?? {})) {
+      if (!visited.has(dep)) queue.push(dep);
+    }
+    for (const optDep of Object.keys(pkgJson.optionalDependencies ?? {})) {
+      const optPath = path.join(projectNodeModules, ...optDep.split('/'), 'package.json');
+      if (!visited.has(optDep) && fs.existsSync(optPath)) {
+        queue.push(optDep);
+      }
+    }
+  }
+
+  return visited;
+}
+
+async function computeDirectoryTreeSha256(
+  rootDir: string,
+): Promise<{ sha256: string; files: number }> {
+  const hash = crypto.createHash('sha256');
+  let files = 0;
+
+  const visit = async (dir: string, relPrefix: string): Promise<void> => {
+    const entries = await fsp.readdir(dir, { withFileTypes: true });
+    entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+    for (const entry of entries) {
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const abs = path.join(dir, entry.name);
+      const stat = await fsp.lstat(abs);
+      if (stat.isDirectory()) {
+        await visit(abs, rel);
+      } else if (stat.isFile()) {
+        files += 1;
+        hash.update(`F:${rel}:${stat.size}\n`);
+        for await (const chunk of fs.createReadStream(abs)) {
+          hash.update(chunk as Buffer);
+        }
+      }
+    }
+  };
+
+  if (fs.existsSync(rootDir)) {
+    await visit(rootDir, '');
+  }
+  return { sha256: hash.digest('hex'), files };
+}
+
+/**
+ * Assemble a clean, Two-`package.json` L1 staging directory containing:
+ *   - `<outputDir>/app/`       (dist, dist-electron, minimal package.json, pruned native node_modules)
+ *   - `<outputDir>/resources/` (SKILLs, MCPs, sidecars, offline-seeds, app-manifest.json)
+ */
+export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAppManifest> {
+  const rootPkg = JSON.parse(
+    await fsp.readFile(path.join(options.projectRoot, 'package.json'), 'utf8'),
+  ) as {
+    name: string;
+    version: string;
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+
+  const identity: ProductIdentity = resolveProductIdentity(options.enterprise);
+  const appDir = path.join(options.outputDir, 'app');
+  const resourcesDir = path.join(options.outputDir, 'resources');
+
+  await fsp.rm(options.outputDir, { recursive: true, force: true });
+  await fsp.mkdir(appDir, { recursive: true });
+  await fsp.mkdir(resourcesDir, { recursive: true });
+
+  // 1. Copy compiled renderer (`dist`) and main (`dist-electron`) bundles.
+  const requiredBundles = ['dist', 'dist-electron'];
+  for (const dirName of requiredBundles) {
+    const src = path.join(options.projectRoot, dirName);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Missing built bundle directory "${dirName}": run bun run build first.`);
+    }
+    await copyFilteredTree(src, path.join(appDir, dirName));
+  }
+
+  const systemPromptSrc = path.join(options.projectRoot, 'resources', 'SYSTEM_PROMPT.md');
+  if (fs.existsSync(systemPromptSrc)) {
+    await copyFilteredTree(systemPromptSrc, path.join(appDir, 'resources', 'SYSTEM_PROMPT.md'));
+  }
+
+  // 2. Write minimal Two-`package.json` declaring ONLY true external runtime/native dependencies.
+  const runtimeDepsList = options.runtimeDependencies ?? [
+    ...ELECTRON_RUNTIME_DEPENDENCIES,
+    'velopack',
+  ];
+  const stagedDependencies: Record<string, string> = {};
+  for (const depName of [...new Set(runtimeDepsList)].sort()) {
+    const version = rootPkg.dependencies?.[depName] ?? rootPkg.devDependencies?.[depName];
+    if (version) {
+      stagedDependencies[depName] = version;
+    }
+  }
+
+  const minimalPkg = {
+    name: identity.enterprise ? 'zhiyuan-agent-enterprise' : rootPkg.name,
+    productName: identity.displayName,
+    version: rootPkg.version,
+    main: 'dist-electron/main.js',
+    private: true,
+    zhiyuanPackaging: {
+      schemaVersion: APP_MANIFEST_SCHEMA_VERSION,
+      packId: identity.packId,
+      edition: options.edition,
+      enterprise: identity.enterprise,
+    },
+    dependencies: stagedDependencies,
+  };
+  await fsp.writeFile(
+    path.join(appDir, 'package.json'),
+    `${JSON.stringify(minimalPkg, null, 2)}\n`,
+    'utf8',
+  );
+
+  // 3. Stage pruned runtime node_modules (trimming non-target Velopack `.node` binaries).
+  const projectNodeModules = path.join(options.projectRoot, 'node_modules');
+  const transitivePackages = resolveTransitiveRuntimePackages(
+    projectNodeModules,
+    Object.keys(stagedDependencies),
+  );
+  const keepVelopackNative =
+    VELOPACK_NATIVE_FILENAME_FOR_TARGET[`${options.platform}-${options.arch}`];
+
+  for (const [pkgName, pkgSrcDir] of transitivePackages.entries()) {
+    const destPkgDir = path.join(appDir, 'node_modules', ...pkgName.split('/'));
+    await copyFilteredTree(pkgSrcDir, destPkgDir, {
+      filter: (relPosix, entryName) => {
+        if (
+          pkgName === 'velopack' &&
+          relPosix.startsWith('lib/native/') &&
+          entryName.endsWith('.node') &&
+          keepVelopackNative
+        ) {
+          return entryName === keepVelopackNative;
+        }
+        return true;
+      },
+    });
+  }
+
+  // 4. Stage L1 resources identically across Windows and macOS.
+  const mappings =
+    options.resourceMappings ??
+    resolveDefaultResourceMappings({
+      projectRoot: options.projectRoot,
+      platform: options.platform,
+      enterprise: options.enterprise,
+      offlineSeedsDir: options.offlineSeedsDir,
+    });
+
+  let resourcesFileCount = 0;
+  for (const mapping of mappings) {
+    if (!fs.existsSync(mapping.from)) {
+      if (mapping.required) {
+        throw new Error(`Required L1 resource missing: ${mapping.from} (-> ${mapping.to})`);
+      }
+      continue;
+    }
+    resourcesFileCount += await copyFilteredTree(
+      mapping.from,
+      path.join(resourcesDir, mapping.to),
+      { excludeRelativePrefixes: mapping.excludeRelativePrefixes },
+    );
+  }
+
+  // 5. Generate authoritative `app-manifest.json` (replacing brittle business-file sentinels).
+  const appTree = await computeDirectoryTreeSha256(appDir);
+  const manifest: StagedAppManifest = {
+    schemaVersion: APP_MANIFEST_SCHEMA_VERSION,
+    packId: identity.packId,
+    appId: identity.appId,
+    version: rootPkg.version,
+    executableName: resolveMainExecutableFileName(identity, options.platform),
+    displayName: identity.displayName,
+    platform: options.platform,
+    arch: options.arch,
+    edition: options.edition,
+    enterprise: identity.enterprise,
+    runtimeDependencies: Object.keys(stagedDependencies).sort(),
+    appFileCount: appTree.files,
+    resourcesFileCount,
+    appTreeSha256: appTree.sha256,
+  };
+  await fsp.writeFile(
+    path.join(resourcesDir, APP_MANIFEST_FILE_NAME),
+    `${JSON.stringify(manifest, null, 2)}\n`,
+    'utf8',
+  );
+
+  console.log(
+    `[BuildAppDir] staged ${identity.packId} v${rootPkg.version} (${options.platform}-${options.arch}-${options.edition}): ${appTree.files} app files, ${resourcesFileCount} resource files`,
+  );
+  return manifest;
+}
+
+function parseCliArgs(argv: string[]): BuildAppDirOptions {
+  const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  let platform: PackagingPlatform =
+    process.platform === 'win32' ? PackagingPlatform.Win32 : PackagingPlatform.Darwin;
+  let arch: PackagingArch = process.arch === 'arm64' ? PackagingArch.Arm64 : PackagingArch.X64;
+  let edition: PackagingEdition = PackagingEdition.Lite;
+  let enterprise = process.env.ZHIYUAN_ENTERPRISE_BUILD === '1';
+  let outputDir = '';
+  let offlineSeedsDir: string | undefined;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--platform' && argv[i + 1]) {
+      platform = argv[++i] as PackagingPlatform;
+    } else if (arg === '--arch' && argv[i + 1]) {
+      arch = argv[++i] as PackagingArch;
+    } else if (arg === '--edition' && argv[i + 1]) {
+      edition = argv[++i] as PackagingEdition;
+    } else if (arg === '--enterprise') {
+      enterprise = true;
+    } else if (arg === '--seeds-dir' && argv[i + 1]) {
+      offlineSeedsDir = path.resolve(argv[++i]);
+    } else if (arg === '--out' && argv[i + 1]) {
+      outputDir = path.resolve(argv[++i]);
+    }
+  }
+
+  if (!outputDir) {
+    outputDir = path.join(projectRoot, 'release', `app-stage-${platform}-${arch}-${edition}`);
+  }
+  return {
+    projectRoot,
+    outputDir,
+    platform,
+    arch,
+    edition,
+    enterprise,
+    offlineSeedsDir,
+  };
+}
+
+const isEntrypoint =
+  process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntrypoint) {
+  await buildAppDir(parseCliArgs(process.argv.slice(2)));
+}

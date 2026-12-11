@@ -3,6 +3,8 @@ import { app } from 'electron';
 import fs from 'fs';
 import path from 'path';
 import { readBoundedFile } from './boundedFileRead';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 
 const RUNTIME_DIR_NAME = 'skill-python';
 const SHARED_ENVIRONMENT_NAME = 'shared';
@@ -59,10 +61,11 @@ async function readManifest(environmentRoot: string): Promise<Record<string, unk
 }
 
 function candidateRoots(): string[] {
+  const managedRoot = getReadyManagedToolchainDirSync(ToolchainKind.SkillPython);
   const userRoot = path.join(app.getPath('userData'), 'runtimes', RUNTIME_DIR_NAME);
-  return [userRoot, ...resolveBundledCandidates()].filter(
-    (candidate, index, candidates) =>
-      candidates.indexOf(candidate) === index && fs.existsSync(candidate),
+  return [managedRoot, userRoot, ...resolveBundledCandidates()].filter(
+    (candidate, index, candidates): candidate is string =>
+      Boolean(candidate) && candidates.indexOf(candidate) === index && fs.existsSync(candidate),
   );
 }
 

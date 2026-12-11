@@ -40,12 +40,6 @@ const config: KnipConfig = {
         'src/main/pythonRuntime/runner.ts',
         // Spawned by path.join(__dirname, '...js'), not a static import.
         'src/main/extensions/aisphere/requestWorker.ts',
-        'scripts/installer-shell/build-shell.cjs',
-        'scripts/installer-shell/build-distribution.cjs',
-        // Invoked by the installer .csproj before compilation.
-        'scripts/installer-shell/generate-product.cjs',
-        'scripts/installer-shell/pack-setup.cjs',
-        'scripts/installer-shell/make-test-payload.cjs',
         'scripts/patch-windows-electron-icon.mjs',
         'scripts/write-windows-dev-shortcut.cjs',
         'scripts/prepare-visual-blind-review.mjs',
@@ -54,7 +48,6 @@ const config: KnipConfig = {
         'scripts/ci/verify-packaged-app-version.mjs',
         'scripts/ci/measure-llamacpp-bundled.cjs',
         // Invoked from release.yml and publish workflows, not static imports.
-        'scripts/build-update-helper.mjs',
         'scripts/release/print-release-candidate-layout.mjs',
         'scripts/release/print-required-release-targets.mjs',
         'scripts/release/stage-downloaded-release-candidates.sh',
@@ -68,28 +61,19 @@ const config: KnipConfig = {
         'scripts/bench/streamBench.ts',
         // Invoked from tests/e2e/packaged-linux/run-with-headless-deps.sh.
         'tests/e2e/packaged-linux/run-packaged-smoke.mjs',
-        // Manual installer and preview harnesses. Workflows do not call them.
-        // Run directly as documented in scripts/preview/README.md.
+        // Manual preview harness.
         'scripts/preview/verify-1280x800-layout.mjs',
-        'scripts/installer-shell/assert-e2e.cjs',
-        'scripts/installer-shell/e2e-sfx.cjs',
-        'scripts/installer-shell/e2e-uninstall.cjs',
         // Renderer workers constructed with `new Worker(new URL(..., import.meta.url))`.
         'src/renderer/components/artifacts/renderers/csvPreview.worker.ts',
         'src/renderer/components/artifacts/renderers/dxfPreview.worker.ts',
-        // electron-builder hook paths. The packaging config is not a Knip plugin input.
-        'scripts/electron-builder-hooks.cjs',
+        // macOS signing/notarization helpers.
         'scripts/notarize.js',
         'scripts/sign-magpie-macos.cjs',
-        'electron-builder.enterprise.cjs',
-        'electron-builder.windows-signed.cjs',
-        'electron-builder.xiaoruan.cjs',
       ],
       project: [
         'src/**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx,css}',
         'scripts/**/*.{js,mjs,cjs,jsx,ts,tsx}',
         'tests/**/*.{js,mjs,cjs,jsx,ts,tsx}',
-        'electron-builder*.cjs',
       ],
     },
     enterprise: {
@@ -118,8 +102,6 @@ const config: KnipConfig = {
     // Packaged Linux e2e seeds and reads SQLite through the sqlite3 CLI.
     'sqlite3',
     'taskkill.exe',
-    // Go toolchain used to cross-compile scripts/update-helper.
-    'go',
     // Binary shipped by electron-builder's @electron/rebuild.
     'electron-rebuild',
   ],
@@ -137,7 +119,6 @@ const config: KnipConfig = {
     '@electron/asar',
     '@electron/notarize',
     '@electron/osx-sign',
-    'app-builder-lib',
     'dotenv',
     'typebox',
     '@earendil-works/pi-agent-core',
@@ -156,10 +137,8 @@ const config: KnipConfig = {
     'src/shared/llamacpp/**': ['exports', 'types', 'files'],
     'src/renderer/utils/llamacppAgentEligibility.ts': ['exports', 'types', 'files'],
     'scripts/**/*llamacpp*': ['exports', 'types', 'files'],
-    'scripts/installer-shell/distribution-budget.cjs': ['exports'],
     'scripts/packaging/**': ['exports'],
     'scripts/release/**': ['exports'],
-    'scripts/resolve-nsis-offline-components.cjs': ['exports'],
     'scripts/stage-linux-cuda-runtime-libs.cjs': ['exports'],
     'src/main/libs/ggufMetadata.ts': ['exports'],
     'src/main/libs/inferenceEditionPolicy.ts': ['exports'],

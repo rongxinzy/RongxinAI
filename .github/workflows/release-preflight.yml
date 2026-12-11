@@ -102,14 +102,8 @@ jobs:
       - name: Install Electron for native ABI integration tests
         run: node node_modules/electron/install.js
       - uses: ./.github/actions/prepare-node-test-native
-      - uses: ./.github/actions/prepare-updater-runtime
-        with:
-          target: linux-x64
-          desync-only: 'true'
       - name: Run the complete suite including Electron ABI fixtures
         run: bun run test:full
-        env:
-          ZHIYUAN_DESYNC_BIN: ${{ github.workspace }}/resources/updater/linux-x64/desync
       - name: Run streaming mutation guards
         run: bun run test:streaming-mutations
 
@@ -128,8 +122,6 @@ jobs:
         run: bun run test:enterprise
       - name: Build and verify enterprise extension bundle and renderer
         run: bun run build:enterprise:verified
-      - name: Verify enterprise packaging config
-        run: bun run verify:enterprise:packaging-config
 
   channel-runtime:
     needs: source
@@ -246,7 +238,7 @@ jobs:
   windows-install:
     needs: source
     if: inputs.include-packaging
-    uses: ./.github/workflows/windows-installer-pr.yml
+    uses: ./.github/workflows/greenfield-packaging-pr.yml
     with:
       source-ref: ${{ needs.source.outputs.commit }}
 

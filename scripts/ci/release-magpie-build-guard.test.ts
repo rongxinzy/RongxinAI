@@ -14,8 +14,6 @@ const read = (name: string) =>
 // so the Magpie build/verify ordering guard lives there.
 const releaseWorkflow = read('release.yml');
 const editionsWorkflow = read('build-inference-editions.yml');
-const kylinPackageWorkflow = read('package-kylin-v11.yml');
-const kylinWorkflow = read('build-kylin-release.yml');
 const prepare = 'uses: ./.github/actions/prepare-magpie-runtime';
 const prepareWindows = 'uses: ./.github/actions/prepare-windows-packaging-runtime';
 const prepareSource = readFileSync('.github/actions/prepare-magpie-runtime/action.yml', 'utf8');
@@ -23,11 +21,6 @@ const prepareSource = readFileSync('.github/actions/prepare-magpie-runtime/actio
 test('release workflow packages through the reusable inference-edition workflow', () => {
   expect(releaseWorkflow).toContain('uses: ./.github/workflows/build-inference-editions.yml');
   expect(releaseWorkflow).not.toContain('uses: ./.github/workflows/build-kylin-release.yml');
-});
-
-test('Kylin workflow is exposed through a standalone manual package entry', () => {
-  expect(kylinPackageWorkflow).toContain('workflow_dispatch:');
-  expect(kylinPackageWorkflow).toContain('uses: ./.github/workflows/build-kylin-release.yml');
 });
 
 test('inference-edition workflow builds and verifies Magpie before packaging', () => {
@@ -47,16 +40,6 @@ test('inference-edition workflow builds and verifies Magpie before packaging', (
   }
 });
 
-test('Kylin workflow builds and verifies Magpie before packaging', () => {
-  const buildStep = kylinWorkflow.indexOf(prepare);
-  const packageStep = kylinWorkflow.indexOf('name: Build Kylin V11 RPM package');
-  expect(buildStep).toBeGreaterThan(-1);
-  expect(packageStep).toBeGreaterThan(buildStep);
-  expect(kylinWorkflow).toMatch(
-    /prepare-magpie-runtime\s+with:\s+target: linux-x64\s+build-attempts: '3'/,
-  );
-});
-
 test('Windows inference builds in both modes use the shared native process checks', () => {
   const runtime = editionsWorkflow.indexOf(prepareWindows);
   expect(runtime).toBeGreaterThan(editionsWorkflow.indexOf(prepare));
@@ -72,18 +55,18 @@ test('Windows inference builds in both modes use the shared native process check
   }
 });
 
-test.each([
-  ['windows-installer-pr.yml', 'Build complete offline installer'],
-  ['build-windows-release.yml', 'Build signed Windows core (lite)'],
-])('%s prepares and verifies the same Windows runtime before packaging', (name, packageStep) => {
-  const workflow = read(name);
-  const build = workflow.indexOf(prepare);
-  const runtime = workflow.indexOf(prepareWindows);
-  expect(build).toBeGreaterThan(-1);
-  expect(workflow).toMatch(/prepare-magpie-runtime\s+with:\s+target: win32-x64/);
-  expect(runtime).toBeGreaterThan(build);
-  expect(workflow.indexOf(`name: ${packageStep}`)).toBeGreaterThan(runtime);
-});
+test.each([['build-windows-release.yml', 'Build signed Windows core (lite)']])(
+  '%s prepares and verifies the same Windows runtime before packaging',
+  (name, packageStep) => {
+    const workflow = read(name);
+    const build = workflow.indexOf(prepare);
+    const runtime = workflow.indexOf(prepareWindows);
+    expect(build).toBeGreaterThan(-1);
+    expect(workflow).toMatch(/prepare-magpie-runtime\s+with:\s+target: win32-x64/);
+    expect(runtime).toBeGreaterThan(build);
+    expect(workflow.indexOf(`name: ${packageStep}`)).toBeGreaterThan(runtime);
+  },
+);
 
 test('the shared Windows runtime action builds the native helper and verifies both shutdown paths', () => {
   const action = load(

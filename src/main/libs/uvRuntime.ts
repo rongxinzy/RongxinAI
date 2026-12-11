@@ -4,6 +4,8 @@ import path from 'path';
 
 import { applyUvPackageIndexDefaults, MANAGED_UV_CONFIG } from './pythonPackageIndexes';
 import { getManagedPythonExecutable } from './pythonRuntime';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 
 const UV_RUNTIME_DIR_NAME =
   process.platform === 'darwin' ? 'uv-mac' : process.platform === 'linux' ? 'uv-linux' : 'uv-win';
@@ -66,6 +68,10 @@ function findExecutable(rootDir: string, name: string): string | null {
 }
 
 function getBundledUvRoot(): string | null {
+  const managed = getReadyManagedToolchainDirSync(ToolchainKind.Uv);
+  if (managed && fs.existsSync(managed) && fs.statSync(managed).isDirectory()) {
+    return managed;
+  }
   for (const candidate of resolveBundledCandidates()) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
       return candidate;

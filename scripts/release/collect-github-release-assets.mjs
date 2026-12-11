@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import sfx from '../installer-shell/sfx-format.cjs';
 import { listReleaseCandidateBundles } from './release-candidate-layout.mjs';
 import { verifyCandidateManifests } from './release-candidate-manifest.mjs';
 
@@ -26,7 +25,6 @@ for (const [index, manifest] of manifests.entries()) {
     if (artifact.kind !== 'installer') continue;
     const name = `${artifact.platform}-${artifact.arch}-${artifact.variant}-${artifact.filename}`;
     const source = path.join(payloadRoots[index], artifact.relativePath);
-    if (artifact.platform === 'win32') sfx.inspectSetup(source);
     if (assets.has(name) && assets.get(name) !== source) {
       throw new Error(`Conflicting GitHub release asset: ${name}`);
     }

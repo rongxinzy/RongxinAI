@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 
 import { cpRecursiveSync } from '../fsCompat';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 
 const PYTHON_RUNTIME_DIR_NAME =
   process.platform === 'darwin'
@@ -125,6 +127,10 @@ function resolveBundledCandidates(): string[] {
 }
 
 export function getBundledPythonRoot(): string | null {
+  const managed = getReadyManagedToolchainDirSync(ToolchainKind.Python);
+  if (managed && fs.existsSync(managed) && fs.statSync(managed).isDirectory()) {
+    return managed;
+  }
   const candidates = resolveBundledCandidates();
   for (const candidate of candidates) {
     if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {

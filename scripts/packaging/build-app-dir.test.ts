@@ -1,0 +1,137 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, test } from 'vitest';
+
+import { APP_MANIFEST_FILE_NAME, buildAppDir } from './build-app-dir';
+import {
+  PackagingArch,
+  PackagingEdition,
+  PackagingPlatform,
+  ReleaseChannel,
+  resolveVelopackChannel,
+  resolveVelopackFeedUrl,
+} from './product-identity';
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map(dir => fsp.rm(dir, { recursive: true, force: true })));
+});
+
+describe('product-identity & build-app-dir (Two-package.json L1 staging)', () => {
+  test('generates deterministic ASCII executable names and Velopack channel URLs', () => {
+    expect(
+      resolveVelopackChannel({
+        platform: PackagingPlatform.Win32,
+        arch: PackagingArch.X64,
+        edition: PackagingEdition.Lite,
+        releaseChannel: ReleaseChannel.Stable,
+      }),
+    ).toBe('win-x64-lite-stable');
+
+    expect(
+      resolveVelopackFeedUrl({
+        platform: PackagingPlatform.Darwin,
+        arch: PackagingArch.Arm64,
+        edition: PackagingEdition.Cpu,
+        releaseChannel: ReleaseChannel.Beta,
+      }),
+    ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-cpu-beta');
+  });
+
+  test('stages Two-package.json app dir with pruned native deps, trimmed velopack natives, and app-manifest.json', async () => {
+    const project = await makeTempDir('zhiyuan-stage-proj-');
+    const outDir = await makeTempDir('zhiyuan-stage-out-');
+
+    await fsp.writeFile(
+      path.join(project, 'package.json'),
+      JSON.stringify({
+        name: 'zhiyuan-agent',
+        version: '2026.12.11',
+        dependencies: {
+          'better-sqlite3': '13.0.3',
+          velopack: '1.2.161',
+        },
+        devDependencies: {
+          react: '19.0.0',
+          typescript: '5.9.0',
+        },
+      }),
+    );
+
+    // Built bundles + forbidden files that must be stripped.
+    await fsp.mkdir(path.join(project, 'dist'), { recursive: true });
+    await fsp.writeFile(path.join(project, 'dist', 'index.html'), '<html></html>');
+    await fsp.writeFile(path.join(project, 'dist', 'index.js.map'), 'sourcemap');
+
+    await fsp.mkdir(path.join(project, 'dist-electron'), { recursive: true });
+    await fsp.writeFile(path.join(project, 'dist-electron', 'main.js'), 'console.log("ok");');
+    await fsp.writeFile(path.join(project, 'dist-electron', '.env.local'), 'SECRET=1');
+
+    // Fake node_modules with both allowed native deps and forbidden renderer deps.
+    const vpNativeDir = path.join(project, 'node_modules', 'velopack', 'lib', 'native');
+    await fsp.mkdir(vpNativeDir, { recursive: true });
+    await fsp.writeFile(
+      path.join(project, 'node_modules', 'velopack', 'package.json'),
+      JSON.stringify({ name: 'velopack', version: '1.2.161' }),
+    );
+    await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_win_x64_msvc.node'), 'win64');
+    await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_osx.node'), 'osx');
+    await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_linux_x64_gnu.node'), 'linux');
+
+    await fsp.mkdir(path.join(project, 'node_modules', 'react'), { recursive: true });
+    await fsp.writeFile(
+      path.join(project, 'node_modules', 'react', 'package.json'),
+      JSON.stringify({ name: 'react', version: '19.0.0' }),
+    );
+
+    // L1 resources (SKILLs & MCPs — note NO brittle markdown sentinel required!).
+    await fsp.mkdir(path.join(project, 'SKILLs'), { recursive: true });
+    await fsp.writeFile(path.join(project, 'SKILLs', 'skills.config.json'), '{}');
+    await fsp.mkdir(path.join(project, 'MCPs', 'feishu', 'runtime'), { recursive: true });
+    await fsp.writeFile(path.join(project, 'MCPs', 'feishu', 'runtime', 'cache.bin'), 'skip');
+    await fsp.writeFile(path.join(project, 'MCPs', 'index.json'), '{}');
+
+    const manifest = await buildAppDir({
+      projectRoot: project,
+      outputDir: outDir,
+      platform: PackagingPlatform.Win32,
+      arch: PackagingArch.X64,
+      edition: PackagingEdition.Lite,
+      enterprise: false,
+      runtimeDependencies: ['velopack'],
+    });
+
+    // Pure ASCII Windows exe name.
+    expect(manifest.executableName).toBe('ZhiYuan.exe');
+    expect(manifest.packId).toBe('ZhiYuanAgent');
+    expect(manifest.runtimeDependencies).toEqual(['velopack']);
+
+    // Forbidden dev/renderer packages & secret/map files must never enter L1.
+    expect(fs.existsSync(path.join(outDir, 'app', 'node_modules', 'react'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'app', 'dist', 'index.js.map'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'app', 'dist-electron', '.env.local'))).toBe(false);
+
+    // Only win-x64 Velopack `.node` binary should remain in staged node_modules.
+    const stagedVpNative = path.join(outDir, 'app', 'node_modules', 'velopack', 'lib', 'native');
+    expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_win_x64_msvc.node'))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_osx.node'))).toBe(false);
+    expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_linux_x64_gnu.node'))).toBe(
+      false,
+    );
+
+    // feishu/runtime excluded, app-manifest.json written cleanly.
+    expect(fs.existsSync(path.join(outDir, 'resources', 'MCPs', 'feishu', 'runtime'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'resources', APP_MANIFEST_FILE_NAME))).toBe(true);
+  });
+});

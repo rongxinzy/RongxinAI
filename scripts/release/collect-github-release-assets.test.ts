@@ -98,26 +98,6 @@ test('retains macOS DMG installers for both architectures and excludes desync in
   } finally { rmSync(f.root, { recursive: true, force: true }); }
 });
 
-test('rejects a renamed native executable even when its candidate hashes match', () => {
-  const f = fixture();
-  try {
-    const bundle = path.join(f.candidateRoot, 'win32-x64-lite');
-    const manifestPath = path.join(bundle, 'candidate-win32-x64-lite.json');
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    const artifact = manifest.artifacts[0];
-    const bytes = webSetupBytes();
-    bytes.fill(0, 512);
-    writeFileSync(path.join(bundle, artifact.relativePath), bytes);
-    artifact.sha256 = createHash('sha256').update(bytes).digest('hex');
-    artifact.sha512 = createHash('sha512').update(bytes).digest('base64');
-    writeFileSync(manifestPath, JSON.stringify(manifest));
-    const result = f.run();
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain('Missing ZYP2 setup payload footer');
-    expect(readdirSync(f.root)).not.toContain('assets');
-  } finally { rmSync(f.root, { recursive: true, force: true }); }
-});
-
 test('rejects a corrupted candidate before staging any release assets', () => {
   const f = fixture();
   try {

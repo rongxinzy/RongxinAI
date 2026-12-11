@@ -65,14 +65,6 @@ afterEach(async () => {
 });
 
 describe('release candidate immutable upload', () => {
-  test('blocks a native updater labeled as a manual installer before any R2 request', async () => {
-    const { filePath, artifact } = await candidateArtifact('updater');
-    artifact.kind = 'installer';
-    const runAws = vi.fn();
-    const upload = createImmutableUploader({ bucket: 'test', releaseVersion: VERSION, runAws });
-    await expect(upload(filePath, artifact, new Map())).rejects.toThrow('Missing ZYP2 setup payload footer');
-    expect(runAws).not.toHaveBeenCalled();
-  });
   test('accepts an identical existing immutable object without uploading it', async () => {
     const { filePath, artifact } = await candidateArtifact();
     const runAws = vi.fn((args: string[]) =>

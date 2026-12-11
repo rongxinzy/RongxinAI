@@ -2,6 +2,8 @@ import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getBundledPythonRoot } from '../libs/pythonRuntime';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 import { bundledRuntimeId } from './bundledRuntime';
 import { PythonRuntimeService } from './service';
 
@@ -26,11 +28,14 @@ function resolvePreinstalledRuntime() {
     const isWindows = process.platform === 'win32';
     const platform =
       process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
+    const uvRoot =
+      getReadyManagedToolchainDirSync(ToolchainKind.Uv) ?? join(resources, `uv-${platform}`);
+    const skillPythonRoot =
+      getReadyManagedToolchainDirSync(ToolchainKind.SkillPython) ?? join(resources, 'skill-python');
     const pythonPath = join(pythonRoot, isWindows ? 'python.exe' : 'bin/python3');
-    const uvPath = join(resources, `uv-${platform}`, isWindows ? 'uv.exe' : 'uv');
+    const uvPath = join(uvRoot, isWindows ? 'uv.exe' : 'uv');
     const sharedPythonPath = join(
-      resources,
-      'skill-python',
+      skillPythonRoot,
       'layers',
       'shared',
       isWindows ? 'Scripts/python.exe' : 'bin/python',
