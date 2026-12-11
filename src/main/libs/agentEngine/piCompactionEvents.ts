@@ -16,12 +16,10 @@ export function handlePiCompactionEvent(
   if (event.type !== PiAgentEventType.CompactionEnd) return false;
   let deferredError: string | undefined;
   if (event.reason !== PiCompactionReason.Manual) {
-    if (!event.errorMessage && event.aborted && active.lastCompactionError) {
-      deferredError = active.lastCompactionError.message;
-    }
+    deferredError = active.lastCompactionError?.message;
     active.lastCompactionError = undefined;
   }
-  const errorMessage = event.errorMessage ?? deferredError;
+  const errorMessage = deferredError ?? event.errorMessage;
   const aborted = deferredError ? false : Boolean(event.aborted);
   if (errorMessage) {
     console.warn(`[PiRuntime] compaction failed for session ${sessionId}: ${errorMessage}`);

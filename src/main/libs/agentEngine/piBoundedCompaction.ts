@@ -11,7 +11,11 @@ import type {
   TranscriptContext,
   Usage,
 } from '@earendil-works/pi-ai';
-import type { CompactionSettings } from '@earendil-works/pi-coding-agent';
+import {
+  shouldCompact,
+  type AgentSession,
+  type CompactionSettings,
+} from '@earendil-works/pi-coding-agent';
 import { safeSlice } from '../../../shared/lib/safeSlice';
 import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 import {
@@ -378,7 +382,7 @@ export async function runBoundedCompaction(params: {
   retry?: RetryPolicy;
 }): Promise<{
   summary: string;
-  firstKeptEntryId: string;
+  firstKeptEntryId: string | null;
   tokensBefore: number;
   usage: Usage;
   details: { readFiles: string[]; modifiedFiles: string[] };
@@ -511,6 +515,100 @@ export async function runBoundedCompaction(params: {
       modifiedFiles: fileSections.modifiedFiles,
     },
   };
+}
+
+function prepareSingleUserSummaryOnlyCompaction(
+  session: Pick<AgentSession, 'sessionManager' | 'settingsManager'>,
+  model: Model<any>,
+): CompactionPreparation | undefined {
+  const branch = session.sessionManager.getBranch();
+  if (branch.length === 0 || branch[branch.length - 1]?.type === 'compaction') return undefined;
+  const settings = session.settingsManager.getCompactionSettings(model);
+  if (!settings.enabled) return undefined;
+  const projection = session.sessionManager.buildSessionProjection();
+  const tokensBefore = estimateProjectedWeightedTokens(projection);
+  if (!shouldCompact(tokensBefore, model.contextWindow, settings)) return undefined;
+  if (
+    projection.messages.some(
+      message => message.role === 'assistant' || message.role === 'toolResult',
+    )
+  ) {
+    return undefined;
+  }
+
+  const userEntries = projection.entries.filter(
+    entry => entry.sourceEntry.type === 'message' && entry.sourceEntry.message.role === 'user',
+  );
+  if (userEntries.length !== 1) return undefined;
+  const firstUserIndex = projection.entries.indexOf(userEntries[0]!);
+  if (firstUserIndex <= 0) return undefined;
+  const messagesToSummarize = projection.entries
+    .slice(firstUserIndex)
+    .flatMap(entry =>
+      entry.sourceEntry.type === 'compaction'
+        ? []
+        : entry.messages.filter(message => message.role !== 'system'),
+    );
+  if (messagesToSummarize.length === 0) return undefined;
+  const previousCompaction = projection.entries.find(
+    entry => entry.sourceEntry.type === 'compaction' && entry.messages.length > 0,
+  );
+  return {
+    firstKeptEntryId: null,
+    messagesToSummarize,
+    turnPrefixMessages: [],
+    isSplitTurn: false,
+    tokensBefore,
+    previousSummary:
+      previousCompaction?.sourceEntry.type === 'compaction'
+        ? previousCompaction.sourceEntry.summary
+        : undefined,
+    fileOps: { read: new Set(), written: new Set(), edited: new Set() },
+    settings,
+  };
+}
+
+export function installPiSingleUserCompactionGuard(
+  session: AgentSession,
+  active: { lastCompactionError?: Error },
+): void {
+  if (
+    typeof session.agent?.streamFunction !== 'function' ||
+    typeof session.sessionManager?.buildSessionProjection !== 'function' ||
+    typeof session.settingsManager?.getCompactionSettings !== 'function'
+  ) {
+    return;
+  }
+  const previousPrepareRequest = session.agent.prepareRequest;
+  session.agent.prepareRequest = (async (request, signal) => {
+    const preparation = prepareSingleUserSummaryOnlyCompaction(session, request.model);
+    if (preparation) {
+      active.lastCompactionError = undefined;
+      try {
+        const compaction = await runBoundedCompaction({
+          preparation,
+          model: request.model,
+          streamFn: session.agent.streamFunction as unknown as Parameters<
+            typeof runBoundedCompaction
+          >[0]['streamFn'],
+          signal,
+          retry: session.settingsManager.getRetrySettings(),
+        });
+        session.sessionManager.appendCompaction(
+          compaction.summary,
+          compaction.firstKeptEntryId,
+          compaction.tokensBefore,
+          compaction.details,
+          true,
+          compaction.usage,
+        );
+      } catch (error) {
+        active.lastCompactionError = error instanceof Error ? error : new Error(String(error));
+        throw error;
+      }
+    }
+    return previousPrepareRequest?.(request, signal);
+  }) as NonNullable<AgentSession['agent']['prepareRequest']>;
 }
 
 /**

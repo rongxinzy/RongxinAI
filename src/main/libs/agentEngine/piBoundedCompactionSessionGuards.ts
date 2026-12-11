@@ -18,7 +18,12 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 
-export type CompactionPreparation = SessionBeforeCompactEvent['preparation'];
+export type CompactionPreparation = Omit<
+  SessionBeforeCompactEvent['preparation'],
+  'firstKeptEntryId'
+> & {
+  firstKeptEntryId: string | null;
+};
 type OverflowDetector = (message: AssistantMessage, contextWindow?: number) => boolean;
 
 let registeredOverflowDetector: OverflowDetector | undefined;
