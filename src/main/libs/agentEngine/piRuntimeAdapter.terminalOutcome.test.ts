@@ -242,6 +242,34 @@ test('compaction failure after empty stopReason=stop is not treated as finished'
   expect(complete).not.toHaveBeenCalled();
 });
 
+test('specific compaction failure is not replaced by generic assistant cancellation', async () => {
+  const complete = vi.fn();
+  const error = vi.fn();
+  adapter.on('complete', complete);
+  adapter.on('error', error);
+
+  await adapter.startSession('compaction-cause', 'Finish the task', { sessionMode: 'work' });
+  const listener = mockSession.subscribe.mock.calls.at(-1)![0];
+  const active = adapter.activeSessions.get('compaction-cause')!;
+  listener({ type: 'turn_start' });
+  active.lastCompactionError = new Error('Summary service unavailable');
+  listener({ type: 'compaction_end', reason: 'threshold', aborted: true });
+  listener({
+    type: 'assistant_error',
+    message: {
+      role: 'assistant',
+      content: [],
+      stopReason: PiAssistantStopReason.Error,
+      errorMessage: 'Auto-compaction cancelled',
+    },
+  });
+  listener({ type: 'agent_settled' });
+
+  await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
+  expect(error.mock.calls[0][1].message).toBe('Summary service unavailable');
+  expect(complete).not.toHaveBeenCalled();
+});
+
 test('Pi settles a failure on its own run when another run was reserved later', async () => {
   const db = new Database(':memory:');
   initializeWorkbenchTaskSchema(db);
