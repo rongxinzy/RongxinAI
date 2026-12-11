@@ -35,7 +35,7 @@ Stable promotion is manual via `promote.yml` (no rebuild). See [RELEASING.md](..
 **Packaging PR gate (`greenfield-packaging-pr.yml`):** pull requests touching packaging
 definitions (`scripts/packaging/**`, `src/main/toolchains/**`, `src/main/updater/**`,
 `scripts/build-windows.cjs`, `scripts/build-macos.cjs`, etc.) run deterministic L2 seed,
-L1 staging, and real `vpk 1.2.161` pack smoke tests on `windows-latest` and `macos-latest`.
+L1 staging, and real `vpk 1.3.39-g8d2844f` pack smoke tests on `windows-latest` and `macos-latest`.
 Manual full unsigned matrix verification runs via **workflow_dispatch** on `build-platforms.yml`.
 
 Nightly uses the same memory scenario with additional MemLab analysis. Main pushes

@@ -148,7 +148,7 @@ Every installer bundles a pinned model gateway that is built from source with an
 
 #### Editions
 
-The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled llama.cpp runtime ships. Packaging uses Velopack (`vpk 1.2.161`) with deterministic L2 `.tar.zst` offline seeds; all editions remain fully offline-capable on first install.
+The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled llama.cpp runtime ships. Packaging uses Velopack (`vpk 1.3.39-g8d2844f`) with deterministic L2 `.tar.zst` offline seeds; all editions remain fully offline-capable on first install.
 
 | Edition | Platforms | Bundled local inference |
 | --- | --- | --- |

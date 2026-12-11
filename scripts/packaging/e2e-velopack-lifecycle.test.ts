@@ -35,7 +35,7 @@ async function createMinimalProject(
     JSON.stringify({
       name: 'zhiyuan-agent',
       version,
-      dependencies: { velopack: '1.2.161' },
+      dependencies: { velopack: '1.3.39-g8d2844f' },
       devDependencies: { react: '19.0.0' },
     }),
   );

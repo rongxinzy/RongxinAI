@@ -2,7 +2,7 @@
 
 Tag releases and stable promotion form one Velopack build with two channels: a `v*` tag runs `release.yml`, which builds signed Windows and macOS Velopack packages and publishes **beta** under `/v2/velopack/<channel>/`; `promote.yml` promotes that exact beta generation to **stable** without rebuilding or re-signing.
 
-Daily PR/push CI runs lint, parallel `build:tsc`, Vite/runtime allowlist verification, and unit tests (`bun run test:unit`). Packaging PRs also trigger `greenfield-packaging-pr.yml` on `windows-latest` and `macos-latest` to verify deterministic L2 offline seeds, Two-`package.json` L1 staging, Velopack `vpk 1.2.161` packing, and delta generation.
+Daily PR/push CI runs lint, parallel `build:tsc`, Vite/runtime allowlist verification, and unit tests (`bun run test:unit`). Packaging PRs also trigger `greenfield-packaging-pr.yml` on `windows-latest` and `macos-latest` to verify deterministic L2 offline seeds, Two-`package.json` L1 staging, Velopack `vpk 1.3.39-g8d2844f` packing, and delta generation.
 
 Before tagging, run **Release preflight** (`release-preflight.yml`) with **`source-ref` set to the candidate commit** and `include-packaging=true`. The preflight gate uploads a **`release-candidate-attestation`** artifact binding `sourceCommit`, packaging results, and workflow metadata.
 
