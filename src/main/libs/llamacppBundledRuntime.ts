@@ -4,6 +4,8 @@ import path from 'path';
 import { app } from 'electron';
 
 import type { LlamaCppBackendRef } from '../../shared/llamacpp';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 
 export const LLAMACPP_BUNDLED_RUNTIME_DIR = 'llamacpp-bundled';
 
@@ -21,6 +23,10 @@ export type BundledRuntimeManifest = {
 };
 
 export function resolveBundledLlamaCppRuntimeRoot(): string {
+  const managed = getReadyManagedToolchainDirSync(ToolchainKind.LlamaCpp);
+  if (managed) {
+    return managed;
+  }
   if (app.isPackaged) {
     return path.join(process.resourcesPath, LLAMACPP_BUNDLED_RUNTIME_DIR);
   }

@@ -100,6 +100,9 @@ import {
   PI_SESSIONS_ROOT_DIR,
 } from '../libs/agentEngine/piSessionStore';
 import { recoverSessionDirectoryRemovals } from '../removeSessionDirectory';
+import { resolveDefaultToolchainsRoot } from '../paths/appPaths';
+import { TOOLCHAINS_ROOT_SETTING_KEY } from '../toolchains/constants';
+import { setToolchainManagerForBootstrap, ToolchainManager } from '../toolchains/toolchainManager';
 
 export const initApp = async (
   magpie: MagpieRuntime,
@@ -211,9 +214,32 @@ export const initApp = async (
     profiler.mark('initStore');
     console.log('[Main] initApp: starting initStore()');
     let store: SqliteStore;
+    let toolchainsWarmupPromise: Promise<unknown> = Promise.resolve();
     try {
       store = await initStore();
       if (lifecycleRuntime.isQuitting) return;
+      const persistedToolchainsRoot = store.get<string>(TOOLCHAINS_ROOT_SETTING_KEY) ?? null;
+      const toolchainManager = new ToolchainManager({
+        defaultRootDir: resolveDefaultToolchainsRoot({ isEnterprise }),
+        customRootDir: persistedToolchainsRoot,
+        isEnterprise,
+        onPersistRootDir: nextRoot => {
+          if (nextRoot) {
+            store.set(TOOLCHAINS_ROOT_SETTING_KEY, nextRoot);
+          } else {
+            store.delete(TOOLCHAINS_ROOT_SETTING_KEY);
+          }
+        },
+      });
+      setToolchainManagerForBootstrap(toolchainManager);
+      if (toolchainManager.hasOfflineSeeds()) {
+        toolchainsWarmupPromise = toolchainManager
+          .ensureAllToolchains()
+          .then(() => toolchainManager.gcStaleToolchains())
+          .catch(error => {
+            console.warn('[ToolchainManager] background warmup failed:', error);
+          });
+      }
       const db = store.getDatabase();
       const scheduledTaskStore = getScheduledTaskStore();
       const migration = {
@@ -464,10 +490,12 @@ export const initApp = async (
         }
       })(),
 
-      // Group B: python runtime (independent, async)
+      // Group B: python runtime (awaits L2 offline seed warmup before probing paths)
       (async () => {
         profiler.mark('pythonRuntime');
         try {
+          await toolchainsWarmupPromise;
+          if (lifecycleRuntime.isQuitting) return;
           const runtimeResult = await ensurePythonRuntimeReady();
           if (!runtimeResult.success) {
             console.error('[Main] initApp: ensurePythonRuntimeReady failed:', runtimeResult.error);

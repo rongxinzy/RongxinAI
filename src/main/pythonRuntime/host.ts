@@ -2,10 +2,13 @@ import { app } from 'electron';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getBundledPythonRoot } from '../libs/pythonRuntime';
+import { ToolchainKind } from '../toolchains/constants';
+import { getReadyManagedToolchainDirSync } from '../toolchains/toolchainManager';
 import { bundledRuntimeId } from './bundledRuntime';
 import { PythonRuntimeService } from './service';
 
 let service: PythonRuntimeService | undefined;
+let serviceHasPreinstalledRuntime = false;
 
 /**
  * Absolute paths into the bundled managed runtime (work package G): the
@@ -26,11 +29,14 @@ function resolvePreinstalledRuntime() {
     const isWindows = process.platform === 'win32';
     const platform =
       process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : 'linux';
+    const uvRoot =
+      getReadyManagedToolchainDirSync(ToolchainKind.Uv) ?? join(resources, `uv-${platform}`);
+    const skillPythonRoot =
+      getReadyManagedToolchainDirSync(ToolchainKind.SkillPython) ?? join(resources, 'skill-python');
     const pythonPath = join(pythonRoot, isWindows ? 'python.exe' : 'bin/python3');
-    const uvPath = join(resources, `uv-${platform}`, isWindows ? 'uv.exe' : 'uv');
+    const uvPath = join(uvRoot, isWindows ? 'uv.exe' : 'uv');
     const sharedPythonPath = join(
-      resources,
-      'skill-python',
+      skillPythonRoot,
       'layers',
       'shared',
       isWindows ? 'Scripts/python.exe' : 'bin/python',
@@ -45,26 +51,37 @@ function resolvePreinstalledRuntime() {
 
 /** Creating the host does not download, install or execute anything. */
 export function getPythonRuntimeService(): PythonRuntimeService {
-  service ??= new PythonRuntimeService({
-    storageRoot: join(app.getPath('userData'), 'python-runtime'),
-    runnerPath: join(__dirname, 'python-runtime-runner.js'),
-    ...(process.platform === 'win32'
-      ? {
-          jobRunnerPath: app.isPackaged
-            ? join(process.resourcesPath, 'python-runtime', 'job-runner.exe')
-            : join(app.getAppPath(), 'resources', 'python-runtime', 'job-runner.exe'),
-        }
-      : {}),
-    preinstalledRuntime: resolvePreinstalledRuntime(),
-    // One uv cache across both managed stacks (wheels fetched for workspace
-    // venvs are reused by Skill-layer builds and vice versa); uv locks safely.
-    uvCacheDir: join(app.getPath('userData'), 'runtimes', 'uv-cache'),
-  });
+  const preinstalledRuntime = resolvePreinstalledRuntime();
+  // If an earlier call raced ahead of L2 offline-seed unpacking and cached a service without
+  // preinstalledRuntime, upgrade the singleton as soon as all three L2 toolchains are ready.
+  if (service && !serviceHasPreinstalledRuntime && preinstalledRuntime) {
+    void service.shutdown().catch(() => {});
+    service = undefined;
+  }
+  if (!service) {
+    serviceHasPreinstalledRuntime = Boolean(preinstalledRuntime);
+    service = new PythonRuntimeService({
+      storageRoot: join(app.getPath('userData'), 'python-runtime'),
+      runnerPath: join(__dirname, 'python-runtime-runner.js'),
+      ...(process.platform === 'win32'
+        ? {
+            jobRunnerPath: app.isPackaged
+              ? join(process.resourcesPath, 'python-runtime', 'job-runner.exe')
+              : join(app.getAppPath(), 'resources', 'python-runtime', 'job-runner.exe'),
+          }
+        : {}),
+      preinstalledRuntime,
+      // One uv cache across both managed stacks (wheels fetched for workspace
+      // venvs are reused by Skill-layer builds and vice versa); uv locks safely.
+      uvCacheDir: join(app.getPath('userData'), 'runtimes', 'uv-cache'),
+    });
+  }
   return service;
 }
 
 export async function shutdownPythonRuntime(): Promise<void> {
   const current = service;
   service = undefined;
+  serviceHasPreinstalledRuntime = false;
   await current?.shutdown();
 }

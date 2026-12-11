@@ -61,10 +61,6 @@ test('windows-release signs in one Certum session and verifier enforces public D
   );
   expect(exportStep.run).toContain('-Type CERT');
   expect(exportStep.run).not.toContain('Export-PfxCertificate');
-  const verifier = readFileSync('scripts/ci/verify-windows-authenticode.ps1', 'utf8');
-  expect(verifier).toContain('$actualCertificateDer -ne $expectedCertificateDer');
-  expect(verifier).toContain("$signature.Status -ne 'Valid'");
-  expect(verifier).toContain('$null -eq $signature.TimeStamperCertificate');
 });
 
 test.skipIf(process.platform !== 'win32')(

@@ -57,7 +57,7 @@ test('enterprise and community share the release workflow, installer and accepta
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
     scripts: Record<string, string>;
   };
-  for (const name of ['dist:win:offline', 'dist:win:signed', 'dist:win:enterprise']) {
+  for (const name of ['dist:win', 'dist:win:enterprise']) {
     expect(pkg.scripts[name]).toMatch(/^node scripts\/build-windows\.cjs(?: |$)/);
   }
 });

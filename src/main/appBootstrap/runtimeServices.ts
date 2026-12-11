@@ -7,7 +7,10 @@ import {
   APP_UPDATE_STARTUP_DELAY_JITTER_MS,
   APP_UPDATE_STARTUP_DELAY_MIN_MS,
 } from '../../shared/appUpdate/constants';
-import { AppUpdateCoordinator } from '../libs/appUpdateCoordinator';
+import {
+  VelopackUpdateCoordinator,
+  type AppUpdateCoordinatorPort,
+} from '../updater/velopackUpdater';
 import { McpCredentialVault } from '../libs/mcpCredentialVault';
 import { McpStore } from '../mcpStore';
 import { AgentManager } from '../agentManager';
@@ -124,13 +127,13 @@ export function shutdownSqliteBackup() {
   return sqliteBackupManager?.shutdown();
 }
 
-let appUpdateCoordinator: AppUpdateCoordinator | undefined;
+let appUpdateCoordinator: AppUpdateCoordinatorPort | undefined;
 let lastSuccessfulAppUpdateCheckAt = 0;
 
-export const getAppUpdateCoordinator = (): AppUpdateCoordinator => {
+export const getAppUpdateCoordinator = (): AppUpdateCoordinatorPort => {
   if (!appUpdateCoordinator) {
     if (lifecycleRuntime.isQuitting) throw new Error('The application is shutting down.');
-    appUpdateCoordinator = new AppUpdateCoordinator(getStore(), undefined, undefined, {
+    appUpdateCoordinator = new VelopackUpdateCoordinator(getStore(), {
       enterpriseBuild: isEnterprise,
     });
   }

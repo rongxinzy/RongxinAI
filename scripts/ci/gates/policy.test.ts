@@ -21,34 +21,15 @@ const workflow = (name: string) =>
 const resultsFor = (names: string[]) =>
   Object.fromEntries(names.map(name => [name, { result: JobResult.Success as string }]));
 
-test('updater provisioning handles Windows drive paths and empty optional arguments', () => {
-  const prepare = readFileSync('scripts/prepare-updater-runtime.mjs', 'utf8');
-  const action = readFileSync('.github/actions/prepare-updater-runtime/action.yml', 'utf8');
-  expect(prepare).toContain("spawnSync('unzip'");
-  expect(prepare).not.toContain("isZip && process.platform === 'linux'");
-  expect(prepare).toContain("process.platform === 'win32' ? ['--force-local'] : []");
-  expect(action).toContain('${extra_args[@]+"${extra_args[@]}"}');
-});
-
-test('release candidates carry desync indices and upload verified chunk stores', () => {
-  for (const file of [
-    '.github/actions/freeze-windows-candidate/action.yml',
-    '.github/actions/assemble-inference-candidate/action.yml',
-  ]) {
-    const action = readFileSync(file, 'utf8');
-    expect(action, file).toContain('scripts/release/build-desync-bundle.mjs');
-    expect(action, file).toContain('"${index}.json"');
-    expect(action, file).not.toContain('normalize-electron-updater-metadata.mjs');
-  }
-  for (const file of [
-    '.github/workflows/release.yml',
-    'scripts/release/publish-platform-beta-release.sh',
-  ]) {
-    expect(readFileSync(file, 'utf8'), file).toContain('upload-desync-chunks.mjs');
-  }
-  expect(readFileSync('scripts/release/upload-desync-chunks.mjs', 'utf8')).toContain(
-    'collectDesyncChunks(chunkStoreDir, indexPath)',
-  );
+test('greenfield packaging PR gate enforces Velopack lifecycle and path filtering', () => {
+  const gate = workflow('greenfield-packaging-pr.yml');
+  const pr = gate.on.pull_request as { paths?: string[] } | undefined;
+  expect(pr?.paths?.length ?? 0).toBeGreaterThan(0);
+  expect(gate.on).toHaveProperty('workflow_call');
+  expect(gate.on).not.toHaveProperty('schedule');
+  const steps = gate.jobs['lifecycle-gate'].steps?.map(step => step.run ?? '').join('\n') ?? '';
+  expect(steps).toContain('bun run test:packaging:greenfield');
+  expect(steps).toContain('vpk --version 1.2.161');
 });
 
 test('workflow dependency installs do not hardlink packages into the Bun cache', () => {
@@ -163,7 +144,7 @@ test('release preflight excludes retired Linux packaging and forwards no signing
   expect(preflight.jobs).not.toHaveProperty('linux-install');
   const windows = preflight.jobs['windows-install'];
   expect(windows).not.toHaveProperty('secrets');
-  expect(windows.uses).toBe('./.github/workflows/windows-installer-pr.yml');
+  expect(windows.uses).toBe('./.github/workflows/greenfield-packaging-pr.yml');
   expect(windows.if).toBe('inputs.include-packaging');
   expect(windows.with?.['source-ref']).toBe('${{ needs.source.outputs.commit }}');
   const callable = preflight.on.workflow_call as {
@@ -236,17 +217,22 @@ test('release verifier checks out the trusted tagged source commit', () => {
   expect(checkout?.with?.ref).toBe('${{ needs.prepare-release.outputs.commit }}');
 });
 
-test('no secondary workflow can start heavy builds for a feature pull request', () => {
+test('no secondary workflow can start unfiltered heavy builds for a feature pull request', () => {
   for (const file of readdirSync('.github/workflows').filter(
     file => file.endsWith('.yml') && file !== 'ci.yml',
   )) {
     const triggers = workflow(file).on;
-    expect(triggers, file).not.toHaveProperty('pull_request');
+    if (file === 'greenfield-packaging-pr.yml') {
+      const pr = triggers.pull_request as { paths?: string[] } | undefined;
+      expect(pr?.paths?.length ?? 0, file).toBeGreaterThan(0);
+    } else {
+      expect(triggers, file).not.toHaveProperty('pull_request');
+    }
     expect(triggers, file).not.toHaveProperty('pull_request_target');
   }
   for (const file of [
     'build-platforms.yml',
-    'windows-installer-pr.yml',
+    'greenfield-packaging-pr.yml',
     'memory-leak-nightly.yml',
   ]) {
     expect(workflow(file).on, file).not.toHaveProperty('schedule');

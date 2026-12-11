@@ -1,15 +1,13 @@
 import { AppUpdateChannelPreference } from '../../shared/appUpdate/constants';
 import type { SqliteStore } from '../sqliteStore';
-import { AppUpdateReleaseChannel, type UpdateTarget } from './appUpdateManifest';
 
 const APP_UPDATE_CHANNEL_STORE_KEY = 'app_update_channel';
-const MANIFEST_CACHE_KEY_PREFIX = 'app_update_manifest_cache';
 
-export const readChannelPreference = (store: SqliteStore): AppUpdateReleaseChannel => {
+export const readChannelPreference = (store: SqliteStore): AppUpdateChannelPreference => {
   const stored = store.get<string>(APP_UPDATE_CHANNEL_STORE_KEY);
   return stored === AppUpdateChannelPreference.Beta
-    ? AppUpdateReleaseChannel.Beta
-    : AppUpdateReleaseChannel.Stable;
+    ? AppUpdateChannelPreference.Beta
+    : AppUpdateChannelPreference.Stable;
 };
 
 export const writeChannelPreference = (
@@ -22,17 +20,5 @@ export const writeChannelPreference = (
   ) {
     throw new Error('Unsupported update channel preference');
   }
-  const releaseChannel =
-    channel === AppUpdateChannelPreference.Beta
-      ? AppUpdateReleaseChannel.Beta
-      : AppUpdateReleaseChannel.Stable;
-  store.set(APP_UPDATE_CHANNEL_STORE_KEY, releaseChannel);
-};
-
-export const manifestCacheKeyForChannel = (
-  channel: AppUpdateReleaseChannel,
-  target: UpdateTarget,
-): string => {
-  const { platform, arch, variant } = target;
-  return `${MANIFEST_CACHE_KEY_PREFIX}:${channel}:${platform}:${arch}:${variant}`;
+  store.set(APP_UPDATE_CHANNEL_STORE_KEY, channel);
 };

@@ -51,7 +51,7 @@ export const AppUpdateIpc = {
   StateChanged: 'appUpdate:stateChanged',
 } as const;
 
-export interface AppUpdateDownloadProgress {
+interface AppUpdateDownloadProgress {
   received: number;
   total: number | undefined;
   percent: number | undefined;
@@ -65,14 +65,14 @@ export const AppUpdateInstallOutcome = {
 } as const;
 export type AppUpdateInstallOutcome =
   (typeof AppUpdateInstallOutcome)[keyof typeof AppUpdateInstallOutcome];
-export interface AppUpdateInstallResult {
+interface AppUpdateInstallResult {
   outcome: AppUpdateInstallOutcome;
   targetVersion: string;
   detail: string | null;
   recordedAt: number;
 }
 
-export interface AppUpdateDesyncInfo {
+interface AppUpdateDesyncInfo {
   format: 'caidx';
   /** HTTPS URL of the immutable `.caidx` directory index on the download CDN. */
   indexUrl: string;
