@@ -365,7 +365,7 @@ async function main() {
   assertSameSnapshot(afterV2, afterV1, 'Upgraded app restart', false);
 
   await run(process.execPath, [
-    path.join(helperDir, 'download-update.mjs'),
+    fileURLToPath(new URL('./download-update.mjs', import.meta.url)),
     installRoot,
     path.join(packageRoot, 'v3'),
     path.join(evidence, 'online-update-report.json'),
