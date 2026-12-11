@@ -87,7 +87,9 @@ test('audits locked graphs and nested unlocked Skills in isolated snapshots', ()
     expect(f.run().status).toBe(0);
     const calls = f.calls();
     expect(calls).toHaveLength(4);
-    expect(calls.every(call => call.cwd.startsWith(realpathSync(f.reports)))).toBe(true);
+    expect(
+      calls.every(call => realpathSync.native(call.cwd).startsWith(realpathSync.native(f.reports))),
+    ).toBe(true);
     expect(calls.filter(call => call.args[0] === 'install').map(call => call.name)).toEqual([
       'SKILLs/presets/nested',
     ]);

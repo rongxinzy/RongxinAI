@@ -90,7 +90,7 @@ describe('skillRuntimeRunner', () => {
     fs.writeFileSync(path.join(skillDir, 'reader.py'), 'print("ok")\n');
 
     const valid = await resolveSkillScriptPath(root, 'xlsx', 'scripts/reader.py');
-    const realRoot = fs.realpathSync(root);
+    const realRoot = await fs.promises.realpath(root);
     expect(valid).toEqual({
       scriptPath: path.join(realRoot, 'xlsx', 'scripts', 'reader.py'),
       skillDir: path.join(realRoot, 'xlsx'),

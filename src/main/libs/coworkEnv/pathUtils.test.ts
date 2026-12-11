@@ -11,7 +11,7 @@ describe('appendEnvPath', () => {
   });
 
   test('drops duplicate and empty entries while keeping first occurrence', () => {
-    expect(appendEnvPath('/a', ['/a', '', '/b'])).toBe('/a:/b');
+    expect(appendEnvPath('/a', ['/a', '', '/b'])).toBe(`/a${delimiter}/b`);
   });
 
   test('returns the current value unchanged when additions are empty entries', () => {
@@ -23,6 +23,6 @@ describe('appendEnvPath', () => {
   });
 
   test('builds a value from additions alone when current is undefined', () => {
-    expect(appendEnvPath(undefined, ['/a', '/b'])).toBe('/a:/b');
+    expect(appendEnvPath(undefined, ['/a', '/b'])).toBe(`/a${delimiter}/b`);
   });
 });
