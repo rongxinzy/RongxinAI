@@ -401,7 +401,7 @@ function walkSymlinks(root) {
   return links;
 }
 
-function rebaseEnvironmentSymlinks(environmentRoot, basePythonPath) {
+function materializeEnvironmentBaseLinks(environmentRoot, basePythonPath) {
   const baseRuntimeRoot = path.dirname(path.dirname(basePythonPath));
   for (const linkPath of walkSymlinks(environmentRoot)) {
     const linkTarget = fs.readlinkSync(linkPath);
@@ -413,9 +413,14 @@ function rebaseEnvironmentSymlinks(environmentRoot, basePythonPath) {
     ) {
       continue;
     }
-    const relativeTarget = path.relative(path.dirname(linkPath), resolvedTarget);
+    const targetStat = fs.statSync(resolvedTarget);
     fs.unlinkSync(linkPath);
-    fs.symlinkSync(relativeTarget, linkPath);
+    if (targetStat.isDirectory()) {
+      fs.cpSync(resolvedTarget, linkPath, { recursive: true, dereference: true });
+    } else {
+      fs.copyFileSync(resolvedTarget, linkPath);
+      fs.chmodSync(linkPath, targetStat.mode);
+    }
   }
 }
 
@@ -844,7 +849,7 @@ async function ensureSkillPythonRuntimes(options = {}) {
     );
     const environmentPython = pythonExecutableForEnvironment(sharedRoot, platform);
     if (!environmentPython) throw new Error('shared layer: uv did not create a Python executable.');
-    rebaseEnvironmentSymlinks(sharedRoot, base.pythonPath);
+    materializeEnvironmentBaseLinks(sharedRoot, base.pythonPath);
     const installArgs = [
       'pip',
       'install',
@@ -859,7 +864,7 @@ async function ensureSkillPythonRuntimes(options = {}) {
     ];
     run(base.uvPath, installArgs, { env: { UV_NO_PROGRESS: '1', UV_PYTHON: base.pythonPath } });
     finalizeWindowsSkillPython(sharedRoot, base.pythonPath, platform);
-    rebaseEnvironmentSymlinks(sharedRoot, base.pythonPath);
+    materializeEnvironmentBaseLinks(sharedRoot, base.pythonPath);
     ensureWindowsPython3Alias(sharedRoot, platform);
     pruneLayerForRuntime(sharedRoot);
     fs.writeFileSync(
@@ -953,7 +958,7 @@ module.exports = {
   probePython,
   pruneLayerForRuntime,
   pythonExecutableForEnvironment,
-  rebaseEnvironmentSymlinks,
+  materializeEnvironmentBaseLinks,
   selectCoreRequirements,
   sharedLockPath,
   validateSkillDependencyDeclarations,

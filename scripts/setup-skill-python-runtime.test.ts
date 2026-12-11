@@ -9,6 +9,7 @@ const {
   CORE_SKILL_IDS,
   buildDeltaLock,
   isPresetSkillDir,
+  materializeEnvironmentBaseLinks,
   parseLockedPackages,
   selectCoreRequirements,
   validateSkillDependencyDeclarations,
@@ -16,6 +17,7 @@ const {
   CORE_SKILL_IDS: Set<string>;
   buildDeltaLock: (lockText: string, corePackages: Map<string, string>) => string;
   isPresetSkillDir: (skillDir: string) => boolean;
+  materializeEnvironmentBaseLinks: (environmentRoot: string, basePythonPath: string) => void;
   parseLockedPackages: (lockText: string) => Map<string, string>;
   selectCoreRequirements: (
     entries: Array<{ skillId: string; skillDir: string; requirementsPath: string }>,
@@ -132,4 +134,25 @@ test('keeps a differently pinned version so an overlay can shadow the layer', ()
   const delta = parseLockedPackages(buildDeltaLock(skillLock, parseLockedPackages(coreLock)));
 
   expect(delta.get('pandas')).toBe('3.0.6');
+});
+
+test('materializes base Python links inside the offline environment', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-python-base-link-'));
+  temporaryDirectories.push(root);
+  const basePython = path.join(root, 'base', 'bin', 'python3');
+  const environment = path.join(root, 'environment');
+  const environmentPython = path.join(environment, 'bin', 'python');
+  fs.mkdirSync(path.dirname(basePython), { recursive: true });
+  fs.mkdirSync(path.dirname(environmentPython), { recursive: true });
+  fs.writeFileSync(basePython, 'base-python');
+  fs.chmodSync(basePython, 0o755);
+  fs.symlinkSync(basePython, environmentPython);
+
+  materializeEnvironmentBaseLinks(environment, basePython);
+
+  const stat = fs.lstatSync(environmentPython);
+  expect(stat.isSymbolicLink()).toBe(false);
+  expect(stat.isFile()).toBe(true);
+  expect(fs.readFileSync(environmentPython, 'utf8')).toBe('base-python');
+  if (process.platform !== 'win32') expect(stat.mode & 0o111).not.toBe(0);
 });
