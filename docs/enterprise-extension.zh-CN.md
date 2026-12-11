@@ -38,7 +38,7 @@ Preload 桥只允许 `snapshot`、`login`、`changePassword` 和 `logout`。主�
 
 ## 企业版 Windows 通用安装包
 
-本仓库的 `Build Zhiyuan Enterprise Windows package (manual)` 入口校验 `version`（例如 `v1.0.0`）和可从 main 到达的 `source_ref` 后，以 `enterprise-extension: true` 调用普通版 `build-windows-release.yml`，无需填写 AEP 地址。两版共用运行时准备、Certum 签名、Velopack 打包流水线和签名/产物验收；企业选项额外构建 `enterprise/`，经 `scripts/packaging/product-identity.ts` 切换独立产品标识（`ZhiYuanEnterprise.exe`），省略在线 VC++ 引导并同时产出离线 `Setup.exe` 与 `.msi`。本地 `bun run dist:win:enterprise` 与普通版离线/签名构建共用 `scripts/build-windows.cjs`。首次构建需先准备锁定的 Go 工具链、执行 `bun run magpie:build -- --target win32-x64`，并安装 .NET 8 SDK 与 `vpk 1.2.161`。
+本仓库的 `Build Zhiyuan Enterprise Windows package (manual)` 入口校验 `version`（例如 `v1.0.0`）和可从 main 到达的 `source_ref` 后，以 `enterprise-extension: true` 调用普通版 `build-windows-release.yml`，无需填写 AEP 地址。两版共用运行时准备、Certum 签名、Velopack 打包流水线和签名/产物验收；企业选项额外构建 `enterprise/`，经 `scripts/packaging/product-identity.ts` 切换独立产品标识（`ZhiYuanEnterprise.exe`），省略在线 VC++ 引导并同时产出离线 `Setup.exe` 与 `.msi`。本地 `bun run dist:win:enterprise` 与普通版离线/签名构建共用 `scripts/build-windows.cjs`。首次构建需先准备锁定的 Go 工具链、执行 `bun run magpie:build -- --target win32-x64`，并安装 .NET 8 SDK 与 `vpk 1.3.39-g8d2844f`。
 
 AEP 服务端地址在企业版客户端登录页填写，可在退出登录后随时修改。地址通过主进程校验后原子保存到企业版 `userData/zhiyuan-enterprise/connection.json`，退出、重启和升级后保留，并在登录页自动回填；即使服务器暂时离线也会保存合法地址。密码不写入该配置，刷新令牌通过系统加密存储并按服务端地址隔离。分离部署的 Agent 控制地址由服务元数据发现并保存，切换服务端时重新发现，不沿用上一个部署的地址。安装包内的配置没有默认服务端地址。
 

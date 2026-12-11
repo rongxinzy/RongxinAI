@@ -140,7 +140,7 @@ CI also enforces these gates on every pull request:
 
 ## Packaging
 
-Packaging uses Velopack (`vpk 1.2.161`, installed via .NET 8 SDK: `dotnet tool install -g vpk --version 1.2.161`) on Windows and macOS; standard Linux packaging is retired. Every installer bundles a pinned model gateway built from source with the exact Go SDK pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json) (currently Go 1.26.8), plus Git and tar; the builder rejects any other Go version and never downloads a toolchain. See [`resources/magpie/README.md`](resources/magpie/README.md).
+Packaging uses Velopack (`vpk 1.3.39-g8d2844f`, installed via .NET 8 SDK: `dotnet tool install -g vpk --version 1.3.39-g8d2844f`) on Windows and macOS; standard Linux packaging is retired. Every installer bundles a pinned model gateway built from source with the exact Go SDK pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json) (currently Go 1.26.8), plus Git and tar; the builder rejects any other Go version and never downloads a toolchain. See [`resources/magpie/README.md`](resources/magpie/README.md).
 
 Build and verify the gateway for the target, then package:
 

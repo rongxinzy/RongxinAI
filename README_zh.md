@@ -140,7 +140,7 @@ bun run llamacpp:runtime:download
 
 #### 版本
 
-版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定随包内置哪种 llama.cpp 运行时。安装包统一采用 Velopack（`vpk 1.2.161`）与确定性 L2 `.tar.zst` 离线种子，所有版本首装均保持完全离线可用。
+版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定随包内置哪种 llama.cpp 运行时。安装包统一采用 Velopack（`vpk 1.3.39-g8d2844f`）与确定性 L2 `.tar.zst` 离线种子，所有版本首装均保持完全离线可用。
 
 | 版本 | 平台 | 内置本地推理 |
 | --- | --- | --- |
