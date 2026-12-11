@@ -632,7 +632,7 @@ HEX 值仅供主题作者落实 token，禁止复制到业务组件。变量名�
 
 ### Windows 安装启动卡片（2026-12-11 绿地 Velopack 架构 · 素雪手帖）
 
-Windows 安装采用 Velopack 单点击快速安装至 `%LocalAppData%`（无多步安装向导、无独立 WebView2 安装壳），安装期间展示 Quiet Winter 素雪手帖启动卡片（`build/installer-assets/splash.gif`，`600×360` 3 秒无缝循环，静态回退 `build/installer-assets/splash.png`）：纯白纸面 `#FFFFFF` 配左侧 1px 瑞士编辑网格锚线、正式矢量字标 `知远•`、右上角淡冰蓝羽状窗霜微雕与顶部 114px 低空淡冰蓝细雪缓缓飘落（字标与正文阅读区 100% 洁净无遮挡），底部承接高对比无彩墨色进度条（`--splashProgressColor #0A0A0B`）。不引入透明 PNG、毛玻璃、装饰光晕或远程资源。重型本地工具链（L2）支持在应用内迁移至其他盘符。
+Windows 安装采用 Velopack 单点击快速安装至 `%LocalAppData%`（无多步安装向导、无独立 WebView2 安装壳），安装期间展示 Quiet Winter 素雪手帖启动卡片（`build/installer-assets/splash.gif`，`600×360` 3 秒无缝循环，静态回退 `build/installer-assets/splash.png`）：纯白纸面 `#FFFFFF` 配左侧 1px 瑞士编辑网格锚线、正式矢量字标 `知远•`、右上角淡冰蓝羽状窗霜微雕与顶部 114px 低空淡冰蓝细雪缓缓飘落（字标与正文阅读区 100% 洁净无遮挡），底部承接冰蓝进度条（`--splashProgressColor #60A5FA`，呼应 Quiet Winter 细雪与窗霜色阶，避免 12dp 原生条压重画面）。不引入透明 PNG、毛玻璃、装饰光晕或远程资源。重型本地工具链（L2）支持在应用内迁移至其他盘符。
 
 ---
 
