@@ -45,7 +45,7 @@ the current host. Node `x64` maps to Go `amd64`, and Node `win32` maps to Go
 `windows`. Each macOS package includes the helper built for its target architecture.
 
 Build outputs go to `resources/magpie/<platform>-<arch>/`. They are ignored by
-Git; release builds must create them before running electron-builder. Missing,
+Git; release builds must create them before running `scripts/packaging/build-app-dir.ts` / `vpk pack`. Missing,
 wrong-version, unsupported, or hash-mismatched resources fail packaging with an
 explicit error. Packaging and application startup never download a replacement.
 
@@ -68,17 +68,14 @@ identifies the compiler output; `sha256` identifies the shipped executable.
 These hashes protect integrity against accidental replacement. A manifest beside
 a binary is not an independent authenticity signature.
 
-Mac codesigning changes executable bytes. The custom signing hook preserves the
-electron-builder identity, keychain, and entitlement options, signs each helper
-with Developer ID and the hardened runtime, refreshes shipped hashes just before
-the final outer `.app` signature, and retains `buildSha256`. Notarization submits
-that sealed `.app`, so the helper is included in the ticket. Windows
-packaging signs `magpie.exe` with the same Certum signtool pass as the application
-(`scripts/runtime-signing/sign-runtime.ps1`), then refreshes the shipped hash and
-retains `buildSha256`. The enclosing installer is signed as before. Validate signed
-macOS and Windows installers on their native operating systems before release; Linux
-cross-compilation alone does not establish codesign, Gatekeeper, or installer
-acceptance.
+Mac codesigning changes executable bytes. During macOS release packaging,
+`vpk [osx] pack` signs the `.app` bundle (including `Contents/Resources/magpie/darwin-<arch>/magpie`)
+with Developer ID and the hardened runtime and notarizes the bundle; CI extracts
+the packed `.app` and verifies the helper's `codesign` signature, Developer ID authority,
+and hardened runtime flag. Windows release packaging signs staged executables and
+the enclosing Velopack installer (`Setup.exe` / enterprise `.msi`) with Certum via
+`vpk --signParams`. Validate signed macOS and Windows installers on their native
+operating systems before release.
 
 The upstream MIT notice does not replace the licensing obligations of Go's
 statically linked dependencies. Release distributors should include their normal
