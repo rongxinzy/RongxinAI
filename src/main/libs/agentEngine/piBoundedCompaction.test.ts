@@ -186,7 +186,11 @@ test('installPiSessionManagerGuards normalizes legacy strings without altering J
 function runSummaryProbe(
   messages: Parameters<typeof runBoundedCompaction>[0]['preparation']['messagesToSummarize'],
   respond: (text: string) => AssistantMessage,
-  options: { splitTurn?: boolean; model?: Model<'openai-completions'>; firstKeptEntryId?: string } = {},
+  options: {
+    splitTurn?: boolean;
+    model?: Model<'openai-completions'>;
+    firstKeptEntryId?: string;
+  } = {},
 ) {
   return runBoundedCompaction({
     model: options.model ?? makeModel(4096, 256),
