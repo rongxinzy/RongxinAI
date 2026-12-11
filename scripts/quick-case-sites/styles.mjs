@@ -97,7 +97,7 @@ export function caseSkin(c) {
 `,
     'excel-summary': `${root} .app{grid-template-columns:1fr}${root} .rail{display:none}${root} .work{max-width:1220px;margin:auto;width:100%}${root} .analysis{grid-template-columns:1.25fr .75fr}${root} .kpis{border:0;border-bottom:2px solid ${accent};background:transparent}${root} .kpis .metric{border-top:1px solid #bc644944}${root} .gridtable{box-shadow:0 12px 32px #342c280c}
 `,
-    'multi-excel-merge': `${root} .app{grid-template-columns:86px 1fr}${root} .rail{padding:24px 10px}${root} .rail a{font-size:0}${root} .rail a:first-letter{font-size:15px}${root} .analysis{grid-template-columns:1fr}${root} .analysis .panel:first-child{display:none}${root} .gridtable{border-radius:0 20px 20px 20px;overflow:hidden}
+    'multi-excel-merge': `@media (width > 760px){${root} .app{grid-template-columns:86px 1fr}}${root} .rail{padding:24px 10px}${root} .rail a{font-size:0}${root} .rail a:first-letter{font-size:15px}${root} .analysis{grid-template-columns:1fr}${root} .analysis .panel:first-child{display:none}${root} .gridtable{border-radius:0 20px 20px 20px;overflow:hidden}
 `,
     'excel-reconcile': `${root} .app{grid-template-columns:1fr}${root} .rail{display:none}${root} .work{background:#20231e;color:#f2efe5;padding-left:7vw;padding-right:7vw}${root} .worktop{border-color:#ffffff22;color:#c0c4b9}${root} .worktop .button{color:#f2efe5;border-color:#ffffff33}${root} .sheethead p,${root} .table-head>span{color:#adb2a7}${root} .kpis,${root} .gridtable,${root} .panel{background:#2a2e27;color:#f2efe5;border-color:#ffffff20}${root} td,${root} th{border-color:#ffffff20}${root} th{background:#33382f;color:#c4c9bc}
 `,
