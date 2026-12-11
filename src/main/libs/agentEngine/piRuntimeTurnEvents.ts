@@ -436,7 +436,7 @@ export class PiRuntimeTurnEvents {
             // attempt — flushPendingError surfaces the error exactly once when
             // the run settles (auto_retry_end / agent_settled).
             const classified = classifyCoworkError(errMsg);
-            active.pendingError = { message: errMsg, classified };
+            active.pendingError ??= { message: errMsg, classified };
             active.turnFailed = true;
             active.retryStreamReusePending = false;
             this.host.transcript.closeIdlePlaceholders(sessionId, active, {
