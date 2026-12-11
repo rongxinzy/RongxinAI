@@ -90,7 +90,10 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
   if (options.platform === PackagingPlatform.Win32) {
     args.push('--mainExe', mainExe);
     args.push('--runtime', `win-${options.arch}`);
-    args.push('--framework', WINDOWS_VCREDIST_FRAMEWORK);
+    // Enterprise installs may run air-gapped; omit online VC++ bootstrapper for enterprise builds.
+    if (!options.enterprise) {
+      args.push('--framework', WINDOWS_VCREDIST_FRAMEWORK);
+    }
 
     const winIcon = path.join(options.projectRoot, 'build', 'icons', 'win', 'icon.ico');
     if (fs.existsSync(winIcon)) {
@@ -186,8 +189,18 @@ export function assertPackDirMatchesPlan(
 }
 
 export function runVelopackPack(options: VelopackPackPlanOptions): VelopackCommandPlan {
-  const plan = buildVelopackPackPlan(options);
-  assertPackDirMatchesPlan(options.packDir, {
+  const identity = resolveProductIdentity(options.enterprise);
+  // On macOS, if caller passes the stage directory containing `<executableName>.app`, target the `.app`.
+  let effectivePackDir = options.packDir;
+  if (options.platform === PackagingPlatform.Darwin && !effectivePackDir.endsWith('.app')) {
+    const nestedApp = path.join(effectivePackDir, `${identity.executableName}.app`);
+    if (fs.existsSync(nestedApp)) {
+      effectivePackDir = nestedApp;
+    }
+  }
+  const effectiveOptions = { ...options, packDir: effectivePackDir };
+  const plan = buildVelopackPackPlan(effectiveOptions);
+  assertPackDirMatchesPlan(effectivePackDir, {
     packId: plan.packId,
     version: options.version,
     platform: options.platform,

@@ -105,8 +105,9 @@ function ensureManagedUvConfig(): string | null {
 }
 
 export function findBundledUvExecutable(name: UvExecutableName): string | null {
-  const candidates = [getUserUvRoot(), getBundledUvRoot()].filter((value): value is string =>
-    Boolean(value),
+  const managedRoot = getReadyManagedToolchainDirSync(ToolchainKind.Uv);
+  const candidates = [managedRoot, getUserUvRoot(), getBundledUvRoot()].filter(
+    (value): value is string => Boolean(value),
   );
   for (const root of candidates) {
     if (!fs.existsSync(root)) continue;

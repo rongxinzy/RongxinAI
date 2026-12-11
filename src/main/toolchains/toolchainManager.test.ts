@@ -125,11 +125,15 @@ describe('ToolchainManager', () => {
     expect(fs.existsSync(dirV2!)).toBe(true);
   });
 
-  test('relocates L2 toolchains to a custom directory and persists setting', async () => {
+  test('relocates L2 toolchains safely without wiping unrelated files and rolls back on failure', async () => {
     const seedsDir = await makeTempDir('zhiyuan-seeds-reloc-');
     const defaultRoot = await makeTempDir('zhiyuan-tc-default-');
     const customRoot = path.join(await makeTempDir('zhiyuan-tc-custom-parent-'), 'D-Drive-TC');
     await createSeedFixture(seedsDir, '3.14.6', '#!/bin/sh\necho v1');
+
+    // Place an unrelated user file inside defaultRoot; relocation must NEVER delete it.
+    const unrelatedFile = path.join(defaultRoot, 'user-notes.txt');
+    await fsp.writeFile(unrelatedFile, 'keep-me', 'utf8');
 
     const persisted: Array<string | null> = [];
     const manager = new ToolchainManager({
@@ -138,14 +142,31 @@ describe('ToolchainManager', () => {
       onPersistRootDir: next => persisted.push(next),
     });
 
-    await manager.ensureAllToolchains();
-    const snapshot = await manager.relocateRootDir(customRoot);
+    const initialDir = await manager.ensureToolchain(ToolchainKind.Python);
+    expect(initialDir).toBeTruthy();
 
+    // Parent/child overlap must be rejected before modifying anything.
+    await expect(manager.relocateRootDir(path.join(defaultRoot, 'nested'))).rejects.toThrow(
+      /nested/,
+    );
+
+    const snapshot = await manager.relocateRootDir(customRoot);
     expect(snapshot.rootDir).toBe(path.resolve(customRoot));
     expect(persisted).toEqual([path.resolve(customRoot)]);
     expect(
       manager.getReadyToolchainDirSync(ToolchainKind.Python)?.startsWith(path.resolve(customRoot)),
     ).toBe(true);
-    expect(fs.existsSync(defaultRoot)).toBe(false);
+    // Managed subdir was removed from old root, while unrelated user file stayed intact!
+    expect(fs.existsSync(initialDir!)).toBe(false);
+    expect(fs.existsSync(unrelatedFile)).toBe(true);
+
+    // Corrupting the seed archive causes relocation to fail strictly while keeping current root intact.
+    await fsp.writeFile(path.join(seedsDir, 'python-runtime.tar.zst'), 'corrupt-bytes', 'utf8');
+    const anotherTarget = path.join(await makeTempDir('zhiyuan-tc-fail-'), 'E-Drive-TC');
+    await expect(manager.relocateRootDir(anotherTarget)).rejects.toThrow();
+    expect(manager.getRootDir()).toBe(path.resolve(customRoot));
+    expect(
+      manager.getReadyToolchainDirSync(ToolchainKind.Python)?.startsWith(path.resolve(customRoot)),
+    ).toBe(true);
   });
 });

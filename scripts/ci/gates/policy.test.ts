@@ -29,7 +29,7 @@ test('greenfield packaging PR gate enforces Velopack lifecycle and path filterin
   expect(gate.on).not.toHaveProperty('schedule');
   const steps = gate.jobs['lifecycle-gate'].steps?.map(step => step.run ?? '').join('\n') ?? '';
   expect(steps).toContain('bun run test:packaging:greenfield');
-  expect(steps).toContain('dotnet tool install --global vpk --version 1.2.161');
+  expect(steps).toContain('vpk --version 1.2.161');
 });
 
 test('workflow dependency installs do not hardlink packages into the Bun cache', () => {

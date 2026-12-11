@@ -128,6 +128,8 @@ async function computeSourceTreeFingerprint(sourceDir: string): Promise<string> 
 
 interface SeedCacheRecord {
   sourceFingerprint: string;
+  compressionLevel: number;
+  dereferenceSymlinks: boolean;
   entry: OfflineSeedEntry;
 }
 
@@ -135,11 +137,20 @@ async function tryReuseCachedSeed(
   archivePath: string,
   cachePath: string,
   fingerprint: string,
+  compressionLevel: number,
+  dereferenceSymlinks: boolean,
 ): Promise<OfflineSeedEntry | null> {
   if (!fs.existsSync(archivePath) || !fs.existsSync(cachePath)) return null;
   try {
     const cached = JSON.parse(await fsp.readFile(cachePath, 'utf8')) as Partial<SeedCacheRecord>;
-    if (cached.sourceFingerprint !== fingerprint || !cached.entry) return null;
+    if (
+      cached.sourceFingerprint !== fingerprint ||
+      cached.compressionLevel !== compressionLevel ||
+      cached.dereferenceSymlinks !== dereferenceSymlinks ||
+      !cached.entry
+    ) {
+      return null;
+    }
     const stat = await fsp.stat(archivePath);
     if (stat.size !== cached.entry.archiveBytes) return null;
     return cached.entry;
@@ -157,9 +168,14 @@ export async function buildOfflineSeeds(
   options: BuildOfflineSeedsOptions,
 ): Promise<OfflineSeedsManifest> {
   await fsp.mkdir(options.outputDir, { recursive: true });
-  const cacheDir = path.join(options.outputDir, '.seed-cache');
+  const cacheDir = path.join(
+    path.dirname(path.resolve(options.outputDir)),
+    `.seed-cache-${options.platform}-${options.arch}`,
+  );
   await fsp.mkdir(cacheDir, { recursive: true });
 
+  const compressionLevel = options.compressionLevel ?? 6;
+  const dereferenceSymlinks = options.platform === 'win32';
   const seeds: Partial<Record<ToolchainKind, OfflineSeedEntry>> = {};
 
   for (const spec of options.sources) {
@@ -180,7 +196,13 @@ export async function buildOfflineSeeds(
     const archivePath = path.join(options.outputDir, spec.archiveFile);
     const cachePath = path.join(cacheDir, `${spec.kind}.cache.json`);
     const fingerprint = await computeSourceTreeFingerprint(spec.sourceDir);
-    const cached = await tryReuseCachedSeed(archivePath, cachePath, fingerprint);
+    const cached = await tryReuseCachedSeed(
+      archivePath,
+      cachePath,
+      fingerprint,
+      compressionLevel,
+      dereferenceSymlinks,
+    );
 
     if (cached) {
       seeds[spec.kind] = { ...cached, version: spec.version };
@@ -192,7 +214,8 @@ export async function buildOfflineSeeds(
 
     const startedAt = Date.now();
     const packed = await packDeterministicTarZst(spec.sourceDir, archivePath, {
-      compressionLevel: options.compressionLevel,
+      compressionLevel,
+      dereferenceSymlinks,
       exclude: shouldExcludeFromSeed,
     });
     const entry: OfflineSeedEntry = {
@@ -205,16 +228,18 @@ export async function buildOfflineSeeds(
       version: spec.version,
       ...(spec.entryExecutable ? { entryExecutable: spec.entryExecutable } : {}),
     };
-    const cacheRecord: SeedCacheRecord = { sourceFingerprint: fingerprint, entry };
+    const cacheRecord: SeedCacheRecord = {
+      sourceFingerprint: fingerprint,
+      compressionLevel,
+      dereferenceSymlinks,
+      entry,
+    };
     await fsp.writeFile(cachePath, `${JSON.stringify(cacheRecord, null, 2)}\n`, 'utf8');
     seeds[spec.kind] = entry;
     console.log(
       `[OfflineSeeds] packed ${spec.archiveFile} (${(entry.archiveBytes / (1024 * 1024)).toFixed(1)} MB, ${entry.fileCount} files, ${((Date.now() - startedAt) / 1000).toFixed(1)}s)`,
     );
   }
-
-  // Remove build-only cache folder from the staged manifest output if caller stages directly into L1.
-  await fsp.rm(cacheDir, { recursive: true, force: true }).catch(() => {});
 
   const manifest: OfflineSeedsManifest = {
     schemaVersion: OFFLINE_SEEDS_SCHEMA_VERSION,

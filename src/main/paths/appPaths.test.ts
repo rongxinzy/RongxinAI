@@ -27,13 +27,14 @@ describe('appPaths', () => {
     const devRes = resolveAppResourcesDir({
       isPackaged: false,
       resourcesPath: '/electron/resources',
-      appPath: '/repo/RongxinAI',
+      appPath: '/repo/zhiyuan-agent',
     });
-    expect(devRes).toBe(path.resolve('/repo/RongxinAI', 'resources'));
+    expect(devRes).toBe(path.resolve('/repo/zhiyuan-agent', 'resources'));
   });
 
-  test('isolates Standard and Enterprise default toolchains roots on Windows', () => {
+  test('isolates Standard, Enterprise, and Dev default toolchains roots on Windows', () => {
     const standard = resolveDefaultToolchainsRoot({
+      isPackaged: true,
       platform: 'win32',
       isEnterprise: false,
       env: { LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local' },
@@ -41,16 +42,27 @@ describe('appPaths', () => {
       userDataPath: 'C:\\Users\\Alice\\AppData\\Roaming\\ZhiYuanAgent',
     });
     const enterprise = resolveDefaultToolchainsRoot({
+      isPackaged: true,
       platform: 'win32',
       isEnterprise: true,
       env: { LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local' },
       homeDir: 'C:\\Users\\Alice',
       userDataPath: 'C:\\Users\\Alice\\AppData\\Roaming\\ZhiYuanAgentEnterprise',
     });
+    const dev = resolveDefaultToolchainsRoot({
+      isPackaged: false,
+      platform: 'win32',
+      isEnterprise: false,
+      env: { LOCALAPPDATA: 'C:\\Users\\Alice\\AppData\\Local' },
+      homeDir: 'C:\\Users\\Alice',
+      userDataPath: 'C:\\Users\\Alice\\AppData\\Roaming\\ZhiYuanAgentDev',
+    });
 
     expect(standard).toContain('ZhiYuanAgent');
     expect(enterprise).toContain('ZhiYuanAgentEnterprise');
+    expect(dev).toContain('ZhiYuanAgentDev');
     expect(standard).not.toBe(enterprise);
+    expect(standard).not.toBe(dev);
   });
 
   test('validates custom toolchains root and rejects filesystem root', () => {

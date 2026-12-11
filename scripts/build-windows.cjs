@@ -7,6 +7,7 @@ const { ensureWindowsJobRunner } = require('./python-runtime/ensure-job-runner.c
 
 const root = path.resolve(__dirname, '..');
 const enterprise = process.argv.includes('--enterprise');
+const skipRebuild = process.argv.includes('--skip-rebuild');
 const env = {
   ...process.env,
   ZHIYUAN_ALLOW_HOST_CHANNEL_RUNTIME: '1',
@@ -24,7 +25,12 @@ function run(command, args) {
 
 ensureWindowsJobRunner({ projectRoot: root });
 
-for (const task of ['channel:runtime:win-x64', 'engram:runtime:win-x64', 'build']) {
+for (const task of [
+  'channel:runtime:win-x64',
+  'engram:runtime:win-x64',
+  ...(!skipRebuild ? ['rebuild:electron-native'] : []),
+  'build',
+]) {
   run('bun', ['run', task]);
 }
 if (enterprise) run('bun', ['run', 'build:enterprise:verified']);
@@ -59,6 +65,7 @@ run('bun', [
   seedsDir,
   '--out',
   stageDir,
+  '--with-electron',
   ...(enterprise ? ['--enterprise'] : []),
 ]);
 run('bun', [

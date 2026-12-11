@@ -17,11 +17,13 @@ import {
   type AppUpdateInfo,
   type AppUpdateRuntimeState,
 } from '../../shared/appUpdate/constants';
+import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import type { SqliteStore } from '../sqliteStore';
 import { readChannelPreference, writeChannelPreference } from '../libs/appUpdateChannelPreference';
 import { resolveBuildVariant } from '../libs/appUpdateBuildFlavor';
 
 const VELOPACK_FEED_BASE_URL = 'https://updates.rongxzyai.com/v2/velopack';
+const SUPPORTED_VELOPACK_PLATFORMS = new Set<NodeJS.Platform>(['win32', 'darwin']);
 
 export interface VelopackClient {
   getCurrentVersion(): string;
@@ -104,6 +106,9 @@ export function buildVelopackChannelName(options: {
   edition: string;
   channel: AppUpdateChannelPreference;
 }): string {
+  if (!SUPPORTED_VELOPACK_PLATFORMS.has(options.platform)) {
+    throw new Error(`Auto-updates are not supported on platform: ${options.platform}`);
+  }
   const osToken = options.platform === 'win32' ? 'win' : 'osx';
   const archToken = options.arch === 'arm64' ? 'arm64' : 'x64';
   const editionToken = options.edition.trim().toLowerCase() || 'lite';
@@ -124,11 +129,31 @@ export function buildVelopackFeedUrl(
   return `${baseUrl.replace(/\/+$/, '')}/${buildVelopackChannelName(options)}`;
 }
 
-function toAppUpdateInfo(asset: VelopackAsset, feedUrl: string): AppUpdateInfo {
+function resolveStandaloneInstallerUrl(
+  asset: VelopackAsset,
+  feedUrl: string,
+  channelName: string,
+  platform: NodeJS.Platform,
+): string {
+  const cleanFeed = feedUrl.replace(/\/+$/, '');
+  const installerFile =
+    platform === 'win32'
+      ? `${asset.PackageId}-${channelName}-Setup.exe`
+      : `${asset.PackageId}-${channelName}.pkg`;
+  return `${cleanFeed}/${encodeURIComponent(installerFile)}`;
+}
+
+function toAppUpdateInfo(
+  asset: VelopackAsset,
+  feedUrl: string,
+  channelName: string,
+  platform: NodeJS.Platform,
+): AppUpdateInfo {
+  const installerUrl = resolveStandaloneInstallerUrl(asset, feedUrl, channelName, platform);
   const assetUrl = `${feedUrl.replace(/\/+$/, '')}/${encodeURIComponent(asset.FileName)}`;
   return {
     latestVersion: asset.Version,
-    url: assetUrl,
+    url: installerUrl,
     expectedSize: asset.Size,
     expectedSha256: asset.SHA256,
     desync: {
@@ -147,8 +172,7 @@ function toAppUpdateInfo(asset: VelopackAsset, feedUrl: string): AppUpdateInfo {
 
 /**
  * Thin greenfield update coordinator backed directly by Velopack's `UpdateManager`.
- * Keeps the existing `AppUpdateIpc` state contract intact while eliminating custom downloaders,
- * directory-swap helpers, install receipts, and manual signature verifiers.
+ * Keeps the existing `AppUpdateIpc` state contract intact (`progress.percent` in `0..1`).
  */
 export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   private readonly store: SqliteStore;
@@ -165,8 +189,10 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   private pendingUpdateInfo: UpdateInfo | null = null;
   private pendingAsset: VelopackAsset | null = null;
   private activeClient: VelopackClient | null = null;
+  private activeChannelName: string | null = null;
   private checkingPromise: Promise<AppUpdateCheckResult> | null = null;
-  private downloadingPromise: Promise<void> | null = null;
+  private downloadingPromise: Promise<boolean> | null = null;
+  private downloadAttemptId = 0;
 
   constructor(store: SqliteStore, options: VelopackUpdaterOptions = {}) {
     this.store = store;
@@ -178,7 +204,12 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     this.createClient =
       options.createClient ??
       ((feedUrl, updateOptions) => new UpdateManager(new HttpSource(feedUrl), updateOptions));
-    this.quitApp = options.quitApp ?? (() => app.quit());
+    this.quitApp =
+      options.quitApp ??
+      (() => {
+        recordAppQuitOrigin(AppQuitOrigin.UpdateInstall);
+        app.quit();
+      });
     this.broadcastState = options.broadcastState ?? defaultBroadcastState;
   }
 
@@ -193,7 +224,11 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
 
   setChannelPreference(channel: AppUpdateChannelPreference): void {
     writeChannelPreference(this.store, channel);
+    this.downloadAttemptId += 1;
     this.activeClient = null;
+    this.activeChannelName = null;
+    this.pendingUpdateInfo = null;
+    this.pendingAsset = null;
   }
 
   getState(): AppUpdateRuntimeState {
@@ -224,6 +259,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     };
     const client = this.createClient(feedUrl, updateOptions);
     this.activeClient = client;
+    this.activeChannelName = channelName;
     return { client, feedUrl, channelName };
   }
 
@@ -231,7 +267,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     const source =
       options.source ?? (options.manual ? AppUpdateSource.Manual : AppUpdateSource.Auto);
 
-    if (this.enterpriseBuild) {
+    if (this.enterpriseBuild || !SUPPORTED_VELOPACK_PLATFORMS.has(this.platform)) {
       this.setState({
         status: AppUpdateStatus.UpToDate,
         source,
@@ -261,20 +297,21 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     });
 
     try {
-      const { client, feedUrl } = this.resolveClient();
+      const { client, feedUrl, channelName } = this.resolveClient();
 
-      // If a downloaded update is already waiting for restart, surface it immediately.
-      const alreadyPending = client.getUpdatePendingRestart();
+      // Surface an already-downloaded update only if channel did not just switch.
+      const alreadyPending =
+        this.activeChannelName === channelName ? client.getUpdatePendingRestart() : null;
       if (alreadyPending) {
         this.pendingAsset = alreadyPending;
         this.setState({
           status: AppUpdateStatus.Ready,
           source,
-          info: toAppUpdateInfo(alreadyPending, feedUrl),
+          info: toAppUpdateInfo(alreadyPending, feedUrl, channelName, this.platform),
           progress: {
             received: alreadyPending.Size,
             total: alreadyPending.Size,
-            percent: 100,
+            percent: 1,
             speed: undefined,
           },
           lastCheckedAt: Date.now(),
@@ -303,7 +340,12 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
 
       this.pendingUpdateInfo = updateInfo;
       this.pendingAsset = updateInfo.TargetFullRelease;
-      const mappedInfo = toAppUpdateInfo(updateInfo.TargetFullRelease, feedUrl);
+      const mappedInfo = toAppUpdateInfo(
+        updateInfo.TargetFullRelease,
+        feedUrl,
+        channelName,
+        this.platform,
+      );
       this.setState({
         status: AppUpdateStatus.Available,
         source,
@@ -313,8 +355,14 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
         failureStage: null,
       });
 
-      await this.downloadUpdate(client, updateInfo);
-      return { success: true, state: this.getState(), updateFound: true };
+      const downloadOk = await this.downloadUpdate(client, updateInfo);
+      const currentState = this.getState();
+      return {
+        success: downloadOk,
+        state: currentState,
+        updateFound: true,
+        ...(downloadOk ? {} : { error: currentState.errorMessage ?? 'Update download failed' }),
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn('[VelopackUpdater] update check failed:', error);
@@ -334,10 +382,11 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     }
   }
 
-  private async downloadUpdate(client: VelopackClient, updateInfo: UpdateInfo): Promise<void> {
+  private async downloadUpdate(client: VelopackClient, updateInfo: UpdateInfo): Promise<boolean> {
     if (this.downloadingPromise) {
       return this.downloadingPromise;
     }
+    const attemptId = ++this.downloadAttemptId;
     const total = updateInfo.TargetFullRelease.Size;
     this.setState({
       status: AppUpdateStatus.Downloading,
@@ -346,30 +395,38 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
       failureStage: null,
     });
 
-    this.downloadingPromise = (async () => {
+    this.downloadingPromise = (async (): Promise<boolean> => {
       try {
         await client.downloadUpdateAsync(updateInfo, percent => {
-          const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+          if (attemptId !== this.downloadAttemptId) return;
+          const clampedRatio = Math.max(0, Math.min(1, percent / 100));
           this.setState({
             status: AppUpdateStatus.Downloading,
             progress: {
-              received: Math.round((total * clamped) / 100),
+              received: Math.round(total * clampedRatio),
               total,
-              percent: clamped,
+              percent: clampedRatio,
               speed: undefined,
             },
           });
         });
 
+        if (attemptId !== this.downloadAttemptId) {
+          return false;
+        }
         this.pendingAsset = updateInfo.TargetFullRelease;
         this.setState({
           status: AppUpdateStatus.Ready,
-          progress: { received: total, total, percent: 100, speed: undefined },
+          progress: { received: total, total, percent: 1, speed: undefined },
           readyFileHash: updateInfo.TargetFullRelease.SHA256,
           errorMessage: null,
           failureStage: null,
         });
+        return true;
       } catch (error) {
+        if (attemptId !== this.downloadAttemptId) {
+          return false;
+        }
         const message = error instanceof Error ? error.message : String(error);
         console.warn('[VelopackUpdater] download failed:', error);
         this.setState({
@@ -377,12 +434,13 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
           errorMessage: message,
           failureStage: AppUpdateFailureStage.Download,
         });
+        return false;
       }
     })().finally(() => {
       this.downloadingPromise = null;
     });
 
-    await this.downloadingPromise;
+    return this.downloadingPromise;
   }
 
   async retryDownload(): Promise<AppUpdateRuntimeState> {
@@ -395,7 +453,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   }
 
   pauseDownload(): AppUpdateRuntimeState {
-    // Velopack downloads are atomic delta/full transfers managed by Rust; keep current state.
+    // Velopack Rust downloads are atomic transfers; keep current state cleanly.
     return this.getState();
   }
 
@@ -404,6 +462,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   }
 
   cancelDownload(): AppUpdateRuntimeState {
+    this.downloadAttemptId += 1;
     if (this.state.status === AppUpdateStatus.Downloading) {
       this.setState({ status: AppUpdateStatus.Idle, progress: null });
     }
@@ -416,7 +475,11 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     error?: string;
   }> {
     const target = this.pendingUpdateInfo ?? this.pendingAsset;
-    if (this.state.status !== AppUpdateStatus.Ready || !target) {
+    const canInstall =
+      this.state.status === AppUpdateStatus.Ready ||
+      (this.state.status === AppUpdateStatus.Error &&
+        this.state.failureStage === AppUpdateFailureStage.Install);
+    if (!canInstall || !target) {
       return {
         success: false,
         state: this.getState(),
@@ -446,17 +509,16 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     }
   }
 
-  async prepareForShutdown(): Promise<void> {
+  async shutdown(): Promise<void> {
+    this.downloadAttemptId += 1;
     this.downloadingPromise = null;
     this.checkingPromise = null;
   }
 
-  async shutdown(): Promise<void> {
-    await this.prepareForShutdown();
-  }
-
   dispose(): void {
+    this.downloadAttemptId += 1;
     this.activeClient = null;
+    this.activeChannelName = null;
     this.pendingUpdateInfo = null;
     this.pendingAsset = null;
     this.downloadingPromise = null;

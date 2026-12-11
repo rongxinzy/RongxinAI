@@ -30,11 +30,10 @@ function findPythonExecutable(rootDir: string): string | null {
 
 /** Resolve the app-private interpreter that Skills and uv must use on Windows. */
 export function getManagedPythonExecutable(): string | null {
-  // Windows prefers the bundled junction: it is the installer-activated,
-  // content-addressed runtime; the user copy only exists as a legacy fallback.
+  const managedRoot = getReadyManagedToolchainDirSync(ToolchainKind.Python);
   const roots = IS_WINDOWS
-    ? [getBundledPythonRoot(), getUserPythonRoot()]
-    : [getUserPythonRoot(), getBundledPythonRoot()];
+    ? [managedRoot, getBundledPythonRoot(), getUserPythonRoot()]
+    : [managedRoot, getUserPythonRoot(), getBundledPythonRoot()];
   for (const root of roots) {
     if (!root) continue;
     const executable = findPythonExecutable(root);
@@ -151,13 +150,12 @@ export function appendPythonRuntimeToEnv(
     return env;
   }
 
+  const managedRoot = getReadyManagedToolchainDirSync(ToolchainKind.Python);
   const userRoot = getUserPythonRoot();
   const bundledRoot = getBundledPythonRoot();
-  // Windows executes the bundled junction in place; the user copy is only a
-  // legacy fallback, so it must never shadow the installer-managed runtime.
-  const candidates = (IS_WINDOWS ? [bundledRoot, userRoot] : [userRoot, bundledRoot]).filter(
-    (value): value is string => Boolean(value),
-  );
+  const candidates = (
+    IS_WINDOWS ? [managedRoot, bundledRoot, userRoot] : [managedRoot, userRoot, bundledRoot]
+  ).filter((value): value is string => Boolean(value));
   const pathEntries: string[] = [];
   for (const root of candidates) {
     if (!fs.existsSync(root)) continue;
@@ -183,6 +181,20 @@ export async function ensurePythonRuntimeReady(): Promise<{ success: boolean; er
   }
 
   try {
+    // When L2 ToolchainManager already unpacked the content-addressed Python runtime, use it
+    // directly in place on every platform (avoids duplicate macOS copies and stale shadowing).
+    const managedRoot = getReadyManagedToolchainDirSync(ToolchainKind.Python);
+    if (managedRoot) {
+      const managedHealth = runtimeHealth(managedRoot, { requireEmbedSiteConfig: IS_WINDOWS });
+      if (!managedHealth.ok) {
+        const message = `Managed L2 python runtime is unhealthy (missing: ${managedHealth.missing.join(', ')})`;
+        console.error(`[python-runtime] ${message}`);
+        return { success: false, error: message };
+      }
+      console.log('[python-runtime] Managed L2 runtime ready');
+      return { success: true };
+    }
+
     if (IS_WINDOWS) {
       // The installer activates the content-addressed python runtime through a
       // junction under resources. Execute it in place: copying it into roaming

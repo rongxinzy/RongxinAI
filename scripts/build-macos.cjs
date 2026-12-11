@@ -13,7 +13,8 @@ if (args.includes('--universal') || selected.length > 1 || !archFlags.includes(a
   throw new Error('Choose one macOS packaging architecture: --arm64 or --x64.');
 }
 const arch = archFlag.slice(2);
-const edition = (process.env.ZHIYUAN_UPDATE_VARIANT || 'lite').trim().toLowerCase();
+const skipRebuild = args.includes('--skip-rebuild');
+const edition = (process.env.ZHIYUAN_UPDATE_VARIANT || 'cpu').trim().toLowerCase();
 const channel = (process.env.ZHIYUAN_RELEASE_CHANNEL || 'stable').trim().toLowerCase();
 
 function run(bunArgs) {
@@ -25,7 +26,12 @@ function run(bunArgs) {
   }
 }
 
-for (const task of ['build', `channel:runtime:mac-${arch}`, `engram:runtime:mac-${arch}`]) {
+for (const task of [
+  ...(!skipRebuild ? ['rebuild:electron-native'] : []),
+  'build',
+  `channel:runtime:mac-${arch}`,
+  `engram:runtime:mac-${arch}`,
+]) {
   run(['run', task]);
 }
 
@@ -59,6 +65,7 @@ run([
   seedsDir,
   '--out',
   stageDir,
+  '--with-electron',
 ]);
 run([
   'run',

@@ -17,7 +17,9 @@ export interface AppPathsContext {
 }
 
 const STANDARD_LOCAL_DIR_NAME = 'ZhiYuanAgent';
+const STANDARD_DEV_LOCAL_DIR_NAME = 'ZhiYuanAgentDev';
 const ENTERPRISE_LOCAL_DIR_NAME = 'ZhiYuanAgentEnterprise';
+const ENTERPRISE_DEV_LOCAL_DIR_NAME = 'ZhiYuanAgentEnterpriseDev';
 
 function getRuntimeContext(overrides?: Partial<AppPathsContext>): AppPathsContext {
   const isPackaged = overrides?.isPackaged ?? Boolean(app?.isPackaged);
@@ -85,7 +87,13 @@ export function resolveDefaultToolchainsRoot(overrides?: Partial<AppPathsContext
   if (envOverride) {
     return path.resolve(envOverride);
   }
-  const productDir = ctx.isEnterprise ? ENTERPRISE_LOCAL_DIR_NAME : STANDARD_LOCAL_DIR_NAME;
+  const productDir = ctx.isEnterprise
+    ? ctx.isPackaged
+      ? ENTERPRISE_LOCAL_DIR_NAME
+      : ENTERPRISE_DEV_LOCAL_DIR_NAME
+    : ctx.isPackaged
+      ? STANDARD_LOCAL_DIR_NAME
+      : STANDARD_DEV_LOCAL_DIR_NAME;
   if (ctx.platform === 'win32') {
     const localAppData = ctx.env.LOCALAPPDATA?.trim() || path.join(ctx.homeDir, 'AppData', 'Local');
     return path.join(localAppData, productDir, TOOLCHAINS_DIR_NAME);

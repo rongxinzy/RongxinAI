@@ -6,9 +6,17 @@ on:
     paths:
       - 'package.json'
       - 'bun.lock'
+      - 'build/installer-assets/**'
+      - 'scripts/build-windows.cjs'
+      - 'scripts/build-macos.cjs'
       - 'scripts/electron-runtime-dependencies.mjs'
       - 'scripts/ci/check-electron-runtime-dependencies.*'
       - 'scripts/packaging/**'
+      - 'scripts/release/**'
+      - 'src/main/main.ts'
+      - 'src/main/appBootstrap/initApp.ts'
+      - 'src/main/appBootstrap/runtimeServices.ts'
+      - 'src/main/ipcHandlers/appUpdate/**'
       - 'src/main/paths/**'
       - 'src/main/toolchains/**'
       - 'src/main/updater/**'
@@ -17,6 +25,9 @@ on:
       - 'src/main/libs/uvRuntime.ts'
       - 'src/main/libs/skillPythonRuntime.ts'
       - 'src/main/libs/llamacppBundledRuntime.ts'
+      - 'src/main/libs/appUpdateBuildFlavor.ts'
+      - 'src/main/libs/appUpdateChannelPreference.ts'
+      - 'src/shared/appUpdate/**'
       - 'SKILLs/skills.config.json'
       - 'MCPs/**'
       - '.github/workflows/greenfield-packaging-pr.yml'
@@ -31,7 +42,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: greenfield-packaging-${{ github.event.pull_request.number || github.ref }}
+  group: greenfield-packaging-${{ github.event.pull_request.number || inputs.source-ref || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -70,10 +81,29 @@ jobs:
       - name: Install pinned Velopack CLI (vpk 1.2.161)
         shell: bash
         run: |
-          dotnet tool install --global vpk --version 1.2.161
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-      - name: Verify vpk CLI availability and native Velopack addon load
+          TOOL_DIR="$RUNNER_TEMP/vpk-tools"
+          dotnet tool install --tool-path "$TOOL_DIR" vpk --version 1.2.161
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cygpath -w "$TOOL_DIR" >> "$GITHUB_PATH"
+          else
+            echo "$TOOL_DIR" >> "$GITHUB_PATH"
+          fi
+      - name: Verify vpk CLI, native Velopack addon, and real vpk pack smoke
         shell: bash
         run: |
-          vpk --version
+          vpk --help > /dev/null
           node -e "const v = require('velopack'); v.VelopackApp.build().setArgs([]).run(); console.log('Velopack native addon OK');"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            SMOKE_DIR="$RUNNER_TEMP/vpk-smoke-win"
+            OUT_DIR="$RUNNER_TEMP/vpk-out-win"
+            mkdir -p "$SMOKE_DIR/resources"
+            cp "$(which node)" "$SMOKE_DIR/ZhiYuan.exe"
+            echo "seed-bytes-v1" > "$SMOKE_DIR/resources/seed.tar.zst"
+            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.0 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.png --splashProgressColor '#0A0A0B'
+            echo "v2-app" > "$SMOKE_DIR/resources/app.txt"
+            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.1 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.png --splashProgressColor '#0A0A0B'
+            ls -la "$OUT_DIR"
+            test -f "$OUT_DIR/releases.win-x64-lite-stable.json"
+            test -f "$OUT_DIR/ZhiYuanAgent-1.0.1-delta.nupkg"
+            test -f "$OUT_DIR/ZhiYuanAgent-win-x64-lite-stable-Setup.exe"
+          fi

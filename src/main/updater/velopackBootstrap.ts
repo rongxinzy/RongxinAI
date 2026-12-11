@@ -1,11 +1,47 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { VelopackApp } from 'velopack';
 
 import { resolveDefaultToolchainsRoot } from '../paths/appPaths';
+import {
+  isManagedToolchainEntryName,
+  resolveLocationPointerPath,
+} from '../toolchains/toolchainManager';
 
 export interface VelopackBootstrapOptions {
   isEnterprise: boolean;
   onUninstallCleanup?: () => void;
+}
+
+function removeManagedSubdirsSync(rootDir: string): void {
+  if (!fs.existsSync(rootDir)) return;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isManagedToolchainEntryName(entry.name)) continue;
+    try {
+      fs.rmSync(path.join(rootDir, entry.name), { recursive: true, force: true });
+    } catch (error) {
+      console.warn(`[Velopack] could not remove managed toolchain ${entry.name}:`, error);
+    }
+  }
+}
+
+function readCustomToolchainsRootSync(defaultRootDir: string): string | null {
+  const pointerPath = resolveLocationPointerPath(defaultRootDir);
+  if (!fs.existsSync(pointerPath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(pointerPath, 'utf8')) as { rootDir?: unknown };
+    return typeof parsed.rootDir === 'string' && parsed.rootDir.trim()
+      ? parsed.rootDir.trim()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -30,19 +66,20 @@ export function runVelopackBootstrap(options: VelopackBootstrapOptions): void {
           options.onUninstallCleanup();
           return;
         }
-        // Remove default L2 toolchains directory while strictly preserving L3 userData.
-        const defaultToolchainsDir = resolveDefaultToolchainsRoot({
+        // Clean only managed `<kind>-*` / `.staging-*` directories from both default and custom
+        // L2 roots while strictly preserving L3 userData and any unrelated user files.
+        const defaultRootDir = resolveDefaultToolchainsRoot({
           isEnterprise: options.isEnterprise,
         });
+        const customRootDir = readCustomToolchainsRootSync(defaultRootDir);
+        removeManagedSubdirsSync(defaultRootDir);
+        if (customRootDir && path.resolve(customRootDir) !== path.resolve(defaultRootDir)) {
+          removeManagedSubdirsSync(customRootDir);
+        }
         try {
-          if (fs.existsSync(defaultToolchainsDir)) {
-            fs.rmSync(defaultToolchainsDir, { recursive: true, force: true });
-          }
-        } catch (error) {
-          console.warn(
-            `[Velopack] could not remove default toolchains dir ${defaultToolchainsDir}:`,
-            error,
-          );
+          fs.rmSync(resolveLocationPointerPath(defaultRootDir), { force: true });
+        } catch {
+          // Best-effort cleanup of pointer file.
         }
       })
       .run();

@@ -28,15 +28,36 @@ export interface ToolchainManagerOptions {
   seedsDir?: string;
   defaultRootDir?: string;
   customRootDir?: string | null;
+  isEnterprise?: boolean;
   onPersistRootDir?: (nextRootDir: string | null) => void;
 }
 
 type SnapshotListener = (snapshot: ToolchainManagerSnapshot) => void;
 
 const STAGING_PREFIX = '.staging-';
+const TOOLCHAINS_LOCATION_POINTER_FILE = 'toolchains-location.json';
 
 function isToolchainKind(value: string): value is ToolchainKind {
   return (ALL_TOOLCHAIN_KINDS as readonly string[]).includes(value);
+}
+
+export function isManagedToolchainEntryName(entryName: string): boolean {
+  return (
+    entryName.startsWith(STAGING_PREFIX) ||
+    ALL_TOOLCHAIN_KINDS.some(kind => entryName.startsWith(`${kind}-`))
+  );
+}
+
+function pathsOverlap(a: string, b: string): boolean {
+  const resA = path.resolve(a);
+  const resB = path.resolve(b);
+  const relAB = path.relative(resA, resB);
+  const relBA = path.relative(resB, resA);
+  return (
+    relAB === '' ||
+    (!relAB.startsWith('..') && !path.isAbsolute(relAB)) ||
+    (!relBA.startsWith('..') && !path.isAbsolute(relBA))
+  );
 }
 
 function isOfflineSeedEntry(value: unknown): value is OfflineSeedEntry {
@@ -117,29 +138,69 @@ async function assertDirectoryWritable(dirPath: string): Promise<void> {
 }
 
 /**
+ * Remove ONLY managed `<kind>-*` and `.staging-*` subdirectories under `rootDir`.
+ * Never deletes unrelated user files if the user chose an existing shared folder.
+ */
+async function removeManagedSubdirs(
+  rootDir: string,
+  keepNames: ReadonlySet<string> = new Set(),
+): Promise<string[]> {
+  if (!fs.existsSync(rootDir)) return [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (keepNames.has(entry.name) || !isManagedToolchainEntryName(entry.name)) continue;
+    try {
+      await fsp.rm(path.join(rootDir, entry.name), { recursive: true, force: true });
+      removed.push(entry.name);
+    } catch (error) {
+      console.warn(`[ToolchainManager] skipped busy managed directory ${entry.name}:`, error);
+    }
+  }
+  return removed;
+}
+
+export function resolveLocationPointerPath(defaultRootDir: string): string {
+  return path.join(path.dirname(defaultRootDir), TOOLCHAINS_LOCATION_POINTER_FILE);
+}
+
+/**
  * Manages L2 content-addressed offline toolchains unpacked from read-only L1 seeds.
  * Never mutates files inside `seedsDir` so Velopack delta updates stay valid.
  */
 export class ToolchainManager {
   private readonly seedsDir: string;
   private readonly defaultRootDir: string;
+  private readonly isEnterprise: boolean;
   private readonly onPersistRootDir?: (nextRootDir: string | null) => void;
   private rootDir: string;
   private manifestCache: OfflineSeedsManifest | null | undefined;
   private readonly states = new Map<ToolchainKind, ToolchainEntryState>();
   private readonly inflight = new Map<ToolchainKind, Promise<string | null>>();
+  private readonly activeStagingNames = new Set<string>();
+  private relocating = false;
   private readonly listeners = new Set<SnapshotListener>();
 
   constructor(options: ToolchainManagerOptions = {}) {
+    this.isEnterprise = options.isEnterprise ?? false;
     this.seedsDir = options.seedsDir ?? resolveOfflineSeedsDir();
-    this.defaultRootDir = options.defaultRootDir ?? resolveDefaultToolchainsRoot();
+    this.defaultRootDir =
+      options.defaultRootDir ?? resolveDefaultToolchainsRoot({ isEnterprise: this.isEnterprise });
     this.onPersistRootDir = options.onPersistRootDir;
-    this.rootDir = resolveToolchainsRoot(options.customRootDir, {
-      env: process.env,
-    });
-    if (!options.customRootDir) {
-      this.rootDir = this.defaultRootDir;
-    }
+
+    const trimmedCustom = options.customRootDir?.trim() || '';
+    this.rootDir = trimmedCustom
+      ? resolveToolchainsRoot(trimmedCustom, {
+          env: process.env,
+          isEnterprise: this.isEnterprise,
+        })
+      : this.defaultRootDir;
     this.hydrateInitialState();
   }
 
@@ -205,6 +266,24 @@ export class ToolchainManager {
     this.emit();
   }
 
+  private writeLocationPointer(customRoot: string | null): void {
+    const pointerPath = resolveLocationPointerPath(this.defaultRootDir);
+    try {
+      if (!customRoot) {
+        if (fs.existsSync(pointerPath)) fs.rmSync(pointerPath, { force: true });
+        return;
+      }
+      fs.mkdirSync(path.dirname(pointerPath), { recursive: true });
+      fs.writeFileSync(
+        pointerPath,
+        `${JSON.stringify({ rootDir: customRoot }, null, 2)}\n`,
+        'utf8',
+      );
+    } catch (error) {
+      console.warn('[ToolchainManager] could not update toolchains-location pointer:', error);
+    }
+  }
+
   subscribe(listener: SnapshotListener): () => void {
     this.listeners.add(listener);
     return () => {
@@ -237,10 +316,6 @@ export class ToolchainManager {
     };
   }
 
-  /**
-   * Synchronous fast-path for callers that already expect an unpacked toolchain directory.
-   * Returns `null` if no seed exists or if the toolchain has not finished extracting yet.
-   */
   getReadyToolchainDirSync(kind: ToolchainKind): string | null {
     const manifest = this.readManifestSync();
     const seed = manifest?.seeds[kind];
@@ -252,10 +327,6 @@ export class ToolchainManager {
     return targetDir;
   }
 
-  /**
-   * Ensure a single toolchain seed is unpacked into L2 and return its directory.
-   * Safe to call concurrently; deduplicates in-flight extractions per kind.
-   */
   async ensureToolchain(kind: ToolchainKind): Promise<string | null> {
     const manifest = this.readManifestSync();
     const seed = manifest?.seeds[kind];
@@ -278,42 +349,54 @@ export class ToolchainManager {
       return existing;
     }
 
-    const promise = this.extractSeed(seed, targetDir).finally(() => {
+    const promise = this.extractSeedIntoRoot(seed, this.rootDir, true).finally(() => {
       this.inflight.delete(kind);
     });
     this.inflight.set(kind, promise);
     return promise;
   }
 
-  private async extractSeed(seed: OfflineSeedEntry, targetDir: string): Promise<string> {
+  private async extractSeedIntoRoot(
+    seed: OfflineSeedEntry,
+    rootDir: string,
+    emitState: boolean,
+  ): Promise<string> {
+    const targetDir = path.join(rootDir, toolchainDirectoryName(seed.kind, seed.sha256));
+    if (isMarkerValidSync(targetDir, seed)) {
+      return targetDir;
+    }
+
     const archivePath = path.join(this.seedsDir, seed.archiveFile);
     if (!fs.existsSync(archivePath)) {
       const error = new Error(
         `Offline toolchain seed archive is missing: ${seed.archiveFile} (${seed.kind})`,
       );
-      this.updateEntryState(seed.kind, {
-        status: ToolchainStatus.Error,
-        version: seed.version,
-        sha256: seed.sha256,
-        directory: null,
-        errorMessage: error.message,
-      });
+      if (emitState) {
+        this.updateEntryState(seed.kind, {
+          status: ToolchainStatus.Error,
+          version: seed.version,
+          sha256: seed.sha256,
+          directory: null,
+          errorMessage: error.message,
+        });
+      }
       throw error;
     }
 
-    this.updateEntryState(seed.kind, {
-      status: ToolchainStatus.Extracting,
-      version: seed.version,
-      sha256: seed.sha256,
-      directory: null,
-      errorMessage: null,
-    });
+    if (emitState) {
+      this.updateEntryState(seed.kind, {
+        status: ToolchainStatus.Extracting,
+        version: seed.version,
+        sha256: seed.sha256,
+        directory: null,
+        errorMessage: null,
+      });
+    }
 
-    await fsp.mkdir(this.rootDir, { recursive: true });
-    const stagingDir = path.join(
-      this.rootDir,
-      `${STAGING_PREFIX}${seed.kind}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`,
-    );
+    await fsp.mkdir(rootDir, { recursive: true });
+    const stagingName = `${STAGING_PREFIX}${seed.kind}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+    const stagingDir = path.join(rootDir, stagingName);
+    this.activeStagingNames.add(stagingName);
 
     try {
       await extractTarZstSafely(archivePath, stagingDir, {
@@ -343,7 +426,6 @@ export class ToolchainManager {
       );
 
       if (fs.existsSync(targetDir)) {
-        // Another run or stale partial extraction left targetDir behind.
         if (isMarkerValidSync(targetDir, seed)) {
           await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
         } else {
@@ -359,33 +441,35 @@ export class ToolchainManager {
       console.log(
         `[ToolchainManager] unpacked offline seed ${seed.kind}@${seed.version} into ${targetDir}`,
       );
-      this.updateEntryState(seed.kind, {
-        status: ToolchainStatus.Ready,
-        version: seed.version,
-        sha256: seed.sha256,
-        directory: targetDir,
-        errorMessage: null,
-      });
+      if (emitState) {
+        this.updateEntryState(seed.kind, {
+          status: ToolchainStatus.Ready,
+          version: seed.version,
+          sha256: seed.sha256,
+          directory: targetDir,
+          errorMessage: null,
+        });
+      }
       return targetDir;
     } catch (error) {
       await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[ToolchainManager] failed to unpack ${seed.kind} (${seed.sha256}):`, error);
-      this.updateEntryState(seed.kind, {
-        status: ToolchainStatus.Error,
-        version: seed.version,
-        sha256: seed.sha256,
-        directory: null,
-        errorMessage: message,
-      });
+      if (emitState) {
+        this.updateEntryState(seed.kind, {
+          status: ToolchainStatus.Error,
+          version: seed.version,
+          sha256: seed.sha256,
+          directory: null,
+          errorMessage: message,
+        });
+      }
       throw error;
+    } finally {
+      this.activeStagingNames.delete(stagingName);
     }
   }
 
-  /**
-   * Warm up all available offline seeds in the background without blocking app window creation.
-   * Individual failures are captured in state and logged rather than crashing app startup.
-   */
   async ensureAllToolchains(): Promise<Partial<Record<ToolchainKind, string>>> {
     const manifest = this.readManifestSync();
     if (!manifest) return {};
@@ -397,99 +481,78 @@ export class ToolchainManager {
           const dir = await this.ensureToolchain(kind);
           if (dir) resolved[kind] = dir;
         } catch {
-          // Error is already logged and persisted in entry state.
+          // Error is logged and recorded in entry state.
         }
       }),
     );
     return resolved;
   }
 
-  /**
-   * Best-effort garbage collection of stale toolchain versions and orphaned staging folders.
-   * Never throws if Windows AV or a residual child process still holds a handle.
-   */
   async gcStaleToolchains(): Promise<string[]> {
     const manifest = this.readManifestSync();
     if (!manifest || !fs.existsSync(this.rootDir)) return [];
 
-    const activeDirNames = new Set<string>();
+    const keepNames = new Set<string>(this.activeStagingNames);
     for (const kind of ALL_TOOLCHAIN_KINDS) {
       const seed = manifest.seeds[kind];
       if (seed) {
-        activeDirNames.add(toolchainDirectoryName(kind, seed.sha256));
+        keepNames.add(toolchainDirectoryName(kind, seed.sha256));
       }
     }
-
-    const removed: string[] = [];
-    let entries: fs.Dirent[];
-    try {
-      entries = await fsp.readdir(this.rootDir, { withFileTypes: true });
-    } catch {
-      return [];
-    }
-
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      if (activeDirNames.has(entry.name)) continue;
-      const isManagedEntry =
-        entry.name.startsWith(STAGING_PREFIX) ||
-        ALL_TOOLCHAIN_KINDS.some(kind => entry.name.startsWith(`${kind}-`));
-      if (!isManagedEntry) continue;
-
-      const fullPath = path.join(this.rootDir, entry.name);
-      try {
-        await fsp.rm(fullPath, { recursive: true, force: true });
-        removed.push(entry.name);
-      } catch (error) {
-        console.warn(`[ToolchainManager] skipped busy stale directory ${entry.name}:`, error);
-      }
-    }
-    return removed;
+    return removeManagedSubdirs(this.rootDir, keepNames);
   }
 
   /**
-   * Relocate L2 toolchains to a user-chosen path (e.g. `D:\\ZhiYuan\\toolchains`), or reset to
-   * default when `nextRootDir` is empty/null. Extracts fresh copies from read-only L1 seeds
-   * before switching so a failure never leaves the user without working toolchains.
+   * Atomically relocate L2 toolchains to a user-chosen path (e.g. `D:\\ZhiYuan\\toolchains`).
+   * Extracts and verifies every seed into `targetRoot` BEFORE switching `this.rootDir`,
+   * rejects nested parent/child overlaps, and removes only managed subdirs from `previousRoot`.
    */
   async relocateRootDir(nextRootDir: string | null): Promise<ToolchainManagerSnapshot> {
-    if (this.inflight.size > 0) {
-      throw new Error('Cannot relocate toolchains while extraction is in progress.');
+    if (this.relocating || this.inflight.size > 0) {
+      throw new Error('Cannot relocate toolchains while extraction or relocation is in progress.');
     }
-    const targetRoot = nextRootDir?.trim()
-      ? resolveToolchainsRoot(nextRootDir)
+    const trimmed = nextRootDir?.trim() || '';
+    const targetRoot = trimmed
+      ? resolveToolchainsRoot(trimmed, { isEnterprise: this.isEnterprise })
       : this.defaultRootDir;
     const previousRoot = this.rootDir;
     if (path.resolve(targetRoot) === path.resolve(previousRoot)) {
       return this.getSnapshot();
     }
+    if (pathsOverlap(previousRoot, targetRoot)) {
+      throw new Error(
+        'New toolchains directory cannot be nested inside or contain the current root.',
+      );
+    }
 
-    await assertDirectoryWritable(targetRoot);
-
-    this.rootDir = targetRoot;
-    this.states.clear();
-    this.hydrateInitialState();
-    this.emit();
-
+    this.relocating = true;
     try {
-      await this.ensureAllToolchains();
-      this.onPersistRootDir?.(nextRootDir?.trim() ? targetRoot : null);
-      if (fs.existsSync(previousRoot)) {
-        await fsp.rm(previousRoot, { recursive: true, force: true }).catch(error => {
-          console.warn(
-            `[ToolchainManager] old toolchains root ${previousRoot} could not be fully removed:`,
-            error,
-          );
-        });
+      await assertDirectoryWritable(targetRoot);
+
+      // Extract strictly into targetRoot BEFORE mutating this.rootDir so active readers stay intact
+      // and any failure leaves previousRoot 100% untouched.
+      const manifest = this.readManifestSync();
+      if (manifest) {
+        const seeds = ALL_TOOLCHAIN_KINDS.map(kind => manifest.seeds[kind]).filter(
+          (entry): entry is OfflineSeedEntry => Boolean(entry),
+        );
+        for (const seed of seeds) {
+          await this.extractSeedIntoRoot(seed, targetRoot, false);
+        }
       }
-      return this.getSnapshot();
-    } catch (error) {
-      // Roll back pointer on failure so existing toolchains stay usable.
-      this.rootDir = previousRoot;
+
+      this.rootDir = targetRoot;
       this.states.clear();
       this.hydrateInitialState();
+      this.onPersistRootDir?.(trimmed ? targetRoot : null);
+      this.writeLocationPointer(trimmed ? targetRoot : null);
       this.emit();
-      throw error;
+
+      // Remove ONLY managed subdirectories from previousRoot (never wipe unrelated user files).
+      await removeManagedSubdirs(previousRoot);
+      return this.getSnapshot();
+    } finally {
+      this.relocating = false;
     }
   }
 }
@@ -505,7 +568,6 @@ export function setToolchainManagerForBootstrap(manager: ToolchainManager | null
   activeManager = manager;
 }
 
-/** Fast sync lookup used by existing runtime path resolvers (python, uv, skill-python, llamacpp). */
 export function getReadyManagedToolchainDirSync(kind: ToolchainKind): string | null {
   try {
     return getToolchainManager().getReadyToolchainDirSync(kind);

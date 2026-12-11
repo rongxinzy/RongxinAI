@@ -116,12 +116,33 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
     expect(manifest.runtimeDependencies).toEqual(['velopack']);
 
     // Forbidden dev/renderer packages & secret/map files must never enter L1.
-    expect(fs.existsSync(path.join(outDir, 'app', 'node_modules', 'react'))).toBe(false);
-    expect(fs.existsSync(path.join(outDir, 'app', 'dist', 'index.js.map'))).toBe(false);
-    expect(fs.existsSync(path.join(outDir, 'app', 'dist-electron', '.env.local'))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, 'resources', 'app', 'node_modules', 'react'))).toBe(
+      false,
+    );
+    expect(fs.existsSync(path.join(outDir, 'resources', 'app', 'dist', 'index.js.map'))).toBe(
+      false,
+    );
+    expect(
+      fs.existsSync(path.join(outDir, 'resources', 'app', 'dist-electron', '.env.local')),
+    ).toBe(false);
+
+    // Packaged minimal package.json carries both zhiyuanUpdateVariant and zhiyuanPackaging.edition.
+    const stagedPkg = JSON.parse(
+      fs.readFileSync(path.join(outDir, 'resources', 'app', 'package.json'), 'utf8'),
+    ) as { zhiyuanUpdateVariant?: string; zhiyuanPackaging?: { edition?: string } };
+    expect(stagedPkg.zhiyuanUpdateVariant).toBe('lite');
+    expect(stagedPkg.zhiyuanPackaging?.edition).toBe('lite');
 
     // Only win-x64 Velopack `.node` binary should remain in staged node_modules.
-    const stagedVpNative = path.join(outDir, 'app', 'node_modules', 'velopack', 'lib', 'native');
+    const stagedVpNative = path.join(
+      outDir,
+      'resources',
+      'app',
+      'node_modules',
+      'velopack',
+      'lib',
+      'native',
+    );
     expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_win_x64_msvc.node'))).toBe(
       true,
     );

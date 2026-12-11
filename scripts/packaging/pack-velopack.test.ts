@@ -79,6 +79,8 @@ describe('pack-velopack', () => {
     expect(plan.packId).toBe('ZhiYuanAgentEnterprise');
     expect(plan.mainExe).toBe('ZhiYuanEnterprise.exe');
     expect(plan.args).toContain('--msi');
+    // Enterprise builds must not rely on online VC++ bootstrapper downloads.
+    expect(plan.args).not.toContain('--framework');
   });
 
   test('builds macOS arm64 plan with signing and notarization flags', async () => {

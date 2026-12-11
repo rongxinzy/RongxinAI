@@ -12,10 +12,13 @@ const USTAR_MAGIC = 'ustar\0';
 const USTAR_VERSION = '00';
 const DEFAULT_ZSTD_LEVEL = 6;
 const MAX_TAR_ENTRY_COUNT = 250_000;
+const MAX_PAX_HEADER_BYTES = 64 * 1024;
 
 export interface PackTarZstOptions {
   compressionLevel?: number;
   exclude?: (relativePosixPath: string, entryName: string) => boolean;
+  /** Materialize internal symlinks as regular copies (recommended for Windows seeds to avoid EPERM). */
+  dereferenceSymlinks?: boolean;
 }
 
 export interface PackTarZstResult {
@@ -51,6 +54,17 @@ function toPosixPath(value: string): string {
   return value.replaceAll('\\', '/');
 }
 
+function truncateUtf8(value: string, maxBytes: number): string {
+  const buf = Buffer.from(value, 'utf8');
+  if (buf.length <= maxBytes) return value;
+  let end = maxBytes;
+  // Walk back past any UTF-8 continuation byte (10xxxxxx) to avoid splitting a multi-byte char.
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString('utf8');
+}
+
 function writeOctal(target: Buffer, offset: number, length: number, value: number): void {
   const digits = Math.max(0, Math.floor(value)).toString(8);
   const padded = digits.padStart(length - 1, '0');
@@ -81,8 +95,7 @@ function buildTarHeader(options: {
   linkname?: string;
 }): Buffer {
   const header = Buffer.alloc(TAR_BLOCK_SIZE);
-  const nameBytes = Buffer.from(options.name, 'utf8');
-  nameBytes.subarray(0, 100).copy(header, 0);
+  Buffer.from(truncateUtf8(options.name, 99), 'utf8').copy(header, 0);
   writeOctal(header, 100, 8, options.mode & 0o7777);
   writeOctal(header, 108, 8, 0);
   writeOctal(header, 116, 8, 0);
@@ -91,7 +104,7 @@ function buildTarHeader(options: {
   header.fill(0x20, 148, 156);
   header.write(options.typeflag, 156, 1, 'ascii');
   if (options.linkname) {
-    Buffer.from(options.linkname, 'utf8').subarray(0, 100).copy(header, 157);
+    Buffer.from(truncateUtf8(options.linkname, 99), 'utf8').copy(header, 157);
   }
   header.write(USTAR_MAGIC, 257, 6, 'ascii');
   header.write(USTAR_VERSION, 263, 2, 'ascii');
@@ -161,21 +174,72 @@ function assertPathWithinRoot(rootDir: string, candidatePath: string): void {
   }
 }
 
+/**
+ * Verify that no ancestor directory between `realRoot` and `targetPath` is a symlink,
+ * defeating symlink-chain Tar-Slip attacks.
+ */
+async function assertNoSymlinkInAncestors(realRoot: string, targetPath: string): Promise<void> {
+  const rel = path.relative(realRoot, path.resolve(targetPath));
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new Error(`Archive entry escapes destination root: ${targetPath}`);
+  }
+  const parts = rel.split(path.sep).filter(Boolean);
+  let cursor = realRoot;
+  // Walk all parent components (exclude leaf itself, which the caller handles).
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    cursor = path.join(cursor, parts[i]);
+    try {
+      const stat = await fsp.lstat(cursor);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Archive entry traverses symlink ancestor: ${cursor}`);
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`Archive entry parent is not a directory: ${cursor}`);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        break;
+      }
+      throw error;
+    }
+  }
+}
+
+async function ensureSafeParentDir(realRoot: string, destination: string): Promise<void> {
+  await assertNoSymlinkInAncestors(realRoot, destination);
+  const parentDir = path.dirname(destination);
+  await fsp.mkdir(parentDir, { recursive: true });
+  const realParent = await fsp.realpath(parentDir);
+  assertPathWithinRoot(realRoot, realParent);
+}
+
+async function unlinkIfSymlink(targetPath: string): Promise<void> {
+  try {
+    const stat = await fsp.lstat(targetPath);
+    if (stat.isSymbolicLink()) {
+      await fsp.unlink(targetPath);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+}
+
 async function collectDeterministicEntries(
   sourceRoot: string,
-  exclude?: (relativePosixPath: string, entryName: string) => boolean,
+  options: PackTarZstOptions,
 ): Promise<StagedEntry[]> {
-  const resolvedRoot = path.resolve(sourceRoot);
+  const realRoot = await fsp.realpath(path.resolve(sourceRoot));
   const entries: StagedEntry[] = [];
 
   const visit = async (currentDir: string, relPrefix: string): Promise<void> => {
     const dirents = await fsp.readdir(currentDir, { withFileTypes: true });
-    // Binary code-point ordering guarantees identical archive order across every OS/locale.
     dirents.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
     for (const dirent of dirents) {
       const relPosix = relPrefix ? `${relPrefix}/${dirent.name}` : dirent.name;
-      if (exclude?.(relPosix, dirent.name)) {
+      if (options.exclude?.(relPosix, dirent.name)) {
         continue;
       }
 
@@ -198,9 +262,37 @@ async function collectDeterministicEntries(
       if (stat.isSymbolicLink()) {
         const rawTarget = await fsp.readlink(absPath);
         const resolvedTarget = path.resolve(path.dirname(absPath), rawTarget);
-        assertPathWithinRoot(resolvedRoot, resolvedTarget);
+        assertPathWithinRoot(realRoot, resolvedTarget);
+        const realTarget = await fsp.realpath(resolvedTarget);
+        assertPathWithinRoot(realRoot, realTarget);
+
+        if (options.dereferenceSymlinks) {
+          const targetStat = await fsp.stat(realTarget);
+          if (targetStat.isDirectory()) {
+            entries.push({
+              relPosix,
+              absPath: realTarget,
+              type: '5',
+              size: 0,
+              mode: 0o755,
+              linkTarget: '',
+            });
+            await visit(realTarget, relPosix);
+          } else if (targetStat.isFile()) {
+            entries.push({
+              relPosix,
+              absPath: realTarget,
+              type: '0',
+              size: targetStat.size,
+              mode: (targetStat.mode & 0o111) !== 0 ? 0o755 : 0o644,
+              linkTarget: '',
+            });
+          }
+          continue;
+        }
+
         const normalizedLink = path.isAbsolute(rawTarget)
-          ? toPosixPath(path.relative(path.dirname(absPath), resolvedTarget))
+          ? toPosixPath(path.relative(path.dirname(absPath), realTarget))
           : toPosixPath(rawTarget);
         entries.push({
           relPosix,
@@ -214,20 +306,19 @@ async function collectDeterministicEntries(
       }
 
       if (stat.isFile()) {
-        const isExecutable = (stat.mode & 0o111) !== 0;
         entries.push({
           relPosix,
           absPath,
           type: '0',
           size: stat.size,
-          mode: isExecutable ? 0o755 : 0o644,
+          mode: (stat.mode & 0o111) !== 0 ? 0o755 : 0o644,
           linkTarget: '',
         });
       }
     }
   };
 
-  await visit(resolvedRoot, '');
+  await visit(realRoot, '');
   return entries;
 }
 
@@ -254,14 +345,13 @@ async function writeBuffer(stream: NodeJS.WritableStream, chunk: Buffer): Promis
 
 /**
  * Pack a directory into a reproducible `.tar.zst` archive using Node 24's built-in libzstd.
- * Identical file contents always produce byte-for-byte identical output regardless of mtime or OS.
  */
 export async function packDeterministicTarZst(
   sourceDir: string,
   outputFile: string,
   options: PackTarZstOptions = {},
 ): Promise<PackTarZstResult> {
-  const entries = await collectDeterministicEntries(sourceDir, options.exclude);
+  const entries = await collectDeterministicEntries(sourceDir, options);
   await fsp.mkdir(path.dirname(outputFile), { recursive: true });
 
   const tempOutput = `${outputFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
@@ -297,20 +387,28 @@ export async function packDeterministicTarZst(
       }
 
       const header = buildTarHeader({
-        name: headerPath.slice(0, 99),
+        name: headerPath,
         mode: entry.mode,
         size: entry.size > 0o77777777777 ? 0 : entry.size,
         typeflag: entry.type,
-        linkname: entry.linkTarget.slice(0, 99),
+        linkname: entry.linkTarget,
       });
       await writeBuffer(compressor, header);
 
       if (entry.type === '0') {
         fileCount += 1;
         unpackedBytes += entry.size;
+        let streamedBytes = 0;
         if (entry.size > 0) {
           for await (const chunk of fs.createReadStream(entry.absPath)) {
-            await writeBuffer(compressor, chunk as Buffer);
+            const buf = chunk as Buffer;
+            streamedBytes += buf.length;
+            await writeBuffer(compressor, buf);
+          }
+          if (streamedBytes !== entry.size) {
+            throw new Error(
+              `File size changed during archive packing (${entry.relPosix}: expected ${entry.size}, read ${streamedBytes})`,
+            );
           }
           const remainder = entry.size % TAR_BLOCK_SIZE;
           if (remainder > 0) {
@@ -347,11 +445,10 @@ function parseOctalField(buffer: Buffer, offset: number, length: number): number
     .replace(/\0.*$/, '')
     .trim();
   if (!raw) return 0;
-  const parsed = Number.parseInt(raw, 8);
-  if (!Number.isFinite(parsed) || parsed < 0) {
+  if (!/^[0-7]+$/.test(raw)) {
     throw new Error(`Invalid tar octal field: ${raw}`);
   }
-  return parsed;
+  return Number.parseInt(raw, 8);
 }
 
 function parsePaxRecords(payload: Buffer): Record<string, string> {
@@ -359,13 +456,18 @@ function parsePaxRecords(payload: Buffer): Record<string, string> {
   let offset = 0;
   while (offset < payload.length) {
     const spaceIndex = payload.indexOf(0x20, offset);
-    if (spaceIndex === -1) break;
+    if (spaceIndex === -1) {
+      throw new Error('Malformed PAX record: missing length delimiter');
+    }
     const lengthText = payload.subarray(offset, spaceIndex).toString('ascii');
-    const recordLength = Number.parseInt(lengthText, 10);
-    if (!Number.isFinite(recordLength) || recordLength <= 0) {
+    if (!/^\d+$/.test(lengthText)) {
       throw new Error(`Malformed PAX record length: ${lengthText}`);
     }
+    const recordLength = Number.parseInt(lengthText, 10);
     const recordEnd = offset + recordLength;
+    if (recordLength <= 0 || recordEnd > payload.length || recordEnd <= spaceIndex + 1) {
+      throw new Error(`PAX record length out of bounds: ${recordLength}`);
+    }
     const body = payload.subarray(spaceIndex + 1, recordEnd - 1).toString('utf8');
     const equalIndex = body.indexOf('=');
     if (equalIndex > 0) {
@@ -436,8 +538,8 @@ class AsyncByteQueue {
 }
 
 /**
- * Safely extract a `.tar.zst` archive into `targetDir` with streaming SHA-256 verification
- * and strict path-traversal / symlink-escape protection.
+ * Safely extract a `.tar.zst` archive into `targetDir` with streaming SHA-256 verification,
+ * proper stream error propagation, and realpath / ancestor-symlink Tar-Slip defenses.
  */
 export async function extractTarZstSafely(
   archivePath: string,
@@ -446,6 +548,7 @@ export async function extractTarZstSafely(
 ): Promise<ExtractTarZstResult> {
   const resolvedTarget = path.resolve(targetDir);
   await fsp.mkdir(resolvedTarget, { recursive: true });
+  const realRoot = await fsp.realpath(resolvedTarget);
 
   const hash = crypto.createHash('sha256');
   const fileStream = fs.createReadStream(archivePath);
@@ -462,6 +565,14 @@ export async function extractTarZstSafely(
     },
   });
 
+  // Forward upstream stream errors into decompressor so file I/O or abort errors never crash Node.
+  const forwardError = (err: Error): void => {
+    if (!decompressor.destroyed) {
+      decompressor.destroy(err);
+    }
+  };
+  fileStream.on('error', forwardError);
+  hasher.on('error', forwardError);
   fileStream.pipe(hasher).pipe(decompressor);
 
   const queue = new AsyncByteQueue();
@@ -480,6 +591,7 @@ export async function extractTarZstSafely(
   let fileCount = 0;
   let unpackedBytes = 0;
   let entryCount = 0;
+  let sawEndOfArchive = false;
 
   try {
     while (await ensureBytes(TAR_BLOCK_SIZE)) {
@@ -488,9 +600,9 @@ export async function extractTarZstSafely(
       }
       const header = queue.readExact(TAR_BLOCK_SIZE);
       if (isZeroBlock(header)) {
-        // Drain any remaining trailing zero blocks so fileStream finishes hashing completely.
+        sawEndOfArchive = true;
         while (!(await iterator.next()).done) {
-          // consume remaining stream
+          // drain trailing bytes so fileStream finishes SHA-256 hashing
         }
         break;
       }
@@ -509,6 +621,9 @@ export async function extractTarZstSafely(
       const mode = parseOctalField(header, 100, 8);
 
       if (typeflag === 'x') {
+        if (headerSize > MAX_PAX_HEADER_BYTES) {
+          throw new Error(`PAX header exceeds maximum allowed size (${headerSize} bytes)`);
+        }
         const paddedSize = Math.ceil(headerSize / TAR_BLOCK_SIZE) * TAR_BLOCK_SIZE;
         if (!(await ensureBytes(paddedSize))) {
           throw new Error('Truncated PAX extended header in archive');
@@ -540,28 +655,44 @@ export async function extractTarZstSafely(
         continue;
       }
 
-      const destination = path.join(resolvedTarget, ...normalizedPath.split('/'));
-      assertPathWithinRoot(resolvedTarget, destination);
+      const destination = path.join(realRoot, ...normalizedPath.split('/'));
+      assertPathWithinRoot(realRoot, destination);
 
       if (typeflag === '5') {
+        await ensureSafeParentDir(realRoot, destination);
+        await unlinkIfSymlink(destination);
         await fsp.mkdir(destination, { recursive: true });
         continue;
       }
 
       if (typeflag === '2') {
-        if (path.isAbsolute(linkTarget)) {
+        if (path.isAbsolute(linkTarget) || /^[a-zA-Z]:/.test(linkTarget)) {
           throw new Error(`Absolute symlink target rejected: ${linkTarget}`);
         }
+        await ensureSafeParentDir(realRoot, destination);
         const resolvedLinkTarget = path.resolve(path.dirname(destination), linkTarget);
-        assertPathWithinRoot(resolvedTarget, resolvedLinkTarget);
-        await fsp.mkdir(path.dirname(destination), { recursive: true });
+        assertPathWithinRoot(realRoot, resolvedLinkTarget);
+        // Reject parent traversals in symlink targets that resolve to an ancestor of destination
+        // or traverse existing symlinks (prevents multi-hop Tar-Slip symlink chains).
+        await assertNoSymlinkInAncestors(realRoot, resolvedLinkTarget);
+        try {
+          const existingTargetStat = await fsp.lstat(resolvedLinkTarget);
+          if (existingTargetStat.isSymbolicLink() || existingTargetStat.isDirectory()) {
+            throw new Error(`Directory or chained symlink target rejected: ${linkTarget}`);
+          }
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+            throw err;
+          }
+        }
         await fsp.rm(destination, { force: true }).catch(() => {});
         await fsp.symlink(linkTarget, destination);
         continue;
       }
 
       if (typeflag === '0' || typeflag === '\0') {
-        await fsp.mkdir(path.dirname(destination), { recursive: true });
+        await ensureSafeParentDir(realRoot, destination);
+        await unlinkIfSymlink(destination);
         const out = fs.createWriteStream(destination, {
           mode: process.platform === 'win32' ? 0o666 : mode || 0o644,
         });
@@ -602,6 +733,10 @@ export async function extractTarZstSafely(
       }
 
       throw new Error(`Unsupported tar entry type "${typeflag}" for ${normalizedPath}`);
+    }
+
+    if (!sawEndOfArchive) {
+      throw new Error('Truncated tar archive: missing end-of-archive zero blocks');
     }
 
     const actualSha256 = hash.digest('hex');

@@ -214,6 +214,7 @@ export const initApp = async (
     profiler.mark('initStore');
     console.log('[Main] initApp: starting initStore()');
     let store: SqliteStore;
+    let toolchainsWarmupPromise: Promise<unknown> = Promise.resolve();
     try {
       store = await initStore();
       if (lifecycleRuntime.isQuitting) return;
@@ -221,6 +222,7 @@ export const initApp = async (
       const toolchainManager = new ToolchainManager({
         defaultRootDir: resolveDefaultToolchainsRoot({ isEnterprise }),
         customRootDir: persistedToolchainsRoot,
+        isEnterprise,
         onPersistRootDir: nextRoot => {
           if (nextRoot) {
             store.set(TOOLCHAINS_ROOT_SETTING_KEY, nextRoot);
@@ -231,7 +233,7 @@ export const initApp = async (
       });
       setToolchainManagerForBootstrap(toolchainManager);
       if (toolchainManager.hasOfflineSeeds()) {
-        void toolchainManager
+        toolchainsWarmupPromise = toolchainManager
           .ensureAllToolchains()
           .then(() => toolchainManager.gcStaleToolchains())
           .catch(error => {
@@ -488,10 +490,12 @@ export const initApp = async (
         }
       })(),
 
-      // Group B: python runtime (independent, async)
+      // Group B: python runtime (awaits L2 offline seed warmup before probing paths)
       (async () => {
         profiler.mark('pythonRuntime');
         try {
+          await toolchainsWarmupPromise;
+          if (lifecycleRuntime.isQuitting) return;
           const runtimeResult = await ensurePythonRuntimeReady();
           if (!runtimeResult.success) {
             console.error('[Main] initApp: ensurePythonRuntimeReady failed:', runtimeResult.error);

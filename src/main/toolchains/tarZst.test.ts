@@ -154,4 +154,73 @@ describe('tarZst deterministic offline seed archive', () => {
       /escapes destination root/,
     );
   });
+
+  test('defeats multi-hop symlink-chain Tar-Slip attack and rejects missing/truncated archives cleanly', async () => {
+    const outDir = await makeTempDir('zhiyuan-tarzst-sec-out-');
+    const dest = await makeTempDir('zhiyuan-tarzst-sec-dest-');
+
+    const makeHeader = (name: string, typeflag: string, size: number, linkname = ''): Buffer => {
+      const h = Buffer.alloc(512);
+      h.write(name, 0, 'utf8');
+      h.write('0000755\0', 100, 'ascii');
+      h.write('0000000\0', 108, 'ascii');
+      h.write('0000000\0', 116, 'ascii');
+      h.write(`${size.toString(8).padStart(11, '0')}\0`, 124, 'ascii');
+      h.write('00000000000\0', 136, 'ascii');
+      h.fill(0x20, 148, 156);
+      h.write(typeflag, 156, 'ascii');
+      if (linkname) h.write(linkname, 157, 'utf8');
+      h.write('ustar\0', 257, 'ascii');
+      h.write('00', 263, 'ascii');
+      let sum = 0;
+      for (let i = 0; i < 512; i += 1) sum += h[i];
+      h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+      return h;
+    };
+
+    const body = Buffer.alloc(512);
+    body.write('pwned', 0, 'utf8');
+    const slipTar = Buffer.concat([
+      makeHeader('sub/', '5', 0),
+      makeHeader('sub/up', '2', 0, '..'),
+      makeHeader('sub/up/out', '2', 0, '..'),
+      makeHeader('out/evil.txt', '0', 5),
+      body,
+      Buffer.alloc(1024),
+    ]);
+    const slipArchive = path.join(outDir, 'slip.tar.zst');
+    await fsp.writeFile(slipArchive, zlib.zstdCompressSync(slipTar));
+    await expect(extractTarZstSafely(slipArchive, dest)).rejects.toThrow();
+    expect(fs.existsSync(path.join(path.dirname(dest), 'evil.txt'))).toBe(false);
+
+    const truncatedTar = Buffer.concat([makeHeader('a.txt', '0', 5), body]);
+    const truncatedArchive = path.join(outDir, 'truncated.tar.zst');
+    await fsp.writeFile(truncatedArchive, zlib.zstdCompressSync(truncatedTar));
+    await expect(extractTarZstSafely(truncatedArchive, dest)).rejects.toThrow(
+      /Truncated tar archive/,
+    );
+
+    await expect(
+      extractTarZstSafely(path.join(outDir, 'does-not-exist.tar.zst'), dest),
+    ).rejects.toThrow();
+  });
+
+  test('dereferenceSymlinks materializes internal symlinks as regular files (Windows-safe)', async () => {
+    if (process.platform === 'win32') return;
+    const src = await makeTempDir('zhiyuan-tarzst-deref-src-');
+    const outDir = await makeTempDir('zhiyuan-tarzst-deref-out-');
+    const dest = await makeTempDir('zhiyuan-tarzst-deref-dest-');
+
+    await fsp.writeFile(path.join(src, 'python3.exe'), 'py-bin', 'utf8');
+    await fsp.symlink('python3.exe', path.join(src, 'python.exe'));
+
+    const archive = path.join(outDir, 'deref.tar.zst');
+    await packDeterministicTarZst(src, archive, { dereferenceSymlinks: true });
+    await extractTarZstSafely(archive, dest);
+
+    const linkStat = await fsp.lstat(path.join(dest, 'python.exe'));
+    expect(linkStat.isSymbolicLink()).toBe(false);
+    expect(linkStat.isFile()).toBe(true);
+    expect(await fsp.readFile(path.join(dest, 'python.exe'), 'utf8')).toBe('py-bin');
+  });
 });

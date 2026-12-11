@@ -42,7 +42,7 @@ function makeAsset(version: string): VelopackAsset {
 }
 
 describe('VelopackUpdateCoordinator', () => {
-  test('builds deterministic platform/arch/edition/channel feed URLs', () => {
+  test('builds deterministic platform/arch/edition/channel feed URLs and rejects Linux', () => {
     expect(
       buildVelopackChannelName({
         platform: 'win32',
@@ -60,24 +60,50 @@ describe('VelopackUpdateCoordinator', () => {
         channel: AppUpdateChannelPreference.Beta,
       }),
     ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-cpu-beta');
+
+    expect(() =>
+      buildVelopackChannelName({
+        platform: 'linux',
+        arch: 'x64',
+        edition: 'lite',
+        channel: AppUpdateChannelPreference.Stable,
+      }),
+    ).toThrow(/not supported/);
   });
 
-  test('disables online update checks for enterprise builds', async () => {
+  test('disables online update checks for enterprise builds and unsupported platforms', async () => {
     const createClient = vi.fn();
-    const coordinator = new VelopackUpdateCoordinator(new MemoryStore() as unknown as SqliteStore, {
-      enterpriseBuild: true,
-      createClient,
-      broadcastState: () => {},
-    });
+    const entCoordinator = new VelopackUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      {
+        enterpriseBuild: true,
+        platform: 'win32',
+        createClient,
+        broadcastState: () => {},
+      },
+    );
 
-    const result = await coordinator.checkNow({ source: AppUpdateSource.Manual });
-    expect(result.success).toBe(true);
-    expect(result.updateFound).toBe(false);
-    expect(result.state.status).toBe(AppUpdateStatus.UpToDate);
+    const entResult = await entCoordinator.checkNow({ source: AppUpdateSource.Manual });
+    expect(entResult.success).toBe(true);
+    expect(entResult.updateFound).toBe(false);
+    expect(entResult.state.status).toBe(AppUpdateStatus.UpToDate);
+    expect(createClient).not.toHaveBeenCalled();
+
+    const linuxCoordinator = new VelopackUpdateCoordinator(
+      new MemoryStore() as unknown as SqliteStore,
+      {
+        platform: 'linux',
+        createClient,
+        broadcastState: () => {},
+      },
+    );
+    const linuxResult = await linuxCoordinator.checkNow({ source: AppUpdateSource.Auto });
+    expect(linuxResult.success).toBe(true);
+    expect(linuxResult.updateFound).toBe(false);
     expect(createClient).not.toHaveBeenCalled();
   });
 
-  test('checks, downloads with progress, marks ready, and applies update on restart', async () => {
+  test('normalizes progress to 0..1, points url to Setup.exe, and supports install retry after failure', async () => {
     const asset = makeAsset('2026.12.12');
     const updateInfo: UpdateInfo = {
       TargetFullRelease: asset,
@@ -85,9 +111,14 @@ describe('VelopackUpdateCoordinator', () => {
       IsDowngrade: false,
     };
 
-    const waitExitThenApplyUpdate = vi.fn();
+    const waitExitThenApplyUpdate = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('temporary AV lock');
+      })
+      .mockImplementationOnce(() => {});
     const quitApp = vi.fn();
-    const seenFeedUrls: string[] = [];
+    const seenPercents: Array<number | undefined> = [];
     const seenOptions: UpdateOptions[] = [];
 
     const client: VelopackClient = {
@@ -101,39 +132,51 @@ describe('VelopackUpdateCoordinator', () => {
       waitExitThenApplyUpdate,
     };
 
-    const observedStatuses: AppUpdateStatus[] = [];
     const coordinator = new VelopackUpdateCoordinator(new MemoryStore() as unknown as SqliteStore, {
       platform: 'win32',
       arch: 'x64',
       edition: 'lite',
-      createClient: (feedUrl, options) => {
-        seenFeedUrls.push(feedUrl);
+      createClient: (_feedUrl, options) => {
         seenOptions.push(options);
         return client;
       },
       quitApp,
-      broadcastState: state => observedStatuses.push(state.status),
+      broadcastState: state => {
+        if (state.status === AppUpdateStatus.Downloading) {
+          seenPercents.push(state.progress?.percent);
+        }
+      },
     });
 
-    const checkResult = await coordinator.checkNow({ source: AppUpdateSource.Manual });
+    const checkResult = await coordinator.checkNow({ manual: true });
     expect(checkResult.success).toBe(true);
     expect(checkResult.updateFound).toBe(true);
     expect(checkResult.state.status).toBe(AppUpdateStatus.Ready);
-    expect(checkResult.state.info?.latestVersion).toBe('2026.12.12');
-    expect(seenFeedUrls).toEqual(['https://updates.rongxzyai.com/v2/velopack/win-x64-lite-stable']);
+    expect(checkResult.state.progress?.percent).toBe(1);
+    // Progress emitted to AboutSettingsPanel must be 0..1 (never 0..100).
+    expect(seenPercents).toEqual([0, 0.25, 1]);
+    // Standalone fallback URL must point to Setup.exe, not raw .nupkg.
+    expect(checkResult.state.info?.url).toBe(
+      'https://updates.rongxzyai.com/v2/velopack/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe',
+    );
     expect(seenOptions[0]?.ExplicitChannel).toBe('win-x64-lite-stable');
-    expect(observedStatuses).toContain(AppUpdateStatus.Downloading);
-    expect(observedStatuses).toContain(AppUpdateStatus.Ready);
 
-    const installResult = await coordinator.installReadyUpdate();
-    expect(installResult.success).toBe(true);
-    expect(waitExitThenApplyUpdate).toHaveBeenCalledWith(updateInfo, false, true);
+    // First install attempt fails -> transitions to Error(Install) -> Retry MUST succeed.
+    const firstInstall = await coordinator.installReadyUpdate();
+    expect(firstInstall.success).toBe(false);
+    expect(firstInstall.state.status).toBe(AppUpdateStatus.Error);
+    expect(firstInstall.state.failureStage).toBe(AppUpdateFailureStage.Install);
+    expect(quitApp).not.toHaveBeenCalled();
+
+    const retryInstall = await coordinator.installReadyUpdate();
+    expect(retryInstall.success).toBe(true);
+    expect(waitExitThenApplyUpdate).toHaveBeenCalledTimes(2);
     expect(quitApp).toHaveBeenCalledOnce();
   });
 
-  test('surfaces download errors cleanly without crashing', async () => {
+  test('returns success=false on download failure and ignores stale progress after cancel', async () => {
     const asset = makeAsset('2026.12.12');
-    const client: VelopackClient = {
+    const failingClient: VelopackClient = {
       getCurrentVersion: () => '2026.12.11',
       getUpdatePendingRestart: () => null,
       checkForUpdatesAsync: async () => ({
@@ -151,13 +194,48 @@ describe('VelopackUpdateCoordinator', () => {
       platform: 'darwin',
       arch: 'arm64',
       edition: 'lite',
-      createClient: () => client,
+      createClient: () => failingClient,
       broadcastState: () => {},
     });
 
     const result = await coordinator.checkNow({ source: AppUpdateSource.Auto });
+    expect(result.success).toBe(false);
     expect(result.state.status).toBe(AppUpdateStatus.Error);
     expect(result.state.failureStage).toBe(AppUpdateFailureStage.Download);
     expect(result.state.errorMessage).toContain('network reset');
+
+    // Cancel token ignores progress callbacks after cancelDownload().
+    let triggerLateProgress: ((p: number) => void) | undefined;
+    let finishDownload!: () => void;
+    const slowClient: VelopackClient = {
+      getCurrentVersion: () => '2026.12.11',
+      getUpdatePendingRestart: () => null,
+      checkForUpdatesAsync: async () => ({
+        TargetFullRelease: asset,
+        DeltasToTarget: [],
+        IsDowngrade: false,
+      }),
+      downloadUpdateAsync: async (_info, onProgress) => {
+        triggerLateProgress = onProgress;
+        await new Promise<void>(resolve => {
+          finishDownload = resolve;
+        });
+      },
+      waitExitThenApplyUpdate: vi.fn(),
+    };
+    const cancelCoord = new VelopackUpdateCoordinator(new MemoryStore() as unknown as SqliteStore, {
+      platform: 'darwin',
+      arch: 'arm64',
+      edition: 'lite',
+      createClient: () => slowClient,
+      broadcastState: () => {},
+    });
+    const pendingCheck = cancelCoord.checkNow({ manual: true });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    cancelCoord.cancelDownload();
+    triggerLateProgress?.(80);
+    finishDownload();
+    await pendingCheck;
+    expect(cancelCoord.getState().status).toBe(AppUpdateStatus.Idle);
   });
 });

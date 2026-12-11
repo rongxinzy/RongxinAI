@@ -49,6 +49,17 @@ export interface L1ResourceMapping {
   excludeRelativePrefixes?: string[];
 }
 
+const PINNED_ELECTRON_LOCALES = new Set([
+  'en-US',
+  'zh-CN',
+  'zh-TW',
+  'ja',
+  'ko',
+  'fr',
+  'es',
+  'es-419',
+]);
+
 export interface BuildAppDirOptions {
   projectRoot: string;
   outputDir: string;
@@ -57,6 +68,8 @@ export interface BuildAppDirOptions {
   edition: PackagingEdition;
   enterprise: boolean;
   offlineSeedsDir?: string;
+  /** Assemble the real Electron runtime binary (`ZhiYuan.exe` / `ZhiYuan.app`) into `outputDir`. */
+  withElectron?: boolean;
   /** Override runtime dependency allowlist (defaults to ELECTRON_RUNTIME_DEPENDENCIES + velopack). */
   runtimeDependencies?: string[];
   /** Custom resource mappings override (primarily for tests). */
@@ -143,8 +156,8 @@ export function resolveDefaultResourceMappings(options: {
       required: false,
     },
     {
-      from: path.join(options.projectRoot, 'resources', 'magpie', 'upstream.json'),
-      to: path.join('magpie', 'upstream.json'),
+      from: path.join(options.projectRoot, 'resources', 'magpie'),
+      to: 'magpie',
       required: false,
     },
   ];
@@ -225,8 +238,19 @@ async function copyFilteredTree(
       if (entryStat.isDirectory()) {
         await visit(nextSrc, nextDest, relPosix);
       } else if (entryStat.isSymbolicLink()) {
-        const target = await fsp.readlink(nextSrc);
-        await fsp.symlink(target, nextDest);
+        if (process.platform === 'win32') {
+          const realTarget = await fsp.realpath(nextSrc);
+          const realStat = await fsp.stat(realTarget);
+          if (realStat.isDirectory()) {
+            await visit(realTarget, relPosix);
+          } else if (realStat.isFile()) {
+            await fsp.copyFile(realTarget, nextDest);
+            count += 1;
+          }
+        } else {
+          const target = await fsp.readlink(nextSrc);
+          await fsp.symlink(target, nextDest);
+        }
       } else if (entryStat.isFile()) {
         await fsp.copyFile(nextSrc, nextDest);
         count += 1;
@@ -307,10 +331,86 @@ async function computeDirectoryTreeSha256(
   return { sha256: hash.digest('hex'), files };
 }
 
+async function assembleElectronRuntime(options: {
+  projectRoot: string;
+  outputDir: string;
+  platform: PackagingPlatform;
+  identity: ProductIdentity;
+  version: string;
+}): Promise<{ resourcesDir: string; bundleRoot: string }> {
+  const electronDist = path.join(options.projectRoot, 'node_modules', 'electron', 'dist');
+  if (!fs.existsSync(electronDist)) {
+    throw new Error(
+      `Electron runtime binary missing at ${electronDist}. Run "node node_modules/electron/install.js" before packaging.`,
+    );
+  }
+
+  if (options.platform === PackagingPlatform.Win32) {
+    await fsp.cp(electronDist, options.outputDir, { recursive: true, force: true });
+    const defaultExe = path.join(options.outputDir, 'electron.exe');
+    const targetExe = path.join(
+      options.outputDir,
+      resolveMainExecutableFileName(options.identity, options.platform),
+    );
+    if (!fs.existsSync(defaultExe)) {
+      throw new Error(`Expected electron.exe inside ${electronDist} for Windows packaging.`);
+    }
+    await fsp.rename(defaultExe, targetExe);
+
+    // Prune Chromium locales to the 8 pinned languages.
+    const localesDir = path.join(options.outputDir, 'locales');
+    if (fs.existsSync(localesDir)) {
+      for (const file of await fsp.readdir(localesDir)) {
+        const locale = file.replace(/\.pak$/i, '');
+        if (!PINNED_ELECTRON_LOCALES.has(locale)) {
+          await fsp.rm(path.join(localesDir, file), { force: true });
+        }
+      }
+    }
+
+    const resourcesDir = path.join(options.outputDir, 'resources');
+    await fsp.rm(path.join(resourcesDir, 'default_app.asar'), { force: true });
+    return { resourcesDir, bundleRoot: options.outputDir };
+  }
+
+  const srcApp = path.join(electronDist, 'Electron.app');
+  if (!fs.existsSync(srcApp)) {
+    throw new Error(`Expected Electron.app inside ${electronDist} for macOS packaging.`);
+  }
+  const destApp = path.join(options.outputDir, `${options.identity.executableName}.app`);
+  await fsp.cp(srcApp, destApp, { recursive: true, force: true, verbatimSymlinks: true });
+
+  const oldBin = path.join(destApp, 'Contents', 'MacOS', 'Electron');
+  const newBin = path.join(destApp, 'Contents', 'MacOS', options.identity.executableName);
+  if (fs.existsSync(oldBin)) {
+    await fsp.rename(oldBin, newBin);
+  }
+
+  const plistPath = path.join(destApp, 'Contents', 'Info.plist');
+  if (fs.existsSync(plistPath)) {
+    let plist = await fsp.readFile(plistPath, 'utf8');
+    const replaceKey = (key: string, value: string): void => {
+      const re = new RegExp(`(<key>${key}</key>\\s*<string>)([^<]*)(</string>)`);
+      plist = plist.replace(re, `$1${value}$3`);
+    };
+    replaceKey('CFBundleExecutable', options.identity.executableName);
+    replaceKey('CFBundleIdentifier', options.identity.appId);
+    replaceKey('CFBundleName', options.identity.displayName);
+    replaceKey('CFBundleDisplayName', options.identity.displayName);
+    replaceKey('CFBundleShortVersionString', options.version);
+    replaceKey('CFBundleVersion', options.version);
+    await fsp.writeFile(plistPath, plist, 'utf8');
+  }
+
+  const resourcesDir = path.join(destApp, 'Contents', 'Resources');
+  await fsp.rm(path.join(resourcesDir, 'default_app.asar'), { force: true });
+  return { resourcesDir, bundleRoot: destApp };
+}
+
 /**
- * Assemble a clean, Two-`package.json` L1 staging directory containing:
- *   - `<outputDir>/app/`       (dist, dist-electron, minimal package.json, pruned native node_modules)
- *   - `<outputDir>/resources/` (SKILLs, MCPs, sidecars, offline-seeds, app-manifest.json)
+ * Assemble a clean, Two-`package.json` L1 directory matching real Electron layout:
+ *   - Windows: `<outputDir>/resources/app/` + `<outputDir>/resources/` (+ `ZhiYuan.exe` when `withElectron`)
+ *   - macOS:   `<outputDir>/ZhiYuan.app/Contents/Resources/app/` (or `<outputDir>/resources/app/` without Electron)
  */
 export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAppManifest> {
   const rootPkg = JSON.parse(
@@ -323,10 +423,23 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
   };
 
   const identity: ProductIdentity = resolveProductIdentity(options.enterprise);
-  const appDir = path.join(options.outputDir, 'app');
-  const resourcesDir = path.join(options.outputDir, 'resources');
 
   await fsp.rm(options.outputDir, { recursive: true, force: true });
+  await fsp.mkdir(options.outputDir, { recursive: true });
+
+  let resourcesDir = path.join(options.outputDir, 'resources');
+  if (options.withElectron) {
+    const assembled = await assembleElectronRuntime({
+      projectRoot: options.projectRoot,
+      outputDir: options.outputDir,
+      platform: options.platform,
+      identity,
+      version: rootPkg.version,
+    });
+    resourcesDir = assembled.resourcesDir;
+  }
+
+  const appDir = path.join(resourcesDir, 'app');
   await fsp.mkdir(appDir, { recursive: true });
   await fsp.mkdir(resourcesDir, { recursive: true });
 
@@ -364,6 +477,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
     version: rootPkg.version,
     main: 'dist-electron/main.js',
     private: true,
+    zhiyuanUpdateVariant: options.edition,
     zhiyuanPackaging: {
       schemaVersion: APP_MANIFEST_SCHEMA_VERSION,
       packId: identity.packId,
@@ -466,6 +580,7 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
   let arch: PackagingArch = process.arch === 'arm64' ? PackagingArch.Arm64 : PackagingArch.X64;
   let edition: PackagingEdition = PackagingEdition.Lite;
   let enterprise = process.env.ZHIYUAN_ENTERPRISE_BUILD === '1';
+  let withElectron = false;
   let outputDir = '';
   let offlineSeedsDir: string | undefined;
 
@@ -479,6 +594,8 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
       edition = argv[++i] as PackagingEdition;
     } else if (arg === '--enterprise') {
       enterprise = true;
+    } else if (arg === '--with-electron') {
+      withElectron = true;
     } else if (arg === '--seeds-dir' && argv[i + 1]) {
       offlineSeedsDir = path.resolve(argv[++i]);
     } else if (arg === '--out' && argv[i + 1]) {
@@ -496,6 +613,7 @@ function parseCliArgs(argv: string[]): BuildAppDirOptions {
     arch,
     edition,
     enterprise,
+    withElectron,
     offlineSeedsDir,
   };
 }
