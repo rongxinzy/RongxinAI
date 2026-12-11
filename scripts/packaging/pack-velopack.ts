@@ -16,9 +16,10 @@ import { APP_MANIFEST_FILE_NAME, type StagedAppManifest } from './build-app-dir'
 
 /**
  * Quiet Winter default splash styling for Velopack Setup.exe.
- * Uses a high-contrast monochrome ink bar that pairs with a solid brand splash card.
+ * Uses Quiet Winter ice-blue (`--zy-component-palette-blue-400`) to echo the
+ * top snowfall/frost details without weighing down the 12dp bottom bar.
  */
-export const DEFAULT_SPLASH_PROGRESS_COLOR = '#0A0A0B';
+export const DEFAULT_SPLASH_PROGRESS_COLOR = '#60A5FA';
 export const WINDOWS_VCREDIST_FRAMEWORK = 'vcredist143-x64';
 
 export interface VelopackPackPlanOptions {

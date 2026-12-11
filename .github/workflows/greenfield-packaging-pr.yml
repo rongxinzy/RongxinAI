@@ -99,9 +99,9 @@ jobs:
             mkdir -p "$SMOKE_DIR/resources"
             cp "$(which node)" "$SMOKE_DIR/ZhiYuan.exe"
             echo "seed-bytes-v1" > "$SMOKE_DIR/resources/seed.tar.zst"
-            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.0 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#0A0A0B'
+            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.0 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
             echo "v2-app" > "$SMOKE_DIR/resources/app.txt"
-            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.1 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#0A0A0B'
+            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.1 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
             ls -la "$OUT_DIR"
             test -f "$OUT_DIR/releases.win-x64-lite-stable.json"
             test -f "$OUT_DIR/ZhiYuanAgent-1.0.1-win-x64-lite-stable-delta.nupkg"
