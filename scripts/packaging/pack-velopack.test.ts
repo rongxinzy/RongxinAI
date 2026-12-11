@@ -60,6 +60,22 @@ describe('pack-velopack', () => {
     expect(plan.args).toContain(DEFAULT_SPLASH_PROGRESS_COLOR);
     expect(plan.args).toContain('--signTemplate');
     expect(plan.args).not.toContain('--msi');
+
+    // When animated splash.gif is present alongside splash.png, vpk prefers splash.gif.
+    const splashGif = path.join(project, 'build', 'installer-assets', 'splash.gif');
+    await fsp.writeFile(splashGif, 'gif');
+    const gifPlan = buildVelopackPackPlan({
+      projectRoot: project,
+      packDir: path.join(project, 'stage'),
+      outputDir: path.join(project, 'out'),
+      version: '2026.12.11',
+      platform: PackagingPlatform.Win32,
+      arch: PackagingArch.X64,
+      edition: PackagingEdition.Lite,
+      releaseChannel: ReleaseChannel.Stable,
+      enterprise: false,
+    });
+    expect(gifPlan.args).toContain(splashGif);
   });
 
   test('builds Windows Enterprise vpk plan with isolated packId and --msi enabled by default', async () => {
