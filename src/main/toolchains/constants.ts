@@ -31,6 +31,12 @@ export const TOOLCHAINS_DIR_NAME = 'toolchains';
 export const TOOLCHAINS_ROOT_SETTING_KEY = 'toolchains.rootDir';
 export const TOOLCHAIN_HASH_PREFIX_LENGTH = 16;
 
+export interface OfflineSeedExternalSymlink {
+  linkPath: string;
+  targetKind: ToolchainKind;
+  targetPath: string;
+}
+
 export interface OfflineSeedEntry {
   kind: ToolchainKind;
   archiveFile: string;
@@ -41,6 +47,8 @@ export interface OfflineSeedEntry {
   version: string;
   /** Optional relative executable path checked after extraction to confirm health. */
   entryExecutable?: string;
+  /** Optional controlled symlinks targeting sibling unpacked L2 toolchains (POSIX). */
+  externalSymlinks?: OfflineSeedExternalSymlink[];
 }
 
 export interface OfflineSeedsManifest {

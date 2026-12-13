@@ -28,7 +28,7 @@ async function createMinimalProject(
   version: string,
   mainJsBody: string,
   pythonPayload: string,
-): Promise<{ projectRoot: string; pySrc: string; uvSrc: string }> {
+): Promise<{ projectRoot: string; pySrc: string; uvSrc: string; skillSrc: string }> {
   const projectRoot = await makeTempDir(`zhiyuan-e2e-proj-${version}-`);
   await fsp.writeFile(
     path.join(projectRoot, 'package.json'),
@@ -58,7 +58,23 @@ async function createMinimalProject(
   await fsp.mkdir(uvSrc, { recursive: true });
   await fsp.writeFile(path.join(uvSrc, uvExeRel), 'uv-binary-v1', 'utf8');
 
-  return { projectRoot, pySrc, uvSrc };
+  const skillSrc = path.join(projectRoot, 'resources', 'skill-python');
+  const sharedDir = path.join(skillSrc, 'layers', 'shared');
+  if (process.platform === 'win32') {
+    await fsp.mkdir(path.join(sharedDir, 'Scripts'), { recursive: true });
+    await fsp.writeFile(path.join(sharedDir, 'Scripts', 'python.exe'), 'skill-py-win-v1', 'utf8');
+  } else {
+    await fsp.mkdir(path.join(sharedDir, 'bin'), { recursive: true });
+    await fsp.symlink('../../../../python-src/bin/python3', path.join(sharedDir, 'bin', 'python'));
+    await fsp.symlink('python', path.join(sharedDir, 'bin', 'python3'));
+    await fsp.writeFile(
+      path.join(sharedDir, 'pyvenv.cfg'),
+      'home = /build/runner/resources/python-src/bin\nrelocatable = true\n',
+      'utf8',
+    );
+  }
+
+  return { projectRoot, pySrc, uvSrc, skillSrc };
 }
 
 afterEach(async () => {
@@ -76,9 +92,17 @@ describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
     const arch = process.arch === 'arm64' ? PackagingArch.Arm64 : PackagingArch.X64;
     const pyExeRel = process.platform === 'win32' ? 'python.exe' : 'bin/python3';
     const uvExeRel = process.platform === 'win32' ? 'uv.exe' : 'uv';
+    const skillExeRel =
+      process.platform === 'win32'
+        ? 'layers/shared/Scripts/python.exe'
+        : 'layers/shared/bin/python';
 
     const buildRelease = async (version: string, jsCode: string, pythonCode: string) => {
-      const { projectRoot, pySrc, uvSrc } = await createMinimalProject(version, jsCode, pythonCode);
+      const { projectRoot, pySrc, uvSrc, skillSrc } = await createMinimalProject(
+        version,
+        jsCode,
+        pythonCode,
+      );
       const seedsOut = await makeTempDir(`zhiyuan-e2e-seeds-${version}-`);
       const stageOut = await makeTempDir(`zhiyuan-e2e-stage-${version}-`);
       const seedsManifest = await buildOfflineSeeds({
@@ -99,6 +123,13 @@ describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
             archiveFile: 'uv-runtime.tar.zst',
             version,
             entryExecutable: uvExeRel,
+          },
+          {
+            kind: ToolchainKind.SkillPython,
+            sourceDir: skillSrc,
+            archiveFile: 'skill-python.tar.zst',
+            version,
+            entryExecutable: skillExeRel,
           },
         ],
       });
@@ -134,14 +165,18 @@ describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
     const v1Dirs = await mgrV1.ensureAllToolchains();
     expect(v1Dirs[ToolchainKind.Python]).toBeTruthy();
     expect(v1Dirs[ToolchainKind.Uv]).toBeTruthy();
+    expect(v1Dirs[ToolchainKind.SkillPython]).toBeTruthy();
 
-    // 2. V1.0.1 app-only upgrade (JS changed, Python/uv unchanged):
+    // 2. V1.0.1 app-only upgrade (JS changed, Python/uv/skill-python unchanged):
     //    - `.tar.zst` bytes MUST be 100% identical (Velopack delta = 0 bytes for seeds!)
     //    - ToolchainManager reuses V1's unpacked L2 directory synchronously without re-extracting.
     const v2 = await buildRelease('1.0.1', 'console.log("v2");', 'python-runtime-v1');
     expect(v2.appManifest.appTreeSha256).not.toBe(v1.appManifest.appTreeSha256);
     expect(v2.seedsManifest.seeds[ToolchainKind.Python]?.sha256).toBe(
       v1.seedsManifest.seeds[ToolchainKind.Python]?.sha256,
+    );
+    expect(v2.seedsManifest.seeds[ToolchainKind.SkillPython]?.sha256).toBe(
+      v1.seedsManifest.seeds[ToolchainKind.SkillPython]?.sha256,
     );
     expect(
       fs
@@ -152,15 +187,28 @@ describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
           ),
         ),
     ).toBe(true);
+    expect(
+      fs
+        .readFileSync(path.join(v1SeedsDir, 'skill-python.tar.zst'))
+        .equals(
+          fs.readFileSync(
+            path.join(v2.stageOut, 'resources', OFFLINE_SEEDS_DIR_NAME, 'skill-python.tar.zst'),
+          ),
+        ),
+    ).toBe(true);
 
     const mgrV2 = new ToolchainManager({
       seedsDir: path.join(v2.stageOut, 'resources', OFFLINE_SEEDS_DIR_NAME),
       defaultRootDir: l2Root,
     });
     expect(mgrV2.getReadyToolchainDirSync(ToolchainKind.Python)).toBe(v1Dirs[ToolchainKind.Python]);
+    expect(mgrV2.getReadyToolchainDirSync(ToolchainKind.SkillPython)).toBe(
+      v1Dirs[ToolchainKind.SkillPython],
+    );
 
-    // 3. V1.0.2 toolchain upgrade (Python changed, uv unchanged):
+    // 3. V1.0.2 toolchain upgrade (Python changed, uv & skill-python archive unchanged):
     //    - Only Python gets a new hash directory; uv stays untouched & reused;
+    //    - On POSIX, SkillPython re-links cleanly to the new Python before GC removes old Python;
     //    - GC removes stale Python V1 while keeping L3 userData completely intact.
     const v3 = await buildRelease('1.0.2', 'console.log("v3");', 'python-runtime-v2-upgraded');
     expect(v3.seedsManifest.seeds[ToolchainKind.Python]?.sha256).not.toBe(
@@ -169,19 +217,37 @@ describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
     expect(v3.seedsManifest.seeds[ToolchainKind.Uv]?.sha256).toBe(
       v1.seedsManifest.seeds[ToolchainKind.Uv]?.sha256,
     );
+    expect(v3.seedsManifest.seeds[ToolchainKind.SkillPython]?.sha256).toBe(
+      v1.seedsManifest.seeds[ToolchainKind.SkillPython]?.sha256,
+    );
 
     const mgrV3 = new ToolchainManager({
       seedsDir: path.join(v3.stageOut, 'resources', OFFLINE_SEEDS_DIR_NAME),
       defaultRootDir: l2Root,
     });
+    if (process.platform !== 'win32') {
+      expect(mgrV3.getReadyToolchainDirSync(ToolchainKind.SkillPython)).toBeNull();
+    }
     const v3Dirs = await mgrV3.ensureAllToolchains();
     expect(v3Dirs[ToolchainKind.Python]).not.toBe(v1Dirs[ToolchainKind.Python]);
     expect(v3Dirs[ToolchainKind.Uv]).toBe(v1Dirs[ToolchainKind.Uv]);
+    expect(v3Dirs[ToolchainKind.SkillPython]).toBe(v1Dirs[ToolchainKind.SkillPython]);
 
     const gcRemoved = await mgrV3.gcStaleToolchains();
     expect(gcRemoved).toHaveLength(1);
     expect(fs.existsSync(v1Dirs[ToolchainKind.Python]!)).toBe(false);
     expect(fs.existsSync(v3Dirs[ToolchainKind.Python]!)).toBe(true);
+    if (process.platform !== 'win32') {
+      const skillPyLink = path.join(
+        v3Dirs[ToolchainKind.SkillPython]!,
+        'layers',
+        'shared',
+        'bin',
+        'python',
+      );
+      expect(fs.existsSync(skillPyLink)).toBe(true);
+      expect(await fsp.readFile(skillPyLink, 'utf8')).toBe('python-runtime-v2-upgraded');
+    }
     expect(fs.readFileSync(path.join(l3UserData, 'zhiyuan.sqlite'), 'utf8')).toBe('user-db-bytes');
   });
 });
