@@ -9,6 +9,7 @@ import {
   OFFLINE_SEEDS_SCHEMA_VERSION,
   ToolchainKind,
   type OfflineSeedEntry,
+  type OfflineSeedExternalSymlink,
   type OfflineSeedsManifest,
 } from '../../src/main/toolchains/constants';
 import { packDeterministicTarZst } from '../../src/main/toolchains/tarZst';
@@ -101,14 +102,117 @@ export function resolveDefaultSeedSources(options: {
   return sources;
 }
 
-async function computeSourceTreeFingerprint(sourceDir: string): Promise<string> {
+function toPosixPath(value: string): string {
+  return value.replaceAll('\\', '/');
+}
+
+function isPathStrictlyWithinRoot(rootDir: string, candidatePath: string): boolean {
+  const relative = path.relative(rootDir, candidatePath);
+  return (
+    relative !== '' &&
+    relative !== '..' &&
+    !relative.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(relative)
+  );
+}
+
+function areExternalSymlinksEqual(
+  left: readonly OfflineSeedExternalSymlink[] | undefined,
+  right: readonly OfflineSeedExternalSymlink[],
+): boolean {
+  const leftList = left ?? [];
+  if (leftList.length !== right.length) return false;
+  return leftList.every(
+    (entry, index) =>
+      entry.linkPath === right[index].linkPath &&
+      entry.targetKind === right[index].targetKind &&
+      entry.targetPath === right[index].targetPath,
+  );
+}
+
+/**
+ * Identify symlinks inside `realSourceRoot` whose resolved or canonical target escapes the seed
+ * into a regular file owned by another declared sibling seed (e.g., POSIX venv `bin/python*` ->
+ * `python-mac/bin/python3.14`). Dangling symlinks, directories, and targets outside all declared
+ * sibling seeds are left unexcluded so `packDeterministicTarZst` still rejects them.
+ */
+async function collectExternalSymlinks(
+  realSourceRoot: string,
+  kind: ToolchainKind,
+  siblingRoots: ReadonlyArray<{ kind: ToolchainKind; realRoot: string }>,
+): Promise<OfflineSeedExternalSymlink[]> {
+  const links: OfflineSeedExternalSymlink[] = [];
+
+  const visit = async (dir: string, relPrefix: string): Promise<void> => {
+    const entries = await fsp.readdir(dir, { withFileTypes: true });
+    entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
+
+    for (const entry of entries) {
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (shouldExcludeFromSeed(rel, entry.name)) continue;
+
+      const abs = path.join(dir, entry.name);
+      const stat = await fsp.lstat(abs);
+      if (stat.isDirectory()) {
+        await visit(abs, rel);
+        continue;
+      }
+      if (!stat.isSymbolicLink()) continue;
+
+      const rawTarget = await fsp.readlink(abs);
+      const resolvedTarget = path.resolve(path.dirname(abs), rawTarget);
+      let realTarget: string;
+      try {
+        realTarget = await fsp.realpath(abs);
+      } catch {
+        continue;
+      }
+      if (
+        isPathStrictlyWithinRoot(realSourceRoot, resolvedTarget) &&
+        isPathStrictlyWithinRoot(realSourceRoot, realTarget)
+      ) {
+        continue;
+      }
+
+      const sibling = siblingRoots.find(
+        candidate =>
+          candidate.kind !== kind && isPathStrictlyWithinRoot(candidate.realRoot, realTarget),
+      );
+      if (!sibling) continue;
+
+      const targetStat = await fsp.lstat(realTarget);
+      if (!targetStat.isFile()) continue;
+
+      const targetPath = toPosixPath(path.relative(sibling.realRoot, realTarget));
+      if (shouldExcludeFromSeed(targetPath, path.posix.basename(targetPath))) continue;
+
+      links.push({
+        linkPath: rel,
+        targetKind: sibling.kind,
+        targetPath,
+      });
+    }
+  };
+
+  await visit(realSourceRoot, '');
+  links.sort((left, right) =>
+    left.linkPath < right.linkPath ? -1 : left.linkPath > right.linkPath ? 1 : 0,
+  );
+  return links;
+}
+
+async function computeSourceTreeFingerprint(
+  sourceDir: string,
+  externalSymlinks: readonly OfflineSeedExternalSymlink[],
+): Promise<string> {
+  const externalLinkPaths = new Set(externalSymlinks.map(link => link.linkPath));
   const hash = crypto.createHash('sha256');
   const walk = async (dir: string, relPrefix: string): Promise<void> => {
     const entries = await fsp.readdir(dir, { withFileTypes: true });
     entries.sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
     for (const entry of entries) {
       const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
-      if (shouldExcludeFromSeed(rel, entry.name)) continue;
+      if (shouldExcludeFromSeed(rel, entry.name) || externalLinkPaths.has(rel)) continue;
       const abs = path.join(dir, entry.name);
       const stat = await fsp.lstat(abs);
       if (stat.isDirectory()) {
@@ -125,6 +229,9 @@ async function computeSourceTreeFingerprint(sourceDir: string): Promise<string> 
     }
   };
   await walk(sourceDir, '');
+  for (const link of externalSymlinks) {
+    hash.update(`E:${link.linkPath}:${link.targetKind}:${link.targetPath}\n`);
+  }
   return hash.digest('hex');
 }
 
@@ -141,6 +248,7 @@ async function tryReuseCachedSeed(
   fingerprint: string,
   compressionLevel: number,
   dereferenceSymlinks: boolean,
+  externalSymlinks: readonly OfflineSeedExternalSymlink[],
 ): Promise<OfflineSeedEntry | null> {
   if (!fs.existsSync(archivePath) || !fs.existsSync(cachePath)) return null;
   try {
@@ -149,7 +257,8 @@ async function tryReuseCachedSeed(
       cached.sourceFingerprint !== fingerprint ||
       cached.compressionLevel !== compressionLevel ||
       cached.dereferenceSymlinks !== dereferenceSymlinks ||
-      !cached.entry
+      !cached.entry ||
+      !areExternalSymlinksEqual(cached.entry.externalSymlinks, externalSymlinks)
     ) {
       return null;
     }
@@ -180,6 +289,10 @@ export async function buildOfflineSeeds(
   const dereferenceSymlinks = options.platform === 'win32';
   const seeds: Partial<Record<ToolchainKind, OfflineSeedEntry>> = {};
 
+  // Pre-validate and canonicalize all source roots upfront so cross-seed symlink resolution
+  // works regardless of source declaration order and across macOS /var -> /private/var aliases.
+  const siblingRoots: Array<{ kind: ToolchainKind; realRoot: string }> = [];
+  const realRootByKind = new Map<ToolchainKind, string>();
   for (const spec of options.sources) {
     if (!fs.existsSync(spec.sourceDir) || !fs.statSync(spec.sourceDir).isDirectory()) {
       throw new Error(
@@ -194,16 +307,28 @@ export async function buildOfflineSeeds(
         );
       }
     }
+    const realRoot = await fsp.realpath(path.resolve(spec.sourceDir));
+    realRootByKind.set(spec.kind, realRoot);
+    siblingRoots.push({ kind: spec.kind, realRoot });
+  }
+
+  for (const spec of options.sources) {
+    const realSourceRoot = realRootByKind.get(spec.kind)!;
+    const externalSymlinks = dereferenceSymlinks
+      ? []
+      : await collectExternalSymlinks(realSourceRoot, spec.kind, siblingRoots);
+    const externalLinkPaths = new Set(externalSymlinks.map(link => link.linkPath));
 
     const archivePath = path.join(options.outputDir, spec.archiveFile);
     const cachePath = path.join(cacheDir, `${spec.kind}.cache.json`);
-    const fingerprint = await computeSourceTreeFingerprint(spec.sourceDir);
+    const fingerprint = await computeSourceTreeFingerprint(spec.sourceDir, externalSymlinks);
     const cached = await tryReuseCachedSeed(
       archivePath,
       cachePath,
       fingerprint,
       compressionLevel,
       dereferenceSymlinks,
+      externalSymlinks,
     );
 
     if (cached) {
@@ -218,7 +343,8 @@ export async function buildOfflineSeeds(
     const packed = await packDeterministicTarZst(spec.sourceDir, archivePath, {
       compressionLevel,
       dereferenceSymlinks,
-      exclude: shouldExcludeFromSeed,
+      exclude: (relPosix, entryName) =>
+        shouldExcludeFromSeed(relPosix, entryName) || externalLinkPaths.has(relPosix),
     });
     const entry: OfflineSeedEntry = {
       kind: spec.kind,
@@ -229,6 +355,7 @@ export async function buildOfflineSeeds(
       fileCount: packed.fileCount,
       version: spec.version,
       ...(spec.entryExecutable ? { entryExecutable: spec.entryExecutable } : {}),
+      ...(externalSymlinks.length > 0 ? { externalSymlinks } : {}),
     };
     const cacheRecord: SeedCacheRecord = {
       sourceFingerprint: fingerprint,

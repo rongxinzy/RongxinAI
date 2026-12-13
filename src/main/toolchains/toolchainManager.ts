@@ -12,6 +12,7 @@ import {
   ToolchainKind,
   ToolchainStatus,
   type OfflineSeedEntry,
+  type OfflineSeedExternalSymlink,
   type OfflineSeedsManifest,
   type ToolchainEntryState,
   type ToolchainManagerSnapshot,
@@ -60,18 +61,70 @@ function pathsOverlap(a: string, b: string): boolean {
   );
 }
 
+function isSafeRelativePosixPath(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false;
+  if (
+    value.includes('\0') ||
+    value.includes('\\') ||
+    value.startsWith('/') ||
+    value.endsWith('/') ||
+    /^[a-zA-Z]:/.test(value)
+  ) {
+    return false;
+  }
+  return value
+    .split('/')
+    .every(segment => segment.length > 0 && segment !== '.' && segment !== '..');
+}
+
+function isValidExternalSymlinks(
+  value: unknown,
+  ownerKind: ToolchainKind,
+): value is OfflineSeedExternalSymlink[] {
+  if (!Array.isArray(value)) return false;
+  const seenLinkPaths = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return false;
+    const link = item as Record<string, unknown>;
+    if (
+      !isSafeRelativePosixPath(link.linkPath) ||
+      link.linkPath === TOOLCHAIN_READY_MARKER_FILE ||
+      typeof link.targetKind !== 'string' ||
+      !isToolchainKind(link.targetKind) ||
+      link.targetKind === ownerKind ||
+      !isSafeRelativePosixPath(link.targetPath) ||
+      seenLinkPaths.has(link.linkPath)
+    ) {
+      return false;
+    }
+    seenLinkPaths.add(link.linkPath);
+  }
+  return true;
+}
+
 function isOfflineSeedEntry(value: unknown): value is OfflineSeedEntry {
   if (!value || typeof value !== 'object') return false;
   const record = value as Record<string, unknown>;
-  return (
-    typeof record.kind === 'string' &&
-    isToolchainKind(record.kind) &&
-    typeof record.archiveFile === 'string' &&
-    record.archiveFile.length > 0 &&
-    typeof record.sha256 === 'string' &&
-    /^[a-f0-9]{64}$/i.test(record.sha256) &&
-    typeof record.version === 'string'
-  );
+  if (
+    !(
+      typeof record.kind === 'string' &&
+      isToolchainKind(record.kind) &&
+      typeof record.archiveFile === 'string' &&
+      record.archiveFile.length > 0 &&
+      typeof record.sha256 === 'string' &&
+      /^[a-f0-9]{64}$/i.test(record.sha256) &&
+      typeof record.version === 'string'
+    )
+  ) {
+    return false;
+  }
+  if (
+    record.externalSymlinks !== undefined &&
+    !isValidExternalSymlinks(record.externalSymlinks, record.kind)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function parseOfflineSeedsManifest(raw: string): OfflineSeedsManifest | null {
@@ -105,7 +158,194 @@ export function toolchainDirectoryName(kind: ToolchainKind, sha256: string): str
   return `${kind}-${sha256.toLowerCase().slice(0, TOOLCHAIN_HASH_PREFIX_LENGTH)}`;
 }
 
-function isMarkerValidSync(targetDir: string, seed: OfflineSeedEntry): boolean {
+const PYVENV_HOME_LINE_RE = /^home\s*=[^\r\n]*/m;
+const PYVENV_HOME_VALUE_RE = /^home\s*=\s*([^\r\n]*)/m;
+
+function expectedExternalSymlinkTarget(
+  seed: OfflineSeedEntry,
+  link: OfflineSeedExternalSymlink,
+  depSeed: OfflineSeedEntry,
+): string {
+  const seedDirName = toolchainDirectoryName(seed.kind, seed.sha256);
+  const depDirName = toolchainDirectoryName(depSeed.kind, depSeed.sha256);
+  return path.posix.relative(
+    path.posix.dirname(`${seedDirName}/${link.linkPath}`),
+    `${depDirName}/${link.targetPath}`,
+  );
+}
+
+function inferVenvRootRelPath(linkPath: string): string | null {
+  const match = /^(?:(.+)\/)?bin\/[^/]+$/.exec(linkPath);
+  if (!match) return null;
+  return match[1] ?? '';
+}
+
+function assertPathStrictlyWithin(rootDir: string, candidatePath: string): void {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedCandidate = path.resolve(candidatePath);
+  const relative = path.relative(resolvedRoot, resolvedCandidate);
+  if (
+    relative === '' ||
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  ) {
+    throw new Error(`Toolchain path escapes root: ${candidatePath}`);
+  }
+}
+
+async function assertNoSymlinkAncestors(realRoot: string, targetPath: string): Promise<void> {
+  const resolved = path.resolve(targetPath);
+  const relative = path.relative(realRoot, resolved);
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw new Error(`Toolchain path escapes root: ${targetPath}`);
+  }
+  const parts = relative.split(path.sep).filter(Boolean);
+  let cursor = realRoot;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    cursor = path.join(cursor, parts[i]);
+    try {
+      const stat = await fsp.lstat(cursor);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Toolchain path traverses symlink ancestor: ${cursor}`);
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(`Toolchain path parent is not a directory: ${cursor}`);
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') break;
+      throw error;
+    }
+  }
+}
+
+function assertDependencyGraphValid(
+  startKind: ToolchainKind,
+  manifest: OfflineSeedsManifest,
+): void {
+  const visiting = new Set<ToolchainKind>();
+  const visited = new Set<ToolchainKind>();
+  const visit = (kind: ToolchainKind): void => {
+    if (visited.has(kind)) return;
+    if (visiting.has(kind)) {
+      throw new Error(`Cyclic toolchain seed dependency detected involving "${kind}"`);
+    }
+    const seed = manifest.seeds[kind];
+    if (!seed) {
+      throw new Error(`Missing required sibling toolchain seed "${kind}"`);
+    }
+    visiting.add(kind);
+    for (const link of seed.externalSymlinks ?? []) {
+      if (!manifest.seeds[link.targetKind]) {
+        throw new Error(`Toolchain "${kind}" requires missing sibling seed "${link.targetKind}"`);
+      }
+      visit(link.targetKind);
+    }
+    visiting.delete(kind);
+    visited.add(kind);
+  };
+  visit(startKind);
+}
+
+/**
+ * Reconstruct controlled cross-seed symlinks inside `stagingDir` pointing to already-unpacked
+ * sibling L2 toolchains, and rewrite `pyvenv.cfg` `home` to the actual L2 Python bin directory.
+ */
+async function hydrateExternalSymlinks(
+  stagingDir: string,
+  rootDir: string,
+  seed: OfflineSeedEntry,
+  manifest: OfflineSeedsManifest,
+): Promise<void> {
+  const links = seed.externalSymlinks;
+  if (!links?.length) return;
+
+  const resolvedRootDir = path.resolve(rootDir);
+  const realStagingDir = await fsp.realpath(stagingDir);
+  const venvHomes = new Map<string, string>();
+
+  for (const link of links) {
+    const depSeed = manifest.seeds[link.targetKind];
+    if (!depSeed) {
+      throw new Error(
+        `Toolchain "${seed.kind}" requires missing sibling seed "${link.targetKind}"`,
+      );
+    }
+    const depDir = path.join(resolvedRootDir, toolchainDirectoryName(depSeed.kind, depSeed.sha256));
+    const realDepDir = await fsp.realpath(depDir);
+    const targetAbs = path.join(depDir, ...link.targetPath.split('/'));
+    assertPathStrictlyWithin(depDir, targetAbs);
+    const targetLstat = await fsp.lstat(targetAbs);
+    if (!targetLstat.isFile()) {
+      throw new Error(
+        `External symlink target in "${link.targetKind}" must be a regular file: ${link.targetPath}`,
+      );
+    }
+    const realTargetAbs = await fsp.realpath(targetAbs);
+    assertPathStrictlyWithin(realDepDir, realTargetAbs);
+
+    const stagingLinkAbs = path.join(realStagingDir, ...link.linkPath.split('/'));
+    assertPathStrictlyWithin(realStagingDir, stagingLinkAbs);
+    await assertNoSymlinkAncestors(realStagingDir, stagingLinkAbs);
+    const parentDir = path.dirname(stagingLinkAbs);
+    await fsp.mkdir(parentDir, { recursive: true });
+    const realParentDir = await fsp.realpath(parentDir);
+    if (realParentDir !== realStagingDir) {
+      assertPathStrictlyWithin(realStagingDir, realParentDir);
+    }
+
+    const relativeTarget = expectedExternalSymlinkTarget(seed, link, depSeed);
+    await fsp.rm(stagingLinkAbs, { force: true });
+    await fsp.symlink(relativeTarget, stagingLinkAbs);
+
+    if (link.targetKind === ToolchainKind.Python) {
+      const venvRootRel = inferVenvRootRelPath(link.linkPath);
+      if (venvRootRel !== null && !venvHomes.has(venvRootRel)) {
+        venvHomes.set(venvRootRel, path.dirname(targetAbs));
+      }
+    }
+  }
+
+  for (const [venvRootRel, expectedHome] of venvHomes.entries()) {
+    const pyvenvPath = venvRootRel
+      ? path.join(realStagingDir, ...venvRootRel.split('/'), 'pyvenv.cfg')
+      : path.join(realStagingDir, 'pyvenv.cfg');
+    assertPathStrictlyWithin(realStagingDir, pyvenvPath);
+    await assertNoSymlinkAncestors(realStagingDir, pyvenvPath);
+    let cfgStat: fs.Stats;
+    try {
+      cfgStat = await fsp.lstat(pyvenvPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!cfgStat.isFile()) {
+      throw new Error(`Expected regular file for pyvenv.cfg: ${pyvenvPath}`);
+    }
+    const raw = await fsp.readFile(pyvenvPath, 'utf8');
+    if (PYVENV_HOME_LINE_RE.test(raw)) {
+      const updated = raw.replace(PYVENV_HOME_LINE_RE, () => `home = ${expectedHome}`);
+      if (updated !== raw) {
+        await fsp.writeFile(pyvenvPath, updated, 'utf8');
+      }
+    }
+  }
+}
+
+function tryRealpathSync(filePath: string): string {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return path.resolve(filePath);
+  }
+}
+
+function isMarkerValidSync(
+  targetDir: string,
+  seed: OfflineSeedEntry,
+  rootDir: string,
+  manifest: OfflineSeedsManifest | null,
+): boolean {
   const markerPath = path.join(targetDir, TOOLCHAIN_READY_MARKER_FILE);
   if (!fs.existsSync(markerPath)) return false;
   try {
@@ -116,6 +356,55 @@ function isMarkerValidSync(targetDir: string, seed: OfflineSeedEntry): boolean {
       parsed.sha256?.toLowerCase() !== seed.sha256.toLowerCase()
     ) {
       return false;
+    }
+    if (seed.externalSymlinks?.length) {
+      if (!manifest) return false;
+      const resolvedRootDir = path.resolve(rootDir);
+      const checkedVenvHomes = new Map<string, string>();
+      for (const link of seed.externalSymlinks) {
+        const depSeed = manifest.seeds[link.targetKind];
+        if (!depSeed) return false;
+        const expectedRelTarget = expectedExternalSymlinkTarget(seed, link, depSeed);
+        const linkAbs = path.join(targetDir, ...link.linkPath.split('/'));
+        const linkStat = fs.lstatSync(linkAbs);
+        if (!linkStat.isSymbolicLink()) return false;
+        if (fs.readlinkSync(linkAbs) !== expectedRelTarget) return false;
+        if (!fs.existsSync(linkAbs) || !fs.statSync(linkAbs).isFile()) return false;
+        if (link.targetKind === ToolchainKind.Python) {
+          const venvRootRel = inferVenvRootRelPath(link.linkPath);
+          if (venvRootRel !== null && !checkedVenvHomes.has(venvRootRel)) {
+            const depDir = path.join(
+              resolvedRootDir,
+              toolchainDirectoryName(depSeed.kind, depSeed.sha256),
+            );
+            checkedVenvHomes.set(
+              venvRootRel,
+              path.dirname(path.join(depDir, ...link.targetPath.split('/'))),
+            );
+          }
+        }
+      }
+      for (const [venvRootRel, expectedHome] of checkedVenvHomes.entries()) {
+        const pyvenvPath = venvRootRel
+          ? path.join(targetDir, ...venvRootRel.split('/'), 'pyvenv.cfg')
+          : path.join(targetDir, 'pyvenv.cfg');
+        let cfgStat: fs.Stats | null = null;
+        try {
+          cfgStat = fs.lstatSync(pyvenvPath);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return false;
+        }
+        if (!cfgStat) continue;
+        if (!cfgStat.isFile()) return false;
+        const raw = fs.readFileSync(pyvenvPath, 'utf8');
+        const match = PYVENV_HOME_VALUE_RE.exec(raw);
+        if (match) {
+          const actualHome = match[1].trim();
+          if (!actualHome || tryRealpathSync(actualHome) !== tryRealpathSync(expectedHome)) {
+            return false;
+          }
+        }
+      }
     }
     if (seed.entryExecutable) {
       const exePath = path.join(targetDir, ...seed.entryExecutable.split('/'));
@@ -230,7 +519,7 @@ export class ToolchainManager {
       const seed = manifest.seeds[kind];
       if (!seed) continue;
       const targetDir = path.join(this.rootDir, toolchainDirectoryName(kind, seed.sha256));
-      const ready = isMarkerValidSync(targetDir, seed);
+      const ready = isMarkerValidSync(targetDir, seed, this.rootDir, manifest);
       this.states.set(kind, {
         kind,
         status: ready ? ToolchainStatus.Ready : ToolchainStatus.Idle,
@@ -321,7 +610,7 @@ export class ToolchainManager {
     const seed = manifest?.seeds[kind];
     if (!seed) return null;
     const targetDir = path.join(this.rootDir, toolchainDirectoryName(kind, seed.sha256));
-    if (!isMarkerValidSync(targetDir, seed)) {
+    if (!isMarkerValidSync(targetDir, seed, this.rootDir, manifest)) {
       return null;
     }
     return targetDir;
@@ -333,7 +622,7 @@ export class ToolchainManager {
     if (!seed) return null;
 
     const targetDir = path.join(this.rootDir, toolchainDirectoryName(kind, seed.sha256));
-    if (isMarkerValidSync(targetDir, seed)) {
+    if (isMarkerValidSync(targetDir, seed, this.rootDir, manifest)) {
       this.updateEntryState(kind, {
         status: ToolchainStatus.Ready,
         version: seed.version,
@@ -349,7 +638,7 @@ export class ToolchainManager {
       return existing;
     }
 
-    const promise = this.extractSeedIntoRoot(seed, this.rootDir, true).finally(() => {
+    const promise = this.extractSeedIntoRoot(seed, this.rootDir, true, manifest).finally(() => {
       this.inflight.delete(kind);
     });
     this.inflight.set(kind, promise);
@@ -360,9 +649,10 @@ export class ToolchainManager {
     seed: OfflineSeedEntry,
     rootDir: string,
     emitState: boolean,
+    manifest: OfflineSeedsManifest,
   ): Promise<string> {
     const targetDir = path.join(rootDir, toolchainDirectoryName(seed.kind, seed.sha256));
-    if (isMarkerValidSync(targetDir, seed)) {
+    if (isMarkerValidSync(targetDir, seed, rootDir, manifest)) {
       return targetDir;
     }
 
@@ -393,15 +683,33 @@ export class ToolchainManager {
       });
     }
 
-    await fsp.mkdir(rootDir, { recursive: true });
     const stagingName = `${STAGING_PREFIX}${seed.kind}-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
     const stagingDir = path.join(rootDir, stagingName);
     this.activeStagingNames.add(stagingName);
 
     try {
+      if (seed.externalSymlinks?.length) {
+        assertDependencyGraphValid(seed.kind, manifest);
+        const targetKinds = [...new Set(seed.externalSymlinks.map(link => link.targetKind))];
+        const sameRoot = path.resolve(rootDir) === path.resolve(this.rootDir);
+        for (const depKind of targetKinds) {
+          const depSeed = manifest.seeds[depKind];
+          if (!depSeed) {
+            throw new Error(`Toolchain "${seed.kind}" requires missing sibling seed "${depKind}"`);
+          }
+          if (sameRoot) {
+            await this.ensureToolchain(depKind);
+          } else {
+            await this.extractSeedIntoRoot(depSeed, rootDir, false, manifest);
+          }
+        }
+      }
+
+      await fsp.mkdir(rootDir, { recursive: true });
       await extractTarZstSafely(archivePath, stagingDir, {
         expectedSha256: seed.sha256,
       });
+      await hydrateExternalSymlinks(stagingDir, rootDir, seed, manifest);
 
       if (seed.entryExecutable) {
         const expectedExe = path.join(stagingDir, ...seed.entryExecutable.split('/'));
@@ -419,14 +727,12 @@ export class ToolchainManager {
         version: seed.version,
         readyAt: Date.now(),
       };
-      await fsp.writeFile(
-        path.join(stagingDir, TOOLCHAIN_READY_MARKER_FILE),
-        `${JSON.stringify(marker, null, 2)}\n`,
-        'utf8',
-      );
+      const markerPath = path.join(stagingDir, TOOLCHAIN_READY_MARKER_FILE);
+      await fsp.rm(markerPath, { force: true });
+      await fsp.writeFile(markerPath, `${JSON.stringify(marker, null, 2)}\n`, 'utf8');
 
       if (fs.existsSync(targetDir)) {
-        if (isMarkerValidSync(targetDir, seed)) {
+        if (isMarkerValidSync(targetDir, seed, rootDir, manifest)) {
           await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
         } else {
           const staleDir = `${targetDir}.stale.${Date.now()}`;
@@ -537,7 +843,7 @@ export class ToolchainManager {
           (entry): entry is OfflineSeedEntry => Boolean(entry),
         );
         for (const seed of seeds) {
-          await this.extractSeedIntoRoot(seed, targetRoot, false);
+          await this.extractSeedIntoRoot(seed, targetRoot, false, manifest);
         }
       }
 
