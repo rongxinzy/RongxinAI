@@ -254,6 +254,30 @@ describe('Local inference unified log pipeline (end-to-end)', () => {
     expect(tailRead.content?.startsWith('\uFFFD')).toBe(false);
   });
 
+  test('infers Succeeded on disk recovery even after >64 KB of post-load runtime output', async () => {
+    const { ipc, getLatest } = setupPipeline();
+    const logger = createLlamaCppModelLaunchLogger({
+      modelName: 'long-lived-model',
+      emit: ipc.sendModelLaunchLog,
+    });
+    logger.info(LlamaCppModelLaunchLogPhase.Requested);
+    logger.info(LlamaCppModelLaunchLogPhase.Succeeded);
+    const session = await getLatest('long-lived-model');
+    expect(session?.status).toBe(LlamaCppModelLaunchLogSessionStatus.Succeeded);
+
+    // Append >100 KB of post-load inference output so the ready line scrolls past the tail window.
+    fs.appendFileSync(
+      session!.filePath,
+      `${'slot 0: eval tokens=128 prompt=64 speed=42.0 t/s\n'.repeat(2_500)}`,
+      'utf8',
+    );
+
+    // Simulate app restart with a fresh IPC/store instance reading from disk.
+    const freshPipeline = setupPipeline();
+    const recovered = await freshPipeline.getLatest('long-lived-model');
+    expect(recovered?.status).toBe(LlamaCppModelLaunchLogSessionStatus.Succeeded);
+  });
+
   test('prunes oldest launch log files to enforce retention caps and supports clearModelLaunchLog', async () => {
     const { ipc, broadcasts, getLatest, readFile } = setupPipeline({
       maxFiles: 3,

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { LlamaCppIpcChannel, LlamaCppModelStatus } from '../../../shared/llamacpp';
+import { t } from '../../i18n';
 import type { LlamaCppManager } from '../../libs/llamacppManager';
 import { LlamaCppModelResidencyState } from '../../libs/llamacppModelResidencyManager';
 import {
@@ -273,7 +274,7 @@ test('setModelsDir rejects with busy error while a Pi Agent residency lease is a
     try {
       const setModelsDir = mocks.handlers.get(LlamaCppIpcChannel.SetModelsDir)!;
       await expect(setModelsDir({}, '/tmp/models-b')).rejects.toThrow(
-        /actively handling a request/i,
+        t('llamacppModelsDirChangeBusy'),
       );
       expect(routerRestart).not.toHaveBeenCalled();
       expect(storeData.get('llamacpp_service_config')).toMatchObject({

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 vi.mock('../src/main/workbenchTask/artifactWorkerPool', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../src/main/workbenchTask/artifactWorkerPool')>();
-  const { readGgufPlacementMetadata } = await import('../src/main/libs/ggufMetadata');
   return {
     ...actual,
     readGgufPlacementAsync: async (filePath: string, cacheTypeK?: string, cacheTypeV?: string) =>

@@ -244,9 +244,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
       const lanAccessChanged =
         isLlamaCppLanAccessEnabled(previous ?? {}) !== isLlamaCppLanAccessEnabled(sanitized);
       if (lanAccessChanged && ctx.hasModelWork()) {
-        throw new Error(
-          'Cannot change LAN access settings while local inference is actively handling a request. Wait for active tasks to finish and try again.',
-        );
+        throw new Error(t('llamacppLanAccessChangeBusy'));
       }
       const portChanged =
         resolveLlamaCppGatewayPort(previous?.port) !== resolveLlamaCppGatewayPort(sanitized.port);

@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 
 import { LlamaCppGatewayAccessMode, type LlamaCppServiceConfig } from '../../../shared/llamacpp';
+import { t } from '../../i18n';
 import { LlamaCppServiceTransitionLock } from '../../libs/llamacppServiceTransitionLock';
 import {
   LLAMACPP_SERVICE_CONFIG_KEY,
@@ -113,7 +114,7 @@ describe('registerLlamaCppRuntimeHandlers', () => {
         gatewayAccessMode: LlamaCppGatewayAccessMode.Lan,
         listenHost: '0.0.0.0',
       }),
-    ).rejects.toThrow(/actively handling a request/i);
+    ).rejects.toThrow(t('llamacppLanAccessChangeBusy'));
 
     expect(onLanAccessChanged).not.toHaveBeenCalled();
     expect(applyConfigIfRunning).not.toHaveBeenCalled();

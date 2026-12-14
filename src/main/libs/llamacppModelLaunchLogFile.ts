@@ -24,7 +24,7 @@ const MODEL_LAUNCH_LOG_EXTENSION = '.txt';
 const MODEL_LAUNCH_LOG_SAFE_NAME_MAX_LENGTH = 80;
 const MODEL_LAUNCH_LOG_DETAIL_SEPARATOR = ' ';
 export const MODEL_LAUNCH_LOG_MAX_READ_BYTES = 256 * 1024;
-const DISK_STATUS_TAIL_BYTES = 4096;
+const DISK_STATUS_SCAN_BYTES = 64 * 1024;
 const LlamaCppProcessLogMessage = {
   Stdout: 'llama-server stdout',
   Stderr: 'llama-server stderr',
@@ -392,6 +392,28 @@ async function createDiskSessionFromFile(
   };
 }
 
+function detectDiskSessionStatus(text: string): LlamaCppModelLaunchLogSession['status'] | null {
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i];
+    if (!line) continue;
+    if (
+      line.includes('local_inference.model - INFO - Model started successfully') ||
+      line.includes('cmd_child_to_router:ready')
+    ) {
+      return LlamaCppModelLaunchLogSessionStatus.Succeeded;
+    }
+    if (
+      line.includes('local_inference.model - ERROR - Model startup failed') ||
+      line.includes('local_inference.model - INFO - Model startup cancelled') ||
+      line.includes('exiting due to model loading error')
+    ) {
+      return LlamaCppModelLaunchLogSessionStatus.Failed;
+    }
+  }
+  return null;
+}
+
 async function inferDiskSessionStatus(
   filePath: string,
   size: number,
@@ -400,27 +422,20 @@ async function inferDiskSessionStatus(
   try {
     const handle = await fsPromises.open(filePath, 'r');
     try {
-      const readLen = Math.min(size, DISK_STATUS_TAIL_BYTES);
-      const buffer = Buffer.allocUnsafe(readLen);
-      const { bytesRead } = await handle.read(buffer, 0, readLen, size - readLen);
-      const tail = buffer.toString('utf8', 0, bytesRead);
-      const lines = tail.split(/\r?\n/);
-      for (let i = lines.length - 1; i >= 0; i -= 1) {
-        const line = lines[i];
-        if (!line) continue;
-        if (
-          line.includes('local_inference.model - INFO - Model started successfully') ||
-          line.includes('cmd_child_to_router:ready')
-        ) {
-          return LlamaCppModelLaunchLogSessionStatus.Succeeded;
-        }
-        if (
-          line.includes('local_inference.model - ERROR - Model startup failed') ||
-          line.includes('local_inference.model - INFO - Model startup cancelled') ||
-          line.includes('exiting due to model loading error')
-        ) {
-          return LlamaCppModelLaunchLogSessionStatus.Failed;
-        }
+      const tailLen = Math.min(size, DISK_STATUS_SCAN_BYTES);
+      const buffer = Buffer.allocUnsafe(tailLen);
+      const { bytesRead } = await handle.read(buffer, 0, tailLen, size - tailLen);
+      const tailStatus = detectDiskSessionStatus(buffer.toString('utf8', 0, bytesRead));
+      if (tailStatus) return tailStatus;
+      if (size > DISK_STATUS_SCAN_BYTES) {
+        const { bytesRead: headBytesRead } = await handle.read(
+          buffer,
+          0,
+          DISK_STATUS_SCAN_BYTES,
+          0,
+        );
+        const headStatus = detectDiskSessionStatus(buffer.toString('utf8', 0, headBytesRead));
+        if (headStatus) return headStatus;
       }
       return LlamaCppModelLaunchLogSessionStatus.Starting;
     } finally {

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 vi.mock('../src/main/workbenchTask/artifactWorkerPool', async importOriginal => {
   const actual =
     await importOriginal<typeof import('../src/main/workbenchTask/artifactWorkerPool')>();
-  const { readGgufPlacementMetadata } = await import('../src/main/libs/ggufMetadata');
   return {
     ...actual,
     readGgufPlacementAsync: async (filePath: string, cacheTypeK?: string, cacheTypeV?: string) =>
@@ -15,6 +14,7 @@ vi.mock('../src/main/workbenchTask/artifactWorkerPool', async importOriginal => 
 });
 
 import { LlamaCppModelResidencyMode, LlamaCppRuntimeBackend } from '../src/shared/llamacpp';
+import { readGgufPlacementMetadata } from '../src/main/libs/ggufMetadata';
 import { LlamaCppClient } from '../src/main/libs/llamacppClient';
 import {
   createLlamaCppModelGateway,

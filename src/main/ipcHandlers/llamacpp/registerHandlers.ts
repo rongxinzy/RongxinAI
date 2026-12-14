@@ -283,9 +283,7 @@ export function registerLlamaCppIpcHandlers(
   ): Promise<void> => {
     if (hasActiveModelLoad()) throw new Error(t('llamacppModelLoadInProgress'));
     if (residency.hasActiveWork()) {
-      throw new Error(
-        'Cannot change the models folder while local inference is actively handling a request. Wait for active tasks to finish and try again.',
-      );
+      throw new Error(t('llamacppModelsDirChangeBusy'));
     }
     if (next.modelsDir) await fs.promises.mkdir(next.modelsDir, { recursive: true });
     try {
