@@ -219,6 +219,21 @@ export type LlamaCppRuntimeInstallSnapshot = {
   progress?: LlamaCppInstallProgress;
 };
 
+export type LlamaCppModelInstallSnapshot = {
+  active: boolean;
+  modelName?: string;
+  displayName?: string;
+  repoId?: string;
+  filePath?: string;
+  quantization?: string;
+  sizeBytes?: number;
+  phase?: LlamaCppInstallProgressPhase;
+  progress?: LlamaCppInstallProgress;
+  startedAt?: number;
+  updatedAt?: number;
+  error?: string;
+};
+
 export type LlamaCppModelLaunchLogEvent = {
   sessionId: string;
   modelName: string;

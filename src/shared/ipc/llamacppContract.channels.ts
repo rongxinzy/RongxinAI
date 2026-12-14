@@ -37,5 +37,6 @@ export const llamacppContractChannels: IpcContractChannels<typeof llamacppContra
   getLatestModelLaunchLogSession: LlamaCppIpcChannel.GetLatestModelLaunchLogSession,
   readModelLaunchLogFile: LlamaCppIpcChannel.ReadModelLaunchLogFile,
   installModel: LlamaCppIpcChannel.InstallModel,
+  getModelInstallSnapshot: LlamaCppIpcChannel.GetModelInstallSnapshot,
   cancelInstall: LlamaCppIpcChannel.CancelInstall,
 };

@@ -44,7 +44,7 @@ const LLAMACPP_ROUTER_START_POLL_INTERVAL_MS = 150;
 const LLAMACPP_ROUTER_STOP_UNLOAD_BUDGET_MS = 1_500;
 const LLAMACPP_ROUTER_UNLOAD_TIMEOUT_MS = 15_000;
 const LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS = 150;
-const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 2_000;
+const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 5_000;
 const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 30;
 const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 600;
 const LLAMACPP_ROUTER_STILL_STOPPING = 'The previous local inference router is still stopping.';
@@ -145,24 +145,31 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     const child = this.routerProcess;
     const router = this.router;
     if (!child) return null;
+    const childAlive = () =>
+      this.routerProcess === child && child.exitCode === null && child.signalCode === null;
     if (!router) {
       if (options?.requireResponsive) throw new Error(LLAMACPP_ROUTER_STILL_STOPPING);
+      if (this.starting && !this.stopping && !this.quitController.signal.aborted && childAlive()) {
+        return {
+          status: { status: 'running', managedByApp: true, checkedAt: new Date().toISOString() },
+          runningModels: this.lastRunningModels,
+          modelProcesses: [],
+          gatewayBaseUrl: this.gateway.baseUrl(),
+        };
+      }
       return null;
     }
-    const ownsLiveChild = () =>
-      this.routerProcess === child &&
-      this.router === router &&
-      child.exitCode === null &&
-      child.signalCode === null;
-    const isCurrent = () =>
-      ownsLiveChild() &&
-      !this.starting &&
-      !this.gateway.isChanging() &&
-      !this.stopping &&
-      !this.quitController.signal.aborted;
+    const ownsLiveChild = () => childAlive() && this.router === router;
+    const isAliveAndActive = () =>
+      ownsLiveChild() && !this.stopping && !this.quitController.signal.aborted;
+    const isCurrent = () => isAliveAndActive() && !this.starting && !this.gateway.isChanging();
     if (!isCurrent()) {
       if (options?.requireResponsive && ownsLiveChild()) {
         throw new Error('The local inference router is changing state.');
+      }
+      // Preserve last known bindings while the live child is transiently starting or rebinding.
+      if (isAliveAndActive()) {
+        return this.currentStatus();
       }
       return null;
     }
@@ -171,7 +178,9 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       const processes = options?.requireResponsive
         ? await router.client.listRouterModels(LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS)
         : undefined;
-      if (!isCurrent()) return null;
+      if (!isCurrent()) {
+        return !options?.requireResponsive && isAliveAndActive() ? this.currentStatus() : null;
+      }
       this.lastRunningModels = toRunningModels(models);
       const status = this.currentStatus();
       if (processes) {
@@ -184,6 +193,11 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       return status;
     } catch (error) {
       if (options?.requireResponsive && ownsLiveChild()) throw error;
+      // Transient /models probe failure while the router child is still alive must not
+      // report the router as stopped or wipe active model bindings.
+      if (isAliveAndActive()) {
+        return this.currentStatus();
+      }
       return null;
     }
   }

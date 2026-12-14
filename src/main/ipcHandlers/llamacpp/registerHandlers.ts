@@ -373,6 +373,7 @@ export function registerLlamaCppIpcHandlers(
           models: running ? projectBindings(running.runningModels) : [],
         };
       }),
+    retainModel: (modelName: string): (() => void) => residency.retainModel(modelName),
     shutdownForQuit(readyToStop?: Promise<void>) {
       closing = true;
       bindingRefreshGeneration += 1;

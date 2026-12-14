@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
-import type { LlamaCppInstallProgress, LlamaCppModel } from '../../../../shared/llamacpp';
-import type { MarketplaceModel } from '../../../../shared/marketplace';
+import type {
+  LlamaCppInstallProgress,
+  LlamaCppModel,
+  LlamaCppModelInstallSnapshot,
+} from '../../../../shared/llamacpp';
+import { MarketplaceCapability, type MarketplaceModel } from '../../../../shared/marketplace';
 import { i18nService } from '../../../services/i18n';
 import { LOCAL_INFERENCE_PROGRESS_DISMISS_MS } from '../constants';
 import {
@@ -12,7 +16,55 @@ import {
 } from '../types';
 import { getLocalInferenceUserFacingErrorMessage } from '../utils/errors';
 import { groupMarketplaceVariants } from '../utils/marketplace';
-import { isPullInProgress } from '../utils/progress';
+import { formatBytes, isInstallTerminalPhase, isPullInProgress } from '../utils/progress';
+
+const RECENT_TERMINAL_SNAPSHOT_MS = 30 * 60 * 1000;
+
+function shouldHydrateModelInstallSnapshot(snapshot: LlamaCppModelInstallSnapshot): boolean {
+  const repoId = snapshot.repoId?.trim() || snapshot.progress?.modelId?.trim() || '';
+  if (!repoId) return false;
+  if (snapshot.active) return true;
+  if (snapshot.phase !== 'done' && snapshot.phase !== 'failed') return false;
+  return (
+    snapshot.updatedAt === undefined ||
+    Date.now() - snapshot.updatedAt <= RECENT_TERMINAL_SNAPSHOT_MS
+  );
+}
+
+function buildMarketplaceModelFromSnapshot(
+  snapshot: LlamaCppModelInstallSnapshot,
+): MarketplaceModel | null {
+  const repoId = snapshot.repoId?.trim() || snapshot.progress?.modelId?.trim() || '';
+  if (!repoId) return null;
+  const displayName = snapshot.displayName?.trim() || snapshot.modelName?.trim() || repoId;
+  const filePath = snapshot.filePath?.trim() || undefined;
+  const sizeBytes =
+    snapshot.sizeBytes && snapshot.sizeBytes > 0 ? snapshot.sizeBytes : snapshot.progress?.total;
+  const files = filePath
+    ? [
+        {
+          path: filePath,
+          ...(sizeBytes && sizeBytes > 0 ? { sizeBytes } : {}),
+          ...(snapshot.quantization ? { quantization: snapshot.quantization } : {}),
+          isRecommended: true,
+        },
+      ]
+    : undefined;
+  return {
+    source: 'modelscope-gguf',
+    id: repoId,
+    repoId,
+    name: displayName,
+    description: '',
+    tags: [],
+    sizes: sizeBytes && sizeBytes > 0 ? [formatBytes(sizeBytes)] : [],
+    recommendedTag: snapshot.quantization ?? '',
+    capability: MarketplaceCapability.Chat,
+    ...(filePath ? { filePath } : {}),
+    ...(files ? { files } : {}),
+    installed: snapshot.phase === 'done',
+  };
+}
 
 type UseMarketplaceInstallInput = {
   showToast: (message: string, kind?: LocalInferenceToastKindType) => void;
@@ -54,6 +106,7 @@ export function useMarketplaceInstall(
     useState<LlamaCppInstallProgress>();
   const [marketplaceDownloadPanelVisible, setMarketplaceDownloadPanelVisible] = useState(false);
   const installProgressDismissTimersRef = useRef<Record<string, number>>({});
+  const hasStartedInstallRef = useRef(false);
   const activePullProgress = activePullName ? pullProgress[activePullName] : undefined;
   const pulling = isMarketplaceInstallPending || isPullInProgress(activePullProgress);
 
@@ -62,8 +115,48 @@ export function useMarketplaceInstall(
   }, []);
 
   useEffect(() => {
-    if (activePullProgress) setMarketplaceDownloadPanelProgress(activePullProgress);
+    if (!activePullProgress) return;
+    setMarketplaceDownloadPanelProgress(activePullProgress);
+    if (isInstallTerminalPhase(activePullProgress.phase)) {
+      setIsMarketplaceInstallPending(false);
+    }
   }, [activePullProgress]);
+
+  useEffect(() => {
+    let disposed = false;
+    const getSnapshot = window.electron?.llamacpp?.getModelInstallSnapshot;
+    if (!getSnapshot) return;
+    void getSnapshot()
+      .then(snapshot => {
+        if (disposed || hasStartedInstallRef.current || !snapshot) return;
+        if (!shouldHydrateModelInstallSnapshot(snapshot)) return;
+        const hydratedModel = buildMarketplaceModelFromSnapshot(snapshot);
+        if (!hydratedModel) return;
+        const phase =
+          snapshot.progress?.phase ??
+          snapshot.phase ??
+          (snapshot.active ? 'downloading' : 'failed');
+        const progress: LlamaCppInstallProgress = snapshot.progress ?? {
+          modelId: hydratedModel.repoId,
+          modelName: hydratedModel.name,
+          phase,
+          ...(snapshot.error ? { error: snapshot.error } : {}),
+        };
+        const pullKey = progress.modelName?.trim() || hydratedModel.repoId;
+        setMarketplaceDownloadModel(hydratedModel);
+        setActivePullName(pullKey);
+        setIsMarketplaceInstallPending(snapshot.active);
+        setMarketplaceDownloadPanelProgress(current => current ?? progress);
+        // Preserve any fresher live progress event that arrived while the IPC read was in flight.
+        setPullProgress(current =>
+          current[pullKey] ? current : { ...current, [pullKey]: progress },
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+    };
+  }, []);
 
   const clearInstallProgressDismissTimer = useCallback((name: string) => {
     const timer = installProgressDismissTimersRef.current[name];
@@ -98,6 +191,7 @@ export function useMarketplaceInstall(
         return;
       }
       const name = model.repoId;
+      hasStartedInstallRef.current = true;
       setMarketplaceDownloadModel(model);
       setMarketplaceDownloadPanelProgress(undefined);
       openMarketplaceDownloadPanel();

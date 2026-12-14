@@ -2,6 +2,7 @@ import type {
   LlamaCppImportModelFilesResult,
   LlamaCppInstallModelInput,
   LlamaCppInstallProgress,
+  LlamaCppModelInstallSnapshot,
   LlamaCppModelLaunchInput,
   LlamaCppModelLaunchResult,
   LlamaCppModelUnloadResult,
@@ -48,6 +49,20 @@ import {
 const LLAMACPP_MODEL_PREFERENCES_KEY = 'llamacpp_model_preferences';
 const LLAMACPP_UNLOAD_VRAM_POLL_TIMEOUT_MS = 5_000;
 const LLAMACPP_UNLOAD_VRAM_POLL_INTERVAL_MS = 250;
+const TERMINAL_INSTALL_PHASES = new Set<LlamaCppInstallProgress['phase']>([
+  'done',
+  'failed',
+  'cancelled',
+  'needs-manual',
+]);
+const GGUF_QUANTIZATION_PATTERN =
+  /(?:^|[-_./])((?:ud[-_])?(?:q[234568](?:_[0-9]+)?(?:_[kmst](?:_?(?:xl|[sml]))?)?|iq[1-4]_[a-z0-9]+|tq[12]_0)|mxfp4(?:_moe)?|bf16|fp16|f16|f32)(?:[-_.]|$)/i;
+
+function extractQuantizationFromPath(filePath: string): string | undefined {
+  const base = filePath.split(/[\\/]+/).at(-1) ?? filePath;
+  const match = base.match(GGUF_QUANTIZATION_PATTERN)?.[1];
+  return match ? match.toUpperCase().replace(/^UD_/, 'UD-') : undefined;
+}
 
 export interface LlamaCppModelHandlerContext {
   manager: LlamaCppManager;
@@ -80,6 +95,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
   const loadModelLock = new LlamaCppModelLoadLock();
   let activeModelLoad: { modelName: string; controller: AbortController } | null = null;
   const activeInstalls = new Map<string, AbortController>();
+  let modelInstallSnapshot: LlamaCppModelInstallSnapshot = { active: false };
 
   ctx.registerImpl('listLocalModels', async () => {
     return await ctx.manager.listLocalModels();
@@ -117,8 +133,12 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     const next = sanitizeUpdatedModelPreferences(current, input);
     store.set(LLAMACPP_MODEL_PREFERENCES_KEY, next);
     const modelName = getLlamaCppModelPreferenceInputName(input);
-    if (modelName && shouldRefreshLlamaCppModelBindings(current[modelName], next[modelName])) {
-      await ctx.refreshRunningModelBindings();
+    if (modelName) {
+      // Immediately reschedule/cancel any armed idle-eviction timer for this model.
+      ctx.residency.refreshPolicy(modelName);
+      if (shouldRefreshLlamaCppModelBindings(current[modelName], next[modelName])) {
+        await ctx.refreshRunningModelBindings();
+      }
     }
     return next;
   });
@@ -284,6 +304,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                   ? parsePositiveConfigInt(serviceConfig.parallel)
                   : undefined,
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
+              globalMoeCacheMib: parsePositiveConfigInt(serviceConfig.moeCacheMib),
               cacheTypeK: serviceConfig.cacheTypeK,
               cacheTypeV: serviceConfig.cacheTypeV,
               signal: controller.signal,
@@ -414,6 +435,10 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     }
     return result;
   });
+  ctx.registerImpl('getModelInstallSnapshot', (): LlamaCppModelInstallSnapshot => ({
+    ...modelInstallSnapshot,
+    ...(modelInstallSnapshot.progress ? { progress: { ...modelInstallSnapshot.progress } } : {}),
+  }));
   ctx.registerImpl('installModel', async (_event: unknown, input: LlamaCppInstallModelInput) => {
     const modelId = input.modelId.trim();
     if (!modelId) throw new Error('Model ID is required');
@@ -422,21 +447,99 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     }
     const controller = new AbortController();
     activeInstalls.set(modelId, controller);
+    const modelName = input.displayName?.trim() || modelId;
+    const filePath = input.filePath?.trim() || undefined;
+    const quantization = filePath ? extractQuantizationFromPath(filePath) : undefined;
+    const extraSizeBytes = (input.extraFiles ?? []).reduce(
+      (sum, file) => sum + (file.sizeBytes && file.sizeBytes > 0 ? file.sizeBytes : 0),
+      0,
+    );
+    const totalInputSizeBytes =
+      (input.fileSizeBytes && input.fileSizeBytes > 0 ? input.fileSizeBytes : 0) + extraSizeBytes;
+    const startedAt = Date.now();
+    const initialProgress: LlamaCppInstallProgress = {
+      modelId,
+      modelName,
+      phase: 'starting',
+    };
+    modelInstallSnapshot = {
+      active: true,
+      modelName,
+      displayName: modelName,
+      repoId: modelId,
+      ...(filePath ? { filePath } : {}),
+      ...(quantization ? { quantization } : {}),
+      ...(totalInputSizeBytes > 0 ? { sizeBytes: totalInputSizeBytes } : {}),
+      phase: 'starting',
+      progress: initialProgress,
+      startedAt,
+      updatedAt: startedAt,
+    };
+
+    const recordAndSendProgress = (progress: LlamaCppInstallProgress): void => {
+      const now = Date.now();
+      const isTerminal = TERMINAL_INSTALL_PHASES.has(progress.phase);
+      const nextFilePath =
+        modelInstallSnapshot.filePath ??
+        (progress.targetPath ? progress.targetPath.split(/[\\/]+/).pop() || undefined : undefined);
+      const nextQuantization =
+        modelInstallSnapshot.quantization ??
+        (nextFilePath ? extractQuantizationFromPath(nextFilePath) : undefined);
+      const nextSizeBytes =
+        (typeof progress.total === 'number' && progress.total > 0
+          ? progress.total
+          : modelInstallSnapshot.sizeBytes) || undefined;
+      const resolvedName =
+        progress.modelName?.trim() || modelInstallSnapshot.modelName || modelName;
+      modelInstallSnapshot = {
+        ...modelInstallSnapshot,
+        active: !isTerminal,
+        modelName: resolvedName,
+        displayName: resolvedName,
+        ...(nextFilePath ? { filePath: nextFilePath } : {}),
+        ...(nextQuantization ? { quantization: nextQuantization } : {}),
+        ...(nextSizeBytes ? { sizeBytes: nextSizeBytes } : {}),
+        phase: progress.phase,
+        progress,
+        updatedAt: now,
+        ...(progress.error ? { error: progress.error } : { error: undefined }),
+      };
+      ctx.sendProgress(progress);
+    };
+
     try {
-      await ctx.manager.installModel(input, ctx.sendProgress, { signal: controller.signal });
+      await ctx.manager.installModel(input, recordAndSendProgress, { signal: controller.signal });
+      if (modelInstallSnapshot.active) {
+        const completedAt = Date.now();
+        const doneProgress: LlamaCppInstallProgress = {
+          ...modelInstallSnapshot.progress,
+          modelId,
+          modelName: modelInstallSnapshot.modelName ?? modelName,
+          phase: 'done',
+          percent: 100,
+        };
+        modelInstallSnapshot = {
+          ...modelInstallSnapshot,
+          active: false,
+          phase: 'done',
+          progress: doneProgress,
+          updatedAt: completedAt,
+          error: undefined,
+        };
+      }
       return { success: true };
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
-        ctx.sendProgress({
+        recordAndSendProgress({
           modelId,
-          modelName: input.displayName ?? modelId,
+          modelName,
           phase: 'cancelled',
         });
         return { success: false, cancelled: true };
       }
-      ctx.sendProgress({
+      recordAndSendProgress({
         modelId,
-        modelName: input.displayName ?? modelId,
+        modelName,
         phase: 'failed',
         error: error instanceof Error ? error.message : String(error),
       });

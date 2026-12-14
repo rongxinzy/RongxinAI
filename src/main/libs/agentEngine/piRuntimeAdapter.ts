@@ -37,7 +37,9 @@ import { CoworkInterruptionCause } from '../../../shared/cowork/interruption';
 import { CoworkSessionMode } from '../../../shared/cowork/constants';
 import { assertCoworkSubmissionContent } from '../../../shared/cowork/submissionContent';
 import type { CoworkPersistedArtifact } from '../../../shared/cowork/artifacts';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
 import { WorkbenchApprovalMode } from '../../../shared/workbenchTask';
+import { retainLocalInferenceModelForRun } from '../../appBootstrap/localInferenceRuntime';
 import type { ArtifactLedger } from '../../artifactLedger/artifactLedger';
 import type { ConversationHistoryService } from '../../conversationHistory/service';
 import { persistCoworkImageAttachments } from '../../coworkImageAttachments';
@@ -126,6 +128,10 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   private readonly nativeSessionStops = new Map<string, Promise<void>>();
   private readonly messageEdits = new Map<string, AbortController>();
   private readonly turnSubmissions = new Map<string, number>();
+  private readonly localModelRunLeases = new Map<
+    string,
+    { modelId: string; release: () => void }
+  >();
 
   readonly transcript = new PiAssistantTranscript({
     getMessageStore: sessionId => this.getStore(sessionId)?.messages ?? null,
@@ -155,6 +161,10 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     activeSessions: () => [...this.activeSessions.values()],
     getActiveSession: sessionId => this.activeSessions.get(sessionId),
     emit: (event, ...args) => {
+      if (typeof args[0] === 'string') {
+        if (event === 'started') this.retainLocalModelForRun(args[0]);
+        else if (event === 'complete' || event === 'error') this.releaseLocalModelForRun(args[0]);
+      }
       this.emit(event as 'started', ...(args as [string]));
     },
     flushControlActions: (sessionId, active) => this.queue.flushControlActions(sessionId, active),
@@ -196,6 +206,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     getWorkbench: sessionId => this.getWorkbenchTaskService(sessionId),
     transcript: this.transcript,
     emit: (event, ...args) => {
+      if (typeof args[0] === 'string' && event === 'error') {
+        this.releaseLocalModelForRun(args[0]);
+      }
       this.emit(event as 'started', ...(args as [string]));
     },
     pendingAskUserQuestions: this.pendingAskUserQuestions,
@@ -339,8 +352,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     if (isPiCompanionChatSession(sessionId)) {
       throw new Error('Invalid Companion chat session.');
     }
+    assertCoworkSubmissionContent({ prompt, imageAttachments: options.imageAttachments });
     return this.trackTurnSubmission(sessionId, () =>
-      this.launchSession(sessionId, prompt, options),
+      this.runWithLocalModelLease(sessionId, options.modelOverride, () =>
+        this.launchSession(sessionId, prompt, options),
+      ),
     );
   }
 
@@ -361,17 +377,83 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     if (companionChat !== (options.companionChat === true)) {
       throw new Error('Invalid Companion chat session.');
     }
+    assertCoworkSubmissionContent({ prompt, imageAttachments: options.imageAttachments });
     if (companionChat) {
-      return continuePiRuntimeSession(this, sessionId, prompt, {
-        systemPrompt: options.systemPrompt,
-        modelOverride: options.modelOverride,
-        imageAttachments: options.imageAttachments,
-        onSettled: options.onSettled,
-      });
+      return this.runWithLocalModelLease(sessionId, options.modelOverride, () =>
+        continuePiRuntimeSession(this, sessionId, prompt, {
+          systemPrompt: options.systemPrompt,
+          modelOverride: options.modelOverride,
+          imageAttachments: options.imageAttachments,
+          onSettled: options.onSettled,
+        }),
+      );
     }
     return this.trackTurnSubmission(sessionId, () =>
-      continuePiRuntimeSession(this, sessionId, prompt, options),
+      this.runWithLocalModelLease(sessionId, options.modelOverride, () =>
+        continuePiRuntimeSession(this, sessionId, prompt, options),
+      ),
     );
+  }
+
+  private resolveLocalModelIdForRun(sessionId: string, modelOverride?: string): string | null {
+    const localPrefix = `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/`;
+    const override = modelOverride?.trim();
+    if (override) {
+      return override.startsWith(localPrefix) ? override : null;
+    }
+    const active = this.activeSessions.get(sessionId);
+    if (!active) return null;
+    const activeModelId = typeof active.model.id === 'string' ? active.model.id.trim() : '';
+    if (activeModelId && (active.isLocalModel || activeModelId.startsWith(localPrefix))) {
+      return activeModelId;
+    }
+    return null;
+  }
+
+  private retainLocalModelForRun(sessionId: string, modelOverride?: string): void {
+    const modelId = this.resolveLocalModelIdForRun(sessionId, modelOverride);
+    const existing = this.localModelRunLeases.get(sessionId);
+    if (!modelId) {
+      if (existing) this.releaseLocalModelForRun(sessionId);
+      return;
+    }
+    if (existing?.modelId === modelId) return;
+    existing?.release();
+    this.localModelRunLeases.set(sessionId, {
+      modelId,
+      release: retainLocalInferenceModelForRun(modelId),
+    });
+  }
+
+  private releaseLocalModelForRun(sessionId: string): void {
+    const existing = this.localModelRunLeases.get(sessionId);
+    if (!existing) return;
+    this.localModelRunLeases.delete(sessionId);
+    existing.release();
+  }
+
+  private releaseAllLocalModelRuns(): void {
+    for (const existing of this.localModelRunLeases.values()) {
+      existing.release();
+    }
+    this.localModelRunLeases.clear();
+  }
+
+  private async runWithLocalModelLease<T>(
+    sessionId: string,
+    modelOverride: string | undefined,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    const modelId = this.resolveLocalModelIdForRun(sessionId, modelOverride);
+    const releaseSubmissionLease = modelId ? retainLocalInferenceModelForRun(modelId) : undefined;
+    try {
+      return await run();
+    } finally {
+      releaseSubmissionLease?.();
+      if (this.localModelRunLeases.has(sessionId) && !this.isSessionRunning(sessionId)) {
+        this.releaseLocalModelForRun(sessionId);
+      }
+    }
   }
 
   private async trackTurnSubmission<T>(sessionId: string, submit: () => Promise<T>): Promise<T> {
@@ -418,17 +500,19 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       );
       historyKey = edit.historyKey;
       const receipt = Promise.withResolvers<CoworkMessageReplacement>();
-      void continuePiRuntimeSession(this, sessionId, prompt, {
-        ...options,
-        messageEdit: {
-          ...edit,
-          onCommitted: result => {
-            committed = true;
-            release();
-            receipt.resolve(result);
+      void this.runWithLocalModelLease(sessionId, options.modelOverride, () =>
+        continuePiRuntimeSession(this, sessionId, prompt, {
+          ...options,
+          messageEdit: {
+            ...edit,
+            onCommitted: result => {
+              committed = true;
+              release();
+              receipt.resolve(result);
+            },
           },
-        },
-      }).then(
+        }),
+      ).then(
         () => {
           if (!committed) receipt.reject(new Error('The edited message was not submitted.'));
         },
@@ -508,6 +592,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   disposeSessionForRecreation(sessionId: string, active: ActivePiSession): void {
+    this.releaseLocalModelForRun(sessionId);
     disposePiSessionForRecreation(this, sessionId, active);
   }
 
@@ -526,10 +611,12 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   stopActiveSession(sessionId: string, reason: string, cause?: CoworkInterruptionCause): void {
+    this.releaseLocalModelForRun(sessionId);
     stopActivePiRuntimeSession(this, sessionId, reason, { cause });
   }
 
   stopNativeSession(sessionId: string, active: ActivePiSession): void {
+    this.releaseLocalModelForRun(sessionId);
     const { piSession } = active;
     piSession.abortBash();
     active.abortController.abort();
@@ -560,6 +647,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     try {
       stopAllPiRuntimeSessions(this);
     } finally {
+      this.releaseAllLocalModelRuns();
       void this.cadViewerService.stop().catch(error => {
         console.warn('[PiRuntime] Failed to stop the CAD viewer:', error);
       });
@@ -581,7 +669,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       active.artifactRecorder = null;
       return [capture.finally(() => recorder.dispose())];
     });
-    const stopSessions = Promise.try(() => stopAllPiRuntimeSessions(this));
+    const stopSessions = Promise.try(() => stopAllPiRuntimeSessions(this)).finally(() => {
+      this.releaseAllLocalModelRuns();
+    });
     return {
       drained: Promise.allSettled([
         stopSessions,
@@ -706,7 +796,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       throw new Error('The local coding session is not active.');
     if (active.isRunning) throw new Error('The local coding session is still running.');
     if (!active.piSession.compact) throw new Error('Context compaction is unavailable.');
-    const result = await this.trackTurnSubmission(sessionId, () => active.piSession.compact!());
+    const result = await this.trackTurnSubmission(sessionId, () =>
+      this.runWithLocalModelLease(sessionId, undefined, () => active.piSession.compact!()),
+    );
     return { cancelled: result.cancelled === true };
   }
 

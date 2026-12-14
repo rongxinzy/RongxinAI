@@ -288,6 +288,12 @@ export function createLlamacpp(runtime: BrowserMockRuntime): Window['electron'][
         cancelled: false,
       };
     },
+    getModelInstallSnapshot: async () => {
+      runtime.warnOnce('llamacpp.getModelInstallSnapshot');
+      return {
+        active: false,
+      };
+    },
     cancelInstall: async _p0 => {
       void _p0;
       runtime.warnOnce('llamacpp.cancelInstall');

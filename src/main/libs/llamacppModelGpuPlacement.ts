@@ -44,6 +44,7 @@ export type LlamaCppModelGpuPlacementInput = {
   modelSizeBytes?: number;
   mmprojSizeBytes?: number;
   parallel?: number;
+  globalMoeCacheMib?: number;
   signal?: AbortSignal;
 };
 
@@ -110,10 +111,18 @@ export async function planLlamaCppModelGpuPlacement(
   }
 
   if (hasExplicitGpuPlacement(input.launchInput)) {
+    const denseMoeCacheOverride =
+      needsDenseMoeCacheGuard(input) && isConfirmedDenseModel(await getMetadata()) ? 0 : undefined;
     return {
       success: true,
       mode: LlamaCppModelGpuPlacementMode.Explicit,
-      input: input.launchInput,
+      input:
+        denseMoeCacheOverride === undefined
+          ? input.launchInput
+          : {
+              ...input.launchInput,
+              options: { ...input.launchInput.options, moeCacheMib: denseMoeCacheOverride },
+            },
     };
   }
 
@@ -122,7 +131,10 @@ export async function planLlamaCppModelGpuPlacement(
 
   const placementMetadata = await getMetadata();
   const selectedGpuIndexes = selectGpuIndexes(input, placementMetadata.kvBytesPerToken);
-  const autoMoeCacheMib = resolveAutoMoeCacheMiB(input, placementMetadata, selectedGpuIndexes);
+  const autoMoeCacheMib =
+    needsDenseMoeCacheGuard(input) && isConfirmedDenseModel(placementMetadata)
+      ? 0
+      : resolveAutoMoeCacheMiB(input, placementMetadata, selectedGpuIndexes);
   return {
     success: true,
     mode: LlamaCppModelGpuPlacementMode.Auto,
@@ -308,6 +320,7 @@ function resolveAutoMoeCacheMiB(
   selectedGpuIndexes: number[],
 ): number | undefined {
   if (input.launchInput.options?.moeCacheMib !== undefined) return undefined;
+  if (typeof input.globalMoeCacheMib === 'number' && input.globalMoeCacheMib > 0) return undefined;
   if (input.runtimeCapabilities?.supports?.moeCacheMib === false) return undefined;
   if (typeof metadata.expertCount !== 'number' || metadata.expertCount <= 0) return undefined;
   if (selectedGpuIndexes.length === 0) return undefined;
@@ -380,6 +393,28 @@ function withLlamaCppAutoGpuLayers(
       gpuLayers: input.options?.gpuLayers ?? LlamaCppModelGpuLayerSelection.Auto,
     },
   };
+}
+
+function needsDenseMoeCacheGuard(input: LlamaCppModelGpuPlacementInput): boolean {
+  return (
+    typeof input.globalMoeCacheMib === 'number' &&
+    input.globalMoeCacheMib > 0 &&
+    input.launchInput.options?.moeCacheMib === undefined &&
+    input.runtimeCapabilities?.supports?.moeCacheMib !== false
+  );
+}
+
+/**
+ * Valid GGUF metadata confirms a dense model when `expert_count` is 0 or omitted
+ * alongside a positive `block_count`; unreadable files (`{}`) stay untouched.
+ */
+function isConfirmedDenseModel(metadata: GgufPlacementMetadata): boolean {
+  return (
+    metadata.expertCount === 0 ||
+    (metadata.expertCount === undefined &&
+      typeof metadata.blockCount === 'number' &&
+      metadata.blockCount > 0)
+  );
 }
 
 function sumAvailableVramMiB(snapshot: NvidiaSmiSnapshot | null | undefined): number {

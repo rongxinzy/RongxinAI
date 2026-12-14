@@ -146,3 +146,141 @@ test('reset broadcasts unloaded and fences pending work from the previous servic
   release();
   manager.dispose();
 });
+
+test('retainModel prevents idle expiry during long tool execution and resumes countdown after release', async () => {
+  vi.useFakeTimers();
+  const unload = vi.fn(async () => undefined);
+  const manager = new LlamaCppModelResidencyManager({
+    unload,
+    getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 }),
+  });
+
+  manager.markReady('qwen-local');
+  // Simulate an active Agent run retaining the model across a 10-minute tool call.
+  const releaseRun = manager.retainModel('qwen-local');
+  expect(manager.getSnapshot('qwen-local')).toMatchObject({
+    state: LlamaCppModelResidencyState.InUse,
+    activeRequests: 1,
+  });
+  expect(manager.getSnapshot('qwen-local')?.expiresAt).toBeUndefined();
+
+  // Gateway HTTP call acquires and releases mid-run; run lease still holds InUse.
+  const releaseHttp = await manager.acquire('qwen-local', async () => undefined);
+  expect(manager.getSnapshot('qwen-local')?.activeRequests).toBe(2);
+  releaseHttp();
+  expect(manager.getSnapshot('qwen-local')).toMatchObject({
+    state: LlamaCppModelResidencyState.InUse,
+    activeRequests: 1,
+  });
+  expect(manager.getSnapshot('qwen-local')?.expiresAt).toBeUndefined();
+
+  // Advance well past the 5m idle TTL while tool execution is running.
+  await vi.advanceTimersByTimeAsync(12 * 60_000);
+  expect(unload).not.toHaveBeenCalled();
+
+  // Release is idempotent and resumes a fresh 5-minute countdown.
+  releaseRun();
+  releaseRun();
+  expect(manager.getSnapshot('qwen-local')).toMatchObject({
+    state: LlamaCppModelResidencyState.Ready,
+    activeRequests: 0,
+  });
+
+  await vi.advanceTimersByTimeAsync(4 * 60_000);
+  expect(unload).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(unload).toHaveBeenCalledExactlyOnceWith('qwen-local');
+  manager.dispose();
+});
+
+test('retainModel cleanly returns a no-op for untracked or already unloaded models', () => {
+  const manager = new LlamaCppModelResidencyManager({
+    unload: async () => undefined,
+    getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 }),
+  });
+
+  const releaseUntracked = manager.retainModel('not-loaded');
+  expect(() => releaseUntracked()).not.toThrow();
+  expect(manager.getSnapshot('not-loaded')).toBeUndefined();
+
+  manager.markUnloaded('unloaded-model');
+  const releaseUnloaded = manager.retainModel('unloaded-model');
+  expect(() => releaseUnloaded()).not.toThrow();
+  expect(manager.getSnapshot('unloaded-model')?.state).toBe(LlamaCppModelResidencyState.Unloaded);
+
+  // Manual unload while retained must not be reverted to Ready by a late release.
+  manager.markReady('manual-unload');
+  const releaseManual = manager.retainModel('manual-unload');
+  manager.markUnloaded('manual-unload');
+  expect(() => releaseManual()).not.toThrow();
+  expect(manager.getSnapshot('manual-unload')?.state).toBe(LlamaCppModelResidencyState.Unloaded);
+  manager.dispose();
+});
+
+test('refreshPolicy immediately cancels a 5m timer when switched to Forever and reschedules when switched back', async () => {
+  vi.useFakeTimers();
+  let policy: {
+    mode: typeof LlamaCppModelResidencyMode.Timed | typeof LlamaCppModelResidencyMode.Forever;
+    idleMinutes?: number;
+  } = { mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 };
+  const unload = vi.fn(async () => undefined);
+  const manager = new LlamaCppModelResidencyManager({
+    unload,
+    getPolicy: () => policy,
+  });
+
+  manager.markReady('qwen-local');
+  expect(manager.getSnapshot('qwen-local')?.expiresAt).toBeDefined();
+  expect(vi.getTimerCount()).toBe(1);
+
+  policy = { mode: LlamaCppModelResidencyMode.Forever };
+  manager.refreshPolicy('qwen-local');
+  expect(manager.getSnapshot('qwen-local')?.expiresAt).toBeUndefined();
+  expect(manager.getSnapshot('qwen-local')?.policy.mode).toBe(LlamaCppModelResidencyMode.Forever);
+  expect(vi.getTimerCount()).toBe(0);
+
+  await vi.advanceTimersByTimeAsync(30 * 60_000);
+  expect(unload).not.toHaveBeenCalled();
+
+  // Switching back from Forever to 2m schedules a fresh timer.
+  policy = { mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 2 };
+  manager.refreshPolicy('qwen-local');
+  expect(vi.getTimerCount()).toBe(1);
+
+  await vi.advanceTimersByTimeAsync(2 * 60_000);
+  expect(unload).toHaveBeenCalledExactlyOnceWith('qwen-local');
+  manager.dispose();
+});
+
+test('handleExpiry re-checks getPolicy so a stale timer never evicts a model switched to Forever or a longer TTL', async () => {
+  vi.useFakeTimers();
+  let foreverPolicy: {
+    mode: typeof LlamaCppModelResidencyMode.Timed | typeof LlamaCppModelResidencyMode.Forever;
+    idleMinutes?: number;
+  } = { mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 };
+  const unload = vi.fn(async () => undefined);
+  const manager = new LlamaCppModelResidencyManager({
+    unload,
+    getPolicy: modelName => (modelName === 'switched-forever' ? foreverPolicy : extendedPolicy),
+  });
+  let extendedPolicy = { mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 };
+
+  manager.markReady('switched-forever');
+  manager.markReady('extended-ttl');
+
+  // Change policies WITHOUT calling refreshPolicy to test stale-timer safety net.
+  foreverPolicy = { mode: LlamaCppModelResidencyMode.Forever };
+  extendedPolicy = { mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 15 };
+
+  await vi.advanceTimersByTimeAsync(5 * 60_000);
+  expect(unload).not.toHaveBeenCalled();
+  expect(manager.getSnapshot('switched-forever')?.state).toBe(LlamaCppModelResidencyState.Ready);
+  expect(manager.getSnapshot('switched-forever')?.expiresAt).toBeUndefined();
+  expect(manager.getSnapshot('extended-ttl')?.state).toBe(LlamaCppModelResidencyState.Ready);
+
+  // Extended model still unloads after the remaining 10 minutes (15m total).
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(unload).toHaveBeenCalledExactlyOnceWith('extended-ttl');
+  expect(manager.getSnapshot('switched-forever')?.state).toBe(LlamaCppModelResidencyState.Ready);
+  manager.dispose();
+});
