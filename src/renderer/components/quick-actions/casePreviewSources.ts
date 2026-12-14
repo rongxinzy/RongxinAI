@@ -23,7 +23,12 @@ export async function loadCasePreview(id: string): Promise<string | null> {
   // Thumbnail sources hide page overflow; the detail viewport must allow reading below the fold.
   const scrollStyles =
     '<style>html{height:100%!important;width:100%!important;overflow-x:hidden!important;overflow-y:auto!important}body{overflow:visible!important}</style>';
-  return html
+  // A bare fragment in srcdoc resolves against the host page's URL.
+  const previewHtml =
+    id === 'pptx-work-report'
+      ? html.replace(/href="(#slide-\d+)"/g, 'href="about:srcdoc$1"')
+      : html;
+  return previewHtml
     .replace(/<head([^>]*)>/i, `<head$1>${policy}<meta name="color-scheme" content="light">`)
     .replace(/<\/head>/i, `${scrollStyles}</head>`);
 }
