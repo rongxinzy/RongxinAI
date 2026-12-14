@@ -230,12 +230,14 @@ export function formatResidencyValue(preference: LlamaCppModelPreference | undef
   if (preference?.residency?.mode === LlamaCppModelResidencyMode.Forever) {
     return i18nService.t('localInferenceResidencyForever');
   }
-  if (preference?.residency?.idleMinutes === 0) {
+  const idleMinutes = preference?.residency?.idleMinutes ?? 30;
+  if (idleMinutes === 0) {
     return i18nService.t('localInferenceResidencyImmediate');
   }
-  return i18nService
-    .t('localInferenceResidencyThirtyMinutes')
-    .replace('30', String(preference?.residency?.idleMinutes ?? 30));
+  if (idleMinutes === 60) {
+    return i18nService.t('localInferenceResidencyOneHour');
+  }
+  return i18nService.t('localInferenceResidencyThirtyMinutes').replace('30', String(idleMinutes));
 }
 
 export function buildInspectorSpecRows(
@@ -276,7 +278,7 @@ export function buildInspectorSpecRows(
   ];
 }
 
-export function getInspectorCapabilityValue(value?: ModelCapabilityStatus): string {
+function getInspectorCapabilityValue(value?: ModelCapabilityStatus): string {
   switch (value) {
     case ModelCapabilityStatus.Supported:
       return i18nService.t('capabilitySupported');

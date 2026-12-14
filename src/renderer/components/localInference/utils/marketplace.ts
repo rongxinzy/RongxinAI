@@ -81,7 +81,7 @@ export function buildMarketplaceSearchParams(input: {
   };
 }
 
-export function humanizeMarketplaceConfidence(confidence?: string): string | null {
+function humanizeMarketplaceConfidence(confidence?: string): string | null {
   if (!confidence) return null;
   const normalized = confidence.trim().toLowerCase();
   if (normalized === 'a' || normalized === 'high') {

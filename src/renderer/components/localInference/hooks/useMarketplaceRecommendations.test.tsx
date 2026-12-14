@@ -48,4 +48,26 @@ describe('useMarketplaceRecommendations', () => {
     );
     expect(onSearch).not.toHaveBeenCalled();
   });
+
+  test('defaults to compatible fit when a CUDA GPU is present', () => {
+    const onSearch = vi.fn().mockResolvedValue(undefined);
+    renderHook(() =>
+      useMarketplaceRecommendations({
+        activeTab: tab,
+        hasSearched: false,
+        query: '',
+        hardware: { totalVramMiB: 16384, gpuCount: 1, systemMemoryMiB: 32768 },
+        onHasSearchedChange: vi.fn(),
+        onSearch,
+      }),
+    );
+
+    expect(onSearch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        featuredOnly: false,
+        fit: 'compatible',
+        limit: MARKETPLACE_PAGE_SIZE,
+      }),
+    );
+  });
 });

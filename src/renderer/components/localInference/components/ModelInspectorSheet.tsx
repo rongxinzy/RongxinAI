@@ -122,8 +122,12 @@ export function ModelInspectorSheet({
     setAdvancedOpen(false);
     setContextDraft(null);
     setResidencyDraft(null);
+  }, [initialTab, model?.name, open]);
+
+  useEffect(() => {
+    if (!open) return;
     setNCpuMoeValue(preference?.nCpuMoe === undefined ? '' : String(preference.nCpuMoe));
-  }, [initialTab, model?.name, open, preference?.nCpuMoe]);
+  }, [model?.name, open, preference?.nCpuMoe]);
 
   const trainedLimit = model?.trained_context_length ?? model?.details?.context_length;
   const contextPresets = useMemo(() => getContextPresets(trainedLimit), [trainedLimit]);

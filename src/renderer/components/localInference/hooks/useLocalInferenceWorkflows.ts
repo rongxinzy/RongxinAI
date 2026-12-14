@@ -198,18 +198,22 @@ export function useLocalInferenceWorkflows(input: UseLocalInferenceWorkflowsInpu
 
   const findInstalledMarketplaceModel = useCallback(
     async (model: MarketplaceModel): Promise<LlamaCppModel | undefined> => {
-      const models = localModels.length > 0 ? localModels : await refreshLocalModels();
       const targetPath = marketplaceDownloadPanelProgress?.targetPath?.trim().toLowerCase();
       const repoSuffix = model.repoId.split('/').at(-1)?.toLowerCase();
-      return models.find(candidate => {
-        const candidatePath = candidate.path?.trim().toLowerCase();
-        if (targetPath && candidatePath === targetPath) return true;
-        const candidateName = candidate.name.toLowerCase();
-        return (
-          candidateName === model.repoId.toLowerCase() ||
-          (repoSuffix ? candidateName.includes(repoSuffix) : false)
-        );
-      });
+      const matchCandidate = (models: LlamaCppModel[]) =>
+        models.find(candidate => {
+          const candidatePath = candidate.path?.trim().toLowerCase();
+          if (targetPath && candidatePath === targetPath) return true;
+          const candidateName = candidate.name.toLowerCase();
+          return (
+            candidateName === model.repoId.toLowerCase() ||
+            (repoSuffix ? candidateName.includes(repoSuffix) : false)
+          );
+        });
+      const existing = matchCandidate(localModels);
+      if (existing) return existing;
+      const refreshed = await refreshLocalModels();
+      return matchCandidate(refreshed);
     },
     [localModels, marketplaceDownloadPanelProgress?.targetPath, refreshLocalModels],
   );

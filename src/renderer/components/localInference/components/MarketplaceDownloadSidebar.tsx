@@ -89,7 +89,7 @@ export function MarketplaceDownloadSidebar({
         side="right"
         showCloseButton={false}
         data-marketplace-download-sidebar="true"
-        className="w-full p-0 sm:max-w-lg"
+        className="w-full p-0 sm:max-w-lg data-[side=right]:sm:max-w-lg"
       >
         {model ? (
           <MarketplaceDownloadSidebarContent

@@ -104,6 +104,22 @@ export function useMarketplaceInstall(
       clearInstallProgressDismissTimer(name);
       setActivePullName(name);
       setIsMarketplaceInstallPending(true);
+      const markInstallFailed = (error: string) => {
+        const nextFailed: LlamaCppInstallProgress = {
+          modelId: name,
+          modelName: name,
+          phase: 'failed',
+          error,
+        };
+        setPullProgress(current => {
+          const existing = current[name];
+          if (existing?.phase === 'failed' || existing?.phase === 'cancelled') return current;
+          return { ...current, [name]: { ...existing, ...nextFailed } };
+        });
+        setMarketplaceDownloadPanelProgress(current =>
+          current?.phase === 'failed' || current?.phase === 'cancelled' ? current : nextFailed,
+        );
+      };
       try {
         const selectedFile =
           model.files?.find(file => file.path === model.filePath) ??
@@ -138,7 +154,12 @@ export function useMarketplaceInstall(
           mmprojDownloadUrl: mmprojFile?.downloadUrl,
           mmprojSha256: mmprojFile?.sha256,
         });
-        if (!result.success) return;
+        if (!result.success) {
+          if (!result.cancelled) {
+            markInstallFailed(i18nService.t('marketplaceInstallFailed'));
+          }
+          return;
+        }
         await refreshLocalModels();
         markMarketplaceInstalled(name);
         showToast(
@@ -146,10 +167,9 @@ export function useMarketplaceInstall(
           LocalInferenceToastKind.Success,
         );
       } catch (installError) {
-        showToast(
-          getLocalInferenceUserFacingErrorMessage(installError),
-          LocalInferenceToastKind.Error,
-        );
+        const errorMessage = getLocalInferenceUserFacingErrorMessage(installError);
+        markInstallFailed(errorMessage);
+        showToast(errorMessage, LocalInferenceToastKind.Error);
       } finally {
         setIsMarketplaceInstallPending(false);
       }

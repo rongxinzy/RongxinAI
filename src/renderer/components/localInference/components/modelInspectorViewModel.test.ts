@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   formatModelInspectorContext,
+  formatResidencyValue,
   getModelInspectorContextLimit,
   getModelInspectorContextValue,
   getModelInspectorMemoryProjection,
@@ -71,5 +72,11 @@ describe('modelInspectorViewModel', () => {
     expect(getNextLowerContextPreset(65536, 131072)).toBe(32768);
     expect(getNextLowerContextPreset(32768, 131072)).toBe(16384);
     expect(getNextLowerContextPreset(4096, 131072)).toBeUndefined();
+  });
+
+  test('formats 60-minute residency as one hour instead of 60 minutes', () => {
+    expect(formatResidencyValue({ residency: { mode: 'timed', idleMinutes: 60 } })).toMatch(
+      /1 小时|1 hour/i,
+    );
   });
 });

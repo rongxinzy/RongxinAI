@@ -304,7 +304,7 @@ export function LocalInferenceSettingsSheet(props: LocalInferenceSettingsSheetPr
             <div className="flex justify-end">
               <Button
                 type="button"
-                variant="default"
+                variant="secondary"
                 size="sm"
                 disabled={saving}
                 onClick={onSaveMemorySettings}
@@ -459,7 +459,7 @@ export function LocalInferenceSettingsSheet(props: LocalInferenceSettingsSheetPr
                   </span>
                   <Button
                     type="button"
-                    variant="default"
+                    variant="secondary"
                     size="sm"
                     disabled={saving || !portValid}
                     onClick={onSaveAccessSettings}

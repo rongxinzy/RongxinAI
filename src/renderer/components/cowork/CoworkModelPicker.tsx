@@ -15,7 +15,6 @@ import {
 } from '../../services/modelSettings/modelCapabilities';
 import type { Model } from '../../store/slices/modelSlice';
 import { PromptSelectorButton } from './PromptSelectorButton';
-import { SelectorOptionContent } from './SelectorOptionContent';
 import { getPreferredReadyLocalModel } from './preferredLocalModel';
 
 type CoworkModelPickerProps = {
@@ -164,21 +163,27 @@ export function CoworkModelPicker({
           }
         />
         {showLocalInferenceAction && (
-          <div className="border-t border-border p-1.5">
+          <div className="flex flex-col gap-1 border-t border-border px-2.5 py-2">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-auto w-full justify-between gap-2 whitespace-normal py-1.5 text-left"
+              className="w-full justify-between gap-2"
+              aria-describedby="cowork-local-inference-action-hint"
               onClick={handleOpenLocalInference}
             >
-              <SelectorOptionContent
-                icon={<Cpu className="size-4" />}
-                title={localActionTitle}
-                description={localActionDescription}
-              />
+              <span className="flex min-w-0 items-center gap-2">
+                <Cpu className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span className="truncate">{localActionTitle}</span>
+              </span>
               <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
             </Button>
+            <p
+              id="cowork-local-inference-action-hint"
+              className="px-2 text-xs leading-4 text-muted-foreground"
+            >
+              {localActionDescription}
+            </p>
           </div>
         )}
       </PopoverContent>

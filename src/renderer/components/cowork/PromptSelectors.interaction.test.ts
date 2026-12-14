@@ -245,9 +245,10 @@ test('shows an actionable context cue when a running local model is below 32K co
     }),
   );
   const cueButton = screen.getByRole('button', {
-    name: /Small Local.*agentLlamaCppContextTooSmallHint/,
+    name: /Small Local/,
   });
   expect(cueButton).toBeEnabled();
+  expect(cueButton).toHaveAccessibleDescription('agentLlamaCppContextTooSmallHint');
   await user.click(cueButton);
   expect(onOpenLocalModels).toHaveBeenCalledTimes(1);
 });
