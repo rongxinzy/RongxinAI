@@ -240,7 +240,7 @@ export async function validateImportedBackendDevices(input: {
   platform: NodeJS.Platform;
 }): Promise<string | undefined> {
   if (!fs.existsSync(input.executablePath)) {
-    return `Failed to detect devices: llama.cpp executable does not exist: ${input.executablePath}`;
+    return `Failed to detect devices: local inference runtime executable does not exist: ${input.executablePath}`;
   }
   const devicesResult = await listLlamaCppRuntimeDevices({
     executablePath: input.executablePath,

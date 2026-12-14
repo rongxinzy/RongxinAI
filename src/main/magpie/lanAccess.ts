@@ -74,8 +74,12 @@ export async function syncMagpieLanAccessKey(
         key: keyId,
         models: [...MAGPIE_LAN_ALLOWED_MODELS],
       });
-      const updatedKey = parseCallerKeys(updated).find(entry => entry.id === keyId);
-      if (updatedKey && !hasExactLanModelScope(updatedKey)) {
+      let updatedKey = parseCallerKeys(updated).find(entry => entry.id === keyId);
+      if (!updatedKey) {
+        const refreshed = await client.managementJson('/api/caller-keys');
+        updatedKey = parseCallerKeys(refreshed).find(entry => entry.id === keyId);
+      }
+      if (!updatedKey || !hasExactLanModelScope(updatedKey)) {
         throw new Error('LAN gateway key model scope was not applied.');
       }
     } catch (error) {

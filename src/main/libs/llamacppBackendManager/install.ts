@@ -222,6 +222,8 @@ export async function installLlamaCppBackend(input: {
     }
     await fs.promises.mkdir(path.dirname(backendDir), { recursive: true });
     throwIfDownloadCancelled(input.signal);
+    const previous =
+      input.switchCurrent !== false ? readCurrentBackendRef(input.runtimeRoot) : undefined;
     if (fs.existsSync(backendDir)) {
       await renameWithRetry(backendDir, backupDir);
       movedExistingToBackup = true;
@@ -245,11 +247,23 @@ export async function installLlamaCppBackend(input: {
           console.error('[LlamaCpp] failed to restore previous backend directory:', restoreError);
         }
       }
+      if (input.switchCurrent !== false && !preserveBackup) {
+        try {
+          restorePreviousBackend(input.runtimeRoot, previous);
+        } catch (restoreCurrentError) {
+          console.error(
+            '[LlamaCpp] failed to restore previous current backend link:',
+            restoreCurrentError,
+          );
+        }
+      }
       throw publishError;
     }
     // Retain partial archives for a failed or cancelled resumable download, but
-    // do not keep completed archives after the backend is installed.
-    await rmWithRetry(downloadDir, { recursive: true, force: true });
+    // do not let best-effort cache cleanup roll back a published backend.
+    await rmWithRetry(downloadDir, { recursive: true, force: true }).catch(cleanupError => {
+      console.warn('[LlamaCpp] could not clean up backend download cache:', cleanupError);
+    });
     // The manager validates GPU devices after this function returns. Keep the
     // install in the verification phase until that validation succeeds.
     reportProgress({ phase: 'detecting', message: 'verifying' });

@@ -140,7 +140,7 @@ describe('INI serialization validation', () => {
         upsertIniSection('version = 1\n', 'smol', {
           model: badValue,
         }),
-      ).toThrow(/Invalid llama\.cpp preset INI value/);
+      ).toThrow(/Invalid local inference preset INI value/);
     },
   );
 
@@ -151,7 +151,7 @@ describe('INI serialization validation', () => {
         upsertIniSection('version = 1\n', badSection, {
           model: '/models/smol.gguf',
         }),
-      ).toThrow(/Invalid llama\.cpp preset INI section/);
+      ).toThrow(/Invalid local inference preset INI section/);
     },
   );
 });

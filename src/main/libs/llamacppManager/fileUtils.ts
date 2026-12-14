@@ -157,7 +157,7 @@ const INVALID_INI_VALUE_CHARS = /[;#\r\n]/;
 function assertValidIniSection(section: string): void {
   if (!section.trim() || INVALID_INI_SECTION_CHARS.test(section)) {
     throw new Error(
-      `Invalid llama.cpp preset INI section "${section}": must be non-empty and cannot contain ], :, CR, or LF.`,
+      `Invalid local inference preset INI section "${section}": must be non-empty and cannot contain ], :, CR, or LF.`,
     );
   }
 }
@@ -165,7 +165,7 @@ function assertValidIniSection(section: string): void {
 function assertValidIniValue(key: string, value: string): void {
   if (INVALID_INI_VALUE_CHARS.test(value)) {
     throw new Error(
-      `Invalid llama.cpp preset INI value for "${key}": cannot contain ;, #, CR, or LF.`,
+      `Invalid local inference preset INI value for "${key}": cannot contain ;, #, CR, or LF.`,
     );
   }
 }

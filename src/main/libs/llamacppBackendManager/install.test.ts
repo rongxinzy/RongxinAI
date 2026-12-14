@@ -33,11 +33,13 @@ import { listLlamaCppBackends, readCurrentBackendRef } from './catalog';
 import { importLlamaCppBackendPath, installLlamaCppBackend } from './install';
 import {
   getLlamaCppBackendDir,
+  getLlamaCppBackendDownloadDir,
   getLlamaCppCurrentBackendDir,
   removeCurrentBackendLink,
   toBackendRef,
 } from './paths';
 import {
+  BUILD_INFO_FILE,
   hasCuda12RuntimeMarkers,
   hasCuda13RuntimeMarkers,
   hasMarker,
@@ -379,4 +381,103 @@ test('removeCurrentBackendLink retries win32 EPERM and does not swallow persiste
     vi.restoreAllMocks();
     Object.defineProperty(process, 'platform', { value: originalPlatform });
   }
+});
+
+test('post-publish downloadDir cleanup failure does not delete published backend or fail install', async () => {
+  const runtimeRoot = createTempRoot();
+  const ref = toBackendRef('b9518', 'win-x64');
+  const archivePath = path.join(runtimeRoot, 'llama-b9518-bin-win-cpu-x64.zip');
+  await createZip(archivePath, [{ name: 'build/bin/llama-server.exe', content: 'published-bin' }]);
+  const manifest = {
+    schemaVersion: 1 as const,
+    defaultVersion: 'b9518',
+    backends: [
+      {
+        version: 'b9518',
+        backend: 'win-x64',
+        platform: 'win32' as const,
+        arch: 'x64',
+        accelerator: 'cpu' as const,
+        archive: { assetName: path.basename(archivePath), url: pathToFileURL(archivePath).href },
+      },
+    ],
+  };
+
+  const downloadDir = getLlamaCppBackendDownloadDir(runtimeRoot, ref);
+  const realRm = fs.promises.rm.bind(fs.promises);
+  vi.spyOn(fs.promises, 'rm').mockImplementation(async (target, opts) => {
+    if (String(target) === downloadDir) {
+      throw Object.assign(new Error('AV lock on download cache'), { code: 'EPERM' });
+    }
+    return realRm(target, opts);
+  });
+
+  const result = await installLlamaCppBackend({
+    runtimeRoot,
+    ref,
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: false,
+    manifest,
+  });
+
+  const backendDir = getLlamaCppBackendDir(runtimeRoot, ref);
+  expect(result.success).toBe(true);
+  expect(fs.readFileSync(path.join(backendDir, 'build', 'bin', 'llama-server.exe'), 'utf8')).toBe(
+    'published-bin',
+  );
+  expect(readCurrentBackendRef(runtimeRoot)?.versionBackend).toBe('b9518/win-x64');
+});
+
+test('syncCurrentBackend failure during publish rolls back backendDir and restores previous current link', async () => {
+  const runtimeRoot = createTempRoot();
+  const previousRef = toBackendRef('b9518', 'win-x64');
+  const nextRef = toBackendRef('b12977', 'win-x64');
+  const previousDir = getLlamaCppBackendDir(runtimeRoot, previousRef);
+  fs.mkdirSync(path.join(previousDir, 'build', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(previousDir, 'build', 'bin', 'llama-server.exe'), 'previous-bin');
+  fs.writeFileSync(
+    path.join(previousDir, BUILD_INFO_FILE),
+    JSON.stringify({ version: 'b9518', backend: 'win-x64' }),
+  );
+  fs.symlinkSync(previousDir, getLlamaCppCurrentBackendDir(runtimeRoot), 'dir');
+
+  const archivePath = path.join(runtimeRoot, 'llama-b12977-bin-win-cpu-x64.zip');
+  await createZip(archivePath, [{ name: 'build/bin/llama-server.exe', content: 'next-bin' }]);
+  const manifest = {
+    schemaVersion: 1 as const,
+    defaultVersion: 'b12977',
+    backends: [
+      {
+        version: 'b12977',
+        backend: 'win-x64',
+        platform: 'win32' as const,
+        arch: 'x64',
+        accelerator: 'cpu' as const,
+        archive: { assetName: path.basename(archivePath), url: pathToFileURL(archivePath).href },
+      },
+    ],
+  };
+
+  const realSymlinkSync = fs.symlinkSync;
+  const nextDir = getLlamaCppBackendDir(runtimeRoot, nextRef);
+  vi.spyOn(fs, 'symlinkSync').mockImplementation((target, linkPath, type) => {
+    if (String(target) === nextDir) {
+      throw Object.assign(new Error('junction creation denied'), { code: 'EPERM' });
+    }
+    return realSymlinkSync(target, linkPath, type);
+  });
+
+  const result = await installLlamaCppBackend({
+    runtimeRoot,
+    ref: nextRef,
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: false,
+    manifest,
+  });
+
+  expect(result.success).toBe(false);
+  expect(fs.existsSync(nextDir)).toBe(false);
+  expect(readCurrentBackendRef(runtimeRoot)?.versionBackend).toBe('b9518/win-x64');
 });

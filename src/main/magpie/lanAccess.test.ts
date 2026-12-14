@@ -23,6 +23,7 @@ function fakeManagement(
     failModelsKey?: boolean;
     ignoreModelsKey?: boolean;
     omitKeysOnAdd?: boolean;
+    omitKeysOnModelsKey?: boolean;
   },
 ) {
   const calls: Call[] = [];
@@ -66,7 +67,7 @@ function fakeManagement(
           if (key && !options?.ignoreModelsKey) {
             key.models = Array.isArray(body?.models) ? body.models.map(String) : [];
           }
-          return { keys: projectKeys() };
+          return { keys: options?.omitKeysOnModelsKey ? [] : projectKeys() };
         }
         if (route === '/api/caller-keys/on-key') {
           const key = keys.get(String(body?.key));
@@ -237,6 +238,22 @@ describe('syncMagpieLanAccessKey', () => {
       'model scope was not applied',
     );
     expect(keys.size).toBe(0);
+  });
+
+  it('re-lists caller keys when models-key omits keys, succeeding if applied and failing closed if unapplied', async () => {
+    const applied = fakeManagement([], { omitKeysOnModelsKey: true });
+    await syncMagpieLanAccessKey(applied.client, 'sk-lan-one');
+    expect(applied.keys.get('key-1')?.models).toEqual(['zhiyuan-host-local-gpu/*']);
+    expect(applied.calls.filter(call => call.route === '/api/caller-keys')).toHaveLength(2);
+
+    const unapplied = fakeManagement([], { omitKeysOnModelsKey: true, ignoreModelsKey: true });
+    await expect(syncMagpieLanAccessKey(unapplied.client, 'sk-lan-one')).rejects.toThrow(
+      'model scope was not applied',
+    );
+    expect(unapplied.calls.filter(call => call.route === '/api/caller-keys/remove-key')).toEqual([
+      { route: '/api/caller-keys/remove-key', body: { key: 'key-1' } },
+    ]);
+    expect(unapplied.keys.size).toBe(0);
   });
 
   it('fails closed by removing a legacy unscoped key if tightening its scope fails', async () => {
