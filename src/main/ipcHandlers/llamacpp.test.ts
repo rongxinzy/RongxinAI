@@ -403,7 +403,6 @@ test('getLlamaCppServiceConfig maps legacy listen-all host to listenHost while k
     timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
-    cacheRam: '8192',
     parallel: '2',
     kvUnified: true,
     batchSize: '512',
@@ -584,6 +583,30 @@ test('sanitizeLlamaCppServiceConfig treats an empty modelsMax as the default loa
   });
 });
 
+test('sanitizeLlamaCppServiceConfig preserves f8_e4m3 KV types and bounded MoE cache fields while dropping invalid values', () => {
+  expect(
+    sanitizeLlamaCppServiceConfig({
+      cacheTypeK: 'f8_e4m3',
+      cacheTypeV: 'f8_e4m3',
+      moeCacheMib: '6144',
+      moeCacheCpuShare: '0.25',
+    }),
+  ).toEqual({
+    cacheTypeK: 'f8_e4m3',
+    cacheTypeV: 'f8_e4m3',
+    moeCacheMib: '6144',
+    moeCacheCpuShare: '0.25',
+  });
+
+  expect(
+    sanitizeLlamaCppServiceConfig({
+      cacheTypeK: 'f8_e5m2',
+      moeCacheMib: '999999',
+      moeCacheCpuShare: '1.5',
+    }),
+  ).toEqual({});
+});
+
 test('sanitizeLlamaCppServiceConfig preserves the local inference persistence setting', () => {
   expect(sanitizeLlamaCppServiceConfig({ keepRunningOnAppQuit: false })).toEqual({
     keepRunningOnAppQuit: false,
@@ -604,7 +627,6 @@ test('getLlamaCppServiceConfig keeps modelsAutoload unset when the user did not 
     timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
-    cacheRam: '8192',
     parallel: '2',
     kvUnified: true,
     batchSize: '512',

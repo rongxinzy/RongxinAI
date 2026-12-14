@@ -144,6 +144,8 @@ function appendSharedLlamaServerArgs(args: string[], config: LlamaCppServiceConf
   appendArg(args, '--flash-attn', config.flashAttn);
   appendArg(args, '--cache-type-k', config.cacheTypeK);
   appendArg(args, '--cache-type-v', config.cacheTypeV);
+  appendArg(args, '--moe-cache-mib', config.moeCacheMib);
+  appendArg(args, '--moe-cache-cpu-share', config.moeCacheCpuShare);
   if (config.jinja === 'on') args.push('--jinja');
   if (config.jinja === 'off') args.push('--no-jinja');
   appendArg(args, '--reasoning', config.reasoning);
@@ -175,6 +177,10 @@ function applyModelLaunchOptions(
     ...(options.batchSize !== undefined ? { batchSize: String(options.batchSize) } : {}),
     ...(options.ubatchSize !== undefined ? { ubatchSize: String(options.ubatchSize) } : {}),
     ...(options.gpuLayers !== undefined ? { gpuLayers: String(options.gpuLayers) } : {}),
+    ...(options.moeCacheMib !== undefined ? { moeCacheMib: String(options.moeCacheMib) } : {}),
+    ...(options.moeCacheCpuShare !== undefined
+      ? { moeCacheCpuShare: String(options.moeCacheCpuShare) }
+      : {}),
     ...(options.threads !== undefined ? { threads: String(options.threads) } : {}),
     ...(options.device ? { device: options.device } : {}),
     ...(options.mainGpu !== undefined ? { mainGpu: String(options.mainGpu) } : {}),
@@ -222,6 +228,8 @@ export function filterLlamaCppServiceConfigByRuntimeCapabilities(
   clearWhenUnsupported('flashAttn', LlamaCppServiceConfigFieldKey.FlashAttn);
   clearWhenUnsupported('cacheTypeK', LlamaCppServiceConfigFieldKey.CacheTypeK);
   clearWhenUnsupported('cacheTypeV', LlamaCppServiceConfigFieldKey.CacheTypeV);
+  clearWhenUnsupported('moeCacheMib', LlamaCppServiceConfigFieldKey.MoeCacheMib);
+  clearWhenUnsupported('moeCacheCpuShare', LlamaCppServiceConfigFieldKey.MoeCacheCpuShare);
   clearWhenUnsupported('jinja', LlamaCppServiceConfigFieldKey.Jinja);
   clearWhenUnsupported('mlock', LlamaCppServiceConfigFieldKey.Mlock);
 
@@ -395,6 +403,10 @@ export function buildLlamaCppServiceConfigFieldSupport(input: {
       hasGpu && (unknownHelpSupport || hasFlag('--cache-type-k')),
     [LlamaCppServiceConfigFieldKey.CacheTypeV]:
       hasGpu && (unknownHelpSupport || hasFlag('--cache-type-v')),
+    [LlamaCppServiceConfigFieldKey.MoeCacheMib]:
+      hasGpu && (unknownHelpSupport || hasFlag('--moe-cache-mib')),
+    [LlamaCppServiceConfigFieldKey.MoeCacheCpuShare]:
+      hasGpu && (unknownHelpSupport || hasFlag('--moe-cache-cpu-share')),
     [LlamaCppServiceConfigFieldKey.Jinja]: unknownHelpSupport || hasFlag('--jinja', '--no-jinja'),
     [LlamaCppServiceConfigFieldKey.Mlock]: unknownHelpSupport || hasFlag('--mlock'),
   };

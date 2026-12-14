@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import {
   getLlamaCppGpuDetectionState,
+  isSupportedLlamaCppKvCacheType,
   LLAMACPP_STRUCTURED_SERVICE_FIELD_KEYS,
   LlamaCppGpuDetectionState,
   validateLlamaCppStructuredServiceConfig,
@@ -42,6 +43,8 @@ test('validateLlamaCppStructuredServiceConfig accepts valid structured values', 
     threads: '-1',
     threadsBatch: '8',
     gpuLayers: 'auto',
+    moeCacheMib: '6144',
+    moeCacheCpuShare: '0.25',
     runtimeDevices: {
       success: true,
       devices: [
@@ -177,5 +180,30 @@ test('validateLlamaCppStructuredServiceConfig keeps field coverage aligned with 
     'threads',
     'threadsBatch',
     'gpuLayers',
+    'moeCacheMib',
+    'moeCacheCpuShare',
   ]);
+});
+
+test('validateLlamaCppStructuredServiceConfig validates moeCacheMib, moeCacheCpuShare, and f8_e4m3 KV support', () => {
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      moeCacheMib: '-1',
+      moeCacheCpuShare: '1.5',
+    }).fieldErrors,
+  ).toEqual({
+    moeCacheMib: { code: 'integer-range', min: 0, max: 65_536 },
+    moeCacheCpuShare: { code: 'moe-cache-cpu-share-range', min: 0, max: 1 },
+  });
+
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      moeCacheMib: '8192',
+      moeCacheCpuShare: '0.5',
+    }).hasErrors,
+  ).toBe(false);
+
+  expect(isSupportedLlamaCppKvCacheType('f8_e4m3')).toBe(true);
+  expect(isSupportedLlamaCppKvCacheType('q8_0')).toBe(true);
+  expect(isSupportedLlamaCppKvCacheType('f8_e5m2')).toBe(false);
 });

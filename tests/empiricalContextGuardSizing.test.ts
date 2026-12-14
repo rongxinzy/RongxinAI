@@ -10,7 +10,11 @@ import {
   assertWorkModeContextWindow,
   WORK_MODE_MIN_CONTEXT_WINDOW,
 } from '../src/main/libs/llamacppWorkModeContextGuard';
-import { resolveAutomaticLlamaCppContextSize } from '../src/shared/llamacpp/defaults';
+import {
+  resolveAutomaticLlamaCppCacheRamMiB,
+  resolveAutomaticLlamaCppContextSize,
+  resolveAutomaticLlamaCppThreads,
+} from '../src/shared/llamacpp/defaults';
 
 describe('Empirical Verification Harness — Context Window Guard, Sizing & Auto-Retry', () => {
   beforeEach(() => {
@@ -179,6 +183,8 @@ describe('Empirical Verification Harness — Context Window Guard, Sizing & Auto
             totalMemoryMiB: 16384,
           }),
         ).toBe('32768');
+        expect(resolveAutomaticLlamaCppCacheRamMiB(64 * 1024)).toBe('16384');
+        expect(resolveAutomaticLlamaCppThreads(24)).toBe('12');
       });
     });
 

@@ -40,9 +40,41 @@ test('reads the architecture block_count (Qwen3-30B-A3B: 48 layers)', () => {
   const filePath = writeGgufMetadataWithTypes({
     'general.architecture': ['qwen3moe', GgufValueType.String],
     'qwen3moe.block_count': [48, GgufValueType.Uint32],
+    'qwen3moe.expert_count': [128, GgufValueType.Uint32],
+    'qwen3moe.expert_used_count': [8, GgufValueType.Uint32],
   });
 
-  expect(readGgufPlacementMetadata(filePath).blockCount).toBe(48);
+  expect(readGgufPlacementMetadata(filePath)).toMatchObject({
+    blockCount: 48,
+    expertCount: 128,
+    expertUsedCount: 8,
+  });
+});
+
+test('reads MoE expert_count and expert_used_count by suffix fallback when architecture is absent', () => {
+  const filePath = writeGgufMetadataWithTypes({
+    'deepseek2.block_count': [61, GgufValueType.Uint32],
+    'deepseek2.expert_count': [256, GgufValueType.Uint32],
+    'deepseek2.expert_used_count': [8, GgufValueType.Uint32],
+  });
+
+  expect(readGgufPlacementMetadata(filePath)).toMatchObject({
+    blockCount: 61,
+    expertCount: 256,
+    expertUsedCount: 8,
+  });
+});
+
+test('omits expertCount for dense GGUF models', () => {
+  const filePath = writeGgufMetadataWithTypes({
+    'general.architecture': ['llama', GgufValueType.String],
+    'llama.block_count': [80, GgufValueType.Uint32],
+  });
+
+  const metadata = readGgufPlacementMetadata(filePath);
+  expect(metadata.blockCount).toBe(80);
+  expect(metadata.expertCount).toBeUndefined();
+  expect(metadata.expertUsedCount).toBeUndefined();
 });
 
 test('placement metadata omits block_count when the file does not declare it', () => {

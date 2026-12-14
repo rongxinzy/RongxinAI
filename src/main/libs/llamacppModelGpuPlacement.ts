@@ -1,11 +1,13 @@
 import type { NvidiaSmiSnapshot, SystemMemorySnapshot } from '../../shared/hardware';
 import {
   estimateRequiredLlamaCppModelVramMiB,
+  LLAMACPP_MEMORY_ESTIMATE_MIB,
   LlamaCppMemoryPolicy,
   type LlamaCppModelLaunchInput,
   LlamaCppRuntimeBackend,
   type LlamaCppRuntimeCapabilities,
 } from '../../shared/llamacpp';
+import type { GgufPlacementMetadata } from './ggufMetadata';
 import {
   LlamaCppModelLoadFailureReason,
   type LlamaCppModelLoadFailureReason as LlamaCppModelLoadFailureReasonType,
@@ -27,10 +29,14 @@ export type LlamaCppModelGpuPlacementInput = {
   cacheTypeK?: string;
   cacheTypeV?: string;
   runtimeBackend?: LlamaCppRuntimeBackend;
-  runtimeCapabilities?: Pick<
-    LlamaCppRuntimeCapabilities,
-    'success' | 'deviceProbeSucceeded' | 'devices' | 'gpuDeviceCount' | 'backendKinds'
-  > | null;
+  runtimeCapabilities?:
+    | (Pick<
+        LlamaCppRuntimeCapabilities,
+        'success' | 'deviceProbeSucceeded' | 'devices' | 'gpuDeviceCount' | 'backendKinds'
+      > & {
+        supports?: LlamaCppRuntimeCapabilities['supports'];
+      })
+    | null;
   nvidiaSnapshot?: NvidiaSmiSnapshot | null;
   systemMemorySnapshot?: SystemMemorySnapshot | null;
   memoryPolicy?: LlamaCppMemoryPolicy;
@@ -58,6 +64,13 @@ export type LlamaCppModelGpuPlacementResult =
 const LlamaCppModelGpuLayerSelection = {
   Auto: 'auto',
 } as const;
+
+const MIN_HYBRID_MOE_HOST_RAM_MIB = 48 * 1024;
+const OS_RAM_HEADROOM_MIB = 12 * 1024;
+const FIT_DEFAULT_MARGIN_PER_GPU_MIB = 1024;
+const AUTO_MOE_CACHE_MIN_MIB = 1024;
+const AUTO_MOE_CACHE_MAX_MIB = 12 * 1024;
+const AUTO_MOE_CACHE_STEP_MIB = 256;
 
 /**
  * Lets llama.cpp select the GPU layer split. Manual memory policy is only a
@@ -107,7 +120,9 @@ export async function planLlamaCppModelGpuPlacement(
   const probeFailure = getGpuProbeFailure(input);
   if (probeFailure) return probeFailure;
 
-  const selectedGpuIndexes = selectGpuIndexes(input, (await getMetadata()).kvBytesPerToken);
+  const placementMetadata = await getMetadata();
+  const selectedGpuIndexes = selectGpuIndexes(input, placementMetadata.kvBytesPerToken);
+  const autoMoeCacheMib = resolveAutoMoeCacheMiB(input, placementMetadata, selectedGpuIndexes);
   return {
     success: true,
     mode: LlamaCppModelGpuPlacementMode.Auto,
@@ -115,6 +130,7 @@ export async function planLlamaCppModelGpuPlacement(
       input.launchInput,
       selectedGpuIndexes,
       input.runtimeCapabilities?.devices ?? [],
+      autoMoeCacheMib,
     ),
   };
 }
@@ -280,10 +296,67 @@ function validateNCpuMoeAgainstBlockCount(
  * The planner has no explicit per-device VRAM margin, so --fit-target is
  * deliberately not passed and fit's own default margin applies.
  */
+/**
+ * Computes a safe GPU LRU expert cache budget (`--moe-cache-mib`, b12977) for
+ * sparse MoE models whose weights overflow free GPU VRAM into ample host RAM.
+ * `--moe-cache-mib` is a context parameter (not a tensor override), so it works
+ * alongside `--fit` while keeping Dense models (`expertCount <= 0`) untouched.
+ */
+function resolveAutoMoeCacheMiB(
+  input: LlamaCppModelGpuPlacementInput,
+  metadata: GgufPlacementMetadata,
+  selectedGpuIndexes: number[],
+): number | undefined {
+  if (input.launchInput.options?.moeCacheMib !== undefined) return undefined;
+  if (input.runtimeCapabilities?.supports?.moeCacheMib === false) return undefined;
+  if (typeof metadata.expertCount !== 'number' || metadata.expertCount <= 0) return undefined;
+  if (selectedGpuIndexes.length === 0) return undefined;
+
+  const systemMemory = input.systemMemorySnapshot;
+  if (!systemMemory?.available || systemMemory.totalMemoryMiB < MIN_HYBRID_MOE_HOST_RAM_MIB) {
+    return undefined;
+  }
+  if (systemMemory.freeMemoryMiB < OS_RAM_HEADROOM_MIB) return undefined;
+
+  const totalFreeVramMiB = sumAvailableVramMiB(input.nvidiaSnapshot);
+  if (totalFreeVramMiB <= 0) return undefined;
+
+  const requiredMemoryMiB = estimateRequiredLlamaCppModelVramMiB(
+    buildMemoryEstimateInput(input, metadata.kvBytesPerToken),
+  );
+  const overflowMiB = requiredMemoryMiB - totalFreeVramMiB;
+  if (overflowMiB <= 0) return undefined;
+
+  const safeHostRamMiB = Math.max(
+    0,
+    Math.min(
+      Math.floor(systemMemory.totalMemoryMiB * 0.75),
+      systemMemory.totalMemoryMiB - OS_RAM_HEADROOM_MIB,
+    ),
+  );
+  if (overflowMiB > safeHostRamMiB) return undefined;
+
+  const totalWeightMiB =
+    ((input.modelSizeBytes ?? 0) + (input.mmprojSizeBytes ?? 0)) / LLAMACPP_MEMORY_ESTIMATE_MIB;
+  const nonWeightVramMiB = Math.max(0, requiredMemoryMiB - totalWeightMiB);
+  const estimatedDenseWeightMiB = Math.ceil(totalWeightMiB * 0.25);
+  const fitMarginsMiB = selectedGpuIndexes.length * FIT_DEFAULT_MARGIN_PER_GPU_MIB;
+  const vramSurplusMiB =
+    totalFreeVramMiB - nonWeightVramMiB - estimatedDenseWeightMiB - fitMarginsMiB;
+  const rawBudgetMiB = Math.min(
+    AUTO_MOE_CACHE_MAX_MIB,
+    Math.floor(vramSurplusMiB * 0.5),
+    Math.floor(overflowMiB * 0.5),
+  );
+  const quantizedMiB = Math.floor(rawBudgetMiB / AUTO_MOE_CACHE_STEP_MIB) * AUTO_MOE_CACHE_STEP_MIB;
+  return quantizedMiB >= AUTO_MOE_CACHE_MIN_MIB ? quantizedMiB : undefined;
+}
+
 function withLlamaCppAutoGpuLayers(
   input: LlamaCppModelLaunchInput,
   selectedGpuIndexes: number[],
   runtimeDevices: LlamaCppRuntimeCapabilities['devices'],
+  autoMoeCacheMib?: number,
 ): LlamaCppModelLaunchInput {
   // Filter to CUDA devices before indexing by nvidia-smi index so hybrid iGPUs
   // (e.g. Vulkan0) or CPU entries in `--list-devices` never shift CUDA indexes.
@@ -303,6 +376,7 @@ function withLlamaCppAutoGpuLayers(
     options: {
       ...input.options,
       ...(device ? { device } : {}),
+      ...(autoMoeCacheMib !== undefined ? { moeCacheMib: autoMoeCacheMib } : {}),
       gpuLayers: input.options?.gpuLayers ?? LlamaCppModelGpuLayerSelection.Auto,
     },
   };

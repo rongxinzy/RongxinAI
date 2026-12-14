@@ -25,3 +25,22 @@ test('host service defaults preserve an explicitly configured context', async ()
   });
   expect(config.ctxSize).toBe('65536');
 });
+
+test('host service defaults scale cacheRam and threads for 64GB AGC2F host while respecting overrides', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(64 * 1024 ** 3);
+  vi.spyOn(os, 'cpus').mockReturnValue(new Array(24).fill({} as os.CpuInfo));
+
+  const autoConfig = await resolveLlamaCppHostServiceDefaults({
+    ...DEFAULT_LLAMACPP_SERVICE_CONFIG,
+  });
+  expect(autoConfig.cacheRam).toBe('16384');
+  expect(autoConfig.threads).toBe('12');
+
+  const explicitConfig = await resolveLlamaCppHostServiceDefaults({
+    ...DEFAULT_LLAMACPP_SERVICE_CONFIG,
+    cacheRam: '4096',
+    threads: '8',
+  });
+  expect(explicitConfig.cacheRam).toBe('4096');
+  expect(explicitConfig.threads).toBe('8');
+});

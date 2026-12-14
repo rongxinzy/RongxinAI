@@ -260,6 +260,196 @@ describe('llamacppModelGpuPlacement', () => {
     expect(result.success && result.input.options?.device).toBe('CUDA0,CUDA1');
   });
 
+  describe('AGC2F hybrid MoE placement (dual RTX 4090M 2×16GB VRAM + 64GB RAM)', () => {
+    const agc2fGpus = availableSnapshot([
+      { index: 0, memoryFreeMiB: 15_400 },
+      { index: 1, memoryFreeMiB: 15_600 },
+    ]);
+    const agc2fCaps = {
+      success: true,
+      deviceProbeSucceeded: true,
+      gpuDeviceCount: 2,
+      backendKinds: ['cuda'],
+      devices: [
+        { id: 'CUDA0', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+        { id: 'CUDA1', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+      ],
+      supports: { moeCacheMib: true, moeCacheCpuShare: true },
+    };
+    const agc2fRam64 = systemMemorySnapshot({
+      totalMemoryMiB: 64 * 1024,
+      freeMemoryMiB: 48 * 1024,
+    });
+
+    test('auto-enables safe moeCacheMib for overflowing sparse MoE while keeping --fit intact', async () => {
+      vi.mocked(readGgufPlacementAsync).mockResolvedValue({
+        blockCount: 64,
+        expertCount: 128,
+        expertUsedCount: 8,
+      });
+
+      const result = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/sparse-moe-80b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: agc2fRam64,
+        modelSizeBytes: gib(48),
+        cacheTypeK: 'q8_0',
+        cacheTypeV: 'q8_0',
+      });
+
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(result.mode).toBe(LlamaCppModelGpuPlacementMode.Auto);
+      expect(result.input.options?.device).toBe('CUDA1,CUDA0');
+      expect(result.input.options?.gpuLayers).toBe('auto');
+      expect(result.input.options?.moeCacheMib).toBeGreaterThanOrEqual(1024);
+      expect(result.input.options?.moeCacheMib).toBeLessThanOrEqual(12 * 1024);
+
+      // Must keep --fit enabled: no tensor-split, n-cpu-moe, cpu-moe, or override-tensor.
+      const preset = modelLaunchOptionsToPreset(result.input.options ?? {});
+      expect(preset['n-gpu-layers']).toBe('auto');
+      expect(preset['moe-cache-mib']).toBe(result.input.options?.moeCacheMib);
+      expect(preset['tensor-split']).toBeUndefined();
+      expect(preset['n-cpu-moe']).toBeUndefined();
+      expect(preset['cpu-moe']).toBeUndefined();
+      expect(preset['override-tensor']).toBeUndefined();
+    });
+
+    test('never enables moeCacheMib for overflowing dense models (prevents llama.cpp load crash)', async () => {
+      for (const denseMetadata of [{ blockCount: 80 }, { blockCount: 80, expertCount: 0 }]) {
+        vi.mocked(readGgufPlacementAsync).mockResolvedValue(denseMetadata);
+        const result = await planLlamaCppModelGpuPlacement({
+          launchInput: modelLaunchInput({
+            modelPath: '/models/dense-70b-q4.gguf',
+            options: { ctxSize: 32_768 },
+          }),
+          runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+          runtimeCapabilities: agc2fCaps,
+          nvidiaSnapshot: agc2fGpus,
+          systemMemorySnapshot: agc2fRam64,
+          modelSizeBytes: gib(42),
+          cacheTypeK: 'q8_0',
+          cacheTypeV: 'q8_0',
+        });
+
+        expect(result.success).toBe(true);
+        if (!result.success) return;
+        expect(result.input.options?.moeCacheMib).toBeUndefined();
+        expect(
+          modelLaunchOptionsToPreset(result.input.options ?? {})['moe-cache-mib'],
+        ).toBeUndefined();
+      }
+    });
+
+    test('skips moeCacheMib when a sparse MoE model fits entirely in dual 4090M VRAM (Qwen4-35B-A3B)', async () => {
+      vi.mocked(readGgufPlacementAsync).mockResolvedValue({
+        blockCount: 48,
+        expertCount: 128,
+        expertUsedCount: 8,
+      });
+
+      const result = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/qwen4-35b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: agc2fRam64,
+        modelSizeBytes: gib(24),
+        cacheTypeK: 'q8_0',
+        cacheTypeV: 'q8_0',
+      });
+
+      expect(result.success).toBe(true);
+      if (!result.success) return;
+      expect(result.input.options?.device).toBe('CUDA1,CUDA0');
+      expect(result.input.options?.moeCacheMib).toBeUndefined();
+    });
+
+    test('respects OS RAM headroom and skips auto moeCacheMib on 16GB RAM or memory-starved hosts', async () => {
+      vi.mocked(readGgufPlacementAsync).mockResolvedValue({
+        blockCount: 64,
+        expertCount: 128,
+        expertUsedCount: 8,
+      });
+
+      const lowTotalRam = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/sparse-moe-80b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: systemMemorySnapshot({
+          totalMemoryMiB: 16 * 1024,
+          freeMemoryMiB: 14 * 1024,
+        }),
+        modelSizeBytes: gib(48),
+      });
+      expect(lowTotalRam.success && lowTotalRam.input.options?.moeCacheMib).toBeUndefined();
+
+      const lowFreeRam = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/sparse-moe-80b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: systemMemorySnapshot({
+          totalMemoryMiB: 64 * 1024,
+          freeMemoryMiB: 8 * 1024,
+        }),
+        modelSizeBytes: gib(48),
+      });
+      expect(lowFreeRam.success && lowFreeRam.input.options?.moeCacheMib).toBeUndefined();
+    });
+
+    test('preserves explicit moeCacheMib and skips auto moeCacheMib when runtime lacks flag support', async () => {
+      vi.mocked(readGgufPlacementAsync).mockResolvedValue({
+        blockCount: 64,
+        expertCount: 128,
+        expertUsedCount: 8,
+      });
+
+      const explicit = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/sparse-moe-80b-a3b-q4.gguf',
+          options: { ctxSize: 32_768, moeCacheMib: 4096 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: agc2fRam64,
+        modelSizeBytes: gib(48),
+      });
+      expect(explicit.success && explicit.input.options?.moeCacheMib).toBe(4096);
+
+      const unsupportedRuntime = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/sparse-moe-80b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: { ...agc2fCaps, supports: { moeCacheMib: false } },
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: agc2fRam64,
+        modelSizeBytes: gib(48),
+      });
+      expect(
+        unsupportedRuntime.success && unsupportedRuntime.input.options?.moeCacheMib,
+      ).toBeUndefined();
+    });
+  });
+
   test('does not alter explicit GPU placement', async () => {
     const launchInput = modelLaunchInput({
       options: { device: '1', gpuLayers: 32, splitMode: 'layer' },

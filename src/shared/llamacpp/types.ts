@@ -315,6 +315,10 @@ export type LlamaCppServiceConfig = {
   flashAttn?: 'on' | 'off' | 'auto';
   cacheTypeK?: string;
   cacheTypeV?: string;
+  /** GPU cache size in MiB for MoE experts kept in host RAM (`--moe-cache-mib`). */
+  moeCacheMib?: string;
+  /** Share of MoE cache misses computed on CPU (`--moe-cache-cpu-share`, 0..1). */
+  moeCacheCpuShare?: string;
   jinja?: 'on' | 'off' | 'auto';
   reasoning?: 'on' | 'off' | 'auto';
   reasoningFormat?: 'none' | 'deepseek' | 'deepseek-legacy' | 'auto';
@@ -356,6 +360,10 @@ export type LlamaCppModelPreference = {
    * Unset keeps automatic VRAM fitting enabled.
    */
   nCpuMoe?: number;
+  /** GPU cache size in MiB for host-resident MoE experts (`moe-cache-mib`). */
+  moeCacheMib?: number;
+  /** Share of MoE cache misses computed on CPU (`moe-cache-cpu-share`, 0..1). */
+  moeCacheCpuShare?: number;
   capabilities?: Partial<ModelCapabilities>;
   residency?: {
     mode: LlamaCppModelResidencyMode;
@@ -409,6 +417,10 @@ export type LlamaCppModelLaunchInput = {
     gpuLayers?: number | 'auto' | 'all';
     /** Disables automatic VRAM fitting for this model (`n-cpu-moe`). */
     nCpuMoe?: number;
+    /** GPU cache size in MiB for host-resident MoE experts (`moe-cache-mib`, compatible with `--fit`). */
+    moeCacheMib?: number;
+    /** Share of MoE cache misses computed on CPU (`moe-cache-cpu-share`, 0..1). */
+    moeCacheCpuShare?: number;
     threads?: number;
     device?: string;
     mainGpu?: number;

@@ -14,6 +14,8 @@ export const LLAMACPP_PRESET_GLOBAL_GPU_KEYS = [
   'main-gpu',
   'split-mode',
   'tensor-split',
+  'moe-cache-mib',
+  'moe-cache-cpu-share',
 ] as const;
 
 export function buildLlamaCppPresetGlobalGpuSection(
@@ -26,6 +28,10 @@ export function buildLlamaCppPresetGlobalGpuSection(
   if (config.mainGpu?.trim()) values['main-gpu'] = config.mainGpu.trim();
   if (config.splitMode?.trim()) values['split-mode'] = config.splitMode.trim();
   if (config.tensorSplit?.trim()) values['tensor-split'] = config.tensorSplit.trim();
+  if (config.moeCacheMib?.trim()) values['moe-cache-mib'] = config.moeCacheMib.trim();
+  if (config.moeCacheCpuShare?.trim()) {
+    values['moe-cache-cpu-share'] = config.moeCacheCpuShare.trim();
+  }
   return values;
 }
 
@@ -55,6 +61,12 @@ export function modelLaunchOptionsToPreset(
     // n-cpu-moe is a tensor override, so writing it intentionally disables
     // llama.cpp's automatic VRAM fitting (--fit) for this model.
     ...(options.nCpuMoe !== undefined ? { 'n-cpu-moe': options.nCpuMoe } : {}),
+    // moe-cache-mib / moe-cache-cpu-share are context params (not tensor overrides),
+    // so they work alongside --fit on MoE models (llama.cpp b12977).
+    ...(options.moeCacheMib !== undefined ? { 'moe-cache-mib': options.moeCacheMib } : {}),
+    ...(options.moeCacheCpuShare !== undefined
+      ? { 'moe-cache-cpu-share': options.moeCacheCpuShare }
+      : {}),
     ...(options.threads !== undefined ? { threads: options.threads } : {}),
     ...(options.device ? { device: options.device } : {}),
     ...(options.mainGpu !== undefined ? { 'main-gpu': options.mainGpu } : {}),
