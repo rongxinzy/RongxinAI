@@ -3,6 +3,7 @@ import path from 'path';
 
 import type { LlamaCppBackendRef } from '../../../shared/llamacpp';
 import { resolveLlamaCppExecutableName } from '../llamacppRuntimeConstants';
+import { rmSyncWithRetry, unlinkSyncWithRetry } from '../win32FsRetry';
 
 export function buildVersionBackend(version: string, backend: string): string {
   return `${version}/${backend}`;
@@ -72,15 +73,22 @@ export function resolveManagedBackendExecutablePath(
 
 export function removeCurrentBackendLink(runtimeRoot: string): void {
   const currentDir = getLlamaCppCurrentBackendDir(runtimeRoot);
+  let stat: fs.Stats;
   try {
-    const stat = fs.lstatSync(currentDir);
+    stat = fs.lstatSync(currentDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+    throw error;
+  }
+  try {
     if (stat.isSymbolicLink()) {
-      fs.unlinkSync(currentDir);
+      unlinkSyncWithRetry(currentDir);
     } else {
-      fs.rmSync(currentDir, { recursive: true, force: true });
+      rmSyncWithRetry(currentDir, { recursive: true, force: true });
     }
-  } catch {
-    // Missing current backend is valid.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') return;
+    throw error;
   }
 }
 

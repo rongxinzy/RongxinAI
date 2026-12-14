@@ -15,6 +15,7 @@ import {
   resolvePreferredLlamaCppRuntimeCudaMajor,
 } from '../../../shared/llamacpp';
 import { readBundledLlamaCppBackendManifest } from '../llamacppBackendResources';
+import { retryWin32FsSync } from '../win32FsRetry';
 import {
   buildFallbackManifest,
   DEFAULT_RUNTIME_VERSION,
@@ -91,6 +92,7 @@ export async function listLlamaCppBackends(input: {
   arch: string;
   hasNvidiaGpu: boolean;
   config?: LlamaCppServiceConfig;
+  driverVersion?: string;
   manifest?: LlamaCppBackendManifest;
 }): Promise<{
   backends: LlamaCppBackendInfo[];
@@ -107,6 +109,7 @@ export async function listLlamaCppBackends(input: {
     arch: input.arch,
     hasNvidiaGpu: input.hasNvidiaGpu,
     config: input.config,
+    driverVersion: input.driverVersion,
   });
 
   const remoteInfos = manifest.backends.map(entry => {
@@ -319,7 +322,9 @@ export function syncCurrentBackend(runtimeRoot: string, ref: LlamaCppBackendRef)
   const currentDir = getLlamaCppCurrentBackendDir(runtimeRoot);
   removeCurrentBackendLink(runtimeRoot);
   fs.mkdirSync(runtimeRoot, { recursive: true });
-  fs.symlinkSync(backendDir, currentDir, process.platform === 'win32' ? 'junction' : 'dir');
+  retryWin32FsSync(() =>
+    fs.symlinkSync(backendDir, currentDir, process.platform === 'win32' ? 'junction' : 'dir'),
+  );
 }
 
 export function listInstalledBackendRefs(

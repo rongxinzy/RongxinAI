@@ -1,7 +1,12 @@
 import { LlamaCppRuntimeCudaMajor } from './constants';
 
-/** Minimum NVIDIA driver major version that typically supports CUDA 13 runtimes. */
-export const LLAMACPP_CUDA13_MIN_DRIVER_MAJOR = 580;
+/**
+ * Minimum NVIDIA driver major version confirmed safe for CUDA 13.5 auto-selection.
+ * Drivers 580-59x only guarantee earlier CUDA 13.x releases, so auto-recommendation
+ * defaults to CUDA 12.4 (compatible across RTX 30/40/50 drivers >= 551) unless the
+ * driver meets this threshold or the user explicitly configures CUDA 13.
+ */
+export const LLAMACPP_CUDA13_MIN_DRIVER_MAJOR = 600;
 
 export function parseNvidiaDriverMajor(driverVersion: string | undefined): number | undefined {
   const trimmed = driverVersion?.trim();
@@ -28,8 +33,12 @@ export function resolvePreferredLlamaCppRuntimeCudaMajor(input: {
 }
 
 export function isLikelyCudaDriverMismatchError(message: string | undefined): boolean {
-  if (!message?.trim()) return false;
-  return /cuda.*driver|cudart|cublas|cuda version|unsupported.*cuda|cuda.*(?:failed|error|incompatible)/i.test(
-    message,
+  const trimmed = message?.trim();
+  if (!trimmed) return false;
+  if (/download failed|sha256 mismatch|archive does not contain/i.test(trimmed)) {
+    return false;
+  }
+  return /cuda.*driver|cudart|cublas|cuda version|unsupported.*cuda|cuda.*(?:failed|error|incompatible)|did not detect any cuda devices|requires cuda, but only|0xc0000139/i.test(
+    trimmed,
   );
 }
