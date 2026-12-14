@@ -10,6 +10,7 @@ import {
   type LlamaCppRunningModel,
   type LlamaCppStatusSnapshot,
 } from '../../../../shared/llamacpp';
+import { i18nService } from '../../../services/i18n';
 import { ModelsPanel } from './ModelsPanel';
 
 const sampleModels: LlamaCppModel[] = [
@@ -17,7 +18,7 @@ const sampleModels: LlamaCppModel[] = [
     name: 'Qwen3-8B-Q4_K_M.gguf',
     id: 'qwen3-8b',
     size: 5_000_000_000,
-    modified_at: '2026-11-20T10:00:00Z',
+    mmprojPath: '/models/mmproj.gguf',
     details: {
       parameter_size: '8B',
       quantization_level: 'Q4_K_M',
@@ -28,7 +29,6 @@ const sampleModels: LlamaCppModel[] = [
     name: 'DeepSeek-R1-14B-Q4_K_M.gguf',
     id: 'deepseek-r1-14b',
     size: 9_000_000_000,
-    modified_at: '2026-11-21T10:00:00Z',
     details: {
       parameter_size: '14B',
       quantization_level: 'Q4_K_M',
@@ -49,127 +49,221 @@ const runningStatus: LlamaCppStatusSnapshot = {
   checkedAt: '2026-12-01T12:00:00Z',
 };
 
-describe('ModelsPanel Hardware Console & Rack', () => {
-  test('renders hardware telemetry strip, pinned active slot, and aligned model rack table', async () => {
+const dual4090Hardware = {
+  totalVramMiB: 32768,
+  freeVramMiB: 31000,
+  gpuCount: 2,
+  gpuNames: ['NVIDIA GeForce RTX 4090 Laptop GPU', 'NVIDIA GeForce RTX 4090 Laptop GPU'],
+  gpus: [
+    {
+      index: 0,
+      name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+      totalVramMiB: 16384,
+      freeVramMiB: 15200,
+    },
+    {
+      index: 1,
+      name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+      totalVramMiB: 16384,
+      freeVramMiB: 15800,
+    },
+  ],
+  systemMemoryMiB: 65536,
+  freeSystemMemoryMiB: 48000,
+  isDualGpu: true,
+};
+
+describe('ModelsPanel grouped table, inline recovery, and first-run setup', () => {
+  test('renders one grouped table without duplicate running card and wires Chat/Unload/Load/Inspector', async () => {
     const user = userEvent.setup();
     const onUnload = vi.fn();
     const onLoadModel = vi.fn();
     const onOpenInspector = vi.fn();
-    const onOpenLibrarySettings = vi.fn();
+    const onChatWithModel = vi.fn();
+    const prevLang = i18nService.getLanguage();
+    try {
+      i18nService.setLanguage('zh', { persist: false });
+      const { container } = render(
+        <ModelsPanel
+          loading={false}
+          loadingModelName={null}
+          cancellingModelLoad={false}
+          unloadingModelName={null}
+          localModels={sampleModels}
+          runningModels={[runningModel]}
+          modelPreferences={{}}
+          status={runningStatus}
+          hardwareSummaryReady
+          hardwareSummary={dual4090Hardware}
+          onLoadModel={onLoadModel}
+          onCancelModelLoad={vi.fn()}
+          onUnload={onUnload}
+          onDelete={vi.fn()}
+          onChatWithModel={onChatWithModel}
+          onOpenInspector={onOpenInspector}
+        />,
+      );
 
-    const { container } = render(
-      <ModelsPanel
-        loading={false}
-        loadingModelName={null}
-        cancellingModelLoad={false}
-        unloadingModelName={null}
-        localModels={sampleModels}
-        runningModels={[runningModel]}
-        modelPreferences={{}}
-        status={runningStatus}
-        hardwareSummaryReady
-        hardwareSummary={{
-          totalVramMiB: 0,
-          freeVramMiB: 0,
-          gpuCount: 0,
-          gpuNames: [],
-          systemMemoryMiB: 36864,
-          freeSystemMemoryMiB: 28000,
-          isDualGpu: false,
-        }}
-        onLoadModel={onLoadModel}
-        onCancelModelLoad={vi.fn()}
-        onUnload={onUnload}
-        onDelete={vi.fn()}
-        onOpenInspector={onOpenInspector}
-        onOpenLibrarySettings={onOpenLibrarySettings}
-      />,
-    );
+      expect(container.querySelector('[data-local-inference-active-slots="true"]')).toBeNull();
+      const runningGroup = container.querySelector(
+        '[data-local-inference-running-group="true"]',
+      ) as HTMLElement;
+      const installedGroup = container.querySelector(
+        '[data-local-inference-installed-group="true"]',
+      ) as HTMLElement;
+      expect(runningGroup).toBeInTheDocument();
+      expect(installedGroup).toBeInTheDocument();
 
-    const telemetryStrip = container.querySelector('[data-local-inference-telemetry-strip="true"]');
-    expect(telemetryStrip).toBeInTheDocument();
-    expect(within(telemetryStrip as HTMLElement).getByText('cuda')).toBeInTheDocument();
+      expect(within(runningGroup).getByText('Qwen3-8B-Q4_K_M')).toBeInTheDocument();
+      expect(within(runningGroup).getByText('支持视觉')).toBeInTheDocument();
+      expect(within(installedGroup).queryByText('Qwen3-8B-Q4_K_M')).not.toBeInTheDocument();
+      expect(within(installedGroup).getByText('DeepSeek-R1-14B-Q4_K_M')).toBeInTheDocument();
 
-    const activeSlots = container.querySelector('[data-local-inference-active-slots="true"]');
-    expect(activeSlots).toBeInTheDocument();
-    expect(within(activeSlots as HTMLElement).getByText('Qwen3-8B-Q4_K_M')).toBeInTheDocument();
+      const statusDot = runningGroup.querySelector('[data-local-inference-status-dot="running"]');
+      expect(statusDot).toHaveClass('bg-success');
 
-    const rack = container.querySelector('[data-local-inference-model-rack="true"]');
-    expect(rack).toBeInTheDocument();
-    expect(within(rack as HTMLElement).getByText('8B')).toBeInTheDocument();
-    expect(within(rack as HTMLElement).getByText('14B')).toBeInTheDocument();
-    expect(within(rack as HTMLElement).getByText('32K')).toBeInTheDocument();
-    expect(within(rack as HTMLElement).getByText('64K')).toBeInTheDocument();
+      await user.click(within(runningGroup).getByRole('button', { name: '去对话' }));
+      expect(onChatWithModel).toHaveBeenCalledWith(sampleModels[0]);
 
-    await user.click(within(activeSlots as HTMLElement).getByRole('button', { name: '关闭' }));
-    expect(onUnload).toHaveBeenCalledWith('Qwen3-8B-Q4_K_M.gguf');
+      await user.click(within(runningGroup).getByRole('button', { name: '卸载' }));
+      expect(onUnload).toHaveBeenCalledWith('Qwen3-8B-Q4_K_M.gguf');
 
-    await user.click(within(rack as HTMLElement).getByRole('button', { name: '启动' }));
-    expect(onLoadModel).toHaveBeenCalledWith(sampleModels[1]);
+      await user.click(within(installedGroup).getByRole('button', { name: '加载' }));
+      expect(onLoadModel).toHaveBeenCalledWith(sampleModels[1]);
 
-    await user.click(
-      within(rack as HTMLElement).getByRole('button', { name: 'DeepSeek-R1-14B-Q4_K_M' }),
-    );
-    expect(onOpenInspector).toHaveBeenCalledWith(sampleModels[1]);
+      await user.click(
+        within(installedGroup).getByRole('button', { name: 'DeepSeek-R1-14B-Q4_K_M' }),
+      );
+      expect(onOpenInspector).toHaveBeenCalledWith(sampleModels[1]);
+    } finally {
+      i18nService.setLanguage(prevLang, { persist: false });
+    }
   });
 
-  test('displays 2x dual RTX 4090M telemetry and wires Import Local GGUF action', async () => {
+  test('keeps model name visible while loading and renders inline failure recovery actions', async () => {
     const user = userEvent.setup();
-    const onImportModelFiles = vi.fn();
-
-    const { container } = render(
-      <ModelsPanel
-        loading={false}
-        loadingModelName={null}
-        cancellingModelLoad={false}
-        unloadingModelName={null}
-        localModels={sampleModels}
-        runningModels={[]}
-        modelPreferences={{}}
-        status={runningStatus}
-        hardwareSummaryReady
-        hardwareSummary={{
-          totalVramMiB: 32768,
-          freeVramMiB: 31000,
-          gpuCount: 2,
-          gpuNames: ['NVIDIA GeForce RTX 4090 Laptop GPU', 'NVIDIA GeForce RTX 4090 Laptop GPU'],
-          gpus: [
-            {
-              index: 0,
-              name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
-              totalVramMiB: 16384,
-              freeVramMiB: 15200,
+    const onOpenLaunchLog = vi.fn();
+    const onRetryLowerContext = vi.fn();
+    const onDismissLoadFailure = vi.fn();
+    const prevLang = i18nService.getLanguage();
+    try {
+      i18nService.setLanguage('zh', { persist: false });
+      const { container } = render(
+        <ModelsPanel
+          loading
+          loadingModelName={sampleModels[0].name}
+          cancellingModelLoad={false}
+          unloadingModelName={null}
+          localModels={sampleModels}
+          runningModels={[]}
+          modelPreferences={{}}
+          status={runningStatus}
+          hardwareSummaryReady
+          hardwareSummary={dual4090Hardware}
+          loadFailures={{
+            [sampleModels[1].name]: {
+              modelName: sampleModels[1].name,
+              message: 'Out of VRAM',
+              canLowerContext: true,
             },
-            {
-              index: 1,
-              name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
-              totalVramMiB: 16384,
-              freeVramMiB: 15800,
-            },
-          ],
-          systemMemoryMiB: 65536,
-          freeSystemMemoryMiB: 48000,
-          isDualGpu: true,
-        }}
-        onLoadModel={vi.fn()}
-        onCancelModelLoad={vi.fn()}
-        onUnload={vi.fn()}
-        onDelete={vi.fn()}
-        onImportModelFiles={onImportModelFiles}
-      />,
-    );
+          }}
+          onLoadModel={vi.fn()}
+          onCancelModelLoad={vi.fn()}
+          onUnload={vi.fn()}
+          onDelete={vi.fn()}
+          onOpenLaunchLog={onOpenLaunchLog}
+          onRetryLowerContext={onRetryLowerContext}
+          onDismissLoadFailure={onDismissLoadFailure}
+        />,
+      );
 
-    const telemetryStrip = container.querySelector(
-      '[data-local-inference-telemetry-strip="true"]',
-    ) as HTMLElement;
-    expect(
-      within(telemetryStrip).getByText('2× GeForce RTX 4090 Laptop GPU · 32 GB'),
-    ).toBeInTheDocument();
-    expect(within(telemetryStrip).getByText(/GPU 0:/)).toBeInTheDocument();
-    expect(within(telemetryStrip).getByText(/GPU 1:/)).toBeInTheDocument();
+      expect(within(container).getByText('Qwen3-8B-Q4_K_M')).toBeVisible();
+      const failureBar = container.querySelector(
+        '[data-local-inference-load-failure="true"]',
+      ) as HTMLElement;
+      expect(failureBar).toBeInTheDocument();
+      expect(within(failureBar).getByText('Out of VRAM')).toBeInTheDocument();
 
-    const importButton = within(container).getByRole('button', { name: /导入本地 GGUF/ });
-    await user.click(importButton);
-    expect(onImportModelFiles).toHaveBeenCalledOnce();
+      await user.click(within(failureBar).getByRole('button', { name: '运行日志' }));
+      expect(onOpenLaunchLog).toHaveBeenCalledWith(sampleModels[1]);
+
+      await user.click(within(failureBar).getByRole('button', { name: '忽略' }));
+      expect(onDismissLoadFailure).toHaveBeenCalledWith(sampleModels[1].name);
+    } finally {
+      i18nService.setLanguage(prevLang, { persist: false });
+    }
+  });
+
+  test('shows in-page FirstRunSetupCard when no GPU or no models are installed', async () => {
+    const user = userEvent.setup();
+    const onOpenModelSettings = vi.fn();
+    const onOpenMarketplace = vi.fn();
+    const prevLang = i18nService.getLanguage();
+    try {
+      i18nService.setLanguage('zh', { persist: false });
+      const { container, rerender } = render(
+        <ModelsPanel
+          loading={false}
+          loadingModelName={null}
+          cancellingModelLoad={false}
+          unloadingModelName={null}
+          localModels={[]}
+          runningModels={[]}
+          modelPreferences={{}}
+          status={runningStatus}
+          hardwareSummaryReady
+          hardwareSummary={{
+            totalVramMiB: 0,
+            freeVramMiB: 0,
+            gpuCount: 0,
+            gpuNames: [],
+            systemMemoryMiB: 32768,
+            freeSystemMemoryMiB: 20000,
+            isDualGpu: false,
+          }}
+          onLoadModel={vi.fn()}
+          onCancelModelLoad={vi.fn()}
+          onUnload={vi.fn()}
+          onDelete={vi.fn()}
+          onOpenModelSettings={onOpenModelSettings}
+          onOpenMarketplace={onOpenMarketplace}
+        />,
+      );
+
+      expect(
+        container.querySelector('[data-local-inference-first-run="no-gpu"]'),
+      ).toBeInTheDocument();
+      await user.click(within(container).getByRole('button', { name: '配置云端模型' }));
+      expect(onOpenModelSettings).toHaveBeenCalledOnce();
+
+      rerender(
+        <ModelsPanel
+          loading={false}
+          loadingModelName={null}
+          cancellingModelLoad={false}
+          unloadingModelName={null}
+          localModels={[]}
+          runningModels={[]}
+          modelPreferences={{}}
+          status={runningStatus}
+          hardwareSummaryReady
+          hardwareSummary={dual4090Hardware}
+          onLoadModel={vi.fn()}
+          onCancelModelLoad={vi.fn()}
+          onUnload={vi.fn()}
+          onDelete={vi.fn()}
+          onOpenMarketplace={onOpenMarketplace}
+          onImportModelFiles={vi.fn()}
+        />,
+      );
+
+      expect(
+        container.querySelector('[data-local-inference-first-run="first-model"]'),
+      ).toBeInTheDocument();
+      await user.click(within(container).getByRole('button', { name: '浏览推荐模型' }));
+      expect(onOpenMarketplace).toHaveBeenCalledOnce();
+    } finally {
+      i18nService.setLanguage(prevLang, { persist: false });
+    }
   });
 });

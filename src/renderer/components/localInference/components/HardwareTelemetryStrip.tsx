@@ -1,8 +1,8 @@
-import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
-import { Cpu, FolderOpen, SlidersHorizontal } from 'lucide-react';
+import { Cpu, Download } from 'lucide-react';
+
 import type {
   LlamaCppRunningModel,
   LlamaCppServerStatus,
@@ -15,22 +15,22 @@ import {
 import { i18nService } from '../../../services/i18n';
 import { formatBytes } from '../utils/progress';
 
-const SEGMENT_TONES = ['bg-primary', 'bg-success', 'bg-warning'] as const;
+const SEGMENT_TONES = ['bg-foreground', 'bg-foreground/55', 'bg-foreground/30'] as const;
+const MIN_RAM_SPILL_MIB = 102; // 0.1 GiB threshold avoids noise from rounding.
 
 type HardwareTelemetryStripProps = {
   status?: LlamaCppStatusSnapshot | null;
   hardwareSummary?: MarketplaceHardwareProfile;
   hardwareSummaryReady?: boolean;
   runningModels: LlamaCppRunningModel[];
-  onOpenLibrarySettings?: () => void;
-  onOpenMemorySettings?: () => void;
+  hideRuntimeCta?: boolean;
   onOpenRuntimeSettings?: () => void;
 };
 
-function getStatusDotClass(serverStatus?: LlamaCppServerStatus): string {
+function getStatusDotClass(serverStatus?: LlamaCppServerStatus, hasRunning = false): string {
   switch (serverStatus) {
     case 'running':
-      return 'bg-success';
+      return hasRunning ? 'bg-success' : 'bg-muted-foreground/40';
     case 'starting':
     case 'installing':
       return 'bg-warning';
@@ -41,7 +41,10 @@ function getStatusDotClass(serverStatus?: LlamaCppServerStatus): string {
   }
 }
 
-function getStatusLabel(serverStatus?: LlamaCppServerStatus): string {
+function getStatusLabel(serverStatus?: LlamaCppServerStatus, hasRunning = false): string {
+  if (serverStatus === 'running' && !hasRunning) {
+    return i18nService.t('localInferenceStatus_installed');
+  }
   const key = `localInferenceStatus_${serverStatus ?? 'unknown'}`;
   return i18nService.t(key);
 }
@@ -55,7 +58,7 @@ function formatExactGiBFromMiB(mib: number): string {
   return `${(mib / 1024).toFixed(1)} GB`;
 }
 
-function getRunningModelFootprintBytes(model: LlamaCppRunningModel): number {
+function getRunningModelVramBytes(model: LlamaCppRunningModel): number {
   return model.size_vram && model.size_vram > 0 ? model.size_vram : (model.size ?? 0);
 }
 
@@ -84,8 +87,7 @@ export function HardwareTelemetryStrip({
   hardwareSummary,
   hardwareSummaryReady = false,
   runningModels,
-  onOpenLibrarySettings,
-  onOpenMemorySettings,
+  hideRuntimeCta = false,
   onOpenRuntimeSettings,
 }: HardwareTelemetryStripProps) {
   const parts = formatMarketplaceHardwareSummaryParts(hardwareSummary);
@@ -96,23 +98,55 @@ export function HardwareTelemetryStrip({
     ? (hardwareSummary?.totalVramMiB ?? 0)
     : (hardwareSummary?.systemMemoryMiB ?? 0);
 
-  const loadedSegments = runningModels.map((model, index) => {
-    const bytes = getRunningModelFootprintBytes(model);
-    const mib = bytes / (1024 * 1024);
-    const pct = totalCapacityMiB > 0 ? Math.min(100, (mib / totalCapacityMiB) * 100) : 0;
+  const rawSegments = runningModels.map((model, index) => {
+    const vramBytes = getRunningModelVramBytes(model);
+    const totalBytes = model.size && model.size > vramBytes ? model.size : vramBytes;
+    const mib = vramBytes / (1024 * 1024);
+    const rawRatio = totalCapacityMiB > 0 ? mib / totalCapacityMiB : 0;
     return {
       key: model.id || model.name || String(index),
       name: getRunningModelShortName(model),
-      bytes,
+      bytes: vramBytes,
+      totalBytes,
       mib,
-      pct,
+      rawRatio,
       toneClass: SEGMENT_TONES[index % SEGMENT_TONES.length],
     };
   });
 
-  const totalLoadedMiB = loadedSegments.reduce((sum, seg) => sum + seg.mib, 0);
-  const totalLoadedBytes = loadedSegments.reduce((sum, seg) => sum + seg.bytes, 0);
+  const totalLoadedMiB = rawSegments.reduce((sum, seg) => sum + seg.mib, 0);
+  const cappedVramMiB =
+    totalCapacityMiB > 0 ? Math.min(totalLoadedMiB, totalCapacityMiB) : totalLoadedMiB;
+  const cappedVramBytes = cappedVramMiB * 1024 * 1024;
   const headroomMiB = Math.max(0, totalCapacityMiB - totalLoadedMiB);
+
+  // Hybrid MoE spill: either VRAM demand exceeds total VRAM or model total footprint exceeds VRAM allocation.
+  const overflowVramMiB = hasGpuVram ? Math.max(0, totalLoadedMiB - totalCapacityMiB) : 0;
+  const explicitRamSpillMiB = hasGpuVram
+    ? rawSegments.reduce(
+        (sum, seg) => sum + Math.max(0, seg.totalBytes - seg.bytes) / (1024 * 1024),
+        0,
+      )
+    : 0;
+  const ramSpillMiB = Math.max(overflowVramMiB, explicitRamSpillMiB);
+  const hasRamSpill = hasGpuVram && ramSpillMiB >= MIN_RAM_SPILL_MIB;
+
+  // Normalize segment ratios cleanly to <= 1.0 and compute GPU-only transform positions.
+  const totalRawRatio = rawSegments.reduce((sum, seg) => sum + seg.rawRatio, 0);
+  const ratioScale = totalRawRatio > 1 ? 1 / totalRawRatio : 1;
+  let runningOffset = 0;
+  const barSegments = rawSegments.map(segment => {
+    const normalizedFraction =
+      segment.bytes > 0 ? Math.max(0.02, Math.min(1, segment.rawRatio * ratioScale)) : 0;
+    const clampedFraction = Math.max(0, Math.min(normalizedFraction, 1 - runningOffset));
+    const offsetPct = runningOffset * 100;
+    runningOffset += clampedFraction;
+    return {
+      ...segment,
+      offsetPct,
+      fraction: clampedFraction,
+    };
+  });
 
   const hardwarePrimaryLabel = !hardwareSummaryReady
     ? i18nService.t('marketplaceHardwareDetecting')
@@ -126,14 +160,20 @@ export function HardwareTelemetryStrip({
       : i18nService.t('localInferenceTelemetryVramUnit')
     : null;
 
-  const gpuLabelNode = (
-    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+  const hasRunning = runningModels.length > 0;
+  const showInstallEngineCta =
+    !hideRuntimeCta && status?.status === 'not-installed' && Boolean(onOpenRuntimeSettings);
+
+  const gpuInfoContent = (
+    <>
       <Cpu
         className="size-4 shrink-0 text-muted-foreground"
         strokeWidth={1.75}
         aria-hidden="true"
       />
-      <span className="truncate font-mono tabular-nums">{hardwarePrimaryLabel}</span>
+      <span className={cn('truncate', hasGpuVram && 'font-mono tabular-nums')}>
+        {hardwarePrimaryLabel}
+      </span>
       {gpuMemoryPoolSuffix ? (
         <span
           className="shrink-0 font-mono text-xs font-normal tabular-nums text-muted-foreground"
@@ -142,7 +182,7 @@ export function HardwareTelemetryStrip({
           {gpuMemoryPoolSuffix}
         </span>
       ) : null}
-    </span>
+    </>
   );
 
   return (
@@ -156,24 +196,37 @@ export function HardwareTelemetryStrip({
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground">
             <span
               aria-hidden="true"
-              className={cn('size-1.5 shrink-0 rounded-full', getStatusDotClass(status?.status))}
+              className={cn(
+                'size-1.5 shrink-0 rounded-full',
+                getStatusDotClass(status?.status, hasRunning),
+              )}
             />
-            <span>{getStatusLabel(status?.status)}</span>
+            <span>{getStatusLabel(status?.status, hasRunning)}</span>
           </span>
           <span aria-hidden="true" className="text-border">
             |
           </span>
           {hasGpuVram && parts.gpus.length > 0 ? (
             <Tooltip>
-              <TooltipTrigger render={gpuLabelNode} />
+              <TooltipTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={i18nService.t('localInferenceHardwareDetails')}
+                    className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-left text-sm font-medium text-foreground transition-colors duration-150 hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {gpuInfoContent}
+                  </button>
+                }
+              />
               <TooltipContent side="bottom" align="start">
                 <div className="flex flex-col gap-1 font-mono text-xs tabular-nums">
                   {parts.gpus.map(gpu => (
-                    <div key={gpu.index} className="flex items-center justify-between gap-3">
+                    <div key={gpu.index} className="flex items-center justify-between gap-4">
                       <span>
                         GPU {gpu.index} · {gpu.name}
                       </span>
-                      <span className="text-muted-foreground">
+                      <span className="text-current/70">
                         {formatExactGiBFromMiB(gpu.freeVramMiB)}{' '}
                         {i18nService.t('marketplaceHardwarePerGpuFree')} /{' '}
                         {formatGiBFromMiB(gpu.totalVramMiB)}
@@ -181,7 +234,7 @@ export function HardwareTelemetryStrip({
                     </div>
                   ))}
                   {parts.systemMemoryGiB !== null ? (
-                    <div className="flex items-center justify-between gap-3 border-t border-border pt-1 text-muted-foreground">
+                    <div className="flex items-center justify-between gap-4 border-t border-current/15 pt-1 text-current/70">
                       <span>{i18nService.t('localInferenceTelemetrySystemMemory')}</span>
                       <span>
                         {parts.systemMemoryGiB} GB {i18nService.t('localInferenceTelemetryRamUnit')}
@@ -192,78 +245,70 @@ export function HardwareTelemetryStrip({
               </TooltipContent>
             </Tooltip>
           ) : (
-            gpuLabelNode
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+              {gpuInfoContent}
+            </span>
           )}
           {!hasGpuVram && parts.systemMemoryGiB !== null ? (
-            <Badge variant="outline" className="font-mono text-xs font-normal tabular-nums">
-              {i18nService.t('localInferenceTelemetryRamUnit')} {parts.systemMemoryGiB} GB
-            </Badge>
-          ) : null}
-          {status?.runtimeBackend ? (
-            <Badge variant="secondary" className="font-mono text-xs font-normal">
-              {status.runtimeBackend}
-            </Badge>
+            <span className="font-mono text-xs tabular-nums text-muted-foreground">
+              {parts.systemMemoryGiB} GB {i18nService.t('localInferenceTelemetryRamUnit')}
+            </span>
           ) : null}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
-          {onOpenLibrarySettings ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="gap-1.5"
-              onClick={onOpenLibrarySettings}
-            >
-              <FolderOpen className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{i18nService.t('localInferenceLibraryMenuItem')}</span>
-            </Button>
-          ) : null}
-          {onOpenMemorySettings ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="gap-1.5"
-              onClick={onOpenMemorySettings}
-            >
-              <SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{i18nService.t('localInferenceMemoryMenuItem')}</span>
-            </Button>
-          ) : null}
-          {!onOpenMemorySettings && onOpenRuntimeSettings ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="gap-1.5"
-              onClick={onOpenRuntimeSettings}
-            >
-              <SlidersHorizontal className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              <span>{i18nService.t('localInferenceRuntimeSettings')}</span>
-            </Button>
-          ) : null}
-        </div>
+        {showInstallEngineCta ? (
+          <Button type="button" variant="default" size="sm" onClick={onOpenRuntimeSettings}>
+            <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+            {i18nService.t('localInferenceInstallEngine')}
+          </Button>
+        ) : (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 font-mono text-xs tabular-nums text-muted-foreground">
+            <span>
+              {cappedVramBytes > 0 ? formatBytes(cappedVramBytes) : '0 GB'}
+              {totalCapacityMiB > 0 ? ` / ${formatGiBFromMiB(totalCapacityMiB)}` : ''}
+            </span>
+            {hasRamSpill ? (
+              <span data-local-inference-ram-spill="true" className="text-foreground">
+                {i18nService
+                  .t('localInferenceTelemetryRamSpill')
+                  .replace('{size}', formatGiBFromMiB(ramSpillMiB))}
+              </span>
+            ) : totalCapacityMiB > 0 ? (
+              <span className="text-foreground">
+                ·{' '}
+                {i18nService
+                  .t('localInferenceTelemetryFree')
+                  .replace('{size}', formatGiBFromMiB(headroomMiB))}
+              </span>
+            ) : null}
+          </div>
+        )}
       </div>
 
       <div
         role="img"
-        aria-label={i18nService.t('localInferenceInspectorEstimatedMemory')}
-        className="flex h-1 w-full overflow-hidden rounded-full bg-sidebar-accent gap-0.5"
+        aria-label={i18nService.t('localInferenceInspectorEstimatedVram')}
+        className="relative h-1 w-full overflow-hidden rounded-full bg-sidebar-accent"
       >
-        {loadedSegments.map(segment => (
+        {barSegments.map(segment => (
           <div
             key={segment.key}
-            className={cn('h-full transition-[width] duration-150 ease-out', segment.toneClass)}
-            style={{ width: `${Math.max(segment.pct, segment.bytes > 0 ? 2 : 0).toFixed(1)}%` }}
+            data-local-inference-vram-segment="true"
+            className={cn(
+              'absolute inset-0 origin-left transition-transform duration-150 ease-out motion-reduce:transition-none',
+              segment.toneClass,
+            )}
+            style={{
+              transform: `translateX(${segment.offsetPct.toFixed(2)}%) scaleX(${segment.fraction.toFixed(4)})`,
+            }}
           />
         ))}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          {loadedSegments.length > 0 ? (
-            loadedSegments.map(segment => (
+          {barSegments.length > 0 ? (
+            barSegments.map(segment => (
               <span key={segment.key} className="inline-flex items-center gap-1.5">
                 <span
                   aria-hidden="true"
@@ -283,18 +328,8 @@ export function HardwareTelemetryStrip({
               </span>
             ))
           ) : (
-            <span>{i18nService.t('localInferenceStatus_stopped')}</span>
+            <span>{i18nService.t('localInferenceTelemetryIdle')}</span>
           )}
-        </div>
-
-        <div className="flex items-center gap-3 font-mono tabular-nums">
-          <span>
-            {totalLoadedBytes > 0 ? formatBytes(totalLoadedBytes) : '0 GB'}
-            {totalCapacityMiB > 0 ? ` / ${formatGiBFromMiB(totalCapacityMiB)}` : ''}
-          </span>
-          {totalCapacityMiB > 0 ? (
-            <span className="text-foreground">{formatGiBFromMiB(headroomMiB)}</span>
-          ) : null}
         </div>
       </div>
     </section>
