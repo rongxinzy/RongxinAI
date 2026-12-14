@@ -23,7 +23,11 @@ import { scanLocalModelsAsync } from '../workbenchTask/artifactWorkerPool';
 import { collectModelDeleteFilePaths, findCompanionMmproj } from './llamacppModelCatalog';
 import { createLlamaCppServerSpawnOptions } from './llamacppProcessLifecycle';
 import { buildLlamaCppServeEnv } from './llamacppServe';
-import { LlamaCppRouterLogSplitter } from './llamacppRouterLogSplitter';
+import {
+  LlamaCppRouterLogSplitter,
+  type LlamaCppRouterLogStream,
+  type LlamaCppRouterModelLogWriter,
+} from './llamacppRouterLogSplitter';
 import {
   buildLlamaCppRouterProcessArgs,
   findAvailableLlamaCppRouterPort,
@@ -47,6 +51,8 @@ const LLAMACPP_ROUTER_UNLOAD_TIMEOUT_MS = 15_000;
 const LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS = 150;
 const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 5_000;
 const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 200;
+const LLAMACPP_ROUTER_UNATTRIBUTED_LOG_LINES = 80;
+const LLAMACPP_ROUTER_ERROR_UNATTRIBUTED_TAIL_LINES = 15;
 const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 600;
 const LLAMACPP_ROUTER_STILL_STOPPING = 'The previous local inference router is still stopping.';
 
@@ -88,6 +94,10 @@ export type LlamaCppRouterOrchestratorOptions = {
   resolveServiceConfigDefaults?: (config: LlamaCppServiceConfig) => Promise<LlamaCppServiceConfig>;
   /** Called when a running router process exits unexpectedly. */
   onRouterExited?: () => void;
+  /** Optional unified log writer factory for per-model router output. */
+  createModelLogWriter?: (input: { modelName: string }) => LlamaCppRouterModelLogWriter;
+  /** Optional observer for router-level unattributed stdout/stderr lines. */
+  onUnattributedLine?: (line: string, stream: LlamaCppRouterLogStream) => void;
 };
 
 /**
@@ -112,6 +122,7 @@ export class LlamaCppRouterOrchestrator {
   private routerPort: number | null = null;
   private router: RouterInstance | null = null;
   private splitter: LlamaCppRouterLogSplitter | null = null;
+  private unattributedLogTail: string[] = [];
   private readonly gateway: LlamaCppModelGateway;
   private lastRunningModels: LlamaCppRunningModel[] = [];
   private starting: Promise<void> | null = null;
@@ -384,6 +395,12 @@ export class LlamaCppRouterOrchestrator {
     return this.lastRunningModels;
   }
 
+  /** Bounded ring-buffer of router-level stdout/stderr lines not attributed to a model worker. */
+  getRecentRouterLines(maxLines: number = LLAMACPP_ROUTER_UNATTRIBUTED_LOG_LINES): string[] {
+    const limit = Math.max(0, maxLines);
+    return this.unattributedLogTail.slice(Math.max(0, this.unattributedLogTail.length - limit));
+  }
+
   /**
    * Router mode never leaves a resident process behind: models are unloaded
    * and the router exits with the app (keepRunningOnAppQuit is ignored).
@@ -451,7 +468,30 @@ export class LlamaCppRouterOrchestrator {
     signal.throwIfAborted();
     writeLlamaCppRouterPresetGlobalSection({ presetPath, config: serviceConfig });
 
-    const splitter = new LlamaCppRouterLogSplitter({ userDataPath: this.options.userDataPath });
+    const unattributedTail: string[] = [];
+    this.unattributedLogTail = unattributedTail;
+    const splitter = new LlamaCppRouterLogSplitter({
+      userDataPath: this.options.userDataPath,
+      ...(this.options.createModelLogWriter
+        ? { createWriter: this.options.createModelLogWriter }
+        : {}),
+      onUnattributedLine: (line, stream) => {
+        const trimmed = line.trim();
+        if (trimmed) {
+          unattributedTail.push(trimmed);
+          if (unattributedTail.length > LLAMACPP_ROUTER_UNATTRIBUTED_LOG_LINES) {
+            unattributedTail.splice(
+              0,
+              unattributedTail.length - LLAMACPP_ROUTER_UNATTRIBUTED_LOG_LINES,
+            );
+          }
+          if (stream === 'stderr') {
+            console.warn(`[LlamaCppRouter] ${trimmed}`);
+          }
+        }
+        this.options.onUnattributedLine?.(line, stream);
+      },
+    });
     const args = buildLlamaCppRouterProcessArgs({
       config: serviceConfig,
       modelsDir,
@@ -492,12 +532,21 @@ export class LlamaCppRouterOrchestrator {
 
     try {
       const deadline = Date.now() + LLAMACPP_ROUTER_START_TIMEOUT_MS;
-      let lastError = 'llama.cpp router did not become ready.';
+      const defaultError = 'Local inference router did not become ready.';
+      let lastError = defaultError;
       while (Date.now() < deadline) {
         signal.throwIfAborted();
         if (spawnError || child.exitCode !== null || child.signalCode !== null) {
+          splitter.flush();
+          const stderrDetail = formatUnattributedTail(unattributedTail);
+          const detail = formatStartupFailureDetail(
+            spawnError?.message,
+            lastError,
+            defaultError,
+            stderrDetail,
+          );
           throw new Error(
-            `llama.cpp router exited during startup (code ${child.exitCode ?? 'null'}): ${spawnError?.message ?? lastError}`,
+            `Local inference router exited during startup (code ${child.exitCode ?? 'null'}): ${detail}`,
           );
         }
         try {
@@ -515,7 +564,9 @@ export class LlamaCppRouterOrchestrator {
           await waitMs(LLAMACPP_ROUTER_START_POLL_INTERVAL_MS);
         }
       }
-      throw new Error(lastError);
+      splitter.flush();
+      const stderrDetail = formatUnattributedTail(unattributedTail);
+      throw new Error(stderrDetail ? `${lastError}\n${stderrDetail}` : lastError);
     } catch (error) {
       if (!signal.aborted) {
         const gatewayStopped = this.gateway.stop().catch(() => {});
@@ -551,6 +602,10 @@ export class LlamaCppRouterOrchestrator {
       presetPath: router.presetPath,
       config: effectiveConfig,
     });
+    // Reload router presets (GET /models?reload=1) so updated [*] defaults take effect immediately.
+    const models = await router.client.listModels({ signal: this.quitController.signal });
+    this.assertCurrentRouter(router);
+    this.lastRunningModels = toRunningModels(models);
     await this.gateway.start(resolveLlamaCppGatewayPort(effectiveConfig.port));
   }
 
@@ -699,9 +754,13 @@ export class LlamaCppRouterOrchestrator {
     const tail =
       this.splitter?.getRecentLines(modelName, LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES) ?? [];
     if (tail.length === 0) {
+      const routerTail = formatUnattributedTail(this.unattributedLogTail);
+      if (routerTail) {
+        return new Error(`${toErrorMessage(cause)}\n${routerTail}`);
+      }
       return cause instanceof Error ? cause : new Error(String(cause));
     }
-    return new Error(`llama.cpp could not load model ${modelName}:\n${tail.join('\n')}`);
+    return new Error(`Local inference could not load model ${modelName}:\n${tail.join('\n')}`);
   }
 
   private currentStatus(): LlamaCppRouterStatus {
@@ -742,6 +801,24 @@ function ownsModelProcess(model: LlamaCppRouterModelSnapshot): boolean {
 
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function formatUnattributedTail(lines: readonly string[]): string {
+  if (lines.length === 0) return '';
+  return lines.slice(-LLAMACPP_ROUTER_ERROR_UNATTRIBUTED_TAIL_LINES).join('\n');
+}
+
+function formatStartupFailureDetail(
+  spawnErrorMessage: string | undefined,
+  lastError: string,
+  defaultError: string,
+  stderrDetail: string,
+): string {
+  if (spawnErrorMessage) {
+    return stderrDetail ? `${spawnErrorMessage}\n${stderrDetail}` : spawnErrorMessage;
+  }
+  if (!stderrDetail) return lastError;
+  return lastError === defaultError ? stderrDetail : `${lastError}\n${stderrDetail}`;
 }
 
 function waitMs(delayMs: number): Promise<void> {

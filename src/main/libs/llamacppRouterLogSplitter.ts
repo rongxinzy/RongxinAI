@@ -19,17 +19,17 @@ export type LlamaCppRouterLogStream = 'stdout' | 'stderr';
 
 export type LlamaCppRouterModelLogWriter = {
   filePath: string;
-  append: (text: string) => Promise<void>;
+  append: (text: string, stream?: LlamaCppRouterLogStream) => Promise<void>;
 };
 
 export type LlamaCppRouterLogSplitterOptions = {
   userDataPath: string;
   /** In-memory tail capacity per model spawn; defaults to DEFAULT_LLAMACPP_ROUTER_LOG_TAIL_LINES. */
   tailLines?: number;
-  /** Overrides the file writer for tests. */
+  /** Overrides the file writer for tests or unified launch-log routing. */
   createWriter?: (input: { modelName: string }) => LlamaCppRouterModelLogWriter;
   /** Receives router lines and unknown-port lines that cannot be attributed to a model. */
-  onUnattributedLine?: (line: string) => void;
+  onUnattributedLine?: (line: string, stream: LlamaCppRouterLogStream) => void;
 };
 
 type ActiveSpawn = {
@@ -84,7 +84,7 @@ export class LlamaCppRouterLogSplitter {
     const lines = state.partialLine.split(/\r?\n/);
     state.partialLine = lines.pop() ?? '';
     for (const line of lines) {
-      this.processLine(line);
+      this.processLine(line, stream);
     }
   }
 
@@ -97,7 +97,7 @@ export class LlamaCppRouterLogSplitter {
       state.partialLine = '';
       if (!combined) continue;
       for (const line of combined.split(/\r?\n/)) {
-        if (line) this.processLine(line);
+        if (line) this.processLine(line, stream);
       }
     }
   }
@@ -121,10 +121,10 @@ export class LlamaCppRouterLogSplitter {
     return this.modelToSpawn.get(modelName.trim())?.writer.filePath;
   }
 
-  private processLine(line: string): void {
+  private processLine(line: string, stream: LlamaCppRouterLogStream): void {
     const spawnMatch = SPAWN_LINE_PATTERN.exec(line);
     if (spawnMatch) {
-      this.beginSpawn(spawnMatch[1], Number.parseInt(spawnMatch[2], 10), line);
+      this.beginSpawn(spawnMatch[1], Number.parseInt(spawnMatch[2], 10), line, stream);
       return;
     }
 
@@ -132,26 +132,31 @@ export class LlamaCppRouterLogSplitter {
     if (childMatch) {
       const spawn = this.portToSpawn.get(Number.parseInt(childMatch[1], 10));
       if (spawn) {
-        this.writeLine(spawn, childMatch[2]);
+        this.writeLine(spawn, childMatch[2], stream);
       } else {
-        this.options.onUnattributedLine?.(line);
+        this.options.onUnattributedLine?.(line, stream);
       }
       return;
     }
 
     if (this.argsBlockSpawn) {
       if (SPAWN_ARGS_HEADER_PATTERN.test(line) || SPAWN_ARGS_CONTINUATION_PATTERN.test(line)) {
-        this.writeLine(this.argsBlockSpawn, line);
+        this.writeLine(this.argsBlockSpawn, line, stream);
         return;
       }
       // First router line outside the args block ends the spawn context.
       this.argsBlockSpawn = null;
     }
 
-    this.options.onUnattributedLine?.(line);
+    this.options.onUnattributedLine?.(line, stream);
   }
 
-  private beginSpawn(modelName: string, port: number, spawnLine: string): void {
+  private beginSpawn(
+    modelName: string,
+    port: number,
+    spawnLine: string,
+    stream: LlamaCppRouterLogStream,
+  ): void {
     // A new spawn on this port supersedes the previous mapping; the previous
     // model's log for the port simply stops receiving lines.
     const writer = this.createWriter({ modelName });
@@ -159,16 +164,16 @@ export class LlamaCppRouterLogSplitter {
     this.portToSpawn.set(port, spawn);
     this.modelToSpawn.set(modelName, spawn);
     this.argsBlockSpawn = spawn;
-    this.writeLine(spawn, spawnLine);
+    this.writeLine(spawn, spawnLine, stream);
   }
 
-  private writeLine(spawn: ActiveSpawn, line: string): void {
+  private writeLine(spawn: ActiveSpawn, line: string, stream: LlamaCppRouterLogStream): void {
     spawn.tail.push(line);
     if (spawn.tail.length > this.tailCapacity) {
       spawn.tail.splice(0, spawn.tail.length - this.tailCapacity);
     }
     const append = spawn.writer
-      .append(`${line}\n`)
+      .append(`${line}\n`, stream)
       .catch(error => {
         console.warn('[LlamaCppRouterLog] failed to append model log line:', error);
       })

@@ -177,9 +177,10 @@ export function registerLlamaCppIpcHandlers(
 
   const sendProgress = (progress: LlamaCppInstallProgress) =>
     broadcast(LlamaCppIpcChannel.InstallProgress, progress);
-  const { sendModelLaunchLog } = registerLlamaCppModelLaunchLogIpcHandlers({
-    broadcast,
-  });
+  const { clearModelLaunchLog, sendModelLaunchLog, createRouterLogWriter } =
+    registerLlamaCppModelLaunchLogIpcHandlers({
+      broadcast,
+    });
   const resolveServiceConfig = () => {
     const config = getLlamaCppServiceConfig(options.getStore());
     return {
@@ -195,6 +196,7 @@ export function registerLlamaCppIpcHandlers(
     getStore: options.getStore,
     getServiceConfig: resolveServiceConfig,
     getModelsDir: () => manager.getModelsDir(),
+    createModelLogWriter: createRouterLogWriter,
     acquireModelLease: (modelName, load) => {
       if (closing || serviceTransitionLock.isActive())
         throw new Error(t('llamacppLoadModelServiceUnavailable'));
@@ -279,7 +281,10 @@ export function registerLlamaCppIpcHandlers(
     previous: LlamaCppServiceConfig | undefined,
     next: LlamaCppServiceConfig,
   ): Promise<void> => {
-    if (hasActiveModelLoad()) throw new Error(t('llamacppLoadModelInProgress'));
+    if (hasActiveModelLoad()) throw new Error(t('llamacppModelLoadInProgress'));
+    if (residency.hasActiveWork()) {
+      throw new Error(t('llamacppModelsDirChangeBusy'));
+    }
     if (next.modelsDir) await fs.promises.mkdir(next.modelsDir, { recursive: true });
     try {
       await suspendBindingReads(async () => {
@@ -359,6 +364,7 @@ export function registerLlamaCppIpcHandlers(
     refreshRunningModelBindings,
     sendProgress,
     sendModelLaunchLog,
+    clearModelLaunchLog,
     registerImpl,
   });
   hasActiveModelLoad = modelControl.hasActiveModelLoad;

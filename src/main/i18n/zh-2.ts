@@ -41,6 +41,10 @@ export const zhMain2 = {
   llamacppModelLoadCancelled: '模型启动已取消。',
   llamacppLoadModelUnknown: '模型加载失败，请稍后重试。',
   llamacppModelLoadInProgress: '已有模型正在加载，请等待完成后再试。',
+  llamacppModelsDirChangeBusy:
+    '本地推理正在处理任务，暂时无法更改模型目录。请等待当前任务完成后再试。',
+  llamacppLanAccessChangeBusy:
+    '本地推理正在处理任务，暂时无法更改局域网访问设置。请等待当前任务完成后再试。',
   llamacppServiceStartupPortInUse:
     '本地推理服务端口已被占用，请检查端口设置或关闭占用端口的程序后重试。',
   llamacppServiceStartupUnknown: '本地推理服务启动失败，请稍后重试。',

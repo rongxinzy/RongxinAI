@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import {
   replaceIniSectionKeys,
   upsertIniSection,
 } from './llamacppManager';
+import { renameSyncWithRetry } from './win32FsRetry';
 
 /** The router always binds loopback; the gateway owns the user-facing port. */
 export const LLAMACPP_ROUTER_LOOPBACK_HOST = '127.0.0.1';
@@ -49,7 +51,18 @@ function readPresetSource(presetPath: string): string {
 
 function writePresetSource(presetPath: string, source: string): void {
   fs.mkdirSync(path.dirname(presetPath), { recursive: true });
-  fs.writeFileSync(presetPath, source, 'utf-8');
+  const tempPath = `${presetPath}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, source, 'utf-8');
+    renameSyncWithRetry(tempPath, presetPath);
+  } catch (error) {
+    try {
+      fs.unlinkSync(tempPath);
+    } catch {
+      // Best-effort cleanup of temp file on write/rename failure.
+    }
+    throw error;
+  }
 }
 
 const LLAMACPP_PRESET_MANAGED_GLOBAL_KEYS = [

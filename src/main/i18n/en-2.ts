@@ -59,6 +59,10 @@ export const enMain2 = {
   llamacppModelLoadCancelled: 'Model startup was cancelled.',
   llamacppLoadModelUnknown: 'Model loading failed. Please try again later.',
   llamacppModelLoadInProgress: 'A model is already loading. Wait for it to finish and try again.',
+  llamacppModelsDirChangeBusy:
+    'Cannot change the models folder while local inference is actively handling a request. Wait for active tasks to finish and try again.',
+  llamacppLanAccessChangeBusy:
+    'Cannot change LAN access settings while local inference is actively handling a request. Wait for active tasks to finish and try again.',
   llamacppServiceStartupPortInUse:
     'The Local Inference service port is already in use. Check the port setting or close the conflicting process and try again.',
   llamacppServiceStartupUnknown:

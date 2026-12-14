@@ -89,6 +89,7 @@ export interface LlamaCppModelHandlerContext {
   }) => Promise<LlamaCppModelBindingRefreshResult>;
   sendProgress: (progress: LlamaCppInstallProgress) => void;
   sendModelLaunchLog: Parameters<typeof createLlamaCppModelLaunchLogger>[0]['emit'];
+  clearModelLaunchLog?: (modelName: string) => void;
   registerImpl: (method: string, fn: (...args: never[]) => unknown) => void;
 }
 
@@ -125,6 +126,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           modelPreferences;
         store.set(LLAMACPP_MODEL_PREFERENCES_KEY, nextPreferences);
       }
+      ctx.clearModelLaunchLog?.(result.removedModelName);
       await ctx.refreshRunningModelBindings();
       return result;
     }),
@@ -466,6 +468,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       listRunningModels: ctx.readRunningModels,
     });
     ctx.residency.markUnloaded(modelName);
+    ctx.clearModelLaunchLog?.(modelName);
     await ctx.updateRunningModelBindings(confirmation.runningModels);
     const result: LlamaCppModelUnloadResult = {
       success: true,
