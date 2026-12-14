@@ -346,6 +346,61 @@ describe('llamacppModelGpuPlacement', () => {
       }
     });
 
+    test('overrides global moeCacheMib to 0 for confirmed dense models to block [*] preset inheritance', async () => {
+      for (const denseMetadata of [{ blockCount: 80 }, { blockCount: 80, expertCount: 0 }]) {
+        vi.mocked(readGgufPlacementAsync).mockResolvedValue(denseMetadata);
+        const autoResult = await planLlamaCppModelGpuPlacement({
+          launchInput: modelLaunchInput({
+            modelPath: '/models/dense-8b-q4.gguf',
+            options: { ctxSize: 32_768 },
+          }),
+          runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+          runtimeCapabilities: agc2fCaps,
+          nvidiaSnapshot: agc2fGpus,
+          systemMemorySnapshot: agc2fRam64,
+          modelSizeBytes: gib(6),
+          globalMoeCacheMib: 4096,
+        });
+        expect(autoResult.success).toBe(true);
+        if (!autoResult.success) return;
+        expect(autoResult.input.options?.moeCacheMib).toBe(0);
+        expect(modelLaunchOptionsToPreset(autoResult.input.options ?? {})['moe-cache-mib']).toBe(0);
+
+        const explicitResult = await planLlamaCppModelGpuPlacement({
+          launchInput: modelLaunchInput({
+            modelPath: '/models/dense-8b-q4.gguf',
+            options: { device: 'CUDA0', gpuLayers: 32 },
+          }),
+          runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+          runtimeCapabilities: agc2fCaps,
+          globalMoeCacheMib: 4096,
+        });
+        expect(explicitResult.success).toBe(true);
+        if (!explicitResult.success) return;
+        expect(explicitResult.input.options?.moeCacheMib).toBe(0);
+      }
+
+      // MoE model fitting in VRAM continues inheriting global [*] moe-cache-mib.
+      vi.mocked(readGgufPlacementAsync).mockResolvedValue({
+        blockCount: 48,
+        expertCount: 128,
+        expertUsedCount: 8,
+      });
+      const moeResult = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({
+          modelPath: '/models/qwen4-35b-a3b-q4.gguf',
+          options: { ctxSize: 32_768 },
+        }),
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: agc2fCaps,
+        nvidiaSnapshot: agc2fGpus,
+        systemMemorySnapshot: agc2fRam64,
+        modelSizeBytes: gib(24),
+        globalMoeCacheMib: 4096,
+      });
+      expect(moeResult.success && moeResult.input.options?.moeCacheMib).toBeUndefined();
+    });
+
     test('skips moeCacheMib when a sparse MoE model fits entirely in dual 4090M VRAM (Qwen4-35B-A3B)', async () => {
       vi.mocked(readGgufPlacementAsync).mockResolvedValue({
         blockCount: 48,

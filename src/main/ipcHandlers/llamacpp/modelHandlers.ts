@@ -304,6 +304,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                   ? parsePositiveConfigInt(serviceConfig.parallel)
                   : undefined,
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
+              globalMoeCacheMib: parsePositiveConfigInt(serviceConfig.moeCacheMib),
               cacheTypeK: serviceConfig.cacheTypeK,
               cacheTypeV: serviceConfig.cacheTypeV,
               signal: controller.signal,

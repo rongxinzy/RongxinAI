@@ -28,6 +28,7 @@ export type LlamaCppModelLoadPipelineInput = {
   mmprojSizeBytes?: number;
   parallel?: number;
   defaultContextSize?: number;
+  globalMoeCacheMib?: number;
   cacheTypeK?: string;
   cacheTypeV?: string;
   signal?: AbortSignal;
