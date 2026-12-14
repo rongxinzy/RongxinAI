@@ -200,6 +200,13 @@ export function registerLlamaCppIpcHandlers(
       },
       resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
       onModelEvicted: modelName => residency.markUnloaded(modelName),
+      onRouterExited: () => {
+        if (closing) return;
+        residency.reset();
+        void refreshRunningModelBindings().catch(error => {
+          console.warn('[LlamaCpp] failed to refresh bindings after router exit:', error);
+        });
+      },
     });
   // The implementation is chosen once, at registration, from the config's
   // `orchestrator` field (default router); a switch takes effect on the next
@@ -211,6 +218,15 @@ export function registerLlamaCppIpcHandlers(
   const residency = new LlamaCppModelResidencyManager({
     getPolicy: modelName =>
       closing ? undefined : getLlamaCppModelPreferences(options.getStore())[modelName]?.residency,
+    isModelActuallyLoaded: async modelName => {
+      if (closing) return false;
+      const running = await readRunningModels().catch((): null => null);
+      if (!running) return false;
+      return running.some(
+        (model: Awaited<ReturnType<typeof readRunningModels>>[number]) =>
+          (model.name || model.model || model.id || '').trim() === modelName,
+      );
+    },
     unload: modelName =>
       runWhileOpen(async () => {
         await daemon.stopModel(modelName);

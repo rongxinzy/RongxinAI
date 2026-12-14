@@ -104,6 +104,22 @@ describe('planLlamaCppRouterEviction', () => {
     expect(plan.evictable).toEqual(['idle']);
     expect(plan.protected).toEqual([]);
   });
+
+  test('protects models marked inUse (active residency lease) from eviction', () => {
+    const plan = planLlamaCppRouterEviction({
+      candidates: [
+        { modelName: 'agent-model', lastUsedAt: 100, inUse: true, routerOrder: 0 },
+        { modelName: 'idle', lastUsedAt: 200, routerOrder: 1 },
+      ],
+      slotsByModel: new Map([
+        ['agent-model', IDLE_SLOTS],
+        ['idle', IDLE_SLOTS],
+      ]),
+    });
+
+    expect(plan.evictable).toEqual(['idle']);
+    expect(plan.protected).toEqual([{ modelName: 'agent-model', reason: 'in-use' }]);
+  });
 });
 
 describe('evictIdleLlamaCppRouterModelsForLoad', () => {
@@ -196,5 +212,24 @@ describe('evictIdleLlamaCppRouterModelsForLoad', () => {
     // Limit 3 needs running count < 3 (from 4 -> 2), so 2 models evicted: oldest, then middle; pinned-forever untouched.
     expect(evicted).toEqual(['oldest', 'middle']);
     expect(stopped).toEqual(['oldest', 'middle']);
+  });
+
+  test('skips isInUse models (active Pi Agent lease) even when their router slots are idle', async () => {
+    const stopped: string[] = [];
+    const slotsBusy = vi.fn(async () => false);
+    const evicted = await evictIdleLlamaCppRouterModelsForLoad({
+      limit: 1,
+      runningModelNames: ['active-agent-model', 'idle-model'],
+      targetModelName: 'new-model',
+      isInUse: name => name === 'active-agent-model',
+      slotsBusy,
+      stopModel: async name => {
+        stopped.push(name);
+      },
+    });
+
+    expect(evicted).toEqual(['idle-model']);
+    expect(stopped).toEqual(['idle-model']);
+    expect(slotsBusy).toHaveBeenCalledExactlyOnceWith('idle-model');
   });
 });

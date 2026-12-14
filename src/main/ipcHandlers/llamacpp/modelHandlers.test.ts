@@ -2,10 +2,16 @@ import { describe, expect, test, vi } from 'vitest';
 
 import {
   LlamaCppModelResidencyMode,
+  LlamaCppModelStatus,
+  LlamaCppRuntimeBackend,
   type LlamaCppInstallModelInput,
   type LlamaCppInstallProgress,
   type LlamaCppModelInstallSnapshot,
 } from '../../../shared/llamacpp';
+import {
+  LlamaCppModelResidencyManager,
+  LlamaCppModelResidencyState,
+} from '../../libs/llamacppModelResidencyManager';
 import { registerLlamaCppModelHandlers, type LlamaCppModelHandlerContext } from './modelHandlers';
 
 type HandlerFn = (...args: unknown[]) => unknown;
@@ -17,26 +23,52 @@ function createHarness(overrides?: {
     options?: { signal?: AbortSignal },
   ) => Promise<unknown>;
   refreshPolicy?: (modelName: string) => void;
+  listLocalModels?: ReturnType<typeof vi.fn>;
+  getRuntimeCapabilities?: ReturnType<typeof vi.fn>;
+  listRunningModels?: ReturnType<typeof vi.fn>;
+  ensureModel?: ReturnType<typeof vi.fn>;
+  stopModel?: ReturnType<typeof vi.fn>;
+  readRunningModels?: ReturnType<typeof vi.fn>;
+  routerOrchestrator?: { getModelSlots: ReturnType<typeof vi.fn> } | null;
+  residency?: LlamaCppModelResidencyManager;
+  serviceConfig?: Record<string, unknown>;
 }) {
   const handlers = new Map<string, HandlerFn>();
   const storeData = new Map<string, unknown>();
+  if (overrides?.serviceConfig) {
+    storeData.set('llamacpp_service_config', overrides.serviceConfig);
+  }
   const sendProgress = vi.fn();
   const refreshRunningModelBindings = vi
     .fn()
     .mockResolvedValue({ changed: false, hasRunningModels: false });
   const refreshPolicy = overrides?.refreshPolicy ?? vi.fn();
+  const stopModel = overrides?.stopModel ?? vi.fn().mockResolvedValue(undefined);
+  const ensureModel = overrides?.ensureModel ?? vi.fn().mockResolvedValue({ runningModels: [] });
+  const listRunningModels = overrides?.listRunningModels ?? vi.fn().mockResolvedValue([]);
+  const readRunningModels = overrides?.readRunningModels ?? vi.fn().mockResolvedValue([]);
 
   const ctx = {
     manager: {
-      listLocalModels: vi.fn().mockResolvedValue([]),
+      listLocalModels: overrides?.listLocalModels ?? vi.fn().mockResolvedValue([]),
+      getRuntimeCapabilities:
+        overrides?.getRuntimeCapabilities ??
+        vi.fn().mockResolvedValue({
+          success: true,
+          deviceProbeSucceeded: true,
+          gpuDeviceCount: 1,
+          devices: [{ id: 'CUDA0', backend: 'cuda', description: 'RTX 4090M' }],
+          backendKinds: ['cuda'],
+        }),
       installModel: overrides?.installModel ?? vi.fn().mockResolvedValue({ name: 'demo' }),
     },
     daemon: {
-      listRunningModels: vi.fn().mockResolvedValue([]),
-      stopModel: vi.fn().mockResolvedValue(undefined),
+      listRunningModels,
+      ensureModel,
+      stopModel,
     },
-    routerOrchestrator: null,
-    residency: {
+    routerOrchestrator: overrides?.routerOrchestrator ?? null,
+    residency: overrides?.residency ?? {
       refreshPolicy,
       withModelUnavailable: vi.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
       markUnloaded: vi.fn(),
@@ -53,7 +85,7 @@ function createHarness(overrides?: {
       },
     }),
     runServiceTransition: async <T>(action: () => Promise<T>) => action(),
-    readRunningModels: vi.fn().mockResolvedValue([]),
+    readRunningModels,
     updateRunningModelBindings: vi.fn().mockResolvedValue(true),
     refreshRunningModelBindings,
     sendProgress,
@@ -68,7 +100,15 @@ function createHarness(overrides?: {
   const invoke = <T>(method: string, ...args: unknown[]): Promise<T> =>
     Promise.resolve(handlers.get(method)!(undefined, ...args) as T);
 
-  return { invoke, sendProgress, refreshPolicy, refreshRunningModelBindings, storeData };
+  return {
+    invoke,
+    sendProgress,
+    refreshPolicy,
+    refreshRunningModelBindings,
+    storeData,
+    stopModel,
+    ensureModel,
+  };
 }
 
 describe('registerLlamaCppModelHandlers', () => {
@@ -221,5 +261,117 @@ describe('registerLlamaCppModelHandlers', () => {
     expect(refreshPolicy).toHaveBeenCalledWith('qwen3-8b');
     // Residency-only change does not need a binding rebuild, yet still hot-reschedules policy.
     expect(refreshRunningModelBindings).not.toHaveBeenCalled();
+  });
+
+  test('validate-before-evict preserves running models when target model file is missing', async () => {
+    const getModelSlots = vi
+      .fn()
+      .mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 });
+    const { invoke, stopModel } = createHarness({
+      serviceConfig: { modelsMax: '1' },
+      listLocalModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'healthy-model', path: '/models/h.gguf' }]),
+      listRunningModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'healthy-model', status: LlamaCppModelStatus.Loaded }]),
+      routerOrchestrator: { getModelSlots },
+    });
+
+    await expect(invoke('loadModel', { model: 'missing-model' })).rejects.toThrow();
+    expect(stopModel).not.toHaveBeenCalled();
+    expect(getModelSlots).not.toHaveBeenCalled();
+  });
+
+  test('validate-before-evict preserves running models when GPU placement fails precheck', async () => {
+    const getModelSlots = vi
+      .fn()
+      .mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 });
+    const { invoke, stopModel } = createHarness({
+      serviceConfig: { modelsMax: '1', runtimeBackend: LlamaCppRuntimeBackend.Cpu },
+      listLocalModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'target-model', path: '/models/t.gguf' }]),
+      listRunningModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'healthy-model', status: LlamaCppModelStatus.Loaded }]),
+      routerOrchestrator: { getModelSlots },
+    });
+
+    await expect(invoke('loadModel', { model: 'target-model' })).rejects.toThrow();
+    expect(stopModel).not.toHaveBeenCalled();
+    expect(getModelSlots).not.toHaveBeenCalled();
+  });
+
+  test('protects a model with an active Pi Agent residency lease from modelsMax eviction', async () => {
+    const residency = new LlamaCppModelResidencyManager({
+      unload: async () => undefined,
+      getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 }),
+    });
+    residency.markReady('agent-model');
+    const releaseAgent = residency.retainModel('agent-model');
+    const getModelSlots = vi
+      .fn()
+      .mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 });
+
+    const { invoke, stopModel } = createHarness({
+      serviceConfig: { modelsMax: '1' },
+      listLocalModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'target-model', path: '/models/t.gguf' }]),
+      listRunningModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'agent-model', status: LlamaCppModelStatus.Loaded }]),
+      routerOrchestrator: { getModelSlots },
+      residency,
+    });
+
+    try {
+      await expect(
+        invoke('loadModel', { model: 'target-model', options: { device: 'CUDA0' } }),
+      ).rejects.toThrow();
+      expect(stopModel).not.toHaveBeenCalled();
+      expect(getModelSlots).not.toHaveBeenCalled();
+    } finally {
+      releaseAgent();
+      residency.dispose();
+    }
+  });
+
+  test('loadModel genuinely reloads after single-worker crash despite stale Ready residency', async () => {
+    let liveRunning = [{ name: 'qwen-local', status: LlamaCppModelStatus.Loaded }];
+    const readRunningModels = vi.fn(async () => liveRunning);
+    const residency = new LlamaCppModelResidencyManager({
+      unload: async () => undefined,
+      getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Forever }),
+      isModelActuallyLoaded: async name => liveRunning.some(m => m.name === name),
+    });
+    residency.markReady('qwen-local');
+    expect(residency.getSnapshot('qwen-local')?.state).toBe(LlamaCppModelResidencyState.Ready);
+
+    // Simulate single worker crashing while residency still holds Ready.
+    liveRunning = [];
+    const ensureModel = vi.fn(async () => {
+      liveRunning = [{ name: 'qwen-local', status: LlamaCppModelStatus.Loaded }];
+      return { runningModels: liveRunning };
+    });
+    const { invoke } = createHarness({
+      listLocalModels: vi.fn().mockResolvedValue([{ name: 'qwen-local', path: '/models/q.gguf' }]),
+      listRunningModels: vi.fn(async () => liveRunning),
+      readRunningModels,
+      ensureModel,
+      residency,
+    });
+
+    try {
+      const result = await invoke<{ success: boolean; runningModels: Array<{ name: string }> }>(
+        'loadModel',
+        { model: 'qwen-local', options: { device: 'CUDA0' } },
+      );
+      expect(ensureModel).toHaveBeenCalledTimes(1);
+      expect(result.runningModels.map(m => m.name)).toEqual(['qwen-local']);
+    } finally {
+      residency.dispose();
+    }
   });
 });

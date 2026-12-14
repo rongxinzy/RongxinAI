@@ -13,8 +13,10 @@ import type { LlamaCppManager } from '../../libs/llamacppManager';
 import { createLlamaCppModelLaunchLogger } from '../../libs/llamacppModelLaunchLog';
 import {
   getLlamaCppModelLoadFailureI18nKey,
+  LlamaCppModelLoadError,
   LlamaCppModelLoadFailureReason,
 } from '../../libs/llamacppModelLoadErrors';
+import { planLlamaCppModelGpuPlacement } from '../../libs/llamacppModelGpuPlacement';
 import { LlamaCppModelLoadLock } from '../../libs/llamacppModelLoadLock';
 import { loadLlamaCppModelThroughPipeline } from '../../libs/llamacppModelLoadPipeline';
 import type { LlamaCppModelOrchestrator } from '../../libs/llamacppModelOrchestrator';
@@ -201,57 +203,9 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
         try {
           launchLogger.info(LlamaCppModelLaunchLogPhase.CheckingService);
           throwIfLlamaCppModelLoadCancelled(controller.signal);
-          let runningModels = await ctx.daemon.listRunningModels();
-          throwIfLlamaCppModelLoadCancelled(controller.signal);
-          let loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
-            modelsMax: serviceConfig.modelsMax,
-            runningModels,
-            targetModelName: modelName,
-          });
-          if (loadLimitViolation && ctx.routerOrchestrator) {
-            const router = ctx.routerOrchestrator;
-            const preferences = getLlamaCppModelPreferences(store);
-            // Router mode owns capacity: free room by evicting idle models
-            // (never one whose /slots is busy or unknown, and never Forever-pinned).
-            const freedModels = await evictIdleLlamaCppRouterModelsForLoad({
-              limit: loadLimitViolation.limit,
-              runningModelNames: runningModels.map(model =>
-                (model.name || model.model || model.id || '').trim(),
-              ),
-              targetModelName: modelName,
-              lastUsedAt: candidateName => ctx.lastUsedAtByModel.get(candidateName),
-              isPinned: candidateName =>
-                ctx.residency.getSnapshot(candidateName)?.policy.mode ===
-                  LlamaCppModelResidencyMode.Forever ||
-                preferences[candidateName]?.residency?.mode === LlamaCppModelResidencyMode.Forever,
-              slotsBusy: async candidateName =>
-                await router.getModelSlots(candidateName).then(slots => slots.busy),
-              stopModel: async candidateName => {
-                await ctx.daemon.stopModel(candidateName);
-                ctx.residency.markUnloaded(candidateName);
-              },
-            });
-            if (freedModels.length > 0) {
-              launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel, undefined, {
-                evictedIdleModels: freedModels,
-              });
-              runningModels = await ctx.daemon.listRunningModels();
-              loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
-                modelsMax: serviceConfig.modelsMax,
-                runningModels,
-                targetModelName: modelName,
-              });
-            }
-          }
-          if (loadLimitViolation) {
-            launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, loadLimitViolation);
-            throw new Error(
-              t('llamacppLoadModelLimitReached')
-                .replace('{limit}', String(loadLimitViolation.limit))
-                .replace('{next}', String(loadLimitViolation.next)),
-            );
-          }
 
+          // Validate target model file, runtime probe, and GPU placement BEFORE
+          // evicting any healthy running models.
           const localModels = await ctx.manager.listLocalModels(controller.signal);
           for (const item of localModels) {
             const key = (item.name || item.model || item.id || '').trim();
@@ -273,24 +227,114 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             modelPath: targetModel?.path,
           });
           launchLogger.info(LlamaCppModelLaunchLogPhase.CheckingRuntime);
-          try {
-            if (!targetModel?.path) {
-              throw new Error(
-                t(getLlamaCppModelLoadFailureI18nKey(LlamaCppModelLoadFailureReason.ModelNotFound)),
-              );
-            }
-            launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel);
-            const runtimeCapabilities = await ctx.manager
-              .getRuntimeCapabilities()
-              .catch((): null => null);
-            const nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
-            const pipelineResult = await loadLlamaCppModelThroughPipeline({
-              launchInput: {
-                ...inputWithPreferences,
-                model: modelName,
-                modelPath: targetModel.path,
-                ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
+          if (!targetModel?.path) {
+            const error = new Error(
+              t(getLlamaCppModelLoadFailureI18nKey(LlamaCppModelLoadFailureReason.ModelNotFound)),
+            );
+            launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, error);
+            throw toUserFacingLlamaCppModelLoadError(error);
+          }
+
+          const runtimeCapabilities = await ctx.manager
+            .getRuntimeCapabilities()
+            .catch((): null => null);
+          let nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
+          const parallel =
+            serviceConfig.kvUnified === false
+              ? parsePositiveConfigInt(serviceConfig.parallel)
+              : undefined;
+          const globalMoeCacheMib = parsePositiveConfigInt(serviceConfig.moeCacheMib);
+          const baseLaunchInput: LlamaCppModelLaunchInput = {
+            ...inputWithPreferences,
+            model: modelName,
+            modelPath: targetModel.path,
+            ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
+          };
+          const placementPrecheck = await planLlamaCppModelGpuPlacement({
+            launchInput: baseLaunchInput,
+            runtimeBackend: serviceConfig.runtimeBackend,
+            runtimeCapabilities,
+            nvidiaSnapshot,
+            systemMemorySnapshot: getSystemMemorySnapshot(),
+            memoryPolicy: serviceConfig.memoryPolicy,
+            memoryBudgetPercent: serviceConfig.memoryBudgetPercent,
+            modelSizeBytes: targetModel.size,
+            mmprojSizeBytes: targetModel.mmprojSizeBytes,
+            parallel,
+            globalMoeCacheMib,
+            cacheTypeK: serviceConfig.cacheTypeK,
+            cacheTypeV: serviceConfig.cacheTypeV,
+            signal: controller.signal,
+          });
+          throwIfLlamaCppModelLoadCancelled(controller.signal);
+          if (placementPrecheck.success === false) {
+            const error = new LlamaCppModelLoadError({
+              reason: placementPrecheck.reason,
+              detail: placementPrecheck.detail,
+            });
+            launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, error);
+            throw toUserFacingLlamaCppModelLoadError(error);
+          }
+
+          let runningModels = await ctx.daemon.listRunningModels();
+          throwIfLlamaCppModelLoadCancelled(controller.signal);
+          let loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
+            modelsMax: serviceConfig.modelsMax,
+            runningModels,
+            targetModelName: modelName,
+          });
+          if (loadLimitViolation && ctx.routerOrchestrator) {
+            const router = ctx.routerOrchestrator;
+            const preferences = getLlamaCppModelPreferences(store);
+            // Router mode owns capacity: free room by evicting idle models
+            // (never one with an active residency lease, busy/unknown /slots, or Forever-pinned).
+            const freedModels = await evictIdleLlamaCppRouterModelsForLoad({
+              limit: loadLimitViolation.limit,
+              runningModelNames: runningModels.map(model =>
+                (model.name || model.model || model.id || '').trim(),
+              ),
+              targetModelName: modelName,
+              lastUsedAt: candidateName => ctx.lastUsedAtByModel.get(candidateName),
+              isPinned: candidateName =>
+                ctx.residency.getSnapshot(candidateName)?.policy.mode ===
+                  LlamaCppModelResidencyMode.Forever ||
+                preferences[candidateName]?.residency?.mode === LlamaCppModelResidencyMode.Forever,
+              isInUse: candidateName =>
+                (ctx.residency.getSnapshot(candidateName)?.activeRequests ?? 0) > 0,
+              slotsBusy: async candidateName =>
+                await router.getModelSlots(candidateName).then(slots => slots.busy),
+              stopModel: async candidateName => {
+                await ctx.daemon.stopModel(candidateName);
+                ctx.residency.markUnloaded(candidateName);
               },
+            });
+            if (freedModels.length > 0) {
+              launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel, undefined, {
+                evictedIdleModels: freedModels,
+              });
+              runningModels = await ctx.daemon.listRunningModels();
+              // Re-probe VRAM after evicted workers have exited so placement sees freed memory.
+              nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
+              loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
+                modelsMax: serviceConfig.modelsMax,
+                runningModels,
+                targetModelName: modelName,
+              });
+            }
+          }
+          if (loadLimitViolation) {
+            launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, loadLimitViolation);
+            throw new Error(
+              t('llamacppLoadModelLimitReached')
+                .replace('{limit}', String(loadLimitViolation.limit))
+                .replace('{next}', String(loadLimitViolation.next)),
+            );
+          }
+
+          try {
+            launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel);
+            const pipelineResult = await loadLlamaCppModelThroughPipeline({
+              launchInput: baseLaunchInput,
               runtimeBackend: serviceConfig.runtimeBackend,
               runtimeCapabilities,
               nvidiaSnapshot,
@@ -299,12 +343,9 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               memoryBudgetPercent: serviceConfig.memoryBudgetPercent,
               modelSizeBytes: targetModel.size,
               mmprojSizeBytes: targetModel.mmprojSizeBytes,
-              parallel:
-                serviceConfig.kvUnified === false
-                  ? parsePositiveConfigInt(serviceConfig.parallel)
-                  : undefined,
+              parallel,
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
-              globalMoeCacheMib: parsePositiveConfigInt(serviceConfig.moeCacheMib),
+              globalMoeCacheMib,
               cacheTypeK: serviceConfig.cacheTypeK,
               cacheTypeV: serviceConfig.cacheTypeV,
               signal: controller.signal,

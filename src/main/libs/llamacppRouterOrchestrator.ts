@@ -42,12 +42,15 @@ import { findLlamaCppExecutable } from './llamacppRuntimePaths';
 const LLAMACPP_ROUTER_START_TIMEOUT_MS = 10_000;
 const LLAMACPP_ROUTER_START_POLL_INTERVAL_MS = 150;
 const LLAMACPP_ROUTER_STOP_UNLOAD_BUDGET_MS = 1_500;
+const LLAMACPP_ROUTER_STOP_MODEL_CONFIRM_TIMEOUT_MS = 3_000;
 const LLAMACPP_ROUTER_UNLOAD_TIMEOUT_MS = 15_000;
 const LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS = 150;
 const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 5_000;
-const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 30;
+const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 200;
 const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 600;
 const LLAMACPP_ROUTER_STILL_STOPPING = 'The previous local inference router is still stopping.';
+const DELETE_UNLINK_RETRY_DELAYS_MS = [50, 100, 200, 400] as const;
+const RETRYABLE_UNLINK_ERROR_CODES = new Set(['EPERM', 'EBUSY']);
 
 type KeyValueStore = {
   get<T = unknown>(key: string): T | undefined;
@@ -88,6 +91,8 @@ export type LlamaCppRouterOrchestratorOptions = {
   resolveServiceConfigDefaults?: (config: LlamaCppServiceConfig) => Promise<LlamaCppServiceConfig>;
   /** Called when an idle model is evicted during on-demand gateway loading. */
   onModelEvicted?: (modelName: string) => void;
+  /** Called when a running router process exits unexpectedly. */
+  onRouterExited?: () => void;
 };
 
 /**
@@ -126,7 +131,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     this.resolveExecutable = options.resolveExecutable ?? findLlamaCppExecutable;
     this.gateway = createLlamaCppModelGateway({
       shutdownSignal: this.quitController.signal,
-      acquireModel: async modelName => this.acquireGatewayModel(modelName),
+      acquireModel: async (modelName, signal) => this.acquireGatewayModel(modelName, signal),
       listModels: () =>
         this.lastRunningModels.map(model => ({
           id: (model.name || model.model || model.id || '').trim(),
@@ -282,6 +287,22 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     const router = this.router;
     if (!router || !normalizedModelName) return this.currentStatus();
     await router.client.unloadModel(normalizedModelName).catch((): undefined => undefined);
+    // Wait briefly for the router to reap the model worker so VRAM is freed
+    // before a replacement load probes nvidia-smi.
+    const deadline = Date.now() + LLAMACPP_ROUTER_STOP_MODEL_CONFIRM_TIMEOUT_MS;
+    while (this.router === router && !this.quitController.signal.aborted) {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      const models = await router.client.listRouterModels(remainingMs).catch((): null => null);
+      if (!models) break;
+      const stillOwned = models.some(
+        model => model.id === normalizedModelName && ownsModelProcess(model),
+      );
+      if (!stillOwned) break;
+      const delayMs = Math.min(deadline - Date.now(), LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS);
+      if (delayMs <= 0) break;
+      await waitMs(delayMs);
+    }
     if (this.router === router) {
       this.lastRunningModels = this.lastRunningModels.filter(
         model => (model.name || model.model || model.id) !== normalizedModelName,
@@ -306,13 +327,11 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       this.assertCurrentRouter(router);
     }
     const associatedPaths = collectModelDeleteFilePaths(modelPath);
-    await unlink(modelPath);
+    await unlinkFileWithRetry(modelPath);
     const primaryResolved = path.resolve(modelPath);
     for (const siblingPath of associatedPaths) {
       if (path.resolve(siblingPath) === primaryResolved) continue;
-      await unlink(siblingPath).catch(error => {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      });
+      await unlinkFileWithRetry(siblingPath, { ignoreMissing: true });
     }
   }
 
@@ -480,7 +499,14 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     child.stderr?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk, 'stderr'));
     child.once('exit', () => {
       splitter.flush();
-      if (this.routerProcess === child) this.clearRuntimeState();
+      if (this.routerProcess === child) {
+        const unexpected =
+          this.router !== null && !this.stopping && !this.quitController.signal.aborted;
+        this.clearRuntimeState();
+        if (unexpected) {
+          this.options.onRouterExited?.();
+        }
+      }
     });
 
     const client = new LlamaCppClient(`http://127.0.0.1:${port}`, {
@@ -556,9 +582,19 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
 
   private async acquireGatewayModel(
     modelName: string,
+    requestSignal?: AbortSignal,
   ): Promise<{ baseUrl: string; release: () => void }> {
     const { signal } = this.quitController;
     signal.throwIfAborted();
+    requestSignal?.throwIfAborted();
+    if (this.stopping) {
+      throw new Error('The local inference router is not running.');
+    }
+    if (!this.router || !this.routerPort) {
+      await this.ensureStarted();
+    }
+    signal.throwIfAborted();
+    requestSignal?.throwIfAborted();
     const router = this.router;
     if (!router || !this.routerPort || this.stopping) {
       throw new Error('The local inference router is not running.');
@@ -615,6 +651,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       const release = await this.options.acquireModelLease(modelName, load);
       try {
         this.assertCurrentRouter(router);
+        requestSignal?.throwIfAborted();
       } catch (error) {
         release();
         throw error;
@@ -623,6 +660,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     }
     await load();
     this.assertCurrentRouter(router);
+    requestSignal?.throwIfAborted();
     return { baseUrl, release: (): void => undefined };
   }
 
@@ -679,6 +717,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     this.routerPort = null;
     this.router = null;
     this.splitter = null;
+    this.lastRunningModels = [];
   }
 
   private currentRouter(): RouterInstance {
@@ -768,6 +807,32 @@ function ownsModelProcess(model: LlamaCppRouterModelSnapshot): boolean {
 
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Retries unlink on transient Win32 child mmap teardown locks (EPERM/EBUSY). */
+export async function unlinkFileWithRetry(
+  filePath: string,
+  options?: {
+    ignoreMissing?: boolean;
+    unlinkFn?: (targetPath: string) => Promise<void>;
+    retryDelaysMs?: readonly number[];
+  },
+): Promise<void> {
+  const doUnlink = options?.unlinkFn ?? unlink;
+  const delays = options?.retryDelaysMs ?? DELETE_UNLINK_RETRY_DELAYS_MS;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await doUnlink(filePath);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (options?.ignoreMissing && code === 'ENOENT') return;
+      if (!code || !RETRYABLE_UNLINK_ERROR_CODES.has(code) || attempt >= delays.length) {
+        throw error;
+      }
+      await waitMs(delays[attempt]);
+    }
+  }
 }
 
 function waitMs(delayMs: number): Promise<void> {

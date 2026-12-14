@@ -15,6 +15,8 @@ export type LlamaCppRouterEvictionCandidate = {
   lastUsedAt?: number;
   /** True when the model is pinned (e.g. Forever residency) and must not be evicted. */
   pinned?: boolean;
+  /** True when the model holds an active residency lease (e.g. Pi Agent run). */
+  inUse?: boolean;
   /** Lower bound position from the router's listing order as an LRU fallback. */
   routerOrder: number;
 };
@@ -23,7 +25,7 @@ export type LlamaCppRouterEvictionPlan = {
   /** Evictable models in eviction order (LRU first). */
   evictable: string[];
   /** Candidates that must be kept, with the reason they are protected. */
-  protected: Array<{ modelName: string; reason: 'busy' | 'unknown' | 'pinned' }>;
+  protected: Array<{ modelName: string; reason: 'busy' | 'unknown' | 'pinned' | 'in-use' }>;
 };
 
 const LLAMACPP_ROUTER_EVICTION_NEVER_USED_LAST_USED_AT = Number.NEGATIVE_INFINITY;
@@ -44,6 +46,11 @@ export function planLlamaCppRouterEviction(input: {
 
     if (candidate.pinned) {
       protectedEntries.push({ modelName, reason: 'pinned' });
+      continue;
+    }
+
+    if (candidate.inUse) {
+      protectedEntries.push({ modelName, reason: 'in-use' });
       continue;
     }
 
@@ -83,6 +90,7 @@ export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   targetModelName: string;
   lastUsedAt?: (modelName: string) => number | undefined;
   isPinned?: (modelName: string) => boolean;
+  isInUse?: (modelName: string) => boolean;
   slotsBusy: (modelName: string) => Promise<boolean>;
   stopModel: (modelName: string) => Promise<unknown>;
 }): Promise<string[]> {
@@ -94,13 +102,15 @@ export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   const slotsByModel = new Map<string, LlamaCppRouterModelSlots>();
   for (const [routerOrder, modelName] of running.entries()) {
     const pinned = input.isPinned?.(modelName) === true;
+    const inUse = input.isInUse?.(modelName) === true;
     candidates.push({
       modelName,
       routerOrder,
       pinned,
+      inUse,
       lastUsedAt: input.lastUsedAt?.(modelName),
     });
-    if (!pinned) {
+    if (!pinned && !inUse) {
       slotsByModel.set(modelName, {
         busy: await input.slotsBusy(modelName),
         processingSlots: 0,

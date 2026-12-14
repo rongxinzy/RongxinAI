@@ -284,3 +284,57 @@ test('handleExpiry re-checks getPolicy so a stale timer never evicts a model swi
   expect(manager.getSnapshot('switched-forever')?.state).toBe(LlamaCppModelResidencyState.Ready);
   manager.dispose();
 });
+
+test('ensureReady verifies live running state and reloads when a Ready worker crashed', async () => {
+  let liveLoaded = true;
+  const load = vi.fn(async () => {
+    liveLoaded = true;
+  });
+  const manager = new LlamaCppModelResidencyManager({
+    unload: async () => undefined,
+    getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Forever }),
+    isModelActuallyLoaded: async () => liveLoaded,
+  });
+
+  await manager.ensureReady('qwen-local', load);
+  expect(load).toHaveBeenCalledTimes(1);
+
+  // Still live -> no reload.
+  await manager.ensureReady('qwen-local', load);
+  expect(load).toHaveBeenCalledTimes(1);
+
+  // Worker crashed silently while residency still says Ready -> must genuinely reload.
+  liveLoaded = false;
+  await manager.ensureReady('qwen-local', load);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(manager.getSnapshot('qwen-local')?.state).toBe(LlamaCppModelResidencyState.Ready);
+  manager.dispose();
+});
+
+test('acquire reloads when a retained InUse worker crashed between turns', async () => {
+  let liveLoaded = true;
+  const load = vi.fn(async () => {
+    liveLoaded = true;
+  });
+  const manager = new LlamaCppModelResidencyManager({
+    unload: async () => undefined,
+    getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Timed, idleMinutes: 5 }),
+    isModelActuallyLoaded: async () => liveLoaded,
+  });
+
+  manager.markReady('qwen-local');
+  const releaseAgent = manager.retainModel('qwen-local');
+  expect(manager.getSnapshot('qwen-local')?.state).toBe(LlamaCppModelResidencyState.InUse);
+
+  // Worker died during tool execution; next gateway turn must reload and keep InUse.
+  liveLoaded = false;
+  const releaseRequest = await manager.acquire('qwen-local', load);
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(manager.getSnapshot('qwen-local')).toMatchObject({
+    state: LlamaCppModelResidencyState.InUse,
+    activeRequests: 2,
+  });
+  releaseRequest();
+  releaseAgent();
+  manager.dispose();
+});
