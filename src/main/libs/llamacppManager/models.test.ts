@@ -32,7 +32,7 @@ test('modelLaunchOptionsToPreset writes model startup parameters for models-pres
     threads: 8,
     'batch-size': 512,
     'ubatch-size': 128,
-    mmap: false,
+    'load-mode': 'none',
     'flash-attn': 'on',
     reasoning: 'auto',
     'reasoning-format': 'deepseek',

@@ -30,6 +30,8 @@ type LlamaCppRouterModel = {
   id?: string;
   path?: string;
   in_cache?: boolean;
+  source?: string;
+  context_length?: number;
   status?: {
     value?: string;
     args?: string[];
@@ -41,6 +43,7 @@ type LlamaCppRouterModel = {
   meta?: {
     n_params?: number;
     size?: number;
+    n_ctx?: number;
     n_ctx_train?: number;
   } | null;
 };
@@ -280,18 +283,17 @@ function toLlamaCppModel(
   const name = model.id || model.path || 'unknown';
   const statusValue = model.status?.failed ? LlamaCppModelStatus.Error : model.status?.value;
   const status = isLlamaCppModelStatus(statusValue) ? statusValue : LlamaCppModelStatus.Unloaded;
-  const trainedContextLength = model.meta?.n_ctx_train;
-  const runtimeContextLength = resolveRuntimeContextLength(
-    model.status,
-    fallbackRuntimeContextLength,
-  );
+  const trainedContextLength =
+    normalizeRuntimeContextLength(model.meta?.n_ctx_train) ??
+    normalizeRuntimeContextLength(model.context_length);
+  const runtimeContextLength = resolveRuntimeContextLength(model, fallbackRuntimeContextLength);
   return {
     name,
     id: name,
     model: name,
     path: model.path,
     size: model.meta?.size,
-    source: model.in_cache ? 'cache' : 'local',
+    source: resolveModelSource(model),
     status,
     args: model.status?.args,
     trained_context_length: trainedContextLength,
@@ -308,14 +310,32 @@ function toLlamaCppModel(
   };
 }
 
+function resolveModelSource(
+  model: Pick<LlamaCppRouterModel, 'source' | 'in_cache'>,
+): LlamaCppModel['source'] {
+  if (model.source === 'cache') return 'cache';
+  if (model.source === 'modelscope') return 'modelscope';
+  if (model.source === 'models_dir' || model.source === 'preset' || model.source === 'local') {
+    return 'local';
+  }
+  return model.in_cache ? 'cache' : 'local';
+}
+
 function normalizeRuntimeContextLength(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function resolveRuntimeContextLength(
-  status: LlamaCppRouterModel['status'],
+  model: Pick<LlamaCppRouterModel, 'meta' | 'status'>,
   fallbackRuntimeContextLength?: number,
 ): number | undefined {
+  // llama.cpp b12977 exposes the effective runtime slot context on meta.n_ctx.
+  const metaContextLength = normalizeRuntimeContextLength(model.meta?.n_ctx);
+  if (metaContextLength !== undefined) {
+    return metaContextLength;
+  }
+
+  const status = model.status;
   const totalContextLength = normalizeRuntimeContextLength(status?.n_ctx);
   const slotContextLength = normalizeRuntimeContextLength(status?.n_ctx_seq);
   const args = status?.args ?? [];

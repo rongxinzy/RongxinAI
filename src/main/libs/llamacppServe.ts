@@ -9,6 +9,7 @@ import type {
   LlamaCppServiceConfig,
 } from '../../shared/llamacpp';
 import { LlamaCppRuntimeBackend, LlamaCppServiceConfigFieldKey } from '../../shared/llamacpp';
+import { resolveLlamaCppLoadMode } from './llamacppManager/fileUtils';
 import { prependEnvPathEntry, resolveExecutableDir } from './llamacppProcessRuntimePaths';
 
 const execFileAsync = promisify(execFile);
@@ -53,42 +54,17 @@ export function buildLlamaServerArgs(
   appendArg(args, '--cache-reuse', config.cacheReuse);
   appendArg(args, '--cache-ram', config.cacheRam);
   appendArg(args, '--ctx-checkpoints', config.ctxCheckpoints);
-  appendArg(args, '--checkpoint-every-n-tokens', config.checkpointEveryNt);
+  appendArg(args, '--checkpoint-min-step', config.checkpointEveryNt);
   if (typeof config.cachePrompt === 'boolean') {
     args.push(config.cachePrompt ? '--cache-prompt' : '--no-cache-prompt');
   }
-  appendArg(args, '--parallel', config.parallel);
   if (config.kvUnified === true) args.push('--kv-unified');
   if (config.kvUnified === false) args.push('--no-kv-unified');
-  appendArg(args, '--batch-size', config.batchSize);
-  appendArg(args, '--ubatch-size', config.ubatchSize);
-  // GPU placement flags stay off the router CLI: router CLI args override every
-  // model's preset section, which would make per-model GPU placement impossible.
-  // They are rendered into the preset global section instead (see
-  // buildLlamaCppPresetGlobalGpuSection), where per-model sections still override them.
-  appendArg(args, '--threads', config.threads);
-  appendArg(args, '--threads-batch', config.threadsBatch);
-  appendArg(args, '--flash-attn', config.flashAttn);
-  appendArg(args, '--cache-type-k', config.cacheTypeK);
-  appendArg(args, '--cache-type-v', config.cacheTypeV);
-  if (config.jinja === 'on') args.push('--jinja');
-  if (config.jinja === 'off') args.push('--no-jinja');
-  appendArg(args, '--reasoning', config.reasoning);
-  if (config.reasoningFormat && config.reasoningFormat !== 'auto') {
-    appendArg(args, '--reasoning-format', config.reasoningFormat);
-  }
-  appendArg(args, '--reasoning-budget', config.reasoningBudget);
-  appendArg(args, '--reasoning-budget-message', config.reasoningBudgetMessage);
-  appendArg(args, '--chat-template', config.chatTemplate);
-  appendArg(args, '--chat-template-file', config.chatTemplateFile);
-  if (typeof config.skipChatParsing === 'boolean') {
-    args.push(config.skipChatParsing ? '--skip-chat-parsing' : '--no-skip-chat-parsing');
-  }
-  if (typeof config.prefillAssistant === 'boolean') {
-    args.push(config.prefillAssistant ? '--prefill-assistant' : '--no-prefill-assistant');
-  }
-  if (config.noMmap) args.push('--no-mmap');
-  if (config.mlock) args.push('--mlock');
+  // Model-inheritable defaults (GPU placement, batching, threading, KV types,
+  // chat/reasoning templates, and load-mode) stay off the router CLI because
+  // router CLI args override every model's preset section. They are rendered
+  // into the preset global [*] section instead (see
+  // buildLlamaCppPresetGlobalGpuSection), where per-model sections override them.
   return args;
 }
 
@@ -118,11 +94,15 @@ export function buildLlamaServerModelArgs(input: {
   if (input.options?.nCpuMoe !== undefined) {
     args.push('--n-cpu-moe', String(input.options.nCpuMoe));
   }
-  appendSharedLlamaServerArgs(args, config);
+  appendSharedLlamaServerArgs(args, config, input.options?.mmap);
   return args;
 }
 
-function appendSharedLlamaServerArgs(args: string[], config: LlamaCppServiceConfig): void {
+function appendSharedLlamaServerArgs(
+  args: string[],
+  config: LlamaCppServiceConfig,
+  optionMmap?: boolean,
+): void {
   appendArg(args, '--timeout', config.timeout);
   appendArg(args, '--threads-http', config.threadsHttp);
   if (typeof config.cachePrompt === 'boolean') {
@@ -162,8 +142,11 @@ function appendSharedLlamaServerArgs(args: string[], config: LlamaCppServiceConf
   if (typeof config.prefillAssistant === 'boolean') {
     args.push(config.prefillAssistant ? '--prefill-assistant' : '--no-prefill-assistant');
   }
-  if (config.noMmap) args.push('--no-mmap');
-  if (config.mlock) args.push('--mlock');
+  appendArg(
+    args,
+    '--load-mode',
+    resolveLlamaCppLoadMode({ noMmap: config.noMmap, mlock: config.mlock, mmap: optionMmap }),
+  );
 }
 
 function applyModelLaunchOptions(
@@ -188,7 +171,6 @@ function applyModelLaunchOptions(
     ...(options.tensorSplit ? { tensorSplit: options.tensorSplit } : {}),
     ...(options.flashAttn ? { flashAttn: options.flashAttn } : {}),
     ...(options.parallel !== undefined ? { parallel: String(options.parallel) } : {}),
-    ...(typeof options.mmap === 'boolean' ? { noMmap: !options.mmap } : {}),
     ...(options.reasoning ? { reasoning: options.reasoning } : {}),
     ...(options.reasoningFormat ? { reasoningFormat: options.reasoningFormat } : {}),
     ...(options.chatTemplate ? { chatTemplate: options.chatTemplate } : {}),
@@ -256,6 +238,8 @@ export function buildLlamaCppServeEnv(
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const env = { ...baseEnv };
+  // Align CUDA runtime device indices with nvidia-smi PCI bus order on multi-GPU hosts.
+  env.CUDA_DEVICE_ORDER ??= 'PCI_BUS_ID';
   const runtimeBinDir = resolveExecutableDir(executablePath, platform);
   if (!runtimeBinDir) return env;
 
@@ -408,7 +392,7 @@ export function buildLlamaCppServiceConfigFieldSupport(input: {
     [LlamaCppServiceConfigFieldKey.MoeCacheCpuShare]:
       hasGpu && (unknownHelpSupport || hasFlag('--moe-cache-cpu-share')),
     [LlamaCppServiceConfigFieldKey.Jinja]: unknownHelpSupport || hasFlag('--jinja', '--no-jinja'),
-    [LlamaCppServiceConfigFieldKey.Mlock]: unknownHelpSupport || hasFlag('--mlock'),
+    [LlamaCppServiceConfigFieldKey.Mlock]: unknownHelpSupport || hasFlag('--load-mode', '--mlock'),
   };
 }
 

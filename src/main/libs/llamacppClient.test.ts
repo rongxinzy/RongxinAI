@@ -57,6 +57,62 @@ describe('LlamaCppClient', () => {
     );
   });
 
+  test('prefers real b12977 meta.n_ctx, context_length, and source over status.args and in_cache', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          data: [
+            {
+              id: 'qwen3-8b',
+              path: '/models/qwen3.gguf',
+              source: 'models_dir',
+              context_length: 131072,
+              meta: { size: 456, n_params: 8_000_000_000, n_ctx: 8192, n_ctx_train: 32768 },
+              status: { value: 'loaded', args: ['--ctx-size', '32768'] },
+            },
+            {
+              id: 'cached-unloaded',
+              path: '/cache/gemma.gguf',
+              source: 'cache',
+              context_length: 131072,
+              meta: null,
+              status: { value: 'unloaded', args: [] },
+            },
+            {
+              id: 'preset-unloaded',
+              path: '/models/glm.gguf',
+              source: 'preset',
+              status: { value: 'unloaded', args: [] },
+            },
+          ],
+        }),
+      ),
+    );
+
+    await expect(new LlamaCppClient().listModels()).resolves.toEqual([
+      expect.objectContaining({
+        name: 'qwen3-8b',
+        source: 'local',
+        trained_context_length: 32768,
+        runtime_context_length: 8192,
+        effective_options: { ctxSize: 8192 },
+        details: expect.objectContaining({ context_length: 32768 }),
+      }),
+      expect.objectContaining({
+        name: 'cached-unloaded',
+        source: 'cache',
+        trained_context_length: 131072,
+        runtime_context_length: undefined,
+        details: expect.objectContaining({ context_length: 131072 }),
+      }),
+      expect.objectContaining({
+        name: 'preset-unloaded',
+        source: 'local',
+      }),
+    ]);
+  });
+
   test('uses the router reported slot context instead of the total launch context', async () => {
     vi.stubGlobal(
       'fetch',

@@ -30,6 +30,18 @@ describe('llamacppModelLoadErrors', () => {
     );
   });
 
+  test.each([
+    'llama_init_from_model: failed to allocate compute pp buffers\nfailed to load model',
+    'llama_init_from_model: failed to allocate compute tg buffers\nfailed to load model',
+    'llama_init_from_model: failed to allocate compute buffers\nfailed to load model',
+    'llama_init_from_model: failed to allocate graph\nfailed to load model',
+    'llama_init_from_model: failed to allocate output buffer\nfailed to load model',
+  ])('classifies b12977 compute/graph/output buffer OOM before ModelFileInvalid (%s)', message => {
+    const reason = classifyLlamaCppModelLoadError(message);
+    expect(reason).toBe(LlamaCppModelLoadFailureReason.VramInsufficient);
+    expect(isRetryableLlamaCppModelLoadError(reason)).toBe(true);
+  });
+
   test('classifies host allocation failures as insufficient system memory', () => {
     expect(
       classifyLlamaCppModelLoadError(new Error('std::bad_alloc while creating model context')),
