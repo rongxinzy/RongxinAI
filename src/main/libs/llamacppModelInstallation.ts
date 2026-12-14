@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,34 +9,50 @@ import type {
   LlamaCppModel,
 } from '../../shared/llamacpp';
 import { resolveGgufModelDownloadUrls } from '../../shared/llamacpp/modelDownloadUrls';
-import { resolveInstalledModelName } from './llamacppModelCatalog';
+import { assertSufficientDiskSpace } from './diskSpaceCheck';
+import {
+  collectSplitGgufShardPaths,
+  findCompanionMmproj,
+  resolveInstalledModelName,
+  SPLIT_GGUF_SHARD_PATTERN,
+} from './llamacppModelCatalog';
 import type { MarketplaceService } from './marketplaceService';
 import type { MarketplaceModelFile } from '../../shared/marketplace';
 import { isRecord } from '../../shared/lib/isRecord';
-import { downloadLocalModelFile } from './localModelDownload';
+import { downloadLocalModelFile, isVerifiedLocalModelFile } from './localModelDownload';
 import { removeEmptyParentDirs } from './llamacppManager/fileUtils';
+import { renameWithRetry, rmWithRetry } from './win32FsRetry';
+import { assertSafeWin32PathLength, sanitizeWin32PathSegment } from './win32PathSafety';
 
 type RequestOptions = { signal?: AbortSignal };
 
 export function shardGroupKey(filePath: string): string | null {
-  const match = filePath.match(/^(.*?)-?\d{5}-of-\d{5}\.gguf$/i);
+  const match = filePath.match(SPLIT_GGUF_SHARD_PATTERN);
   return match ? match[1] : null;
 }
 
 /**
  * Collects the sibling parts of a split-GGUF variant. The primary file is
- * model.filePath; every other file sharing its shard-group key must be
- * downloaded too so llama.cpp can load the sharded model.
+ * model.filePath; every other file sharing its shard-group key and total part
+ * count must be downloaded too so the sharded model can be loaded.
  */
 export function collectSplitVariantFiles(
   files: MarketplaceModelFile[] | undefined,
   primaryPath: string,
 ): LlamaCppInstallExtraFile[] {
   if (!files?.length) return [];
-  const primaryKey = shardGroupKey(primaryPath);
-  if (!primaryKey) return [];
+  const primaryMatch = primaryPath.match(SPLIT_GGUF_SHARD_PATTERN);
+  if (!primaryMatch) return [];
+  const primaryPrefix = primaryMatch[1].toLowerCase();
+  const primaryTotal = primaryMatch[3];
   return files
-    .filter(file => file.path !== primaryPath && shardGroupKey(file.path) === primaryKey)
+    .filter(file => {
+      if (file.path === primaryPath) return false;
+      const match = file.path.match(SPLIT_GGUF_SHARD_PATTERN);
+      return (
+        match !== null && match[1].toLowerCase() === primaryPrefix && match[3] === primaryTotal
+      );
+    })
     .map(file => ({
       path: file.path,
       downloadUrl: file.downloadUrl,
@@ -81,6 +98,7 @@ export async function prefillInstallInputFromMarketplace(
           mmprojFilePath: mmprojFile.path,
           mmprojDownloadUrl: mmprojFile.downloadUrl,
           mmprojSha256: mmprojFile.sha256,
+          mmprojSizeBytes: mmprojFile.sizeBytes,
         }
       : {}),
   };
@@ -123,39 +141,111 @@ export async function installModelOnce(input: {
       path: request.mmprojFilePath.trim(),
       downloadUrl: request.mmprojDownloadUrl,
       sha256: request.mmprojSha256,
+      sizeBytes: request.mmprojSizeBytes,
     });
   }
 
-  const installedThisAttempt = new Set<string>();
+  const stagingRoot = path.join(modelsDir, '.staging');
+  const stagingDir = buildInstallStagingDir(stagingRoot, modelId, files);
+  const plan = files.map(file => ({
+    file,
+    finalDestination: resolveModelScopeTargetPath(safeModelDir, file.path),
+    stagedDestination: resolveModelScopeTargetPath(stagingDir, file.path),
+    urls: resolveGgufModelDownloadUrls({
+      modelId,
+      filePath: file.path,
+      revision: file.revision ?? request.revision,
+      downloadUrl: file.downloadUrl,
+    }),
+    alreadyFinal: false,
+    alreadyStaged: false,
+  }));
+
   const modelName = request.displayName ?? modelId;
   const completedBytesByFile = files.map(() => 0);
   const totalBytesByFile = files.map(file =>
     file.sizeBytes && file.sizeBytes > 0 ? file.sizeBytes : undefined,
   );
+  let maxReportedPercent = 0;
   const computeAggregateProgress = () => {
     const completed = completedBytesByFile.reduce((sum, bytes) => sum + bytes, 0);
     const knownTotals = totalBytesByFile.reduce<number>((sum, bytes, index) => {
       if (bytes && bytes > 0) return sum + bytes;
       return sum + completedBytesByFile[index];
     }, 0);
+    const allTotalsKnown = totalBytesByFile.every(bytes => bytes !== undefined && bytes > 0);
     const hasAnyTotal = totalBytesByFile.some(bytes => bytes !== undefined && bytes > 0);
     const total = hasAnyTotal ? Math.max(knownTotals, completed) : undefined;
-    const percent =
-      total && total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : undefined;
+    let percent: number | undefined;
+    if (total && total > 0) {
+      const rawPercent = Math.min(100, Math.round((completed / total) * 100));
+      const boundedPercent = allTotalsKnown ? rawPercent : Math.min(99, rawPercent);
+      maxReportedPercent = Math.max(maxReportedPercent, boundedPercent);
+      percent = maxReportedPercent;
+    }
     return { completed, total, percent };
   };
 
   try {
-    for (let index = 0; index < files.length; index += 1) {
-      const file = files[index];
-      const destination = resolveModelScopeTargetPath(safeModelDir, file.path);
-      const urls = resolveGgufModelDownloadUrls({
-        modelId,
-        filePath: file.path,
-        revision: file.revision ?? request.revision,
-        downloadUrl: file.downloadUrl,
-      });
-      await fs.promises.mkdir(path.dirname(destination), { recursive: true });
+    let remainingDiskBytes = 0;
+    for (let index = 0; index < plan.length; index += 1) {
+      if (options.signal?.aborted) throw new Error('Install cancelled');
+      const item = plan[index];
+      if (
+        await isVerifiedLocalModelFile(
+          item.finalDestination,
+          item.file.sha256,
+          item.file.sizeBytes,
+          options.signal,
+        )
+      ) {
+        item.alreadyFinal = true;
+        const stat = await fs.promises.stat(item.finalDestination).catch((): null => null);
+        if (stat?.size) {
+          completedBytesByFile[index] = stat.size;
+          totalBytesByFile[index] = stat.size;
+        }
+        continue;
+      }
+      if (
+        await isVerifiedLocalModelFile(
+          item.stagedDestination,
+          item.file.sha256,
+          item.file.sizeBytes,
+          options.signal,
+        )
+      ) {
+        item.alreadyStaged = true;
+        const stat = await fs.promises.stat(item.stagedDestination).catch((): null => null);
+        if (stat?.size) {
+          completedBytesByFile[index] = stat.size;
+          totalBytesByFile[index] = stat.size;
+        }
+        continue;
+      }
+      if (totalBytesByFile[index] === undefined && plan.length > 1) {
+        const probed = await probeRemoteFileSizeBytes(item.urls, options.signal);
+        if (probed) totalBytesByFile[index] = probed;
+      }
+      const expectedBytes = totalBytesByFile[index] ?? 0;
+      if (expectedBytes > 0) {
+        const partialStat = await fs.promises
+          .stat(`${item.stagedDestination}.download`)
+          .catch((): null => null);
+        const partialSize =
+          partialStat?.isFile() && partialStat.size <= expectedBytes ? partialStat.size : 0;
+        remainingDiskBytes += Math.max(0, expectedBytes - partialSize);
+      }
+    }
+
+    if (remainingDiskBytes > 0) {
+      await assertSufficientDiskSpace(modelsDir, remainingDiskBytes);
+    }
+
+    for (let index = 0; index < plan.length; index += 1) {
+      const item = plan[index];
+      if (item.alreadyFinal || item.alreadyStaged) continue;
+      await fs.promises.mkdir(path.dirname(item.stagedDestination), { recursive: true });
       const before = computeAggregateProgress();
       onProgress?.({
         phase: 'downloading',
@@ -164,11 +254,11 @@ export async function installModelOnce(input: {
         ...(before.total
           ? { completed: before.completed, total: before.total, percent: before.percent }
           : {}),
-        targetPath: destination,
+        targetPath: item.finalDestination,
       });
-      const downloaded = await downloadLocalModelFile(
-        urls,
-        destination,
+      await downloadLocalModelFile(
+        item.urls,
+        item.stagedDestination,
         (completed, total, speed) => {
           completedBytesByFile[index] = completed;
           if (total && total > 0) totalBytesByFile[index] = total;
@@ -181,12 +271,12 @@ export async function installModelOnce(input: {
             total: aggregate.total,
             speed,
             percent: aggregate.percent,
-            targetPath: destination,
+            targetPath: item.finalDestination,
           });
         },
         options.signal,
-        file.sha256,
-        file.sizeBytes,
+        item.file.sha256,
+        item.file.sizeBytes,
         () => {
           const aggregate = computeAggregateProgress();
           onProgress?.({
@@ -196,22 +286,45 @@ export async function installModelOnce(input: {
             completed: aggregate.completed,
             total: aggregate.total,
             percent: aggregate.percent,
-            targetPath: destination,
+            targetPath: item.finalDestination,
           });
         },
       );
-      if (downloaded) {
-        installedThisAttempt.add(destination);
-      }
-      const verifiedStat = await fs.promises.stat(destination).catch((): null => null);
+      const verifiedStat = await fs.promises.stat(item.stagedDestination).catch((): null => null);
       if (verifiedStat?.size) {
         completedBytesByFile[index] = verifiedStat.size;
         totalBytesByFile[index] = verifiedStat.size;
       }
     }
+
+    if (options.signal?.aborted) throw new Error('Install cancelled');
+
+    const publishedPairs: Array<{ from: string; to: string }> = [];
+    try {
+      for (const item of plan) {
+        if (item.alreadyFinal) continue;
+        await fs.promises.mkdir(path.dirname(item.finalDestination), { recursive: true });
+        await renameWithRetry(item.stagedDestination, item.finalDestination);
+        publishedPairs.push({ from: item.stagedDestination, to: item.finalDestination });
+      }
+    } catch (publishError) {
+      for (const pair of publishedPairs.reverse()) {
+        await fs.promises.mkdir(path.dirname(pair.from), { recursive: true }).catch(() => {});
+        await renameWithRetry(pair.to, pair.from).catch(() => {});
+      }
+      await removeEmptyParentDirs(safeModelDir, modelsDir).catch(() => {});
+      throw publishError;
+    }
+
+    await rmWithRetry(stagingDir, { recursive: true, force: true }).catch(() => {});
+    await removeEmptyParentDirs(stagingRoot, modelsDir).catch(() => {});
   } catch (error) {
-    await cleanupInstallArtifacts(installedThisAttempt, modelsDir);
-    await removeEmptyParentDirs(safeModelDir, modelsDir);
+    if (isInstallCancelledError(error, options.signal)) {
+      await rmWithRetry(stagingDir, { recursive: true, force: true }).catch(() => {});
+      await removeEmptyParentDirs(stagingRoot, modelsDir).catch(() => {});
+    } else {
+      await removeEmptyParentDirs(stagingDir, modelsDir).catch(() => {});
+    }
     throw error;
   }
 
@@ -254,13 +367,16 @@ export async function refreshInstallInputFromMarketplace(
           mmprojFilePath: mmprojFile.path,
           mmprojDownloadUrl: mmprojFile.downloadUrl,
           mmprojSha256: mmprojFile.sha256,
+          mmprojSizeBytes: mmprojFile.sizeBytes,
         }
       : {}),
   };
 }
 
 export function resolveManagedModelInstallDir(modelsDir: string, modelId: string): string {
-  return path.join(modelsDir, 'modelscope', ...modelId.split('/').map(sanitizePathSegment));
+  const dir = path.join(modelsDir, 'modelscope', ...modelId.split('/').map(sanitizePathSegment));
+  assertSafeWin32PathLength(dir);
+  return dir;
 }
 
 export function isModelDownloadNotFoundError(error: unknown): boolean {
@@ -300,7 +416,7 @@ export async function resolveModelScopeInstallRequest(input: LlamaCppInstallMode
       new URL(downloadUrl).pathname.split('/').filter(Boolean).pop() ||
       'model.gguf';
     if (!isGgufPath(filePath)) {
-      throw new Error('Only GGUF model files can be installed for llama.cpp.');
+      throw new Error('Only GGUF model files can be installed.');
     }
     if (!input.sha256?.trim() || !/^[a-f0-9]{64}$/i.test(input.sha256.trim())) {
       throw new Error('A verified SHA-256 checksum is required before installing a GGUF model.');
@@ -377,26 +493,64 @@ function isGgufPath(value: string): boolean {
   return pathname.toLowerCase().endsWith('.gguf');
 }
 
-async function cleanupInstallArtifacts(paths: Iterable<string>, rootDir: string): Promise<void> {
-  const resolvedRootDir = path.resolve(rootDir);
-  for (const candidate of paths) {
-    const target = path.resolve(candidate);
-    if (!target.startsWith(resolvedRootDir + path.sep)) continue;
-    await fs.promises.rm(target, { force: true });
-    await removeEmptyParentDirs(path.dirname(target), resolvedRootDir);
+function buildInstallStagingDir(
+  stagingRoot: string,
+  modelId: string,
+  files: readonly LlamaCppInstallExtraFile[],
+): string {
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify({
+        modelId,
+        files: files.map(file => ({
+          path: file.path.trim(),
+          sha256: file.sha256?.trim().toLowerCase() ?? '',
+        })),
+      }),
+    )
+    .digest('hex')
+    .slice(0, 24);
+  return path.join(stagingRoot, digest);
+}
+
+function isInstallCancelledError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (!(error instanceof Error)) return false;
+  return error.name === 'AbortError' || error.message === 'Install cancelled';
+}
+
+async function probeRemoteFileSizeBytes(
+  urls: readonly string[],
+  signal?: AbortSignal,
+): Promise<number | undefined> {
+  for (const url of urls) {
+    if (signal?.aborted) return undefined;
+    try {
+      const response = await fetch(url, { method: 'HEAD', signal });
+      if (!response.ok) continue;
+      const header = response.headers.get('content-length');
+      const parsed = header ? Number(header) : Number.NaN;
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+    } catch {
+      if (signal?.aborted) return undefined;
+    }
   }
+  return undefined;
 }
 
 function resolveModelScopeTargetPath(modelDir: string, filePath: string): string {
-  const segments = filePath
-    .split(/[\\/]+/)
-    .map(sanitizePathSegment)
-    .filter(Boolean);
+  const rawSegments = filePath.split(/[\\/]+/).filter(Boolean);
+  if (rawSegments.some(segment => segment === '..')) {
+    throw new Error(`Unsafe model file path: ${filePath}`);
+  }
+  const segments = rawSegments.map(sanitizePathSegment).filter(Boolean);
   const fileName = segments.pop() || 'model.gguf';
   const normalizedFileName = fileName.toLowerCase().endsWith('.gguf')
     ? fileName
     : `${fileName}.gguf`;
-  return path.join(modelDir, ...segments, normalizedFileName);
+  const target = path.join(modelDir, ...segments, normalizedFileName);
+  assertSafeWin32PathLength(target);
+  return target;
 }
 
 async function buildInstalledModelRecord(
@@ -404,12 +558,24 @@ async function buildInstalledModelRecord(
   targetPath: string,
 ): Promise<LlamaCppModel> {
   const modelName = resolveInstalledModelName(modelsDir, targetPath);
+  const detectedShards = collectSplitGgufShardPaths(targetPath);
+  const shardPaths = detectedShards.length > 0 ? detectedShards : [targetPath];
+  let totalSize = 0;
+  for (const shardPath of shardPaths) {
+    const stat = await fs.promises.stat(shardPath);
+    totalSize += stat.size;
+  }
+  const companionMmproj = findCompanionMmproj(targetPath);
   return {
     name: modelName,
     id: modelName,
     model: modelName,
     path: targetPath,
-    size: (await fs.promises.stat(targetPath)).size,
+    ...(companionMmproj
+      ? { mmprojPath: companionMmproj.path, mmprojSizeBytes: companionMmproj.sizeBytes }
+      : {}),
+    ...(shardPaths.length > 1 ? { shardPaths } : {}),
+    size: totalSize,
     source: 'modelscope',
     status: 'unloaded',
     details: { format: 'gguf' },
@@ -417,5 +583,5 @@ async function buildInstalledModelRecord(
 }
 
 function sanitizePathSegment(value: string): string {
-  return value.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+$/, '_') || 'model';
+  return sanitizeWin32PathSegment(value, 'model');
 }

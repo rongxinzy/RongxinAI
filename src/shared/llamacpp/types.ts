@@ -471,6 +471,7 @@ export type LlamaCppInstallModelInput = {
   downloadUrl?: string;
   sha256?: string;
   mmprojSha256?: string;
+  mmprojSizeBytes?: number;
   fileSizeBytes?: number;
   // Remaining parts of a split-GGUF variant. The primary file (filePath) is
   // the first part; llama.cpp loads the sharded model from the whole set.

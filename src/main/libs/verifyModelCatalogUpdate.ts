@@ -8,21 +8,25 @@ import {
   type CatalogUpdate,
   type VerifyModelCatalogUpdateInput,
 } from './modelCatalogUpdateTypes';
+import { isSafePathSegment } from './win32PathSafety';
 
+const MAX_CATALOG_RELATIVE_PATH_LENGTH = 180;
 const repoPattern = /^[a-z0-9_-][a-z0-9_.-]*\/[a-z0-9_-][a-z0-9_.-]*$/i;
-const safeFile = (file: string) =>
+const safeRepoId = (repoId: string): boolean =>
+  repoPattern.test(repoId) && repoId.split('/').every(isSafePathSegment);
+const safeFile = (file: string): boolean =>
+  file.length <= MAX_CATALOG_RELATIVE_PATH_LENGTH &&
   file.toLowerCase().endsWith('.gguf') &&
   !/imatrix/i.test(file) &&
-  file
-    .split('/')
-    .every(
-      segment =>
-        Boolean(segment) && segment !== '.' && segment !== '..' && !/[\\:*?"<>|]/.test(segment),
-    );
+  !file.includes('\\') &&
+  file.split('/').every(isSafePathSegment);
 
 function normalize(model: MarketplaceModel): MarketplaceModel {
   if (
-    !repoPattern.test(model.repoId) ||
+    !model ||
+    typeof model !== 'object' ||
+    typeof model.repoId !== 'string' ||
+    !safeRepoId(model.repoId) ||
     typeof model.name !== 'string' ||
     typeof model.description !== 'string' ||
     !Array.isArray(model.tags) ||
@@ -31,6 +35,8 @@ function normalize(model: MarketplaceModel): MarketplaceModel {
     (model.capabilities !== undefined &&
       (!Array.isArray(model.capabilities) ||
         !model.capabilities.every(capability => typeof capability === 'string'))) ||
+    (model.mmprojFilePath !== undefined &&
+      (typeof model.mmprojFilePath !== 'string' || !safeFile(model.mmprojFilePath))) ||
     !Array.isArray(model.files) ||
     model.files.length > 128
   ) {
@@ -78,6 +84,8 @@ export function verifyModelCatalogUpdate({
     deletes: string[];
   };
   if (
+    !update ||
+    typeof update !== 'object' ||
     update.baseRevision !== baseRevision ||
     update.revision !== revision ||
     !Number.isFinite(Date.parse(update.updatedAt)) ||
@@ -85,7 +93,7 @@ export function verifyModelCatalogUpdate({
     update.upserts.length > ModelCatalogUpdateLimit.Records ||
     !Array.isArray(update.deletes) ||
     update.deletes.length > ModelCatalogUpdateLimit.Records ||
-    !update.deletes.every(id => repoPattern.test(id))
+    !update.deletes.every(id => typeof id === 'string' && safeRepoId(id))
   ) {
     throw new Error('Invalid model catalog update');
   }

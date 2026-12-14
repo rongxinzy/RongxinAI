@@ -481,3 +481,85 @@ test('syncCurrentBackend failure during publish rolls back backendDir and restor
   expect(fs.existsSync(nextDir)).toBe(false);
   expect(readCurrentBackendRef(runtimeRoot)?.versionBackend).toBe('b9518/win-x64');
 });
+
+test('installLlamaCppBackend fails fast on insufficient disk space before download and before extraction', async () => {
+  const runtimeRoot = createTempRoot();
+  const ref = toBackendRef('b12977', 'win-x64');
+  const archivePath = path.join(runtimeRoot, 'llama-b12977-bin-win-cpu-x64.zip');
+  await createZip(archivePath, [{ name: 'build/bin/llama-server.exe', content: 'binary' }]);
+
+  const manifestWithKnownSize = {
+    schemaVersion: 1 as const,
+    defaultVersion: 'b12977',
+    backends: [
+      {
+        version: 'b12977',
+        backend: 'win-x64',
+        platform: 'win32' as const,
+        arch: 'x64',
+        accelerator: 'cpu' as const,
+        archive: {
+          assetName: path.basename(archivePath),
+          url: pathToFileURL(archivePath).href,
+          size: 500 * 1024 ** 2,
+        },
+      },
+    ],
+  };
+
+  vi.spyOn(fs.promises, 'statfs').mockResolvedValue({
+    bavail: 100,
+    bsize: 4096,
+  } as fs.StatsFs);
+
+  const preDownloadResult = await installLlamaCppBackend({
+    runtimeRoot,
+    ref,
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: false,
+    manifest: manifestWithKnownSize,
+  });
+
+  expect(preDownloadResult.success).toBe(false);
+  expect(preDownloadResult.error).toContain('Insufficient disk space');
+  // Download cache remains empty because pre-flight rejected before copying/downloading.
+  expect(fs.readdirSync(getLlamaCppBackendDownloadDir(runtimeRoot, ref))).toEqual([]);
+
+  // Even without manifest size, pre-extract check rejects using actual archive size on disk.
+  const manifestWithoutSize = {
+    ...manifestWithKnownSize,
+    backends: [
+      {
+        ...manifestWithKnownSize.backends[0],
+        archive: {
+          assetName: path.basename(archivePath),
+          url: pathToFileURL(archivePath).href,
+        },
+      },
+    ],
+  };
+  const preExtractResult = await installLlamaCppBackend({
+    runtimeRoot,
+    ref,
+    platform: 'win32',
+    arch: 'x64',
+    hasNvidiaGpu: false,
+    manifest: manifestWithoutSize,
+  });
+  expect(preExtractResult.success).toBe(false);
+  expect(preExtractResult.error).toContain('Insufficient disk space');
+});
+
+test('getLlamaCppBackendDir rejects Windows reserved names and trailing dots', () => {
+  const runtimeRoot = createTempRoot();
+  expect(() => getLlamaCppBackendDir(runtimeRoot, toBackendRef('CON', 'win-x64'))).toThrow(
+    /Unsafe runtime backend path segment/,
+  );
+  expect(() => getLlamaCppBackendDir(runtimeRoot, toBackendRef('b12977.', 'win-x64'))).toThrow(
+    /Unsafe runtime backend path segment/,
+  );
+  expect(() => getLlamaCppBackendDir(runtimeRoot, toBackendRef('b12977', 'NUL'))).toThrow(
+    /Unsafe runtime backend path segment/,
+  );
+});

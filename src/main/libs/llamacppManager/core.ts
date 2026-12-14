@@ -20,7 +20,12 @@ import {
   type LlamaCppStatusSnapshot,
 } from '../../../shared/llamacpp';
 import { scanLocalModelsAsync } from '../../workbenchTask/artifactWorkerPool';
-import { collectModelDeleteFilePaths } from '../llamacppModelCatalog';
+import { assertSufficientDiskSpace } from '../diskSpaceCheck';
+import {
+  collectModelDeleteFilePaths,
+  MMPROJ_FILE_PATTERN,
+  SPLIT_GGUF_SHARD_PATTERN,
+} from '../llamacppModelCatalog';
 import {
   isLocalInferenceFeatureEnabled,
   usesBundledLlamaCppRuntime,
@@ -75,8 +80,9 @@ import {
 } from '../llamacppServe';
 import type { MarketplaceService } from '../marketplaceService';
 import { renameSyncWithRetry, rmSyncWithRetry, rmWithRetry } from '../win32FsRetry';
+import { assertSafeWin32PathLength, sanitizeWin32PathSegment } from '../win32PathSafety';
 import { isPathInside } from '../../pathContainment';
-import { isGgufPath, removeEmptyParentDirs, resolveImportedModelTargetPath } from './fileUtils';
+import { isGgufPath, removeEmptyParentDirs } from './fileUtils';
 
 const LLAMACPP_RUNTIME_PROGRESS_KEY = LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID;
 const LLAMACPP_BACKEND_LIST_CACHE_TTL_MS = 60_000;
@@ -764,26 +770,51 @@ export class LlamaCppManager extends EventEmitter {
     const modelsDir = path.resolve(this.getModelsDir());
     const importDir = path.join(modelsDir, 'imported');
     await fs.promises.mkdir(importDir, { recursive: true });
+
+    let totalSourceBytes = 0;
+    for (const source of sources) {
+      const stat = await fs.promises.stat(source);
+      await assertGgufMagicHeader(source);
+      totalSourceBytes += stat.size;
+    }
+    await assertSufficientDiskSpace(modelsDir, totalSourceBytes);
+
+    const groups = groupImportedModelSources(sources);
     const stagingDir = await fs.promises.mkdtemp(path.join(importDir, '.gguf-import-'));
+    const publishedDirs: string[] = [];
     const importedPaths = new Set<string>();
     try {
-      for (const [index, source] of sources.entries()) {
-        await fs.promises.copyFile(source, path.join(stagingDir, String(index)));
+      for (const [groupIndex, group] of groups.entries()) {
+        const groupStageDir = path.join(stagingDir, String(groupIndex));
+        await fs.promises.mkdir(groupStageDir, { recursive: true });
+        for (const file of group.files) {
+          await fs.promises.copyFile(file.source, path.join(groupStageDir, file.fileName));
+        }
       }
 
-      // Pick the name and publish in one turn so concurrent imports cannot choose the same path.
-      for (const [index, source] of sources.entries()) {
-        const targetPath = resolveImportedModelTargetPath(importDir, source);
-        renameSyncWithRetry(path.join(stagingDir, String(index)), targetPath);
-        importedPaths.add(targetPath);
+      // Pick each model directory and publish atomically in one turn so concurrent imports
+      // never collide and unrelated VLMs never share a directory or misbind mmproj files.
+      for (const [groupIndex, group] of groups.entries()) {
+        const targetGroupDir = resolveImportedModelDir(importDir, group.slug);
+        for (const file of group.files) {
+          assertSafeWin32PathLength(path.join(targetGroupDir, file.fileName));
+        }
+        renameSyncWithRetry(path.join(stagingDir, String(groupIndex)), targetGroupDir);
+        publishedDirs.push(targetGroupDir);
+        for (const file of group.files) {
+          importedPaths.add(path.join(targetGroupDir, file.fileName));
+        }
       }
     } catch (error) {
-      for (const targetPath of importedPaths) {
+      for (const targetGroupDir of publishedDirs.reverse()) {
         try {
-          rmSyncWithRetry(targetPath, { force: true });
-          importedPaths.delete(targetPath);
+          rmSyncWithRetry(targetGroupDir, { recursive: true, force: true });
         } catch (rollbackError) {
-          console.warn('[LlamaCpp] failed to roll back a model import:', targetPath, rollbackError);
+          console.warn(
+            '[LlamaCpp] failed to roll back a model import:',
+            targetGroupDir,
+            rollbackError,
+          );
         }
       }
       throw error;
@@ -796,5 +827,97 @@ export class LlamaCppManager extends EventEmitter {
     return (await scanLocalModelsAsync(modelsDir)).filter(model =>
       Boolean(model.path && importedPaths.has(model.path)),
     );
+  }
+}
+
+type ImportedModelGroup = {
+  slug: string;
+  sourceDirs: Set<string>;
+  files: Array<{ source: string; fileName: string }>;
+};
+
+async function assertGgufMagicHeader(filePath: string): Promise<void> {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const header = Buffer.alloc(4);
+    const { bytesRead } = await handle.read(header, 0, 4, 0);
+    if (bytesRead < 4 || header.toString('ascii', 0, 4) !== 'GGUF') {
+      throw new Error(
+        `File "${path.basename(filePath)}" is not a valid GGUF model (missing GGUF magic header).`,
+      );
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+function groupImportedModelSources(sources: readonly string[]): ImportedModelGroup[] {
+  const mmprojSources: string[] = [];
+  const modelSources: string[] = [];
+  for (const source of sources) {
+    if (MMPROJ_FILE_PATTERN.test(path.basename(source))) {
+      mmprojSources.push(source);
+    } else {
+      modelSources.push(source);
+    }
+  }
+  if (modelSources.length === 0) {
+    throw new Error('Cannot import a multimodal projector (mmproj) without a model GGUF file.');
+  }
+
+  const groups: ImportedModelGroup[] = [];
+  const splitGroups = new Map<string, ImportedModelGroup>();
+  for (const source of modelSources) {
+    const rawName = path.basename(source);
+    const fileName = sanitizeWin32PathSegment(rawName, 'model.gguf');
+    const splitMatch = rawName.match(SPLIT_GGUF_SHARD_PATTERN);
+    if (splitMatch) {
+      const key = `${splitMatch[1].toLowerCase()}::${splitMatch[3]}`;
+      let group = splitGroups.get(key);
+      if (!group) {
+        group = {
+          slug: sanitizeWin32PathSegment(splitMatch[1], 'model'),
+          sourceDirs: new Set<string>(),
+          files: [],
+        };
+        splitGroups.set(key, group);
+        groups.push(group);
+      }
+      group.sourceDirs.add(path.dirname(source));
+      group.files.push({ source, fileName });
+    } else {
+      const ext = path.extname(rawName);
+      const stem = ext ? rawName.slice(0, -ext.length) : rawName;
+      groups.push({
+        slug: sanitizeWin32PathSegment(stem, 'model'),
+        sourceDirs: new Set([path.dirname(source)]),
+        files: [{ source, fileName }],
+      });
+    }
+  }
+
+  for (const mmprojSource of mmprojSources) {
+    const fileName = sanitizeWin32PathSegment(path.basename(mmprojSource), 'mmproj.gguf');
+    const mmprojDir = path.dirname(mmprojSource);
+    const targetGroup =
+      groups.length === 1
+        ? groups[0]
+        : (groups.find(group => group.sourceDirs.has(mmprojDir)) ?? groups[0]);
+    targetGroup.files.push({ source: mmprojSource, fileName });
+  }
+
+  return groups;
+}
+
+function resolveImportedModelDir(importDir: string, slug: string): string {
+  const safeSlug = sanitizeWin32PathSegment(slug, 'model');
+  let attempt = 0;
+  while (true) {
+    const suffix = attempt === 0 ? '' : `-${attempt + 1}`;
+    const candidate = path.join(importDir, `${safeSlug}${suffix}`);
+    if (!fs.lstatSync(candidate, { throwIfNoEntry: false })) {
+      return candidate;
+    }
+    attempt += 1;
   }
 }

@@ -1,10 +1,18 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, test, vi } from 'vitest';
 
 import type { LlamaCppInstallModelInput } from '../../shared/llamacpp';
+import { InsufficientDiskSpaceError } from './diskSpaceCheck';
 import {
   collectSplitVariantFiles,
   installModelOnce,
@@ -79,6 +87,7 @@ test('a reinstall verifies the primary, shards and projector before reusing them
           mmprojFilePath: projector,
           mmprojDownloadUrl: url(projector),
           mmprojSha256: sha256,
+          mmprojSizeBytes: valid.length,
         },
         modelsDir,
         safeModelDir: modelsDir,
@@ -113,6 +122,7 @@ describe('split-GGUF install metadata', () => {
     expect(shardGroupKey('qwq-32b-fp16-00001-of-00017.gguf')).toBe('qwq-32b-fp16');
     expect(shardGroupKey('Q4_K_M/Model-Q4_K_M-00001-of-00004.gguf')).toBe('Q4_K_M/Model-Q4_K_M');
     expect(shardGroupKey('Model-Q4_K_M.gguf')).toBeNull();
+    expect(shardGroupKey('model00001-of-00002.gguf')).toBeNull();
   });
 
   test('collectSplitVariantFiles returns the sibling parts of a split variant', () => {
@@ -183,7 +193,7 @@ describe('split-GGUF install metadata', () => {
     const events: Array<{ phase: string; completed?: number; total?: number; percent?: number }> =
       [];
     try {
-      await installModelOnce({
+      const installed = await installModelOnce({
         request: {
           modelId: 'org/vision-model',
           filePath: primary,
@@ -217,16 +227,179 @@ describe('split-GGUF install metadata', () => {
       expect(events.some(event => event.phase === 'detecting')).toBe(true);
       const progressEvents = events.filter(event => event.phase === 'downloading-progress');
       const completedSeries = progressEvents.map(event => event.completed ?? 0);
-      // Aggregated completed bytes should be monotonically non-decreasing across shards + mmproj.
+      const percentSeries = progressEvents
+        .map(event => event.percent)
+        .filter((value): value is number => value !== undefined);
+      // Aggregated completed bytes and percent should be monotonically non-decreasing across shards + mmproj.
       for (let i = 1; i < completedSeries.length; i += 1) {
         expect(completedSeries[i]).toBeGreaterThanOrEqual(completedSeries[i - 1]);
+      }
+      for (let i = 1; i < percentSeries.length; i += 1) {
+        expect(percentSeries[i]).toBeGreaterThanOrEqual(percentSeries[i - 1]);
       }
       expect(completedSeries.at(-1)).toBe(payloadA.length + payloadB.length + payloadMm.length);
       expect(progressEvents.at(-1)?.total).toBe(
         payloadA.length + payloadB.length + payloadMm.length,
       );
+      // Installed record sums all split shards and attaches companion mmproj metadata.
+      expect(installed.size).toBe(payloadA.length + payloadB.length);
+      expect(installed.shardPaths).toHaveLength(2);
+      expect(installed.mmprojSizeBytes).toBe(payloadMm.length);
+      expect(existsSync(path.join(modelsDir, '.staging'))).toBe(false);
     } finally {
       fetch.mockRestore();
+      rmSync(modelsDir, { recursive: true, force: true });
+    }
+  });
+
+  test('preserves verified staged shards across transient failures and resumes cleanly on retry', async () => {
+    const modelsDir = mkdtempSync(path.join(tmpdir(), 'model-install-stage-resume-'));
+    const safeModelDir = path.join(modelsDir, 'modelscope', 'org', 'split-model');
+    const primary = 'model-00001-of-00002.gguf';
+    const shard = 'model-00002-of-00002.gguf';
+    const payloadA = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 2]);
+    const payloadB = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 3, 4]);
+    const shaA = createHash('sha256').update(payloadA).digest('hex');
+    const shaB = createHash('sha256').update(payloadB).digest('hex');
+    const urlA = `https://example.com/${primary}`;
+    const urlB = `https://example.com/${shard}`;
+
+    let failShard2 = true;
+    const requestedUrls: string[] = [];
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      requestedUrls.push(url);
+      if (url === urlA) {
+        return new Response(Uint8Array.from(payloadA), {
+          headers: { 'content-length': String(payloadA.length) },
+        });
+      }
+      if (failShard2) {
+        return new Response(null, { status: 503 });
+      }
+      return new Response(Uint8Array.from(payloadB), {
+        headers: { 'content-length': String(payloadB.length) },
+      });
+    });
+
+    const request: LlamaCppInstallModelInput = {
+      modelId: 'org/split-model',
+      filePath: primary,
+      downloadUrl: urlA,
+      sha256: shaA,
+      fileSizeBytes: payloadA.length,
+      extraFiles: [{ path: shard, downloadUrl: urlB, sha256: shaB, sizeBytes: payloadB.length }],
+    };
+
+    try {
+      await expect(installModelOnce({ request, modelsDir, safeModelDir })).rejects.toThrow(
+        'HTTP 503',
+      );
+      // Partial model must not be published, while verified shard 1 stays in .staging/.
+      expect(existsSync(safeModelDir)).toBe(false);
+      expect(existsSync(path.join(modelsDir, '.staging'))).toBe(true);
+
+      failShard2 = false;
+      requestedUrls.length = 0;
+      const installed = await installModelOnce({ request, modelsDir, safeModelDir });
+
+      // Shard 1 was reused from staging without re-fetching.
+      expect(requestedUrls).toEqual([urlB]);
+      expect(installed.size).toBe(payloadA.length + payloadB.length);
+      expect(existsSync(path.join(safeModelDir, primary))).toBe(true);
+      expect(existsSync(path.join(safeModelDir, shard))).toBe(true);
+      expect(existsSync(path.join(modelsDir, '.staging'))).toBe(false);
+    } finally {
+      fetch.mockRestore();
+      rmSync(modelsDir, { recursive: true, force: true });
+    }
+  });
+
+  test('explicit user cancellation removes the entire staging directory and leaves zero orphan bytes', async () => {
+    const modelsDir = mkdtempSync(path.join(tmpdir(), 'model-install-cancel-clean-'));
+    const safeModelDir = path.join(modelsDir, 'modelscope', 'org', 'cancel-model');
+    const primary = 'model-00001-of-00002.gguf';
+    const shard = 'model-00002-of-00002.gguf';
+    const payloadA = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 2]);
+    const payloadB = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 3, 4]);
+    const shaA = createHash('sha256').update(payloadA).digest('hex');
+    const shaB = createHash('sha256').update(payloadB).digest('hex');
+    const abort = new AbortController();
+
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = String(input);
+      if (url.endsWith(primary)) {
+        return new Response(Uint8Array.from(payloadA), {
+          headers: { 'content-length': String(payloadA.length) },
+        });
+      }
+      return new Response(Uint8Array.from(payloadB.subarray(0, 4)), {
+        headers: { 'content-length': String(payloadB.length) },
+      });
+    });
+
+    try {
+      await expect(
+        installModelOnce({
+          request: {
+            modelId: 'org/cancel-model',
+            filePath: primary,
+            downloadUrl: `https://example.com/${primary}`,
+            sha256: shaA,
+            fileSizeBytes: payloadA.length,
+            extraFiles: [
+              {
+                path: shard,
+                downloadUrl: `https://example.com/${shard}`,
+                sha256: shaB,
+                sizeBytes: payloadB.length,
+              },
+            ],
+          },
+          modelsDir,
+          safeModelDir,
+          onProgress: progress => {
+            if (progress.phase === 'downloading-progress' && progress.targetPath?.endsWith(shard)) {
+              abort.abort();
+            }
+          },
+          options: { signal: abort.signal },
+        }),
+      ).rejects.toThrow('Install cancelled');
+
+      expect(readdirSync(modelsDir)).toEqual([]);
+    } finally {
+      fetch.mockRestore();
+      rmSync(modelsDir, { recursive: true, force: true });
+    }
+  });
+
+  test('fails fast with InsufficientDiskSpaceError before downloading when free disk space is too low', async () => {
+    const modelsDir = mkdtempSync(path.join(tmpdir(), 'model-install-low-disk-'));
+    const safeModelDir = path.join(modelsDir, 'modelscope', 'org', 'big-model');
+    vi.spyOn(fs.promises, 'statfs').mockResolvedValue({
+      bavail: 100,
+      bsize: 4096,
+    } as fs.StatsFs);
+    const fetch = vi.spyOn(globalThis, 'fetch');
+
+    try {
+      await expect(
+        installModelOnce({
+          request: {
+            modelId: 'org/big-model',
+            filePath: 'big.gguf',
+            downloadUrl: 'https://example.com/big.gguf',
+            sha256: 'a'.repeat(64),
+            fileSizeBytes: 5 * 1024 ** 3,
+          },
+          modelsDir,
+          safeModelDir,
+        }),
+      ).rejects.toThrow(InsufficientDiskSpaceError);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
       rmSync(modelsDir, { recursive: true, force: true });
     }
   });

@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { InsufficientDiskSpaceError } from './diskSpaceCheck';
 import { downloadLocalModelFile, sha256File } from './localModelDownload';
 import { sha256FileStream } from './fileHasher';
 
@@ -283,4 +284,37 @@ test('abort during a write waits for completion before closing the handle', asyn
   await rejected;
   expect(events).toEqual(['writing', 'written', 'closed']);
   expect(fs.readFileSync(destination + '.download')).toEqual(bytes.subarray(0, 4));
+});
+
+test('ENOSPC during write unlinks temp .download file and throws InsufficientDiskSpaceError without retrying mirrors', async () => {
+  const destination = target();
+  const open = fs.promises.open.bind(fs.promises);
+  vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+    const handle = await open(...args);
+    vi.spyOn(handle, 'writeFile').mockRejectedValue(
+      Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }),
+    );
+    return handle;
+  });
+  vi.spyOn(fs.promises, 'statfs').mockResolvedValue({
+    bavail: 10,
+    bsize: 4096,
+  } as fs.StatsFs);
+  const fetchMock = vi.fn(async () => new Response(bytes));
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(
+    downloadLocalModelFile(
+      ['https://mirror1.test/model.gguf', 'https://mirror2.test/model.gguf'],
+      destination,
+      () => {},
+      undefined,
+      checksum,
+      bytes.length,
+    ),
+  ).rejects.toThrow(InsufficientDiskSpaceError);
+
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(fs.existsSync(destination + '.download')).toBe(false);
+  expect(fs.existsSync(destination)).toBe(false);
 });
