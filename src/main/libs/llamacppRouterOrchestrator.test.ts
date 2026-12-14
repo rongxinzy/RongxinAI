@@ -15,7 +15,7 @@ import {
 } from './llamacppModelLoadErrors';
 import type { LlamaCppModel, LlamaCppServiceConfig } from '../../shared/llamacpp';
 import { LlamaCppOrchestrator } from '../../shared/llamacpp';
-import { LlamaCppRouterOrchestrator, unlinkFileWithRetry } from './llamacppRouterOrchestrator';
+import { LlamaCppRouterOrchestrator } from './llamacppRouterOrchestrator';
 import { buildLlamaCppRouterProcessArgs } from './llamacppRouterProcess';
 import { LlamaCppClient } from './llamacppClient';
 
@@ -891,16 +891,6 @@ describe('LlamaCppRouterOrchestrator', () => {
     await orchestrator.start();
     await orchestrator.stopModel('slow-unload');
     expect(modelStates.get('slow-unload')).toBe('unloaded');
-  });
-
-  test('unlinkFileWithRetry retries transient EPERM and EBUSY locks before succeeding', async () => {
-    const unlinkFn = vi
-      .fn<(_path: string) => Promise<void>>()
-      .mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'EBUSY' }))
-      .mockRejectedValueOnce(Object.assign(new Error('perm'), { code: 'EPERM' }))
-      .mockResolvedValueOnce(undefined);
-    await unlinkFileWithRetry('/tmp/locked.gguf', { unlinkFn, retryDelaysMs: [1, 1, 1] });
-    expect(unlinkFn).toHaveBeenCalledTimes(3);
   });
 });
 

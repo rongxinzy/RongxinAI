@@ -12,6 +12,7 @@ import {
   retryWin32FsSync,
   rmWithRetry,
   unlinkSyncWithRetry,
+  unlinkWithRetry,
 } from './win32FsRetry';
 
 const tempDirs: string[] = [];
@@ -131,6 +132,16 @@ test('fs helpers wrap rename, rm, and unlink with win32 retries', async () => {
     .mockImplementationOnce((from, to) => realRenameSync(from, to));
   renameSyncWithRetry(syncSrc, syncDst, { platform: 'win32', delaysMs: [0, 0] });
   expect(fs.readFileSync(syncDst, 'utf8')).toBe('sync');
+
+  const realUnlink = fs.promises.unlink.bind(fs.promises);
+  const asyncUnlinkPath = path.join(dir, 'e.txt');
+  fs.writeFileSync(asyncUnlinkPath, 'unlink-async');
+  vi.spyOn(fs.promises, 'unlink')
+    .mockRejectedValueOnce(errnoError('EBUSY'))
+    .mockRejectedValueOnce(errnoError('EPERM'))
+    .mockImplementationOnce(target => realUnlink(target));
+  await unlinkWithRetry(asyncUnlinkPath, { platform: 'win32', delaysMs: [0, 0] });
+  expect(fs.existsSync(asyncUnlinkPath)).toBe(false);
 
   const realUnlinkSync = fs.unlinkSync;
   vi.spyOn(fs, 'unlinkSync')

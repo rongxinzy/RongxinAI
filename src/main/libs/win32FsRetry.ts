@@ -54,6 +54,9 @@ export const renameWithRetry = (from: string, to: string, opts?: Win32FsRetryOpt
 export const rmWithRetry = (target: string, rmOpts?: fs.RmOptions, opts?: Win32FsRetryOptions) =>
   retryWin32Fs(() => fs.promises.rm(target, rmOpts), opts);
 
+export const unlinkWithRetry = (target: string, opts?: Win32FsRetryOptions) =>
+  retryWin32Fs(() => fs.promises.unlink(target), opts);
+
 export const renameSyncWithRetry = (from: string, to: string, opts?: Win32FsRetryOptions) =>
   retryWin32FsSync(() => fs.renameSync(from, to), opts);
 

@@ -1,6 +1,7 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
+  LlamaCppMemoryPolicy,
   LlamaCppModelResidencyMode,
   LlamaCppModelStatus,
   LlamaCppRuntimeBackend,
@@ -12,7 +13,13 @@ import {
   LlamaCppModelResidencyManager,
   LlamaCppModelResidencyState,
 } from '../../libs/llamacppModelResidencyManager';
+import * as nvidiaSmi from '../../libs/nvidiaSmi';
+import * as systemMemory from '../../libs/systemMemory';
 import { registerLlamaCppModelHandlers, type LlamaCppModelHandlerContext } from './modelHandlers';
+
+vi.mock('../../workbenchTask/artifactWorkerPool', () => ({
+  readGgufPlacementAsync: vi.fn().mockResolvedValue({}),
+}));
 
 type HandlerFn = (...args: unknown[]) => unknown;
 
@@ -112,6 +119,10 @@ function createHarness(overrides?: {
 }
 
 describe('registerLlamaCppModelHandlers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test('tracks model install snapshot from idle -> active -> progress -> done', async () => {
     let emitProgress: ((progress: LlamaCppInstallProgress) => void) | undefined;
     let finishInstall: (() => void) | undefined;
@@ -373,5 +384,111 @@ describe('registerLlamaCppModelHandlers', () => {
     } finally {
       residency.dispose();
     }
+  });
+
+  test('Manual memory policy evicts idle model when freeing VRAM satisfies the budget', async () => {
+    let running = [{ name: 'idle-model', status: LlamaCppModelStatus.Loaded }];
+    const getModelSlots = vi
+      .fn()
+      .mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 });
+    const stopModel = vi.fn(async () => {
+      running = [];
+    });
+    const ensureModel = vi.fn(async () => {
+      running = [{ name: 'target-model', status: LlamaCppModelStatus.Loaded }];
+      return { runningModels: running };
+    });
+    vi.spyOn(nvidiaSmi, 'getNvidiaSmiSnapshot').mockImplementation(async () => ({
+      source: 'nvidia-smi',
+      available: true,
+      checkedAt: new Date(0).toISOString(),
+      gpus: [
+        {
+          index: 0,
+          name: 'RTX 4090M',
+          memoryTotalMiB: 24_576,
+          // Before eviction: 4 GiB free (too low); after eviction: 24 GiB free.
+          memoryFreeMiB: running.length > 0 ? 4_096 : 24_576,
+        },
+      ],
+    }));
+    vi.spyOn(systemMemory, 'getSystemMemorySnapshot').mockReturnValue({
+      source: 'system',
+      available: true,
+      checkedAt: new Date(0).toISOString(),
+      totalMemoryMiB: 32_768,
+      freeMemoryMiB: 16_384,
+    });
+
+    const { invoke } = createHarness({
+      serviceConfig: {
+        modelsMax: '1',
+        memoryPolicy: LlamaCppMemoryPolicy.Manual,
+        memoryBudgetPercent: 25, // 8 GiB RAM budget + 4 GiB free VRAM = 12 GiB < 18 GiB model
+      },
+      listLocalModels: vi.fn().mockResolvedValue([
+        {
+          name: 'target-model',
+          path: '/models/target.gguf',
+          size: 16 * 1024 * 1024 * 1024,
+        },
+      ]),
+      listRunningModels: vi.fn(async () => running),
+      stopModel,
+      ensureModel,
+      routerOrchestrator: { getModelSlots },
+    });
+
+    const result = await invoke<{ success: boolean; runningModels: Array<{ name: string }> }>(
+      'loadModel',
+      { model: 'target-model' },
+    );
+    expect(stopModel).toHaveBeenCalledWith('idle-model');
+    expect(ensureModel).toHaveBeenCalledTimes(1);
+    expect(result.runningModels.map(m => m.name)).toEqual(['target-model']);
+  });
+
+  test('Manual memory policy rejects oversized model before evicting healthy idle model', async () => {
+    const getModelSlots = vi
+      .fn()
+      .mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 });
+    const stopModel = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(nvidiaSmi, 'getNvidiaSmiSnapshot').mockResolvedValue({
+      source: 'nvidia-smi',
+      available: true,
+      checkedAt: new Date(0).toISOString(),
+      gpus: [{ index: 0, name: 'RTX 4090M', memoryTotalMiB: 16_384, memoryFreeMiB: 2_048 }],
+    });
+    vi.spyOn(systemMemory, 'getSystemMemorySnapshot').mockReturnValue({
+      source: 'system',
+      available: true,
+      checkedAt: new Date(0).toISOString(),
+      totalMemoryMiB: 32_768,
+      freeMemoryMiB: 16_384,
+    });
+
+    const { invoke } = createHarness({
+      serviceConfig: {
+        modelsMax: '1',
+        memoryPolicy: LlamaCppMemoryPolicy.Manual,
+        memoryBudgetPercent: 25, // 8 GiB RAM budget + 16 GiB total VRAM = 24 GiB < 60 GiB model
+      },
+      listLocalModels: vi.fn().mockResolvedValue([
+        {
+          name: 'huge-model',
+          path: '/models/huge.gguf',
+          size: 60 * 1024 * 1024 * 1024,
+        },
+      ]),
+      listRunningModels: vi
+        .fn()
+        .mockResolvedValue([{ name: 'idle-model', status: LlamaCppModelStatus.Loaded }]),
+      stopModel,
+      routerOrchestrator: { getModelSlots },
+    });
+
+    await expect(invoke('loadModel', { model: 'huge-model' })).rejects.toThrow();
+    expect(stopModel).not.toHaveBeenCalled();
+    expect(getModelSlots).not.toHaveBeenCalled();
   });
 });

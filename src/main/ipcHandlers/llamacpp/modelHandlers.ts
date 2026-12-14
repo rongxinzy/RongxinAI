@@ -7,7 +7,11 @@ import type {
   LlamaCppModelLaunchResult,
   LlamaCppModelUnloadResult,
 } from '../../../shared/llamacpp';
-import { LlamaCppModelLaunchLogPhase, LlamaCppModelResidencyMode } from '../../../shared/llamacpp';
+import {
+  LlamaCppMemoryPolicy,
+  LlamaCppModelLaunchLogPhase,
+  LlamaCppModelResidencyMode,
+} from '../../../shared/llamacpp';
 import { t } from '../../i18n';
 import type { LlamaCppManager } from '../../libs/llamacppManager';
 import { createLlamaCppModelLaunchLogger } from '../../libs/llamacppModelLaunchLog';
@@ -41,6 +45,7 @@ import {
   getLlamaCppLoadedModelLimitViolation,
   hasRecoveredVram,
   parsePositiveConfigInt,
+  recordLocalModelMeta,
   throwIfLlamaCppModelLoadCancelled,
   toUserFacingLlamaCppModelLoadError,
   waitForLlamaCppModelUnloadConfirmation,
@@ -207,15 +212,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           // Validate target model file, runtime probe, and GPU placement BEFORE
           // evicting any healthy running models.
           const localModels = await ctx.manager.listLocalModels(controller.signal);
-          for (const item of localModels) {
-            const key = (item.name || item.model || item.id || '').trim();
-            if (key) {
-              ctx.localModelMetaByName.set(key, {
-                mmprojPath: item.mmprojPath,
-                supportsThinkingToggle: item.supportsThinkingToggle,
-              });
-            }
-          }
+          recordLocalModelMeta(localModels, ctx.localModelMetaByName);
           throwIfLlamaCppModelLoadCancelled(controller.signal);
           const targetModel = localModels.find(
             model =>
@@ -250,13 +247,10 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             modelPath: targetModel.path,
             ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
           };
-          const placementPrecheck = await planLlamaCppModelGpuPlacement({
+          const basePlacementInput = {
             launchInput: baseLaunchInput,
             runtimeBackend: serviceConfig.runtimeBackend,
             runtimeCapabilities,
-            nvidiaSnapshot,
-            systemMemorySnapshot: getSystemMemorySnapshot(),
-            memoryPolicy: serviceConfig.memoryPolicy,
             memoryBudgetPercent: serviceConfig.memoryBudgetPercent,
             modelSizeBytes: targetModel.size,
             mmprojSizeBytes: targetModel.mmprojSizeBytes,
@@ -265,6 +259,14 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             cacheTypeK: serviceConfig.cacheTypeK,
             cacheTypeV: serviceConfig.cacheTypeV,
             signal: controller.signal,
+          };
+          // Validate GPU/runtime/nCpuMoe before touching running models; defer the
+          // live-free-VRAM manual memory budget check until after idle eviction can reclaim VRAM.
+          const placementPrecheck = await planLlamaCppModelGpuPlacement({
+            ...basePlacementInput,
+            nvidiaSnapshot,
+            systemMemorySnapshot: getSystemMemorySnapshot(),
+            memoryPolicy: LlamaCppMemoryPolicy.Auto,
           });
           throwIfLlamaCppModelLoadCancelled(controller.signal);
           if (placementPrecheck.success === false) {
@@ -284,6 +286,39 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             targetModelName: modelName,
           });
           if (loadLimitViolation && ctx.routerOrchestrator) {
+            if (serviceConfig.memoryPolicy === LlamaCppMemoryPolicy.Manual) {
+              // In Manual mode, fail before evicting healthy idle models when the target
+              // still exceeds total GPU VRAM plus the configured host-RAM budget.
+              const systemMemorySnapshot = getSystemMemorySnapshot();
+              const manualUpperBoundPrecheck = await planLlamaCppModelGpuPlacement({
+                ...basePlacementInput,
+                nvidiaSnapshot: nvidiaSnapshot?.available
+                  ? {
+                      ...nvidiaSnapshot,
+                      gpus: nvidiaSnapshot.gpus.map(gpu => ({
+                        ...gpu,
+                        memoryFreeMiB: gpu.memoryTotalMiB,
+                      })),
+                    }
+                  : nvidiaSnapshot,
+                systemMemorySnapshot: systemMemorySnapshot.available
+                  ? {
+                      ...systemMemorySnapshot,
+                      freeMemoryMiB: systemMemorySnapshot.totalMemoryMiB,
+                    }
+                  : systemMemorySnapshot,
+                memoryPolicy: LlamaCppMemoryPolicy.Manual,
+              });
+              throwIfLlamaCppModelLoadCancelled(controller.signal);
+              if (manualUpperBoundPrecheck.success === false) {
+                const error = new LlamaCppModelLoadError({
+                  reason: manualUpperBoundPrecheck.reason,
+                  detail: manualUpperBoundPrecheck.detail,
+                });
+                launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, error);
+                throw toUserFacingLlamaCppModelLoadError(error);
+              }
+            }
             const router = ctx.routerOrchestrator;
             const preferences = getLlamaCppModelPreferences(store);
             // Router mode owns capacity: free room by evicting idle models
@@ -334,21 +369,11 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           try {
             launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel);
             const pipelineResult = await loadLlamaCppModelThroughPipeline({
-              launchInput: baseLaunchInput,
-              runtimeBackend: serviceConfig.runtimeBackend,
-              runtimeCapabilities,
+              ...basePlacementInput,
               nvidiaSnapshot,
               systemMemorySnapshot: getSystemMemorySnapshot(),
               memoryPolicy: serviceConfig.memoryPolicy,
-              memoryBudgetPercent: serviceConfig.memoryBudgetPercent,
-              modelSizeBytes: targetModel.size,
-              mmprojSizeBytes: targetModel.mmprojSizeBytes,
-              parallel,
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
-              globalMoeCacheMib,
-              cacheTypeK: serviceConfig.cacheTypeK,
-              cacheTypeV: serviceConfig.cacheTypeV,
-              signal: controller.signal,
               onLog: launchLogger.report,
               loadModel: async launchInput => {
                 const daemonStatus = await ctx.daemon.ensureModel({

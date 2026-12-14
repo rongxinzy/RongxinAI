@@ -151,3 +151,80 @@ test('unexpected router exit resets residency, clears bindings, notifies rendere
     ensureModel.mockRestore();
   }
 });
+
+test('reconnect hydrates local GGUF thinking-toggle and mmproj metadata for already-running models', async () => {
+  mocks.windows = [];
+  mocks.handlers.clear();
+  mocks.capturedRouterOptions = null;
+
+  const runningModels = [
+    {
+      name: 'qwen3-vl-local',
+      status: LlamaCppModelStatus.Loaded,
+      runtime_context_length: 32_768,
+    },
+  ];
+  const daemonReconnect = vi
+    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .mockResolvedValue(null);
+  const routerReconnect = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
+    .mockResolvedValue({
+      status: { status: 'running', managedByApp: true, checkedAt: new Date(0).toISOString() },
+      runningModels,
+      modelProcesses: [],
+      gatewayBaseUrl: 'http://127.0.0.1:8080/v1',
+    });
+
+  const storeData = new Map<string, unknown>([
+    ['llamacpp_service_config', { orchestrator: LlamaCppOrchestrator.Router, port: '8080' }],
+  ]);
+  const store = {
+    get: (key: string) => storeData.get(key),
+    set: (key: string, value: unknown) => storeData.set(key, value),
+    delete: (key: string) => storeData.delete(key),
+  };
+  const listLocalModels = vi.fn().mockResolvedValue([
+    {
+      name: 'qwen3-vl-local',
+      path: '/tmp/models/qwen3-vl.gguf',
+      mmprojPath: '/tmp/models/mmproj-qwen3-vl.gguf',
+      supportsThinkingToggle: true,
+    },
+  ]);
+  const manager = {
+    on: vi.fn(),
+    getModelsDir: () => '/tmp/models',
+    listLocalModels,
+  } as unknown as LlamaCppManager;
+  const onModelBindingsChanged = vi.fn();
+
+  try {
+    const runtime = registerLlamaCppIpcHandlers(manager, {
+      getStore: () => store as never,
+      onModelBindingsChanged,
+    });
+    await vi.waitFor(() =>
+      expect(onModelBindingsChanged).toHaveBeenCalledWith('http://127.0.0.1:8080/v1', [
+        expect.objectContaining({
+          id: 'qwen3-vl-local',
+          input: ['text', 'image'],
+          reasoningLevels: ['none', 'low', 'medium', 'high'],
+        }),
+      ]),
+    );
+    const snapshot = await runtime.readModelBindings();
+    expect(snapshot.models).toEqual([
+      expect.objectContaining({
+        id: 'qwen3-vl-local',
+        input: ['text', 'image'],
+        reasoningLevels: ['none', 'low', 'medium', 'high'],
+      }),
+    ]);
+    // Metadata stays cached after initial reconnect hydration.
+    expect(listLocalModels).toHaveBeenCalledTimes(1);
+  } finally {
+    daemonReconnect.mockRestore();
+    routerReconnect.mockRestore();
+  }
+});

@@ -2,7 +2,6 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
-import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
@@ -38,6 +37,7 @@ import {
 import type { LlamaCppRouterModelSlots, LlamaCppRouterModelSnapshot } from './llamacppRouterStatus';
 import { LLAMACPP_ROUTER_SLOTS_BUSY_UNKNOWN } from './llamacppRouterStatus';
 import { findLlamaCppExecutable } from './llamacppRuntimePaths';
+import { unlinkWithRetry } from './win32FsRetry';
 
 const LLAMACPP_ROUTER_START_TIMEOUT_MS = 10_000;
 const LLAMACPP_ROUTER_START_POLL_INTERVAL_MS = 150;
@@ -49,8 +49,6 @@ const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 5_000;
 const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 200;
 const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 600;
 const LLAMACPP_ROUTER_STILL_STOPPING = 'The previous local inference router is still stopping.';
-const DELETE_UNLINK_RETRY_DELAYS_MS = [50, 100, 200, 400] as const;
-const RETRYABLE_UNLINK_ERROR_CODES = new Set(['EPERM', 'EBUSY']);
 
 type KeyValueStore = {
   get<T = unknown>(key: string): T | undefined;
@@ -327,11 +325,13 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       this.assertCurrentRouter(router);
     }
     const associatedPaths = collectModelDeleteFilePaths(modelPath);
-    await unlinkFileWithRetry(modelPath);
+    await unlinkWithRetry(modelPath);
     const primaryResolved = path.resolve(modelPath);
     for (const siblingPath of associatedPaths) {
       if (path.resolve(siblingPath) === primaryResolved) continue;
-      await unlinkFileWithRetry(siblingPath, { ignoreMissing: true });
+      await unlinkWithRetry(siblingPath).catch(error => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      });
     }
   }
 
@@ -807,32 +807,6 @@ function ownsModelProcess(model: LlamaCppRouterModelSnapshot): boolean {
 
 function toErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Retries unlink on transient Win32 child mmap teardown locks (EPERM/EBUSY). */
-export async function unlinkFileWithRetry(
-  filePath: string,
-  options?: {
-    ignoreMissing?: boolean;
-    unlinkFn?: (targetPath: string) => Promise<void>;
-    retryDelaysMs?: readonly number[];
-  },
-): Promise<void> {
-  const doUnlink = options?.unlinkFn ?? unlink;
-  const delays = options?.retryDelaysMs ?? DELETE_UNLINK_RETRY_DELAYS_MS;
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await doUnlink(filePath);
-      return;
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (options?.ignoreMissing && code === 'ENOENT') return;
-      if (!code || !RETRYABLE_UNLINK_ERROR_CODES.has(code) || attempt >= delays.length) {
-        throw error;
-      }
-      await waitMs(delays[attempt]);
-    }
-  }
 }
 
 function waitMs(delayMs: number): Promise<void> {
