@@ -117,3 +117,67 @@ test('propagates local GPU multimodal image input and reasoning levels to Magpie
     undefined,
   );
 });
+
+test('preserves active local GPU snapshot across transient router probe timeouts and gateway rebinds', async () => {
+  const sink = { syncHostProviders: vi.fn(async () => {}) };
+  let readOutcome:
+    | { kind: 'throw'; error: unknown }
+    | {
+        kind: 'resolve';
+        value: { baseUrl: string | null; models: (typeof model)[]; transient?: boolean };
+      } = {
+    kind: 'throw',
+    error: new Error('Request timed out'),
+  };
+  const bindings = new ManagedMagpieProviderBindings(new ZhiyuanManagedProviderBridge(), sink, {
+    readLocalModels: async () => {
+      if (readOutcome.kind === 'throw') throw readOutcome.error;
+      return readOutcome.value;
+    },
+  });
+
+  bindings.setGpuSnapshot('http://127.0.0.1:8080/v1', [model]);
+
+  // 1. Transient probe timeout error preserves active GPU binding (no provider/off).
+  await bindings.beforeCatalog();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith(
+    [
+      expect.objectContaining({
+        id: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+        baseUrl: 'http://127.0.0.1:8080/v1',
+      }),
+    ],
+    undefined,
+  );
+  expect(bindings.localGpuEligibility(model.id)).toEqual(model.agentEligibility);
+
+  // 2. Router changing state error also preserves active GPU binding.
+  readOutcome = {
+    kind: 'throw',
+    error: new Error('The local inference router is changing state.'),
+  };
+  await bindings.beforeCatalog();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith(
+    [expect.objectContaining({ id: LOCAL_GPU_MAGPIE_PROVIDER_ID })],
+    undefined,
+  );
+
+  // 3. Transient gateway rebind gap (models still running, baseUrl briefly null) preserves binding.
+  readOutcome = { kind: 'resolve', value: { baseUrl: null, models: [model] } };
+  await bindings.beforeCatalog();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith(
+    [
+      expect.objectContaining({
+        id: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+        baseUrl: 'http://127.0.0.1:8080/v1',
+      }),
+    ],
+    undefined,
+  );
+
+  // 4. Explicit unload (empty models list) still removes the GPU provider cleanly.
+  readOutcome = { kind: 'resolve', value: { baseUrl: 'http://127.0.0.1:8080/v1', models: [] } };
+  await bindings.beforeCatalog();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([], undefined);
+  expect(bindings.localGpuEligibility(model.id)).toBeUndefined();
+});

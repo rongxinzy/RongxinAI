@@ -178,6 +178,65 @@ export class LlamaCppModelResidencyManager {
     };
   }
 
+  /**
+   * Holds an active residency lease on a tracked model (e.g. during an active
+   * Pi Agent run across tool execution or approval waits) without loading it.
+   * Returns an idempotent release handle; safely returns a no-op if untracked
+   * or already unloaded.
+   */
+  retainModel(modelName: string): () => void {
+    const name = modelName.trim();
+    if (!name) return () => undefined;
+    const record = this.records.get(name);
+    if (
+      !record ||
+      record.state === LlamaCppModelResidencyState.Unloaded ||
+      record.state === LlamaCppModelResidencyState.Unloading
+    ) {
+      return () => undefined;
+    }
+
+    const generation = this.generation;
+    const leaseId = ++this.nextLeaseId;
+    record.activeLeaseIds.add(leaseId);
+    record.activeRequests = record.activeLeaseIds.size;
+    if (
+      record.state === LlamaCppModelResidencyState.Ready ||
+      record.state === LlamaCppModelResidencyState.InUse
+    ) {
+      record.state = LlamaCppModelResidencyState.InUse;
+      record.expiresAt = undefined;
+    }
+    this.emit(record);
+    this.scheduleExpiryTimer();
+
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (generation === this.generation) this.release(record.modelName, leaseId);
+    };
+  }
+
+  /** Re-reads the stored Keep-Alive policy and immediately cancels/reschedules expiry. */
+  refreshPolicy(modelName: string): void {
+    const name = modelName.trim();
+    if (!name) return;
+    const record = this.records.get(name);
+    if (!record) return;
+
+    const nextPolicy = normalizePolicy(this.options.getPolicy(record.modelName));
+    record.policy = nextPolicy;
+    if (record.state === LlamaCppModelResidencyState.Ready) {
+      record.expiresAt =
+        nextPolicy.mode === LlamaCppModelResidencyMode.Forever
+          ? undefined
+          : this.timer.now() + getIdleMilliseconds(nextPolicy);
+    }
+    this.emit(record);
+    this.scheduleExpiryTimer();
+  }
+
   beginManualUnload(modelName: string): void {
     const record = this.getOrCreateRecord(modelName);
     record.state = LlamaCppModelResidencyState.Unloading;
@@ -215,7 +274,7 @@ export class LlamaCppModelResidencyManager {
     if (!record || !record.activeLeaseIds.delete(leaseId)) return;
 
     record.activeRequests = record.activeLeaseIds.size;
-    if (record.activeRequests === 0) {
+    if (record.activeRequests === 0 && record.state === LlamaCppModelResidencyState.InUse) {
       record.state = LlamaCppModelResidencyState.Ready;
       this.renewExpiry(record);
     }
@@ -259,12 +318,12 @@ export class LlamaCppModelResidencyManager {
       .filter(
         record =>
           record.state === LlamaCppModelResidencyState.Ready &&
-          record.expiresAt &&
+          record.expiresAt !== undefined &&
           !this.unavailable.has(record.modelName),
       )
       .map(record => record.expiresAt as number)
       .sort((left, right) => left - right)[0];
-    if (!nextExpiry) return;
+    if (nextExpiry === undefined) return;
 
     const generation = this.generation;
     this.expiryTimer = this.timer.setTimeout(
@@ -291,7 +350,39 @@ export class LlamaCppModelResidencyManager {
     );
     for (const record of dueRecords) {
       if (generation !== this.generation) return;
-      if (this.unavailable.has(record.modelName)) continue;
+      if (
+        record.state !== LlamaCppModelResidencyState.Ready ||
+        record.activeRequests > 0 ||
+        this.unavailable.has(record.modelName)
+      ) {
+        continue;
+      }
+      // Re-check latest policy so a stale timer never evicts a model switched
+      // to Forever or a longer idle TTL.
+      const latestPolicy = normalizePolicy(this.options.getPolicy(record.modelName));
+      const previousIdleMs =
+        record.policy.mode === LlamaCppModelResidencyMode.Timed
+          ? getIdleMilliseconds(record.policy)
+          : undefined;
+      record.policy = latestPolicy;
+      if (latestPolicy.mode === LlamaCppModelResidencyMode.Forever) {
+        record.expiresAt = undefined;
+        this.emit(record);
+        continue;
+      }
+      const latestIdleMs = getIdleMilliseconds(latestPolicy);
+      if (
+        previousIdleMs !== undefined &&
+        latestIdleMs > previousIdleMs &&
+        record.expiresAt !== undefined
+      ) {
+        const extendedExpiresAt = record.expiresAt + (latestIdleMs - previousIdleMs);
+        if (extendedExpiresAt > now) {
+          record.expiresAt = extendedExpiresAt;
+          this.emit(record);
+          continue;
+        }
+      }
       record.state = LlamaCppModelResidencyState.Unloading;
       record.expiresAt = undefined;
       this.emit(record);

@@ -693,14 +693,46 @@ describe('LlamaCppRouterOrchestrator', () => {
     expect(routerCalls).toEqual([{ method: 'GET', url: '/models' }]);
   });
 
-  test('a failed probe cannot report an owned router as stopped during reconfiguration', async () => {
+  test('a failed probe preserves cached bindings while router child is alive but rejects strict reconnect', async () => {
+    modelStates.set('qwen', 'loaded');
     await orchestrator.start();
     const probeError = new Error('Fixture model probe timed out');
     vi.spyOn(LlamaCppClient.prototype, 'listModelsSnapshot').mockRejectedValue(probeError);
 
-    await expect(orchestrator.reconnect()).resolves.toBeNull();
+    // Passive reconnect preserves last known running models and gateway URL while child is alive.
+    await expect(orchestrator.reconnect()).resolves.toMatchObject({
+      status: { status: 'running' },
+      runningModels: [{ name: 'qwen' }],
+      gatewayBaseUrl: orchestrator.gatewayBaseUrl(),
+    });
     await expect(orchestrator.reconnect({ requireResponsive: true })).rejects.toBe(probeError);
     expect(spawnCalls).toHaveLength(1);
+
+    // Once the router child actually exits, reconnect reports stopped (null).
+    fakeChild.kill();
+    await vi.waitFor(() => expect(orchestrator.gatewayBaseUrl()).toBeNull());
+    await expect(orchestrator.reconnect()).resolves.toBeNull();
+  });
+
+  test('passive reconnect while router is starting preserves running state instead of returning null', async () => {
+    const healthBlocked = Promise.withResolvers<void>();
+    const healthSpy = vi.spyOn(LlamaCppClient.prototype, 'health').mockImplementation(async () => {
+      await healthBlocked.promise;
+    });
+    const starting = orchestrator.start();
+    try {
+      await vi.waitFor(() => expect(healthSpy).toHaveBeenCalled());
+      await expect(orchestrator.reconnect()).resolves.toMatchObject({
+        status: { status: 'running' },
+        runningModels: [],
+      });
+      await expect(orchestrator.reconnect({ requireResponsive: true })).rejects.toThrow(
+        'changing state',
+      );
+    } finally {
+      healthBlocked.resolve();
+      await starting;
+    }
   });
 
   test('strict reconnect distinguishes in-progress model processes from ready models', async () => {
@@ -721,7 +753,7 @@ describe('LlamaCppRouterOrchestrator', () => {
       .spyOn(LlamaCppClient.prototype, 'listModelsSnapshot')
       .mockReturnValue(snapshot.promise);
     const reading = orchestrator.reconnect();
-    expect(read).toHaveBeenCalledExactlyOnceWith(2000);
+    expect(read).toHaveBeenCalledExactlyOnceWith(5000);
     await orchestrator.shutdownForQuit();
     snapshot.resolve([]);
     await expect(reading).resolves.toBeNull();

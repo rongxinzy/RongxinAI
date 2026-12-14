@@ -23,7 +23,7 @@ export class ManagedMagpieProviderBindings {
     private readonly sources: {
       organization?: Pick<AISphereService, 'hostProvider' | 'allowedModel'>;
       enterpriseOrigin?: () => string | undefined;
-      readLocalModels?: () => Promise<LocalGpuSnapshot>;
+      readLocalModels?: () => Promise<LocalGpuSnapshot & { transient?: boolean }>;
     } = {},
   ) {}
   setGpuSnapshot(baseUrl: string | null, models: readonly LlamaCppRunningModelBinding[]): void {
@@ -71,10 +71,19 @@ export class ManagedMagpieProviderBindings {
       try {
         const snapshot = await readLocalModels();
         owner?.throwIfAborted();
-        if (revision === this.gpuRevision) this.setGpuSnapshot(snapshot.baseUrl, snapshot.models);
-      } catch {
+        if (revision === this.gpuRevision) {
+          const preserveActiveDuringTransientGap =
+            snapshot.transient === true ||
+            (snapshot.baseUrl === null && snapshot.models.length > 0 && this.gpu !== null);
+          if (!preserveActiveDuringTransientGap) {
+            this.setGpuSnapshot(snapshot.baseUrl, snapshot.models);
+          }
+        }
+      } catch (error) {
         owner?.throwIfAborted();
-        if (revision === this.gpuRevision) this.gpu = null;
+        if (revision === this.gpuRevision && !isTransientLocalModelsProbeError(error)) {
+          this.gpu = null;
+        }
       }
     }
     await this.synchronize(owner);
@@ -93,4 +102,19 @@ export class ManagedMagpieProviderBindings {
       ? organization.allowedModel(modelRef, owner)
       : this.enterprise.allowedModel(modelRef);
   }
+}
+
+const TRANSIENT_PROBE_ERROR_CODES = new Set(['ETIMEDOUT', 'EAGAIN', 'EBUSY']);
+const TRANSIENT_PROBE_ERROR_PATTERN = /\b(timed?\s*out|timeout|changing state|still starting)\b/i;
+
+function isTransientLocalModelsProbeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const { name, code, message } = error as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  if (name === 'TimeoutError' || name === 'AbortError') return true;
+  if (typeof code === 'string' && TRANSIENT_PROBE_ERROR_CODES.has(code)) return true;
+  return typeof message === 'string' && TRANSIENT_PROBE_ERROR_PATTERN.test(message);
 }
