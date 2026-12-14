@@ -4,6 +4,11 @@ import path from 'path';
 import type { LlamaCppBackendRef } from '../../../shared/llamacpp';
 import { resolveLlamaCppExecutableName } from '../llamacppRuntimeConstants';
 import { rmSyncWithRetry, unlinkSyncWithRetry } from '../win32FsRetry';
+import {
+  assertSafeWin32PathLength,
+  isSafePathSegment,
+  sanitizeWin32PathSegment,
+} from '../win32PathSafety';
 
 export function buildVersionBackend(version: string, backend: string): string {
   return `${version}/${backend}`;
@@ -23,7 +28,9 @@ export function getLlamaCppBackendsRoot(runtimeRoot: string): string {
 
 export function getLlamaCppBackendDir(runtimeRoot: string, ref: LlamaCppBackendRef): string {
   assertSafeBackendRef(ref);
-  return path.join(getLlamaCppBackendsRoot(runtimeRoot), ref.version, ref.backend);
+  const backendDir = path.join(getLlamaCppBackendsRoot(runtimeRoot), ref.version, ref.backend);
+  assertSafeWin32PathLength(backendDir);
+  return backendDir;
 }
 
 export function getLlamaCppBackendDownloadDir(
@@ -31,7 +38,9 @@ export function getLlamaCppBackendDownloadDir(
   ref: LlamaCppBackendRef,
 ): string {
   assertSafeBackendRef(ref);
-  return path.join(runtimeRoot, 'downloads', sanitizePathSegment(ref.versionBackend));
+  const downloadDir = path.join(runtimeRoot, 'downloads', sanitizePathSegment(ref.versionBackend));
+  assertSafeWin32PathLength(downloadDir);
+  return downloadDir;
 }
 
 export function getLlamaCppCurrentBackendDir(runtimeRoot: string): string {
@@ -94,12 +103,12 @@ export function removeCurrentBackendLink(runtimeRoot: string): void {
 
 function assertSafeBackendRef(ref: LlamaCppBackendRef): void {
   for (const value of [ref.version, ref.backend]) {
-    if (!/^[A-Za-z0-9._-]+$/.test(value) || value.includes('..')) {
-      throw new Error(`Unsafe llama.cpp backend path segment: ${value}`);
+    if (!/^[A-Za-z0-9._-]+$/.test(value) || value.includes('..') || !isSafePathSegment(value)) {
+      throw new Error(`Unsafe runtime backend path segment: ${value}`);
     }
   }
 }
 
 export function sanitizePathSegment(value: string): string {
-  return value.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').replace(/^\.+$/, '_') || 'archive';
+  return sanitizeWin32PathSegment(value, 'archive');
 }

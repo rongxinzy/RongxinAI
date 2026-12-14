@@ -34,7 +34,6 @@ const config: KnipConfig = {
         // Window surface helper forked by desktopPet/windows/observer.ts.
         'src/main/desktopPetWindowsEntry.ts!',
         'src/main/companionWindowPreload.ts!',
-        'src/main/llamacppModelDaemonEntry.ts!',
         'src/main/workbenchTask/artifactWorker.ts!',
         'src/main/magpie/catalogWorker.ts!',
         'src/main/libs/hashWorker.ts!',

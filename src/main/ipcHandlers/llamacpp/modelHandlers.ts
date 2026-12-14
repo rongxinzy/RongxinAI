@@ -23,7 +23,6 @@ import {
 import { planLlamaCppModelGpuPlacement } from '../../libs/llamacppModelGpuPlacement';
 import { LlamaCppModelLoadLock } from '../../libs/llamacppModelLoadLock';
 import { loadLlamaCppModelThroughPipeline } from '../../libs/llamacppModelLoadPipeline';
-import type { LlamaCppModelOrchestrator } from '../../libs/llamacppModelOrchestrator';
 import type { LlamaCppModelResidencyManager } from '../../libs/llamacppModelResidencyManager';
 import { evictIdleLlamaCppRouterModelsForLoad } from '../../libs/llamacppRouterEviction';
 import type { LlamaCppRouterOrchestrator } from '../../libs/llamacppRouterOrchestrator';
@@ -73,17 +72,16 @@ function extractQuantizationFromPath(filePath: string): string | undefined {
 
 export interface LlamaCppModelHandlerContext {
   manager: LlamaCppManager;
-  daemon: LlamaCppModelOrchestrator;
-  routerOrchestrator: LlamaCppRouterOrchestrator | null;
+  router: LlamaCppRouterOrchestrator;
   residency: LlamaCppModelResidencyManager;
   serviceTransitionLock: LlamaCppServiceTransitionLock;
   localModelMetaByName: Map<string, LlamaCppLocalModelMeta>;
   lastUsedAtByModel: Map<string, number>;
   getStore: () => SqliteStore;
   runServiceTransition: <T>(action: () => Promise<T>) => Promise<T>;
-  readRunningModels: () => ReturnType<LlamaCppModelOrchestrator['listRunningModels']>;
+  readRunningModels: () => ReturnType<LlamaCppRouterOrchestrator['listRunningModels']>;
   updateRunningModelBindings: (
-    runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
+    runningModels: Awaited<ReturnType<LlamaCppRouterOrchestrator['listRunningModels']>>,
     baseUrl?: string | null,
   ) => Promise<boolean>;
   refreshRunningModelBindings: (input?: {
@@ -112,7 +110,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     ctx.runServiceTransition(async () => {
       const result = await ctx.manager.deleteModel(name, (modelName, modelPath) =>
         ctx.residency.withModelUnavailable(modelName, async () => {
-          await ctx.daemon.deleteModelFile(modelName, modelPath);
+          await ctx.router.deleteModelFile(modelName, modelPath);
           ctx.residency.markUnloaded(modelName);
         }),
       );
@@ -278,14 +276,14 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             throw toUserFacingLlamaCppModelLoadError(error);
           }
 
-          let runningModels = await ctx.daemon.listRunningModels();
+          let runningModels = await ctx.router.listRunningModels();
           throwIfLlamaCppModelLoadCancelled(controller.signal);
           let loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
             modelsMax: serviceConfig.modelsMax,
             runningModels,
             targetModelName: modelName,
           });
-          if (loadLimitViolation && ctx.routerOrchestrator) {
+          if (loadLimitViolation) {
             if (serviceConfig.memoryPolicy === LlamaCppMemoryPolicy.Manual) {
               // In Manual mode, fail before evicting healthy idle models when the target
               // still exceeds total GPU VRAM plus the configured host-RAM budget.
@@ -319,7 +317,6 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                 throw toUserFacingLlamaCppModelLoadError(error);
               }
             }
-            const router = ctx.routerOrchestrator;
             const preferences = getLlamaCppModelPreferences(store);
             // Router mode owns capacity: free room by evicting idle models
             // (never one with an active residency lease, busy/unknown /slots, or Forever-pinned).
@@ -337,9 +334,9 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               isInUse: candidateName =>
                 (ctx.residency.getSnapshot(candidateName)?.activeRequests ?? 0) > 0,
               slotsBusy: async candidateName =>
-                await router.getModelSlots(candidateName).then(slots => slots.busy),
+                await ctx.router.getModelSlots(candidateName).then(slots => slots.busy),
               stopModel: async candidateName => {
-                await ctx.daemon.stopModel(candidateName);
+                await ctx.router.stopModel(candidateName);
                 ctx.residency.markUnloaded(candidateName);
               },
             });
@@ -347,7 +344,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel, undefined, {
                 evictedIdleModels: freedModels,
               });
-              runningModels = await ctx.daemon.listRunningModels();
+              runningModels = await ctx.router.listRunningModels();
               // Re-probe VRAM after evicted workers have exited so placement sees freed memory.
               nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
               loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
@@ -376,17 +373,17 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
               onLog: launchLogger.report,
               loadModel: async launchInput => {
-                const daemonStatus = await ctx.daemon.ensureModel({
+                const routerStatus = await ctx.router.ensureModel({
                   ...launchInput,
                   model: modelName,
                   modelPath: targetModel.path,
                   ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
                 });
-                return { success: true, runningModels: daemonStatus.runningModels };
+                return { success: true, runningModels: routerStatus.runningModels };
               },
-              listRunningModels: () => ctx.daemon.listRunningModels(),
+              listRunningModels: () => ctx.router.listRunningModels(),
               unloadModel: async unloadModelName => {
-                await ctx.daemon.stopModel(unloadModelName);
+                await ctx.router.stopModel(unloadModelName);
               },
             });
             throwIfLlamaCppModelLoadCancelled(controller.signal);
@@ -402,7 +399,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             return result;
           } catch (error) {
             if (controller.signal.aborted) {
-              await ctx.daemon.stopModel(modelName);
+              await ctx.router.stopModel(modelName);
               await ctx.refreshRunningModelBindings();
               launchLogger.info(LlamaCppModelLaunchLogPhase.Failed, 'Model startup cancelled');
               throw new Error(t('llamacppModelLoadCancelled'));
@@ -463,7 +460,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       model => model.name === modelName || model.model === modelName || model.id === modelName,
     );
     const beforeSnapshot = unloadingModel?.size_vram ? await getNvidiaSmiSnapshot() : null;
-    await ctx.daemon.stopModel(modelName);
+    await ctx.router.stopModel(modelName);
     const confirmation = await waitForLlamaCppModelUnloadConfirmation({
       modelName,
       listRunningModels: ctx.readRunningModels,
@@ -520,8 +517,12 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       (sum, file) => sum + (file.sizeBytes && file.sizeBytes > 0 ? file.sizeBytes : 0),
       0,
     );
+    const mmprojSizeBytes =
+      input.mmprojSizeBytes && input.mmprojSizeBytes > 0 ? input.mmprojSizeBytes : 0;
     const totalInputSizeBytes =
-      (input.fileSizeBytes && input.fileSizeBytes > 0 ? input.fileSizeBytes : 0) + extraSizeBytes;
+      (input.fileSizeBytes && input.fileSizeBytes > 0 ? input.fileSizeBytes : 0) +
+      extraSizeBytes +
+      mmprojSizeBytes;
     const startedAt = Date.now();
     const initialProgress: LlamaCppInstallProgress = {
       modelId,

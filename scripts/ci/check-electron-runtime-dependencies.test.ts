@@ -14,7 +14,6 @@ const temporaryDirectories: string[] = [];
 
 function createFixture(
   mainSource = "require('better-sqlite3'); require('node:fs'); require('electron');",
-  daemonSource = '',
 ) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zhiyuan-electron-runtime-test-'));
   temporaryDirectories.push(root);
@@ -26,7 +25,6 @@ function createFixture(
     }),
   );
   fs.writeFileSync(path.join(root, 'dist-electron', 'main.js'), mainSource);
-  fs.writeFileSync(path.join(root, 'dist-electron', 'llamacppModelDaemonEntry.js'), daemonSource);
   return root;
 }
 
@@ -84,16 +82,5 @@ describe('Electron runtime dependency check', () => {
     expect(() => checkElectronRuntimeDependencies(root)).toThrow(
       'Production Electron output contains source maps',
     );
-  });
-
-  test('rejects Electron-only dependencies in the llama.cpp daemon bundle', () => {
-    expect(() =>
-      checkElectronRuntimeDependencies(
-        createFixture(
-          "require('better-sqlite3')",
-          "require('electron'); require('extract-zip'); require('tar');",
-        ),
-      ),
-    ).toThrow('Electron-only dependencies: electron, extract-zip, tar');
   });
 });

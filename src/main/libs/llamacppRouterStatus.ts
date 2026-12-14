@@ -1,8 +1,21 @@
+import type { LlamaCppRunningModel, LlamaCppStatusSnapshot } from '../../shared/llamacpp';
+
 /**
  * Pure parsing helpers for the llama-server router (b9244) management surface.
  * They turn GET /models and GET /slots?model=X responses into typed snapshots
  * without touching the network, so callers stay trivially testable.
  */
+
+export type LlamaCppRouterStatus = {
+  status: LlamaCppStatusSnapshot;
+  runningModels: LlamaCppRunningModel[];
+  modelProcesses: Array<{
+    modelName: string;
+    modelPath: string;
+    port: number;
+  }>;
+  gatewayBaseUrl: string | null;
+};
 
 /** Synthetic entry the router derives from the preset's global `[*]` section. */
 export const LLAMACPP_ROUTER_SYNTHETIC_MODEL_IDS = ['default'] as const;

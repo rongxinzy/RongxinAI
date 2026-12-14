@@ -68,7 +68,6 @@ await build(createBuildOptions('src/main/preload.ts'));
 await build(createBuildOptions('src/main/desktopPetPreload.ts'));
 await build(createBuildOptions('src/main/desktopPetWindowsEntry.ts'));
 await build(createBuildOptions('src/main/companionWindowPreload.ts'));
-await build(createBuildOptions('src/main/llamacppModelDaemonEntry.ts'));
 await build(createBuildOptions('src/main/workbenchTask/artifactWorker.ts'));
 await build(createBuildOptions('src/main/magpie/catalogWorker.ts'));
 await build(createBuildOptions('src/main/libs/hashWorker.ts'));

@@ -6,7 +6,6 @@ import type {
   LlamaCppModelLaunchLogSource,
   LlamaCppMemoryPolicy,
   LlamaCppModelResidencyMode,
-  LlamaCppOrchestrator,
   LlamaCppRuntimeBackend,
   LlamaCppRuntimeCudaMajor,
   LlamaCppServiceConfigFieldKey,
@@ -284,8 +283,6 @@ export type LlamaCppServiceConfig = {
   listenHost?: string;
   port?: string;
   gatewayAccessMode?: LlamaCppGatewayAccessMode;
-  /** Local inference process orchestration; defaults to router when unset. */
-  orchestrator?: LlamaCppOrchestrator;
   modelsDir?: string;
   runtimeVersion?: string;
   runtimeBackend?: LlamaCppRuntimeBackend;
@@ -474,6 +471,7 @@ export type LlamaCppInstallModelInput = {
   downloadUrl?: string;
   sha256?: string;
   mmprojSha256?: string;
+  mmprojSizeBytes?: number;
   fileSizeBytes?: number;
   // Remaining parts of a split-GGUF variant. The primary file (filePath) is
   // the first part; llama.cpp loads the sharded model from the whole set.

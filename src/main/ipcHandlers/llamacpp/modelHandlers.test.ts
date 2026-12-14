@@ -36,7 +36,7 @@ function createHarness(overrides?: {
   ensureModel?: ReturnType<typeof vi.fn>;
   stopModel?: ReturnType<typeof vi.fn>;
   readRunningModels?: ReturnType<typeof vi.fn>;
-  routerOrchestrator?: { getModelSlots: ReturnType<typeof vi.fn> } | null;
+  getModelSlots?: ReturnType<typeof vi.fn>;
   residency?: LlamaCppModelResidencyManager;
   serviceConfig?: Record<string, unknown>;
 }) {
@@ -69,12 +69,14 @@ function createHarness(overrides?: {
         }),
       installModel: overrides?.installModel ?? vi.fn().mockResolvedValue({ name: 'demo' }),
     },
-    daemon: {
+    router: {
       listRunningModels,
       ensureModel,
       stopModel,
+      getModelSlots:
+        overrides?.getModelSlots ??
+        vi.fn().mockResolvedValue({ busy: false, processingSlots: 0, totalSlots: 2 }),
     },
-    routerOrchestrator: overrides?.routerOrchestrator ?? null,
     residency: overrides?.residency ?? {
       refreshPolicy,
       withModelUnavailable: vi.fn(async (_name: string, fn: () => Promise<unknown>) => fn()),
@@ -145,6 +147,7 @@ describe('registerLlamaCppModelHandlers', () => {
       displayName: 'Qwen/Qwen3-8B-GGUF',
       filePath: 'qwen3-8b-Q4_K_M.gguf',
       fileSizeBytes: 5_000_000_000,
+      mmprojSizeBytes: 500_000_000,
     });
 
     const initial = await invoke<LlamaCppModelInstallSnapshot>('getModelInstallSnapshot');
@@ -155,7 +158,7 @@ describe('registerLlamaCppModelHandlers', () => {
       displayName: 'Qwen/Qwen3-8B-GGUF',
       filePath: 'qwen3-8b-Q4_K_M.gguf',
       quantization: 'Q4_K_M',
-      sizeBytes: 5_000_000_000,
+      sizeBytes: 5_500_000_000,
       phase: 'starting',
     });
 
@@ -286,7 +289,7 @@ describe('registerLlamaCppModelHandlers', () => {
       listRunningModels: vi
         .fn()
         .mockResolvedValue([{ name: 'healthy-model', status: LlamaCppModelStatus.Loaded }]),
-      routerOrchestrator: { getModelSlots },
+      getModelSlots,
     });
 
     await expect(invoke('loadModel', { model: 'missing-model' })).rejects.toThrow();
@@ -306,7 +309,7 @@ describe('registerLlamaCppModelHandlers', () => {
       listRunningModels: vi
         .fn()
         .mockResolvedValue([{ name: 'healthy-model', status: LlamaCppModelStatus.Loaded }]),
-      routerOrchestrator: { getModelSlots },
+      getModelSlots,
     });
 
     await expect(invoke('loadModel', { model: 'target-model' })).rejects.toThrow();
@@ -333,7 +336,7 @@ describe('registerLlamaCppModelHandlers', () => {
       listRunningModels: vi
         .fn()
         .mockResolvedValue([{ name: 'agent-model', status: LlamaCppModelStatus.Loaded }]),
-      routerOrchestrator: { getModelSlots },
+      getModelSlots,
       residency,
     });
 
@@ -436,7 +439,7 @@ describe('registerLlamaCppModelHandlers', () => {
       listRunningModels: vi.fn(async () => running),
       stopModel,
       ensureModel,
-      routerOrchestrator: { getModelSlots },
+      getModelSlots,
     });
 
     const result = await invoke<{ success: boolean; runningModels: Array<{ name: string }> }>(
@@ -484,7 +487,7 @@ describe('registerLlamaCppModelHandlers', () => {
         .fn()
         .mockResolvedValue([{ name: 'idle-model', status: LlamaCppModelStatus.Loaded }]),
       stopModel,
-      routerOrchestrator: { getModelSlots },
+      getModelSlots,
     });
 
     await expect(invoke('loadModel', { model: 'huge-model' })).rejects.toThrow();

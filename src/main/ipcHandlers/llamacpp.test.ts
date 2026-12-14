@@ -9,12 +9,10 @@ import {
   LlamaCppRuntimeCudaMajor,
   LlamaCppMemoryPolicy,
   LlamaCppModelResidencyMode,
-  LlamaCppOrchestrator,
   type LlamaCppServiceConfig,
 } from '../../shared/llamacpp';
 import { ModelCapabilityStatus } from '../../shared/providers';
 import type { LlamaCppManager } from '../libs/llamacppManager';
-import { LlamaCppModelDaemonController } from '../libs/llamacppModelDaemonController';
 import { LlamaCppRouterOrchestrator } from '../libs/llamacppRouterOrchestrator';
 import {
   applyStoredModelPreferencesToLaunchInput,
@@ -176,18 +174,16 @@ vi.mock('electron', () => ({
 }));
 
 test.each([
-  { mode: LlamaCppOrchestrator.Router, outcome: 'stopped' },
-  { mode: LlamaCppOrchestrator.Daemon, outcome: 'stopped' },
-  { mode: LlamaCppOrchestrator.Router, outcome: 'running' },
-  { mode: LlamaCppOrchestrator.Daemon, outcome: 'running' },
-  { mode: LlamaCppOrchestrator.Router, outcome: 'running through full service config' },
-  { mode: LlamaCppOrchestrator.Router, outcome: 'failed restart' },
-  { mode: LlamaCppOrchestrator.Router, outcome: 'invalid directory' },
-])('sets the model directory with the $mode orchestrator ($outcome)', async ({ mode, outcome }) => {
+  { outcome: 'stopped' },
+  { outcome: 'running' },
+  { outcome: 'running through full service config' },
+  { outcome: 'failed restart' },
+  { outcome: 'invalid directory' },
+])('sets the model directory ($outcome)', async ({ outcome }) => {
   const root = await mkdtemp(path.join(tmpdir(), 'zhiyuan-model-directory-'));
   const originalDir = path.join(root, 'old');
   const nextDir = path.join(root, 'new');
-  let config: LlamaCppServiceConfig = { orchestrator: mode, modelsDir: originalDir, parallel: '2' };
+  let config: LlamaCppServiceConfig = { modelsDir: originalDir, parallel: '2' };
   const store = {
     get: vi.fn((key: string) => (key === LLAMACPP_SERVICE_CONFIG_KEY ? config : undefined)),
     set: vi.fn((_key: string, value: LlamaCppServiceConfig) => {
@@ -207,10 +203,7 @@ test.each([
     stop: oldStop,
     clearPersistedLastLoadedModel: clearLastLoadedModel,
   } as unknown as LlamaCppManager;
-  const prototype =
-    mode === LlamaCppOrchestrator.Router
-      ? LlamaCppRouterOrchestrator.prototype
-      : LlamaCppModelDaemonController.prototype;
+  const prototype = LlamaCppRouterOrchestrator.prototype;
   const gatewayUrl = 'http://127.0.0.1:8080';
   const status = { status: 'running', checkedAt: new Date(0).toISOString() } as const;
   let model = wasRunning ? { name: 'old-model', runtime_context_length: 8192 } : null;
@@ -232,10 +225,6 @@ test.each([
     model = { name: 'new-model', runtime_context_length: 16384 };
     return status;
   });
-  const leftover =
-    mode === LlamaCppOrchestrator.Router
-      ? vi.spyOn(LlamaCppModelDaemonController.prototype, 'reconnect').mockResolvedValue(null)
-      : undefined;
   const onModelBindingsChanged = vi.fn();
   try {
     registerLlamaCppIpcHandlers(manager, {
@@ -284,7 +273,6 @@ test.each([
     reconnect.mockRestore();
     list.mockRestore();
     restart.mockRestore();
-    leftover?.mockRestore();
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -306,9 +294,6 @@ test('enforceLlamaCppParallelTwo updates an existing saved service config withou
 });
 
 test('llama.cpp startup ignores the retired Ollama configuration', async () => {
-  const daemonReconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
-    .mockResolvedValue(null);
   const routerReconnect = vi
     .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue(null);
@@ -334,7 +319,6 @@ test('llama.cpp startup ignores the retired Ollama configuration', async () => {
     expect(store.get).not.toHaveBeenCalledWith(retiredConfigKey);
     expect(store.set).not.toHaveBeenCalledWith(LLAMACPP_SERVICE_CONFIG_KEY, expect.anything());
   } finally {
-    daemonReconnect.mockRestore();
     routerReconnect.mockRestore();
     listRunning.mockRestore();
   }
@@ -397,7 +381,6 @@ test('getLlamaCppServiceConfig maps legacy listen-all host to listenHost while k
     host: '127.0.0.1',
     listenHost: '0.0.0.0',
     port: '8080',
-    orchestrator: LlamaCppOrchestrator.Router,
     modelsMax: '3',
     keepRunningOnAppQuit: true,
     timeout: '600',
@@ -621,7 +604,6 @@ test('getLlamaCppServiceConfig keeps modelsAutoload unset when the user did not 
   expect(getLlamaCppServiceConfig(store)).toEqual({
     host: '127.0.0.1',
     port: '8080',
-    orchestrator: LlamaCppOrchestrator.Router,
     modelsMax: '1',
     keepRunningOnAppQuit: true,
     timeout: '600',
@@ -660,14 +642,14 @@ test('getLlamaCppLoadedModelLimitViolation allows reloading an already running m
   ).toBeNull();
 });
 
-test('keeps a stopped daemon idle during registration, status and model listing', async () => {
+test('keeps a stopped router idle during registration, status and model listing', async () => {
   const reconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue(null);
-  const daemonListRunningModels = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'listRunningModels')
+  const routerListRunningModels = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'listRunningModels')
     .mockResolvedValue([]);
-  const start = vi.spyOn(LlamaCppModelDaemonController.prototype, 'start').mockResolvedValue({
+  const start = vi.spyOn(LlamaCppRouterOrchestrator.prototype, 'start').mockResolvedValue({
     status: 'running',
     checkedAt: new Date(0).toISOString(),
   });
@@ -676,25 +658,31 @@ test('keeps a stopped daemon idle during registration, status and model listing'
     getModelsDir: vi.fn(() => '/tmp/models'),
   } as unknown as LlamaCppManager;
   const store = {
-    get: vi.fn(() => ({ orchestrator: LlamaCppOrchestrator.Daemon, parallel: '2' })),
+    get: vi.fn(() => ({ parallel: '2' })),
     set: vi.fn(),
   };
 
-  registerLlamaCppIpcHandlers(manager, {
-    getStore: () => store as never,
-  });
+  try {
+    registerLlamaCppIpcHandlers(manager, {
+      getStore: () => store as never,
+    });
 
-  await vi.waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(reconnect).toHaveBeenCalledOnce());
 
-  expect(manager.on).toHaveBeenCalledWith('install-progress', expect.any(Function));
-  expect(manager.on).not.toHaveBeenCalledWith('status', expect.any(Function));
+    expect(manager.on).toHaveBeenCalledWith('install-progress', expect.any(Function));
+    expect(manager.on).not.toHaveBeenCalledWith('status', expect.any(Function));
 
-  const status = electronMocks.handlers.get(LlamaCppIpcChannel.Status)!;
-  const listRunning = electronMocks.handlers.get(LlamaCppIpcChannel.ListRunningModels)!;
-  await expect(status({})).resolves.toMatchObject({ status: 'stopped' });
-  await expect(listRunning({})).resolves.toEqual([]);
-  expect(start).not.toHaveBeenCalled();
-  expect(daemonListRunningModels).not.toHaveBeenCalled();
+    const status = electronMocks.handlers.get(LlamaCppIpcChannel.Status)!;
+    const listRunning = electronMocks.handlers.get(LlamaCppIpcChannel.ListRunningModels)!;
+    await expect(status({})).resolves.toMatchObject({ status: 'stopped' });
+    await expect(listRunning({})).resolves.toEqual([]);
+    expect(start).not.toHaveBeenCalled();
+    expect(routerListRunningModels).not.toHaveBeenCalled();
+  } finally {
+    reconnect.mockRestore();
+    routerListRunningModels.mockRestore();
+    start.mockRestore();
+  }
 });
 
 test('retries startup binding synchronization until an automatically loaded model is available', async () => {
@@ -738,7 +726,7 @@ const runningModelSnapshot = {
   runningModels: [{ name: 'qwen-local', status: 'loaded', runtime_context_length: 8192 }],
   modelProcesses: [],
   gatewayBaseUrl: 'http://127.0.0.1:8080',
-} satisfies Awaited<ReturnType<LlamaCppModelDaemonController['reconnect']>>;
+} satisfies Awaited<ReturnType<LlamaCppRouterOrchestrator['reconnect']>>;
 
 test('synchronizes running models and notifies renderers after service startup', async () => {
   electronMocks.handlers.clear();
@@ -750,35 +738,40 @@ test('synchronizes running models and notifies renderers after service startup',
     getModelsDir: vi.fn(() => '/tmp/models'),
   } as unknown as LlamaCppManager;
   const store = {
-    get: vi.fn(() => ({ orchestrator: LlamaCppOrchestrator.Daemon })),
+    get: vi.fn(() => ({})),
     set: vi.fn(),
   };
   const onModelBindingsChanged = vi.fn();
   const reconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue(null);
   const start = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'start')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'start')
     .mockImplementation(async () => {
       reconnect.mockResolvedValue(runningModelSnapshot);
       return runningModelSnapshot.status;
     });
 
-  registerLlamaCppIpcHandlers(manager, {
-    getStore: () => store as never,
-    onModelBindingsChanged,
-  });
+  try {
+    registerLlamaCppIpcHandlers(manager, {
+      getStore: () => store as never,
+      onModelBindingsChanged,
+    });
 
-  const startHandler = electronMocks.handlers.get(LlamaCppIpcChannel.Start);
-  if (!startHandler) throw new Error('The local inference start handler was not registered.');
+    const startHandler = electronMocks.handlers.get(LlamaCppIpcChannel.Start);
+    if (!startHandler) throw new Error('The local inference start handler was not registered.');
 
-  await expect(Promise.resolve(startHandler())).resolves.toMatchObject({ status: 'running' });
-  expect(start).toHaveBeenCalledOnce();
-  expect(onModelBindingsChanged).toHaveBeenCalledWith('http://127.0.0.1:8080', [
-    expect.objectContaining({ id: 'qwen-local', contextWindow: 8192 }),
-  ]);
-  expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
-  expect(send).toHaveBeenCalledWith(LlamaCppIpcChannel.ModelBindingsChanged, undefined);
+    await expect(Promise.resolve(startHandler())).resolves.toMatchObject({ status: 'running' });
+    expect(start).toHaveBeenCalledOnce();
+    expect(onModelBindingsChanged).toHaveBeenCalledWith('http://127.0.0.1:8080', [
+      expect.objectContaining({ id: 'qwen-local', contextWindow: 8192 }),
+    ]);
+    expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
+    expect(send).toHaveBeenCalledWith(LlamaCppIpcChannel.ModelBindingsChanged, undefined);
+  } finally {
+    reconnect.mockRestore();
+    start.mockRestore();
+  }
 });
 
 test('reads running bindings with stored limits and no unused model metadata requests', async () => {
@@ -795,25 +788,29 @@ test('reads running bindings with stored limits and no unused model metadata req
     get: vi.fn((key: string) =>
       key === LLAMACPP_MODEL_PREFERENCES_KEY
         ? { 'qwen-local': { ctxSize: 32768, maxTokens: 1536 } }
-        : { orchestrator: LlamaCppOrchestrator.Daemon },
+        : {},
     ),
     set: vi.fn(),
   };
   const reconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue(null);
 
-  const inference = registerLlamaCppIpcHandlers(manager, {
-    getStore: () => store as never,
-  });
-  await vi.waitFor(() => expect(reconnect).toHaveBeenCalled());
-  reconnect.mockResolvedValue(runningModelSnapshot);
+  try {
+    const inference = registerLlamaCppIpcHandlers(manager, {
+      getStore: () => store as never,
+    });
+    await vi.waitFor(() => expect(reconnect).toHaveBeenCalled());
+    reconnect.mockResolvedValue(runningModelSnapshot);
 
-  const { baseUrl, models } = await inference.readModelBindings();
-  expect(baseUrl).toBe('http://127.0.0.1:8080');
-  expect(models[0]).toMatchObject({ id: 'qwen-local', contextWindow: 8192, maxTokens: 1536 });
-  expect(manager.client).not.toHaveBeenCalled();
-  expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
+    const { baseUrl, models } = await inference.readModelBindings();
+    expect(baseUrl).toBe('http://127.0.0.1:8080');
+    expect(models[0]).toMatchObject({ id: 'qwen-local', contextWindow: 8192, maxTokens: 1536 });
+    expect(manager.client).not.toHaveBeenCalled();
+    expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
+  } finally {
+    reconnect.mockRestore();
+  }
 });
 
 test('clears published bindings after a failed passive refresh without changing stored models', async () => {
@@ -825,28 +822,31 @@ test('clears published bindings after a failed passive refresh without changing 
   } as unknown as LlamaCppManager;
   const store = {
     get: vi.fn(() => ({
-      orchestrator: LlamaCppOrchestrator.Daemon,
       providers: { llamacpp: { models: [{ id: 'qwen-local' }] } },
     })),
     set: vi.fn(),
   };
   const reconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue(runningModelSnapshot);
   const onModelBindingsChanged = vi.fn();
 
-  registerLlamaCppIpcHandlers(manager, {
-    getStore: () => store as never,
-    onModelBindingsChanged,
-  });
-  await vi.waitFor(() => expect(onModelBindingsChanged).toHaveBeenCalled());
-  onModelBindingsChanged.mockClear();
-  reconnect.mockRejectedValue(new Error('temporary connection failure'));
+  try {
+    registerLlamaCppIpcHandlers(manager, {
+      getStore: () => store as never,
+      onModelBindingsChanged,
+    });
+    await vi.waitFor(() => expect(onModelBindingsChanged).toHaveBeenCalled());
+    onModelBindingsChanged.mockClear();
+    reconnect.mockRejectedValue(new Error('temporary connection failure'));
 
-  const setPreference = electronMocks.handlers.get(LlamaCppIpcChannel.SetModelPreference)!;
-  await setPreference({}, { modelName: 'qwen-local', preference: { maxTokens: 1536 } });
-  expect(onModelBindingsChanged).toHaveBeenCalledWith(null, []);
-  expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
+    const setPreference = electronMocks.handlers.get(LlamaCppIpcChannel.SetModelPreference)!;
+    await setPreference({}, { modelName: 'qwen-local', preference: { maxTokens: 1536 } });
+    expect(onModelBindingsChanged).toHaveBeenCalledWith(null, []);
+    expect(store.set).not.toHaveBeenCalledWith('app_config', expect.anything());
+  } finally {
+    reconnect.mockRestore();
+  }
 });
 
 test('waits for runtime install cleanup before confirming cancellation', async () => {
@@ -872,7 +872,7 @@ test('waits for runtime install cleanup before confirming cancellation', async (
     ),
   });
   const store = {
-    get: vi.fn(() => ({ orchestrator: 'daemon' })),
+    get: vi.fn(() => ({})),
     set: vi.fn(),
   };
 

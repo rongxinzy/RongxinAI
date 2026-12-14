@@ -195,7 +195,8 @@ test('importModelFiles retries transient win32 EBUSY during renameSync publicati
   const root = createTempDir('llamacpp-core-import-retry-');
   const modelsDir = path.join(root, 'models');
   const source = path.join(root, 'model.gguf');
-  fs.writeFileSync(source, 'gguf-bytes');
+  const payload = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 2]);
+  fs.writeFileSync(source, payload);
 
   const originalPlatform = process.platform;
   Object.defineProperty(process, 'platform', { value: 'win32' });
@@ -213,8 +214,8 @@ test('importModelFiles retries transient win32 EBUSY during renameSync publicati
     const manager = new LlamaCppManager(() => ({ modelsDir }), { resolveModel: vi.fn() });
     const [imported] = await manager.importModelFiles([source]);
     expect(locks).toBe(0);
-    expect(imported?.path).toBe(path.join(modelsDir, 'imported', 'model.gguf'));
-    expect(fs.readFileSync(imported!.path!, 'utf8')).toBe('gguf-bytes');
+    expect(imported?.path).toBe(path.join(modelsDir, 'imported', 'model', 'model.gguf'));
+    expect(fs.readFileSync(imported!.path!)).toEqual(payload);
   } finally {
     Object.defineProperty(process, 'platform', { value: originalPlatform });
   }

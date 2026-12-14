@@ -2,11 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
-import {
-  LlamaCppBackendError,
-  LlamaCppIpcChannel,
-  LlamaCppOrchestrator,
-} from '../../shared/llamacpp';
+import { LlamaCppBackendError, LlamaCppIpcChannel } from '../../shared/llamacpp';
 import { t } from '../i18n';
 import {
   getLlamaCppBackendDir,
@@ -17,7 +13,6 @@ import {
 } from '../libs/llamacppBackendManager';
 import { BUILD_INFO_FILE } from '../libs/llamacppBackendManager/support';
 import { LlamaCppManager } from '../libs/llamacppManager';
-import { LlamaCppModelDaemonController } from '../libs/llamacppModelDaemonController';
 import { LlamaCppRouterOrchestrator } from '../libs/llamacppRouterOrchestrator';
 import { LLAMACPP_SERVICE_CONFIG_KEY } from './llamacpp/config';
 import { registerLlamaCppIpcHandlers } from './llamacpp/registerHandlers';
@@ -46,17 +41,17 @@ vi.mock('../libs/llamacppNvidiaEnvironment', async importOriginal => ({
 test('shutdown waits for an admitted model directory change before releasing SQLite', async () => {
   const userData = await mkdtemp(path.join(tmpdir(), 'llamacpp-shutdown-ipc-'));
   electron.userData = userData;
-  const config = { orchestrator: LlamaCppOrchestrator.Daemon, parallel: '2' };
+  const config = { parallel: '2' };
   const store = { get: () => config, set: vi.fn() };
   const entered = Promise.withResolvers<void>();
   const release = Promise.withResolvers<null>();
   const readyToStop = Promise.withResolvers<void>();
   const processExit = Promise.withResolvers<void>();
-  using stopDaemon = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'shutdownForQuit')
+  using stopRouter = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'shutdownForQuit')
     .mockReturnValue(processExit.promise);
   using reconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockImplementation(async options => {
       if (!options?.requireResponsive) return null;
       entered.resolve();
@@ -76,10 +71,10 @@ test('shutdown waits for an admitted model directory change before releasing SQL
     expect(closed).not.toHaveBeenCalled();
     const getConfig = electron.handlers.get(LlamaCppIpcChannel.GetServiceConfig)!;
     await expect(getConfig({})).rejects.toThrow(t('llamacppLoadModelServiceUnavailable'));
-    expect(stopDaemon).not.toHaveBeenCalled();
+    expect(stopRouter).not.toHaveBeenCalled();
     readyToStop.resolve();
     await new Promise<void>(resolve => setImmediate(resolve));
-    expect(stopDaemon).toHaveBeenCalledOnce();
+    expect(stopRouter).toHaveBeenCalledOnce();
     expect(closed).not.toHaveBeenCalled();
     release.resolve(null);
     await Promise.all([changing, drained]);
@@ -104,33 +99,21 @@ test('shutdown waits for an admitted model directory change before releasing SQL
 });
 
 test.each([
-  {
-    owner: LlamaCppOrchestrator.Router,
-    channel: LlamaCppIpcChannel.InstallBackend,
-    busy: false,
-  },
-  { owner: LlamaCppOrchestrator.Daemon, channel: LlamaCppIpcChannel.InstallBackend, busy: false },
-  { owner: LlamaCppOrchestrator.Router, channel: LlamaCppIpcChannel.InstallBackend, busy: true },
-  {
-    owner: LlamaCppOrchestrator.Router,
-    channel: LlamaCppIpcChannel.InstallBackend,
-    busy: 'transition',
-  },
-])('$channel uses the selected $owner owner (busy: $busy)', async ({ owner, channel, busy }) => {
+  { channel: LlamaCppIpcChannel.InstallBackend, busy: false },
+  { channel: LlamaCppIpcChannel.InstallBackend, busy: true },
+  { channel: LlamaCppIpcChannel.InstallBackend, busy: 'transition' },
+])('$channel switches backend safely on router owner (busy: $busy)', async ({ channel, busy }) => {
   const userData = await mkdtemp(path.join(tmpdir(), 'llamacpp-backend-ipc-'));
   electron.userData = userData;
   const root = path.join(userData, 'llamacpp-runtime');
   const previous = toBackendRef('b11111', 'cpu');
   const next = toBackendRef('b22222', 'cpu');
-  const config = { orchestrator: owner, parallel: '2' };
+  const config = { parallel: '2' };
   const store = {
     get: (key: string) => (key === LLAMACPP_SERVICE_CONFIG_KEY ? config : undefined),
   };
   const manager = new LlamaCppManager(() => config, { resolveModel: vi.fn() });
-  const prototype =
-    owner === LlamaCppOrchestrator.Router
-      ? LlamaCppRouterOrchestrator.prototype
-      : LlamaCppModelDaemonController.prototype;
+  const prototype = LlamaCppRouterOrchestrator.prototype;
   const running = { status: 'running', checkedAt: new Date().toISOString() } as const;
   const reconnect = vi.spyOn(prototype, 'reconnect').mockResolvedValue({
     status: running,
@@ -194,7 +177,7 @@ test.each([
   }
 });
 
-test('Magpie binding reads reject stale daemon snapshots across restart', async () => {
+test('Magpie binding reads reject stale router snapshots across restart', async () => {
   const userData = await mkdtemp(path.join(tmpdir(), 'llamacpp-binding-restart-'));
   electron.userData = userData;
   const runningModelSnapshot = {
@@ -202,16 +185,16 @@ test('Magpie binding reads reject stale daemon snapshots across restart', async 
     runningModels: [{ name: 'qwen-local', status: 'loaded', runtime_context_length: 8192 }],
     modelProcesses: [],
     gatewayBaseUrl: 'http://127.0.0.1:8080',
-  } satisfies Awaited<ReturnType<LlamaCppModelDaemonController['reconnect']>>;
+  } satisfies Awaited<ReturnType<LlamaCppRouterOrchestrator['reconnect']>>;
   const manager = {
     on: vi.fn(() => manager),
     getModelsDir: vi.fn(() => '/tmp/models'),
   } as unknown as LlamaCppManager;
   const store = {
-    get: vi.fn(() => ({ orchestrator: LlamaCppOrchestrator.Daemon })),
+    get: vi.fn(() => ({})),
     set: vi.fn(),
   };
-  const prototype = LlamaCppModelDaemonController.prototype;
+  const prototype = LlamaCppRouterOrchestrator.prototype;
   const next = { ...runningModelSnapshot, gatewayBaseUrl: 'http://127.0.0.1:8081' };
   const reconnect = vi.spyOn(prototype, 'reconnect').mockResolvedValue(runningModelSnapshot);
   const prior = Promise.withResolvers<typeof runningModelSnapshot>();

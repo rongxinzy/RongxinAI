@@ -1,12 +1,43 @@
 import fs from 'fs';
+import path from 'path';
 import { pipeline } from 'node:stream/promises';
+import {
+  getAvailableDiskSpaceBytes,
+  InsufficientDiskSpaceError,
+  isEnospcError,
+} from './diskSpaceCheck';
 import { sha256FileStream } from './fileHasher';
+import { renameWithRetry, rmWithRetry } from './win32FsRetry';
 
 const DOWNLOAD_SPEED_SAMPLE_INTERVAL_MS = 500;
 const DOWNLOAD_SPEED_MIN_SAMPLE_DURATION_MS = 100;
 const INSTALL_CANCELLED = 'Install cancelled';
 
 class ModelFileValidationError extends Error {}
+
+/** Checks whether an existing file on disk matches the expected GGUF header, size, and SHA-256. */
+export async function isVerifiedLocalModelFile(
+  filePath: string,
+  expectedSha256?: string,
+  expectedSizeBytes?: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!expectedSha256) return false;
+  try {
+    const { size } = await fs.promises.stat(filePath);
+    await validateModelFile(filePath, size, expectedSha256, expectedSizeBytes, signal);
+    return true;
+  } catch (error) {
+    if (signal?.aborted) throw new Error(INSTALL_CANCELLED);
+    if (
+      error instanceof ModelFileValidationError ||
+      (error as NodeJS.ErrnoException)?.code === 'ENOENT'
+    ) {
+      return false;
+    }
+    throw error;
+  }
+}
 
 /** Returns whether a new file was published. Verified existing files are kept in place. */
 export async function downloadLocalModelFile(
@@ -19,27 +50,15 @@ export async function downloadLocalModelFile(
   onVerify?: () => void,
 ): Promise<boolean> {
   if (signal?.aborted) throw new Error(INSTALL_CANCELLED);
-  if (expectedSha256) {
-    try {
-      const { size } = await fs.promises.stat(targetPath);
-      await validateModelFile(targetPath, size, expectedSha256, expectedSizeBytes, signal);
-      return false;
-    } catch (error) {
-      if (signal?.aborted) throw new Error(INSTALL_CANCELLED);
-      if (
-        !(error instanceof ModelFileValidationError) &&
-        (error as NodeJS.ErrnoException)?.code !== 'ENOENT'
-      ) {
-        throw error;
-      }
-    }
+  if (await isVerifiedLocalModelFile(targetPath, expectedSha256, expectedSizeBytes, signal)) {
+    return false;
   }
   const candidates = typeof urls === 'string' ? [urls] : [...urls];
   const errors: string[] = [];
   for (let index = 0; index < candidates.length; index += 1) {
     const url = candidates[index];
     if (index > 0 && fs.existsSync(`${targetPath}.download`)) {
-      fs.rmSync(`${targetPath}.download`, { force: true });
+      await rmWithRetry(`${targetPath}.download`, { force: true }).catch(() => {});
     }
     try {
       await downloadFileOnce(
@@ -69,7 +88,11 @@ function shouldTryNextModelDownloadUrl(
 ): boolean {
   if (index >= totalCandidates - 1) return false;
   if (!(error instanceof Error)) return false;
-  if (error instanceof ModelFileValidationError || error.message === INSTALL_CANCELLED) {
+  if (
+    error instanceof ModelFileValidationError ||
+    error instanceof InsufficientDiskSpaceError ||
+    error.message === INSTALL_CANCELLED
+  ) {
     return false;
   }
   return /HTTP 40[34]|HTTP 50[0234]|network error/i.test(error.message);
@@ -99,11 +122,22 @@ async function downloadFileOnce(
     onProgress(actualSize, actualSize);
     onVerify?.();
     await validateModelFile(tempPath, actualSize, expectedSha256, expectedSizeBytes, signal);
-    fs.renameSync(tempPath, targetPath);
+    await renameWithRetry(tempPath, targetPath);
   } catch (error) {
     if (signal?.aborted) throw new Error(INSTALL_CANCELLED);
+    if (isEnospcError(error)) {
+      await rmWithRetry(tempPath, { force: true }).catch(() => {});
+      const targetDir = path.dirname(targetPath);
+      const availableBytes = (await getAvailableDiskSpaceBytes(targetDir)) ?? 0;
+      throw new InsufficientDiskSpaceError({
+        requiredBytes: expectedSizeBytes ?? 0,
+        availableBytes,
+        targetDir,
+        cause: error,
+      });
+    }
     if (error instanceof ModelFileValidationError) {
-      fs.rmSync(tempPath, { force: true });
+      await rmWithRetry(tempPath, { force: true }).catch(() => {});
     }
     throw error;
   }

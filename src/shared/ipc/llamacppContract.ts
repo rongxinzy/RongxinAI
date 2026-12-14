@@ -82,6 +82,7 @@ const InstallModelInputSchema = z
     downloadUrl: z.string().optional(),
     sha256: z.string().optional(),
     mmprojSha256: z.string().optional(),
+    mmprojSizeBytes: z.number().optional(),
     fileSizeBytes: z.number().optional(),
     extraFiles: z
       .array(
@@ -105,7 +106,6 @@ const ServiceConfigSchema = z
     listenHost: z.string().optional(),
     port: z.string().optional(),
     gatewayAccessMode: z.string().optional(),
-    orchestrator: z.string().optional(),
     modelsDir: z.string().optional(),
     runtimeVersion: z.string().optional(),
     cacheTypeK: z.string().optional(),

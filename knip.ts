@@ -30,7 +30,6 @@ const config: KnipConfig = {
         'src/main/desktopPetPreload.ts',
         'src/main/desktopPetWindowsEntry.ts',
         'src/main/companionWindowPreload.ts',
-        'src/main/llamacppModelDaemonEntry.ts',
         'src/main/workbenchTask/artifactWorker.ts',
         'src/main/magpie/catalogWorker.ts',
         'src/main/libs/hashWorker.ts',
@@ -121,7 +120,6 @@ const config: KnipConfig = {
   // llama.cpp sources stay untouched. Suppress findings instead of editing them.
   // Root-level only: workspace ignoreIssues are not applied to ".".
   ignoreIssues: {
-    'src/main/llamacppModelDaemonEntry.ts': ['exports', 'types', 'files'],
     'src/main/libs/llamacpp*.ts': ['exports', 'types', 'files'],
     'src/main/libs/llamacppManager/**/*.ts': ['exports', 'types', 'files'],
     'src/main/libs/llamacppBackendManager/**/*.ts': ['exports', 'types', 'files'],

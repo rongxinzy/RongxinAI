@@ -1,18 +1,18 @@
 import { expect, test, vi } from 'vitest';
 
 import { LlamaCppBackendError } from '../../shared/llamacpp';
-import type { LlamaCppModelDaemonStatus } from './llamacppModelDaemonProtocol';
+import type { LlamaCppRouterStatus } from './llamacppRouterStatus';
 import { switchLlamaCppBackend } from './llamacppBackendVersionSwitch';
 
 const running = { status: 'running', checkedAt: '2026-08-24T00:00:00.000Z' } as const;
-const idle: LlamaCppModelDaemonStatus = {
+const idle: LlamaCppRouterStatus = {
   status: running,
   runningModels: [],
   modelProcesses: [],
   gatewayBaseUrl: null,
 };
 
-function fixture(snapshot: LlamaCppModelDaemonStatus | null) {
+function fixture(snapshot: LlamaCppRouterStatus | null) {
   const steps: string[] = [];
   const runtime = {
     reconnect: vi.fn(async () => snapshot),
@@ -59,7 +59,7 @@ test('stops an idle runtime before switching and restarts the same owner', async
   const { input, runtime, steps } = fixture(idle);
   await switchLlamaCppBackend(input);
   expect(steps).toEqual(['stop', 'activate', 'start']);
-  expect(runtime.stopService).toHaveBeenCalledExactlyOnceWith({ requireIdle: true });
+  expect(runtime.stopService).toHaveBeenCalledExactlyOnceWith();
 });
 
 test('restores the previous backend after the new runtime fails to start', async () => {

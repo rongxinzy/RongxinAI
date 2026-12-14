@@ -1,8 +1,8 @@
 import { LlamaCppBackendError } from '../../shared/llamacpp';
-import type { LlamaCppModelOrchestrator } from './llamacppModelOrchestrator';
+import type { LlamaCppRouterOrchestrator } from './llamacppRouterOrchestrator';
 
 export async function switchLlamaCppBackend(input: {
-  runtime: Pick<LlamaCppModelOrchestrator, 'reconnect' | 'start' | 'stopService'>;
+  runtime: Pick<LlamaCppRouterOrchestrator, 'reconnect' | 'start' | 'stopService'>;
   busy: () => boolean;
   activate: () => void;
   restore: () => void;
@@ -20,7 +20,7 @@ export async function switchLlamaCppBackend(input: {
   if (current?.modelProcesses.length || current?.runningModels.length || input.busy()) {
     throw new Error(LlamaCppBackendError.SwitchRequiresStoppedService);
   }
-  if (current) await runtime.stopService({ requireIdle: true });
+  if (current) await runtime.stopService();
   try {
     input.activate();
     if (current) await start();

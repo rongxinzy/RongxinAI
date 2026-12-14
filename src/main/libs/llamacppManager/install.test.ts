@@ -139,7 +139,7 @@ test('installModel rejects checksum-valid bytes that are not a GGUF container', 
   ).toBe(false);
 });
 
-test('cleans up the original library if a download fails after the configured directory changes', async () => {
+test('stages downloads in the original library and preserves verified shards across transient failures even if the configured directory changes', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'local-model-install-directory-change-'));
   const originalDir = path.join(root, 'original');
   const nextDir = path.join(root, 'next');
@@ -156,26 +156,43 @@ test('cleans up the original library if a download fails after the configured di
     },
   };
   const manager = new LlamaCppManager(() => ({ modelsDir }), marketplace);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string | URL | Request) =>
-      String(input).includes('mmproj')
-        ? new Response(null, { status: 403 })
-        : new Response(bytes, { headers: { 'content-length': '8' } }),
-    ),
+  let failMmproj = true;
+  const fetchMock = vi.fn(async (input: string | URL | Request) =>
+    String(input).includes('mmproj') && failMmproj
+      ? new Response(null, { status: 403 })
+      : new Response(bytes, { headers: { 'content-length': '8' } }),
   );
+  vi.stubGlobal('fetch', fetchMock);
   try {
     await expect(manager.installModel({ modelId: 'Qwen/Qwen3-8B-GGUF' })).rejects.toThrow('403');
-    expect(fs.readdirSync(originalDir)).toEqual([]);
+    // Nothing was published to originalDir/modelscope or nextDir, while verified model stays staged for resume.
+    expect(fs.existsSync(path.join(originalDir, 'modelscope'))).toBe(false);
+    expect(fs.existsSync(path.join(originalDir, '.staging'))).toBe(true);
     expect(fs.existsSync(nextDir)).toBe(false);
+
+    // Retry on originalDir reuses the verified staged model and only fetches mmproj.
+    modelsDir = originalDir;
+    failMmproj = false;
+    fetchMock.mockClear();
+    const installed = await manager.installModel({ modelId: 'Qwen/Qwen3-8B-GGUF' });
+    expect(fetchMock.mock.calls.map(([req]) => String(req))).toEqual([
+      'https://download.test/mmproj.gguf',
+    ]);
+    expect(installed.path).toBe(
+      path.join(originalDir, 'modelscope', 'Qwen', 'Qwen3-8B-GGUF', 'Qwen3-8B-Q4_K_M.gguf'),
+    );
+    expect(installed.mmprojPath).toBe(
+      path.join(originalDir, 'modelscope', 'Qwen', 'Qwen3-8B-GGUF', 'mmproj.gguf'),
+    );
+    expect(fs.existsSync(path.join(originalDir, '.staging'))).toBe(false);
   } finally {
     vi.unstubAllGlobals();
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test('installModel keeps an interrupted partial file for a later Range resume', async () => {
-  const modelsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-model-install-resume-'));
+test('installModel removes the entire staging directory and all partial files on explicit cancellation', async () => {
+  const modelsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'local-model-install-cancel-'));
   const bytes = new Uint8Array([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0]);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   const marketplaceService = {
@@ -204,25 +221,28 @@ test('installModel keeps an interrupted partial file for a later Range resume', 
             streamController.close();
           },
         }),
-        { status: 200, headers: { 'content-length': '3' } },
+        { status: 200, headers: { 'content-length': '8' } },
       );
     }),
   );
 
-  const install = manager.installModel(
-    { modelId: 'Qwen/Qwen3-8B-GGUF' },
-    progress => {
-      if (progress.targetPath?.endsWith('mmproj-F16.gguf') && progress.completed === 9) {
-        controller.abort(new Error('Install cancelled'));
-      }
-    },
-    { signal: controller.signal },
-  );
+  try {
+    const install = manager.installModel(
+      { modelId: 'Qwen/Qwen3-8B-GGUF' },
+      progress => {
+        if (progress.targetPath?.endsWith('mmproj-F16.gguf') && progress.completed === 9) {
+          controller.abort(new Error('Install cancelled'));
+        }
+      },
+      { signal: controller.signal },
+    );
 
-  await expect(install).rejects.toThrow();
-  const repoDir = path.join(modelsDir, 'modelscope', 'Qwen', 'Qwen3-8B-GGUF');
-  expect(fs.existsSync(path.join(repoDir, 'Qwen3-8B-Q4_K_M.gguf'))).toBe(false);
-  expect(fs.existsSync(path.join(repoDir, 'mmproj-F16.gguf.download'))).toBe(true);
+    await expect(install).rejects.toThrow('Install cancelled');
+    expect(fs.readdirSync(modelsDir)).toEqual([]);
+  } finally {
+    vi.unstubAllGlobals();
+    fs.rmSync(modelsDir, { recursive: true, force: true });
+  }
 });
 
 test('installModel refreshes cloud metadata once after a stale download URL returns 404', async () => {

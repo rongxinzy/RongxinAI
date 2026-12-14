@@ -8,8 +8,8 @@ import { LOCAL_GGUF_CATALOG_LIMIT } from './llamacppModelCatalogLimits';
 
 export { isPathInside };
 
-const MMPROJ_FILE_PATTERN = /(?:^|[._-])mmproj(?:[._-]|$)/i;
-const SPLIT_GGUF_SHARD_PATTERN = /^(.*?)-(\d{5})-of-(\d{5})\.gguf$/i;
+export const MMPROJ_FILE_PATTERN = /(?:^|[._-])mmproj(?:[._-]|$)/i;
+export const SPLIT_GGUF_SHARD_PATTERN = /^(.*?)-(\d{5})-of-(\d{5})\.gguf$/i;
 
 export function scanLocalGgufModels(modelsDir: string): LlamaCppModel[] {
   const root = path.resolve(modelsDir);
@@ -18,6 +18,7 @@ export function scanLocalGgufModels(modelsDir: string): LlamaCppModel[] {
     const stat = fs.statSync(filePath, { throwIfNoEntry: false });
     if (!stat?.isFile()) return [];
     const shardPaths = collectSplitGgufShardPaths(filePath);
+    if (shardPaths.length === 0) return [];
     const totalSize = shardPaths.reduce((sum, shardPath) => {
       const shardStat =
         shardPath === filePath ? stat : fs.statSync(shardPath, { throwIfNoEntry: false });
@@ -52,38 +53,77 @@ export function scanLocalGgufModels(modelsDir: string): LlamaCppModel[] {
   });
 }
 
-/**
- * Returns all shard paths belonging to a split-GGUF model (including primaryPath),
- * or `[primaryPath]` for a single-file GGUF.
- */
-export function collectSplitGgufShardPaths(primaryPath: string): string[] {
+function findSplitGgufShardsOnDisk(primaryPath: string): {
+  complete: boolean;
+  shards: string[];
+} {
   const resolved = path.resolve(primaryPath);
   const fileName = path.basename(resolved);
   const match = fileName.match(SPLIT_GGUF_SHARD_PATTERN);
-  if (!match) return [resolved];
+  if (!match) return { complete: true, shards: [resolved] };
 
   const [, prefix, , totalPart] = match;
+  const totalCount = Number(totalPart);
+  if (!Number.isSafeInteger(totalCount) || totalCount < 1) {
+    return { complete: false, shards: [] };
+  }
+
   const dir = path.dirname(resolved);
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {
-    return [resolved];
+    return { complete: false, shards: [] };
   }
   const normalizedPrefix = prefix.toLowerCase();
-  const shards = entries
-    .filter(entry => {
-      if (!entry.isFile()) return false;
-      const candidateMatch = entry.name.match(SPLIT_GGUF_SHARD_PATTERN);
-      return (
-        candidateMatch !== null &&
-        candidateMatch[1].toLowerCase() === normalizedPrefix &&
-        candidateMatch[3] === totalPart
-      );
-    })
-    .map(entry => path.join(dir, entry.name))
-    .sort((left, right) => left.localeCompare(right));
-  return shards.length > 0 ? shards : [resolved];
+  const shardsByIndex = new Map<number, string>();
+  const presentShards: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const candidateMatch = entry.name.match(SPLIT_GGUF_SHARD_PATTERN);
+    if (
+      candidateMatch === null ||
+      candidateMatch[1].toLowerCase() !== normalizedPrefix ||
+      candidateMatch[3] !== totalPart
+    ) {
+      continue;
+    }
+    const candidatePath = path.join(dir, entry.name);
+    presentShards.push(candidatePath);
+    const partIndex = Number(candidateMatch[2]);
+    if (
+      Number.isSafeInteger(partIndex) &&
+      partIndex >= 1 &&
+      partIndex <= totalCount &&
+      !shardsByIndex.has(partIndex)
+    ) {
+      shardsByIndex.set(partIndex, candidatePath);
+    }
+  }
+
+  if (shardsByIndex.size === totalCount) {
+    const ordered: string[] = [];
+    for (let index = 1; index <= totalCount; index += 1) {
+      const shardPath = shardsByIndex.get(index);
+      if (!shardPath) return { complete: false, shards: presentShards.sort() };
+      ordered.push(shardPath);
+    }
+    return { complete: true, shards: ordered };
+  }
+
+  return {
+    complete: false,
+    shards: presentShards.sort((left, right) => left.localeCompare(right)),
+  };
+}
+
+/**
+ * Returns all shard paths belonging to a complete split-GGUF model (parts 1..N all present),
+ * `[primaryPath]` for a single-file GGUF, or `[]` when a split-GGUF set is incomplete.
+ */
+export function collectSplitGgufShardPaths(primaryPath: string): string[] {
+  const result = findSplitGgufShardsOnDisk(primaryPath);
+  return result.complete ? result.shards : [];
 }
 
 /**
@@ -126,7 +166,8 @@ export function findCompanionMmproj(
  */
 export function collectModelDeleteFilePaths(modelPath: string): string[] {
   const resolved = path.resolve(modelPath);
-  const shardPaths = collectSplitGgufShardPaths(resolved);
+  const foundShards = findSplitGgufShardsOnDisk(resolved).shards;
+  const shardPaths = foundShards.length > 0 ? foundShards : [resolved];
   const shardSet = new Set(shardPaths.map(item => path.resolve(item)));
   const dir = path.dirname(resolved);
   let entries: fs.Dirent[];
@@ -193,6 +234,7 @@ function walkGgufFiles(dir: string): string[] {
         }
       }
       if (target?.isDirectory()) {
+        if (name.name === '.staging' || name.name.startsWith('.gguf-import-')) continue;
         visit(candidate);
       } else if (
         target?.isFile() &&
@@ -200,8 +242,8 @@ function walkGgufFiles(dir: string): string[] {
         !MMPROJ_FILE_PATTERN.test(name.name)
       ) {
         // Register a split model under its first file only.
-        const shard = name.name.match(/-(\d{5})-of-\d{5}\.gguf$/i);
-        if (shard && shard[1] !== '00001') continue;
+        const shard = name.name.match(SPLIT_GGUF_SHARD_PATTERN);
+        if (shard && shard[2] !== '00001') continue;
         if (files.length >= LOCAL_GGUF_CATALOG_LIMIT.Models)
           throw new Error('Local model catalog limit exceeded.');
         files.push(candidate);

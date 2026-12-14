@@ -247,6 +247,7 @@ export function useMarketplaceInstall(
           mmprojFilePath: mmprojFile?.path,
           mmprojDownloadUrl: mmprojFile?.downloadUrl,
           mmprojSha256: mmprojFile?.sha256,
+          mmprojSizeBytes: mmprojFile?.sizeBytes,
         });
         if (!result.success) {
           if (!result.cancelled) {

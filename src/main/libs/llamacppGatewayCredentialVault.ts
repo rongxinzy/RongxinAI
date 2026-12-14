@@ -8,7 +8,6 @@ const LLAMACPP_GATEWAY_LAN_TOKEN_PREFIX = 'sk-';
 
 type LlamaCppGatewayCredentials = {
   lanToken: string;
-  controlToken?: string;
 };
 
 /** Stores the LAN gateway secret in OS-backed encrypted storage. */
@@ -31,33 +30,11 @@ export class LlamaCppGatewayCredentialVault {
   }
 
   regenerateLanToken(): string {
-    const credentials = this.vault.getValue<LlamaCppGatewayCredentials>(
-      LLAMACPP_GATEWAY_CREDENTIAL_KEY,
-    );
     const lanToken = createLanToken();
     this.vault.setValue<LlamaCppGatewayCredentials>(LLAMACPP_GATEWAY_CREDENTIAL_KEY, {
-      ...credentials,
       lanToken,
     });
     return lanToken;
-  }
-
-  readControlToken(): string | undefined {
-    return this.vault.getValue<LlamaCppGatewayCredentials>(LLAMACPP_GATEWAY_CREDENTIAL_KEY)
-      ?.controlToken;
-  }
-
-  ensureControlToken(): string {
-    const credentials = this.vault.getValue<LlamaCppGatewayCredentials>(
-      LLAMACPP_GATEWAY_CREDENTIAL_KEY,
-    );
-    if (credentials?.controlToken) return credentials.controlToken;
-    const controlToken = randomBytes(LLAMACPP_GATEWAY_TOKEN_BYTES).toString('base64url');
-    this.vault.setValue<LlamaCppGatewayCredentials>(LLAMACPP_GATEWAY_CREDENTIAL_KEY, {
-      ...(credentials ?? { lanToken: createLanToken() }),
-      controlToken,
-    });
-    return controlToken;
   }
 }
 

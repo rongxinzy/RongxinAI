@@ -11,7 +11,6 @@ import {
   buildLlamaCppExecutableCandidates,
   buildLlamaCppPresetGlobalGpuSection,
   buildLlamaCppServeEnv,
-  buildLlamaServerModelArgs,
   buildLlamaServerArgs,
   filterLlamaCppServiceConfigByRuntimeCapabilities,
   isPathInside,
@@ -288,66 +287,7 @@ test('buildLlamaServerArgs always disables router model autoload', () => {
   ).toEqual(expect.arrayContaining(['--models-max', '1', '--no-models-autoload']));
 });
 
-test('buildLlamaServerModelArgs starts one loopback model without router flags', () => {
-  const args = buildLlamaServerModelArgs({
-    config: { ctxSize: '4096', gpuLayers: 'all', modelsMax: '3' },
-    modelPath: '/models/qwen.gguf',
-    port: 18081,
-    options: { ctxSize: 8192 },
-  });
-
-  expect(args).toEqual(
-    expect.arrayContaining([
-      '--host',
-      '127.0.0.1',
-      '--port',
-      '18081',
-      '--model',
-      '/models/qwen.gguf',
-      '--ctx-size',
-      '8192',
-      '--gpu-layers',
-      'all',
-    ]),
-  );
-  expect(args).not.toContain('--models-dir');
-  expect(args).not.toContain('--models-preset');
-  expect(args).not.toContain('--models-max');
-});
-
-test('wires b12977 --moe-cache-mib, --moe-cache-cpu-share, and f8_e4m3 KV flags across single-model args, presets, and capability probes', () => {
-  const args = buildLlamaServerModelArgs({
-    config: {
-      ctxSize: '32768',
-      cacheTypeK: 'f8_e4m3',
-      cacheTypeV: 'f8_e4m3',
-      flashAttn: 'on',
-      threads: '12',
-    },
-    modelPath: '/models/sparse-moe.gguf',
-    port: 18082,
-    options: {
-      moeCacheMib: 6144,
-      moeCacheCpuShare: 0.25,
-      gpuLayers: 'auto',
-    },
-  });
-
-  expect(args).toEqual(
-    expect.arrayContaining([
-      '--cache-type-k',
-      'f8_e4m3',
-      '--cache-type-v',
-      'f8_e4m3',
-      '--moe-cache-mib',
-      '6144',
-      '--moe-cache-cpu-share',
-      '0.25',
-      '--threads',
-      '12',
-    ]),
-  );
-
+test('wires b12977 --moe-cache-mib, --moe-cache-cpu-share, and f8_e4m3 KV flags across presets and capability probes', () => {
   expect(
     modelLaunchOptionsToPreset({
       gpuLayers: 'auto',

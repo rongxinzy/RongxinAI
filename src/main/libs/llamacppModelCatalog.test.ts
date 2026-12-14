@@ -3,7 +3,11 @@ import os from 'os';
 import path from 'path';
 import { expect, test } from 'vitest';
 
-import { collectModelDeleteFilePaths, scanLocalGgufModels } from './llamacppModelCatalog';
+import {
+  collectModelDeleteFilePaths,
+  collectSplitGgufShardPaths,
+  scanLocalGgufModels,
+} from './llamacppModelCatalog';
 
 test.each(['mmproj-F16.gguf', 'Vision-Model-mmproj-F16.gguf', 'Vision-Model.mmproj.F16.gguf'])(
   'scanLocalGgufModels excludes the mmproj file %s from listing and attaches it as mmprojPath',
@@ -56,6 +60,30 @@ test('scanLocalGgufModels sums all split-GGUF shard sizes and collectModelDelete
     const otherModel = path.join(modelDir, 'Qwen4-35B-Q8_0.gguf');
     fs.writeFileSync(otherModel, Buffer.alloc(400));
     expect(collectModelDeleteFilePaths(shard1).sort()).toEqual([shard1, shard2, shard3].sort());
+  } finally {
+    fs.rmSync(modelsDir, { recursive: true, force: true });
+  }
+});
+
+test('incomplete split-GGUF shard sets and .staging directories are never reported as ready models', () => {
+  const modelsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-incomplete-split-'));
+  try {
+    const modelDir = path.join(modelsDir, 'Incomplete-Model');
+    fs.mkdirSync(modelDir, { recursive: true });
+    const shard1 = path.join(modelDir, 'Model-Q4_K_M-00001-of-00003.gguf');
+    const shard3 = path.join(modelDir, 'Model-Q4_K_M-00003-of-00003.gguf');
+    fs.writeFileSync(shard1, Buffer.alloc(100));
+    fs.writeFileSync(shard3, Buffer.alloc(100));
+
+    // Also place a staged model under .staging that must remain hidden.
+    const stagedDir = path.join(modelsDir, '.staging', 'abc123');
+    fs.mkdirSync(stagedDir, { recursive: true });
+    fs.writeFileSync(path.join(stagedDir, 'Staged-Model.gguf'), Buffer.alloc(100));
+
+    expect(collectSplitGgufShardPaths(shard1)).toEqual([]);
+    expect(scanLocalGgufModels(modelsDir)).toEqual([]);
+    // Deletion helper still finds the present partial shards for cleanup.
+    expect(collectModelDeleteFilePaths(shard1).sort()).toEqual([shard1, shard3].sort());
   } finally {
     fs.rmSync(modelsDir, { recursive: true, force: true });
   }

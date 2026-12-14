@@ -26,7 +26,6 @@ export {
 } from './llamacppRuntimePaths';
 export {
   buildLlamaCppServeEnv,
-  buildLlamaServerModelArgs,
   buildLlamaServerArgs,
   filterLlamaCppServiceConfigByRuntimeCapabilities,
   listLlamaCppRuntimeHelpFlags,

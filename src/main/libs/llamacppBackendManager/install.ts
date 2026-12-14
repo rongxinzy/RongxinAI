@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 
 import type {
+  LlamaCppBackendArchivePart,
   LlamaCppBackendManifest,
   LlamaCppBackendManifestEntry,
   LlamaCppBackendRef,
@@ -11,6 +12,7 @@ import type {
   LlamaCppRuntimeInstallResult,
   LlamaCppRuntimeUninstallResult,
 } from '../../../shared/llamacpp';
+import { assertSufficientDiskSpace } from '../diskSpaceCheck';
 import { allowEndUserLlamaCppRuntimeDownload } from '../inferenceEditionPolicy';
 import { backendRequiresDeviceValidation } from '../llamacppBackendValidation';
 import { resolveLlamaCppExecutableName } from '../llamacppRuntimeConstants';
@@ -49,6 +51,26 @@ import {
 import { fetchLlamaCppBackendManifest, readCurrentBackendRef, syncCurrentBackend } from './catalog';
 
 export type BackendInstallProgressReporter = import('./support').BackendInstallProgressReporter;
+
+const BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER = 2.5;
+
+function estimateBackendArchiveBytes(archive?: {
+  size?: number;
+  parts?: LlamaCppBackendArchivePart[];
+}): number {
+  if (!archive) return 0;
+  if (typeof archive.size === 'number' && Number.isFinite(archive.size) && archive.size > 0) {
+    return archive.size;
+  }
+  return (archive.parts ?? []).reduce(
+    (sum, part) =>
+      sum +
+      (typeof part.size === 'number' && Number.isFinite(part.size) && part.size > 0
+        ? part.size
+        : 0),
+    0,
+  );
+}
 
 function restorePreviousBackend(
   runtimeRoot: string,
@@ -137,6 +159,18 @@ export async function installLlamaCppBackend(input: {
   try {
     throwIfDownloadCancelled(input.signal);
     if (!entry.archive) throw new Error(`Backend ${input.ref.versionBackend} has no archive.`);
+    const estimatedArchiveBytes =
+      estimateBackendArchiveBytes(entry.archive) +
+      (entry.companions ?? []).reduce(
+        (sum, companion) => sum + estimateBackendArchiveBytes(companion),
+        0,
+      );
+    if (estimatedArchiveBytes > 0) {
+      await assertSufficientDiskSpace(
+        input.runtimeRoot,
+        Math.ceil(estimatedArchiveBytes * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+      );
+    }
     reportProgress({ phase: 'downloading' });
     const archivePath = await downloadArchive(
       entry.archive,
@@ -148,6 +182,11 @@ export async function installLlamaCppBackend(input: {
       input.signal,
     );
     throwIfDownloadCancelled(input.signal);
+    const mainArchiveSize = (await fs.promises.stat(archivePath)).size;
+    await assertSufficientDiskSpace(
+      input.runtimeRoot,
+      Math.ceil(mainArchiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+    );
     const extractDir = path.join(tempDir, 'extract-main');
     fs.mkdirSync(extractDir, { recursive: true });
     reportProgress({ phase: 'installing', message: 'extracting' });
@@ -177,6 +216,11 @@ export async function installLlamaCppBackend(input: {
         input.signal,
       );
       throwIfDownloadCancelled(input.signal);
+      const companionArchiveSize = (await fs.promises.stat(companionPath)).size;
+      await assertSufficientDiskSpace(
+        input.runtimeRoot,
+        Math.ceil(companionArchiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+      );
       const companionExtractDir = path.join(
         tempDir,
         `extract-${sanitizePathSegment(companion.assetName)}`,
@@ -366,6 +410,11 @@ export async function importLlamaCppBackendArchive(input: {
 
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-backend-import-'));
   try {
+    const archiveSize = (await fs.promises.stat(input.archivePath)).size;
+    await assertSufficientDiskSpace(
+      input.runtimeRoot,
+      Math.ceil(archiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+    );
     const extractDir = path.join(tempDir, 'extract');
     fs.mkdirSync(extractDir, { recursive: true });
     await extractArchive(input.archivePath, extractDir);
