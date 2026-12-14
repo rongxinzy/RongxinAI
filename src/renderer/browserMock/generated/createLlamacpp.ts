@@ -18,9 +18,6 @@ export function createLlamacpp(runtime: BrowserMockRuntime): Window['electron'][
     onModelLaunchLogCleared: _p0 => {
       return runtime.subscribe('llamacpp.onModelLaunchLogCleared', _p0);
     },
-    onModelLaunchLogWindowTargetChanged: _p0 => {
-      return runtime.subscribe('llamacpp.onModelLaunchLogWindowTargetChanged', _p0);
-    },
     status: async () => {
       runtime.warnOnce('llamacpp.status');
       return {
@@ -269,23 +266,6 @@ export function createLlamacpp(runtime: BrowserMockRuntime): Window['electron'][
     readModelLaunchLogFile: async _p0 => {
       void _p0;
       runtime.warnOnce('llamacpp.readModelLaunchLogFile');
-      return {
-        success: true,
-        session: {
-          sessionId: '',
-          modelName: '',
-          fileName: '',
-          filePath: '',
-          startedAt: '',
-          updatedAt: '',
-          status: 'succeeded',
-          sequence: 0,
-        },
-      };
-    },
-    openModelLaunchLogWindow: async _p0 => {
-      void _p0;
-      runtime.warnOnce('llamacpp.openModelLaunchLogWindow');
       return {
         success: true,
         session: {

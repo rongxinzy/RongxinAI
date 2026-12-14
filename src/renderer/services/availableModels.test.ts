@@ -1,5 +1,11 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { refreshMagpieModels, selectMagpieDefaultModel, toCatalogModel } from './availableModels';
+import {
+  notifyLlamaCppRunningModelsChanged,
+  refreshMagpieModels,
+  selectMagpieDefaultModel,
+  subscribeLlamaCppRunningModelsChanged,
+  toCatalogModel,
+} from './availableModels';
 import { store } from '../store';
 import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 import type { MagpieProviderSummary } from '../../shared/magpie/types';
@@ -203,4 +209,37 @@ test('an older supplier read cannot replace the labels from a newer refresh', as
   finishOld([provider]);
   await older;
   expect(store.getState().model.defaultSelectedModel.provider).toBe('New supplier name');
+});
+
+test('notifyLlamaCppRunningModelsChanged refreshes the catalog and notifies subscribers', async () => {
+  const localCatalog = {
+    ...catalog,
+    models: [
+      ...catalog.models,
+      { id: `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/qwen-local`, owned_by: LOCAL_GPU_MAGPIE_PROVIDER_ID },
+    ],
+  };
+  api.catalog.mockResolvedValue(localCatalog);
+  llamacpp.listRunningModels.mockResolvedValue([
+    { name: 'qwen-local', runtime_context_length: 65536, trained_context_length: 131072 },
+  ]);
+
+  const listener = vi.fn();
+  const unsubscribe = subscribeLlamaCppRunningModelsChanged(listener);
+  notifyLlamaCppRunningModelsChanged();
+
+  await vi.waitFor(() => {
+    expect(
+      store
+        .getState()
+        .model.availableModels.find(
+          model => model.id === `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/qwen-local`,
+        )?.llamaCppAgentEligibility?.eligible,
+    ).toBe(true);
+  });
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  unsubscribe();
+  notifyLlamaCppRunningModelsChanged();
+  expect(listener).toHaveBeenCalledTimes(1);
 });

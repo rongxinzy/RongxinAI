@@ -5,7 +5,7 @@ export const zhMain2 = {
   coworkWorkContextWindowTooSmall:
     '模型「{model}」的上下文长度为 {current} tokens，工作模式至少需要 {required} tokens。请选择上下文更长的模型，或切换到聊天模式。',
   coworkLlamaCppContextWindowTooSmall:
-    '该本地推理模型当前运行上下文过小（当前 {current}，Agent 引擎至少需要 {required}）。请调大 ctx-size 后重新加载模型。',
+    '该本地推理模型当前运行上下文过小（当前 {current}，Agent 引擎至少需要 {required}）。请调大上下文长度后重新加载模型。',
   coworkLlamaCppTrainingContextTooSmall:
     '该本地推理模型的训练上下文上限只有 {trained}，低于Agent 引擎所需的至少 {required}，无法用于当前 agent / 定时任务能力。请改用更大上下文模型。',
   coworkLocalModelToolCallingUnsupported:
@@ -19,11 +19,11 @@ export const zhMain2 = {
   llamacppUnloadConfirmationPending:
     '卸载请求已发出，但应用暂时还没确认该模型已完全从运行列表移除。请稍等几秒后再观察。',
   llamacppLaunchContextExceedsTrainingLimit:
-    '该模型请求加载上下文 {requested} 已超过训练上限 {trained}，请调低 ctx-size 后再启动。',
+    '该模型请求加载上下文 {requested} 已超过训练上限 {trained}，请调低上下文长度后再启动。',
   llamacppCudaBackendFallbackCpu:
-    'CUDA 后端安装或校验失败，已自动改用 CPU 版 llama.cpp 运行时。可在「本地推理 → 运行时」中手动选择 CUDA 后端。',
+    'CUDA 推理引擎安装或校验失败，已自动改用 CPU 版推理引擎。可在「本地推理 → 设置」中手动切换 CUDA 版本。',
   llamacppCudaBackendFallbackCpuDriver:
-    '检测到 NVIDIA 驱动与所选 CUDA 运行时可能不兼容，已自动改用 CPU 版 llama.cpp 运行时。请升级驱动或切换 CUDA 12/13 后端后重试。',
+    '检测到 NVIDIA 驱动与所选 CUDA 推理引擎可能不兼容，已自动改用 CPU 版推理引擎。请升级驱动或切换 CUDA 12/13 版本后重试。',
   llamacppCudaEditionUnsupportedGpu:
     '当前 GPU 计算能力为 {capability}，CUDA 版仅支持 {required}（RTX 40 系列）。请安装 CPU 版知远智能体，或更换兼容显卡。',
   llamacppLaunchContextClampedToTrainingLimit:
@@ -44,10 +44,9 @@ export const zhMain2 = {
   llamacppServiceStartupPortInUse:
     '本地推理服务端口已被占用，请检查端口设置或关闭占用端口的程序后重试。',
   llamacppServiceStartupUnknown: '本地推理服务启动失败，请稍后重试。',
-  llamacppModelLaunchLogWindowTitle: '模型启动日志',
-  localInferenceImportRuntimeDialogTitle: '选择本地推理 backend',
+  localInferenceImportRuntimeDialogTitle: '选择本地推理引擎',
   localInferenceImportRuntimeDialogMessage:
-    '请选择本地推理 backend 主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。知远智能体 会校验平台和 backend 类型后导入。',
+    '请选择本地推理引擎主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。知远智能体将校验平台与版本类型后导入。',
   coworkErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
   coworkErrorUnknown: '任务执行出错，请重试。如果问题持续出现，请检查模型配置。',
   imErrorPrefix: '处理消息时出错',

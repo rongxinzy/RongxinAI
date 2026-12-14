@@ -1,8 +1,11 @@
 import { ModelPickerContent } from '@shared/components/model-picker/ModelPicker';
-import { CommandGroup, CommandItem } from '@shared/components/ui/command';
+import { Button } from '@shared/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@shared/components/ui/popover';
-import { Cpu } from 'lucide-react';
+import { ChevronRight, Cpu } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { LlamaCppAgentEligibilityReason } from '../../../shared/llamacpp';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
+import { isLocalProviderName } from '../../../shared/providers';
 import { i18nService } from '../../services/i18n';
 import {
   getModelPickerLabels,
@@ -23,7 +26,28 @@ type CoworkModelPickerProps = {
   onSelect: (model: Model) => void;
   compact?: boolean;
   onManageModels?: () => void;
+  onOpenLocalModels?: () => void;
 };
+
+function isLocalCatalogModel(model: Model): boolean {
+  return (
+    isLocalProviderName(model.providerKey) ||
+    model.providerKey === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
+    Boolean(model.llamaCppAgentEligibility)
+  );
+}
+
+function getIneligibleLocalModelHintKey(reason: LlamaCppAgentEligibilityReason): string {
+  switch (reason) {
+    case LlamaCppAgentEligibilityReason.TrainedContextTooSmall:
+      return 'agentLlamaCppTrainedContextTooSmallHint';
+    case LlamaCppAgentEligibilityReason.RuntimeContextUnknown:
+      return 'agentLlamaCppContextUnknownHint';
+    case LlamaCppAgentEligibilityReason.RuntimeContextTooSmall:
+    default:
+      return 'agentLlamaCppContextTooSmallHint';
+  }
+}
 
 export function CoworkModelPicker({
   models,
@@ -33,12 +57,39 @@ export function CoworkModelPicker({
   onSelect,
   compact = false,
   onManageModels,
+  onOpenLocalModels,
 }: CoworkModelPickerProps) {
   const displayedSelectedModel = models.find(model => model.id === selectedModel?.id) ?? null;
   const readyLocalModel = getPreferredReadyLocalModel(models, selectedModel);
+  const ineligibleLocalModel =
+    models.find(model => model.llamaCppAgentEligibility?.eligible === false) ?? null;
+  const hasAnyLocalModel = models.some(isLocalCatalogModel);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const items = useMemo(() => models.map(toModelPickerItem), [models]);
+  const items = useMemo(
+    () =>
+      models.map(model => {
+        const item = toModelPickerItem(model);
+        if (!isLocalCatalogModel(model)) return item;
+        const eligibility = model.llamaCppAgentEligibility;
+        const contextCue =
+          eligibility && !eligibility.eligible
+            ? i18nService.t(getIneligibleLocalModelHintKey(eligibility.reason))
+            : undefined;
+        return {
+          ...item,
+          isLocal: true,
+          ...(contextCue
+            ? {
+                capabilitiesSummary: [contextCue, item.capabilitiesSummary]
+                  .filter(Boolean)
+                  .join(' · '),
+              }
+            : {}),
+        };
+      }),
+    [models],
+  );
   const recentIds = useMemo(() => (open ? getRecentModelIds() : []), [open]);
   const labels = useMemo(() => getModelPickerLabels(), []);
 
@@ -54,6 +105,26 @@ export function CoworkModelPicker({
     onSelect(model);
     handleOpenChange(false);
   };
+
+  const handleOpenLocalInference = () => {
+    handleOpenChange(false);
+    if (onOpenLocalModels) {
+      onOpenLocalModels();
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('app:show-local-inference'));
+  };
+
+  const showLocalInferenceAction =
+    !searchQuery.trim() && !readyLocalModel && (Boolean(ineligibleLocalModel) || !hasAnyLocalModel);
+  const localActionTitle = ineligibleLocalModel
+    ? ineligibleLocalModel.name
+    : i18nService.t('llamaCppProviderOpenLocalInference');
+  const localActionDescription = ineligibleLocalModel?.llamaCppAgentEligibility
+    ? i18nService.t(
+        getIneligibleLocalModelHintKey(ineligibleLocalModel.llamaCppAgentEligibility.reason),
+      )
+    : i18nService.t('llamaCppProviderToggleHint');
 
   return (
     <Popover open={open} onOpenChange={handleOpenChange}>
@@ -91,28 +162,25 @@ export function CoworkModelPicker({
                 }
               : undefined
           }
-          topSlot={
-            !searchQuery.trim() ? (
-              <CommandGroup heading={i18nService.t('coworkLocalModelsHeading')}>
-                <CommandItem
-                  value="use-ready-local-model"
-                  variant="selector"
-                  disabled={!readyLocalModel}
-                  onSelect={() => {
-                    if (!readyLocalModel) return;
-                    handlePickModel(readyLocalModel);
-                  }}
-                >
-                  <SelectorOptionContent
-                    icon={<Cpu className="size-4" />}
-                    title={i18nService.t('coworkUseLocalModel')}
-                    description={readyLocalModel?.name ?? i18nService.t('coworkLocalModelNotReady')}
-                  />
-                </CommandItem>
-              </CommandGroup>
-            ) : undefined
-          }
         />
+        {showLocalInferenceAction && (
+          <div className="border-t border-border p-1.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto w-full justify-between gap-2 whitespace-normal py-1.5 text-left"
+              onClick={handleOpenLocalInference}
+            >
+              <SelectorOptionContent
+                icon={<Cpu className="size-4" />}
+                title={localActionTitle}
+                description={localActionDescription}
+              />
+              <ChevronRight className="size-4 shrink-0" aria-hidden="true" />
+            </Button>
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

@@ -108,7 +108,18 @@ export async function selectMagpieDefaultModel(id: string): Promise<MagpieModelC
   }
   return catalog;
 }
+export function subscribeLlamaCppRunningModelsChanged(listener: () => void): () => void {
+  runningModelsChangedListeners.add(listener);
+  return () => {
+    runningModelsChangedListeners.delete(listener);
+  };
+}
 export function notifyLlamaCppRunningModelsChanged(): void {
+  if (typeof window !== 'undefined' && typeof window.electron?.magpie?.catalog === 'function') {
+    void refreshMagpieModels().catch(error => {
+      console.error('[AvailableModels] failed to refresh model catalog:', error);
+    });
+  }
   for (const listener of runningModelsChangedListeners) {
     listener();
   }

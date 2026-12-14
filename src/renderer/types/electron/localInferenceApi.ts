@@ -6,7 +6,6 @@
 import type {
   LlamaCppModelLaunchLogClearedEvent,
   LlamaCppModelLaunchLogEvent,
-  LlamaCppModelLaunchLogWindowTarget,
 } from '../../../shared/llamacpp';
 import type { LlamaCppStatusSnapshot, LlamaCppInstallProgress } from '../../../shared/llamacpp';
 import type { IpcContractApi } from '../../../shared/ipc/contract';
@@ -25,7 +24,6 @@ export interface LlamaCppApi extends Omit<
   | 'onInstallProgress'
   | 'onModelLaunchLog'
   | 'onModelLaunchLogCleared'
-  | 'onModelLaunchLogWindowTargetChanged'
 > {
   onStatusChanged: (callback: (snapshot: LlamaCppStatusSnapshot) => void) => () => void;
   onModelBindingsChanged: (callback: () => void) => () => void;
@@ -33,9 +31,6 @@ export interface LlamaCppApi extends Omit<
   onModelLaunchLog: (callback: (event: LlamaCppModelLaunchLogEvent) => void) => () => void;
   onModelLaunchLogCleared: (
     callback: (event: LlamaCppModelLaunchLogClearedEvent) => void,
-  ) => () => void;
-  onModelLaunchLogWindowTargetChanged: (
-    callback: (target: LlamaCppModelLaunchLogWindowTarget) => void,
   ) => () => void;
 }
 
