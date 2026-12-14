@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type {
@@ -32,6 +32,7 @@ type UseLocalModelActionsInput = {
   refreshModelPreferences: () => Promise<LlamaCppModelPreferences>;
   markMarketplaceUninstalled: (modelName: string) => void;
   canLowerContextForModel?: (model: LlamaCppModel) => boolean;
+  isVisible?: boolean;
 };
 
 type UseLocalModelActionsResult = {
@@ -63,6 +64,7 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
     refreshModelPreferences,
     markMarketplaceUninstalled,
     canLowerContextForModel,
+    isVisible = true,
   } = input;
   const [loadingModelName, setLoadingModelName] = useState<string | null>(null);
   const [cancellingModelLoad, setCancellingModelLoad] = useState(false);
@@ -70,6 +72,14 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
   const [unloadingModelName, setUnloadingModelName] = useState<string | null>(null);
   const [loadFailures, setLoadFailures] = useState<Record<string, ModelLoadFailure>>({});
   const loadingModelNameRef = useRef<string | null>(null);
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+
+  useEffect(() => {
+    return () => {
+      isVisibleRef.current = false;
+    };
+  }, []);
 
   const dismissLoadFailure = useCallback((modelName: string) => {
     setLoadFailures(current => {
@@ -134,6 +144,10 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
               canLowerContext: canLowerContextForModel ? canLowerContextForModel(model) : false,
             },
           }));
+          // Surface a global toast when the user left Local Inference; inline banner covers visible state.
+          if (!isVisibleRef.current) {
+            showToast(message, LocalInferenceToastKind.Error);
+          }
         } finally {
           await refreshStatus().catch(() => undefined);
           loadingModelNameRef.current = null;

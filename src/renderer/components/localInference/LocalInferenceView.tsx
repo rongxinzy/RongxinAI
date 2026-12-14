@@ -45,7 +45,7 @@ import { useMarketplaceInstall } from './hooks/useMarketplaceInstall';
 import { useMarketplaceRecommendations } from './hooks/useMarketplaceRecommendations';
 import { useMarketplaceSearch } from './hooks/useMarketplaceSearch';
 import { useModelPreferences } from './hooks/useModelPreferences';
-import { useRuntimeInstallBackgroundNotifications } from './hooks/useRuntimeInstallBackgroundNotifications';
+import { requestRuntimeInstallBackgroundContinuation } from './hooks/useRuntimeInstallBackgroundNotifications';
 import { useRuntimeInstallProgress } from './hooks/useRuntimeInstallProgress';
 import { MarketplacePanel } from './panels/MarketplacePanel';
 import { ModelsPanel } from './panels/ModelsPanel';
@@ -117,11 +117,6 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   }, []);
 
   const runtimeInstallProgress = useRuntimeInstallProgress();
-  const { notifyBackgroundContinuation } = useRuntimeInstallBackgroundNotifications({
-    isVisible,
-    snapshot: runtimeInstallProgress.snapshot,
-    refresh: runtimeInstallProgress.refresh,
-  });
 
   const installedModelPathMap = useMemo(
     () =>
@@ -263,6 +258,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     refreshModelPreferences,
     markMarketplaceUninstalled,
     canLowerContextForModel,
+    isVisible,
   });
 
   const {
@@ -358,13 +354,10 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     [openAccessSettings, openMemorySettings],
   );
 
-  const handleSettingsOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) void notifyBackgroundContinuation();
-      setSettingsOpen(open);
-    },
-    [notifyBackgroundContinuation],
-  );
+  const handleSettingsOpenChange = useCallback((open: boolean) => {
+    if (!open) requestRuntimeInstallBackgroundContinuation();
+    setSettingsOpen(open);
+  }, []);
 
   useMarketplaceRecommendations({
     activeTab,

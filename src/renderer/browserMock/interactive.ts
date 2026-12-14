@@ -16,6 +16,7 @@ import {
 } from '../../shared/cowork/piUiEvent';
 import type {
   LlamaCppModel,
+  LlamaCppModelInstallSnapshot,
   LlamaCppModelLaunchLogSession,
   LlamaCppModelPreferences,
   LlamaCppRunningModel,
@@ -475,6 +476,7 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
         }),
       listLocalModels: () => Promise.resolve([]),
       listRunningModels: () => Promise.resolve([]),
+      getModelInstallSnapshot: () => Promise.resolve({ active: false }),
       modelsDir: () => Promise.resolve('/home/user/.zhiyuan/models'),
       readModelLaunchLogFile: () =>
         Promise.resolve({
@@ -718,6 +720,7 @@ export function createLocalInferenceScenarioOverrides(
   let serviceConfig: LlamaCppServiceConfig = { ...mockLocalInferenceServiceConfig };
   let lanToken = 'zy-lan-preview-8f4e2a19c7b0';
   let lanTokenCounter = 0;
+  let modelInstallSnapshot: LlamaCppModelInstallSnapshot = { active: false };
 
   return {
     hardware: {
@@ -821,12 +824,30 @@ export function createLocalInferenceScenarioOverrides(
           startOffset: 0,
           nextOffset: mockLocalInferenceLogContent.length,
         }),
+      getModelInstallSnapshot: () => Promise.resolve(modelInstallSnapshot),
       installModel: input => {
         const total = input.fileSizeBytes ?? Math.round(9.1 * 1024 ** 3);
         const completed = Math.round(total * 0.46);
+        const now = Date.now();
+        modelInstallSnapshot = {
+          active: true,
+          modelName: input.displayName ?? input.modelId,
+          displayName: input.displayName ?? input.modelId,
+          repoId: input.modelId,
+          ...(input.filePath ? { filePath: input.filePath } : {}),
+          sizeBytes: total,
+          phase: 'starting',
+          progress: {
+            phase: 'starting',
+            modelId: input.modelId,
+            modelName: input.displayName ?? input.modelId,
+          },
+          startedAt: now,
+          updatedAt: now,
+        };
         setTimeout(() => {
-          runtime.emit('llamacpp.onInstallProgress', {
-            phase: 'downloading-progress',
+          const progress = {
+            phase: 'downloading-progress' as const,
             modelId: input.modelId,
             modelName: input.displayName ?? input.modelId,
             percent: 46,
@@ -834,18 +855,34 @@ export function createLocalInferenceScenarioOverrides(
             total,
             speed: Math.round(142 * 1024 * 1024),
             targetPath: `${PREVIEW_LOCAL_MODELS_DIR}/${input.filePath ?? 'model.gguf'}`,
-          });
+          };
+          modelInstallSnapshot = {
+            ...modelInstallSnapshot,
+            active: true,
+            phase: progress.phase,
+            progress,
+            updatedAt: Date.now(),
+          };
+          runtime.emit('llamacpp.onInstallProgress', progress);
         }, 40);
         return new Promise(resolve => {
           setTimeout(() => resolve({ success: true, cancelled: false }), 60_000);
         });
       },
       cancelInstall: modelId => {
-        runtime.emit('llamacpp.onInstallProgress', {
-          phase: 'cancelled',
+        const cancelledProgress = {
+          phase: 'cancelled' as const,
           modelId,
           modelName: modelId,
-        });
+        };
+        modelInstallSnapshot = {
+          ...modelInstallSnapshot,
+          active: false,
+          phase: 'cancelled',
+          progress: cancelledProgress,
+          updatedAt: Date.now(),
+        };
+        runtime.emit('llamacpp.onInstallProgress', cancelledProgress);
         return Promise.resolve({ success: true as const, cancelled: true });
       },
     },

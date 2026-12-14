@@ -31,6 +31,7 @@ export const LlamaCppIpcChannel = {
   CancelModelLoad: 'llamacpp:model-load:cancel',
   UnloadModel: 'llamacpp:unload-model',
   InstallModel: 'llamacpp:install-model',
+  GetModelInstallSnapshot: 'llamacpp:model:install:snapshot',
   CancelInstall: 'llamacpp:cancel-install',
   ImportRuntime: 'llamacpp:import-runtime',
   ListBackends: 'llamacpp:backends:list',

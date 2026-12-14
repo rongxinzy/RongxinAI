@@ -30,6 +30,7 @@ import { prefetchFeatureView } from './components/featureViewPrefetch';
 import { CompanionWelcomeScreen } from './components/boot/CompanionWelcomeScreen';
 import { useAppToastDisplay } from './app/useAppToastDisplay';
 import { useLocalInferenceVisibility } from './app/useLocalInferenceVisibility';
+import { useRuntimeInstallBackgroundNotifications } from './components/localInference/hooks/useRuntimeInstallBackgroundNotifications';
 import Sidebar from './components/Sidebar';
 import AppUpdateSidebarEntry from './components/update/AppUpdateSidebarEntry';
 import WindowTitleBar from './components/window/WindowTitleBar';
@@ -121,6 +122,10 @@ const App: React.FC = () => {
       .then(value => setInferenceEdition(normalizeInferenceEdition(value)));
   }, []);
   const localInferenceEnabled = isLocalInferenceEnabledForEdition(inferenceEdition);
+  useRuntimeInstallBackgroundNotifications({
+    enabled: isInitialized && !initError && localInferenceEnabled && !managedModelsOnly,
+    isVisible: mainView === MainView.LocalInference,
+  });
 
   useEffect(() => {
     if (!isInitialized || initError) return;

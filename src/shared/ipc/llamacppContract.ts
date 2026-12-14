@@ -18,6 +18,7 @@ import type {
   LlamaCppCancelModelLoadResult,
   LlamaCppGatewayLanTokenResult,
   LlamaCppImportModelFilesResult,
+  LlamaCppModelInstallSnapshot,
   LlamaCppModelLaunchLogSession,
   LlamaCppModelLaunchResult,
   LlamaCppModelPreferences,
@@ -309,6 +310,11 @@ export const llamacppContract = defineIpcContract({
     channel: LlamaCppIpcChannel.InstallModel,
     args: z.tuple([InstallModelInputSchema]),
     result: typed<{ success: boolean; cancelled?: boolean }>(),
+  },
+  getModelInstallSnapshot: {
+    channel: LlamaCppIpcChannel.GetModelInstallSnapshot,
+    args: emptyArgs,
+    result: typed<LlamaCppModelInstallSnapshot>(),
   },
   cancelInstall: {
     channel: LlamaCppIpcChannel.CancelInstall,
