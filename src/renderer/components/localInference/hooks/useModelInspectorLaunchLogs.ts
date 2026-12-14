@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import type { LlamaCppModelLaunchLogSession } from '../../../../shared/llamacpp';
+import {
+  LlamaCppModelLaunchLogPhase,
+  LlamaCppModelLaunchLogSessionStatus,
+  type LlamaCppModelLaunchLogSession,
+} from '../../../../shared/llamacpp';
 import { i18nService } from '../../../services/i18n';
 
 export type ModelInspectorLaunchLogsState = {
@@ -17,7 +21,7 @@ const initialState: ModelInspectorLaunchLogsState = {
   error: null,
 };
 
-const LOG_REFRESH_INTERVAL_MS = 750;
+const LOG_REFRESH_INTERVAL_MS = 1_500;
 const MAX_LOG_DISPLAY_CHARS = 512_000;
 
 function trimLogTail(text: string): string {
@@ -31,6 +35,7 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
   const refreshInFlightRef = useRef(false);
   const refreshQueuedRef = useRef(false);
   const sessionIdRef = useRef<string | null>(null);
+  const sessionStatusRef = useRef<LlamaCppModelLaunchLogSessionStatus | null>(null);
   const offsetRef = useRef(0);
 
   const refreshOnce = useCallback(async () => {
@@ -44,6 +49,7 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
       if (readVersion !== readVersionRef.current) return;
       if (!session) {
         sessionIdRef.current = null;
+        sessionStatusRef.current = null;
         offsetRef.current = 0;
         setState(initialState);
         return;
@@ -59,6 +65,7 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
       const resultSession = result.session;
       if (!result.success || !resultSession) {
         sessionIdRef.current = null;
+        sessionStatusRef.current = null;
         offsetRef.current = 0;
         setState(current => ({
           ...current,
@@ -72,6 +79,7 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
       const isIncrementalRead =
         isSameSession && requestedOffset > 0 && startOffset === requestedOffset;
       sessionIdRef.current = resultSession.sessionId;
+      sessionStatusRef.current = resultSession.status;
       offsetRef.current = result.nextOffset ?? 0;
       setState(current => ({
         ...current,
@@ -113,6 +121,7 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
     readVersionRef.current += 1;
     refreshQueuedRef.current = false;
     sessionIdRef.current = null;
+    sessionStatusRef.current = null;
     offsetRef.current = 0;
     if (readTimerRef.current !== null) window.clearTimeout(readTimerRef.current);
     setState(initialState);
@@ -122,26 +131,41 @@ export function useModelInspectorLaunchLogs(modelName: string, enabled: boolean)
 
   useEffect(() => {
     if (!enabled || !modelName) return;
-    const scheduleRefresh = () => {
-      if (readTimerRef.current !== null) window.clearTimeout(readTimerRef.current);
+    const scheduleRefresh = (immediate = false) => {
+      if (readTimerRef.current !== null) {
+        window.clearTimeout(readTimerRef.current);
+        readTimerRef.current = null;
+      }
+      if (immediate) {
+        void refreshLatestSession();
+        return;
+      }
       readTimerRef.current = window.setTimeout(() => {
         readTimerRef.current = null;
         void refreshLatestSession();
       }, 120);
     };
     const unsubscribeLog = window.electron.llamacpp.onModelLaunchLog(event => {
-      if (event.modelName === modelName) scheduleRefresh();
+      if (event.modelName !== modelName) return;
+      const isTerminal =
+        event.phase === LlamaCppModelLaunchLogPhase.Succeeded ||
+        event.phase === LlamaCppModelLaunchLogPhase.Failed;
+      scheduleRefresh(isTerminal);
     });
     const unsubscribeCleared = window.electron.llamacpp.onModelLaunchLogCleared(event => {
       if (event.modelName !== modelName) return;
       readVersionRef.current += 1;
       refreshQueuedRef.current = false;
       sessionIdRef.current = null;
+      sessionStatusRef.current = null;
       offsetRef.current = 0;
       setState(initialState);
     });
+    // Only poll while a launch session is actively starting; terminal/idle states react to IPC pushes.
     const interval = window.setInterval(() => {
-      void refreshLatestSession();
+      if (sessionStatusRef.current === LlamaCppModelLaunchLogSessionStatus.Starting) {
+        void refreshLatestSession();
+      }
     }, LOG_REFRESH_INTERVAL_MS);
     return () => {
       unsubscribeLog();

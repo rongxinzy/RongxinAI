@@ -818,6 +818,19 @@ describe('LlamaCppRouterOrchestrator', () => {
     await orchestrator.stopModel('slow-unload');
     expect(modelStates.get('slow-unload')).toBe('unloaded');
   });
+
+  test('applyConfigIfRunning reloads router presets via GET /models?reload=1', async () => {
+    await orchestrator.start();
+    routerCalls.length = 0;
+
+    await orchestrator.applyConfigIfRunning({
+      port: String(gatewayPort),
+      ctxSize: '32768',
+      gpuLayers: 'all',
+    });
+
+    expect(routerCalls).toContainEqual({ method: 'GET', url: '/models?reload=1' });
+  });
 });
 
 async function reservePort(): Promise<number> {

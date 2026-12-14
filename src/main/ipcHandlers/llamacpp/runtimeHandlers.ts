@@ -12,6 +12,7 @@ import { readCurrentBackendRef, syncCurrentBackend } from '../../libs/llamacppBa
 import { removeCurrentBackendLink } from '../../libs/llamacppBackendManager/paths';
 import { switchLlamaCppBackend } from '../../libs/llamacppBackendVersionSwitch';
 import type { LlamaCppManager } from '../../libs/llamacppManager';
+import { resolveLlamaCppGatewayPort } from '../../libs/llamacppModelGateway';
 import type { LlamaCppModelResidencyManager } from '../../libs/llamacppModelResidencyManager';
 import type { LlamaCppRouterOrchestrator } from '../../libs/llamacppRouterOrchestrator';
 import type { createLlamaCppRuntimeInstallState } from '../../libs/llamacppRuntimeInstallState';
@@ -240,13 +241,28 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
       const store = ctx.getStore();
       const previous = store.get<LlamaCppServiceConfig>(LLAMACPP_SERVICE_CONFIG_KEY);
       const sanitized = sanitizeLlamaCppServiceConfig(config);
+      const lanAccessChanged =
+        isLlamaCppLanAccessEnabled(previous ?? {}) !== isLlamaCppLanAccessEnabled(sanitized);
+      if (lanAccessChanged && ctx.hasModelWork()) {
+        throw new Error(
+          'Cannot change LAN access settings while local inference is actively handling a request. Wait for active tasks to finish and try again.',
+        );
+      }
+      const portChanged =
+        resolveLlamaCppGatewayPort(previous?.port) !== resolveLlamaCppGatewayPort(sanitized.port);
       if ((previous?.modelsDir?.trim() || '') !== (sanitized.modelsDir || '')) {
         await ctx.changeModelsDir(store, previous, sanitized);
       } else {
         store.set(LLAMACPP_SERVICE_CONFIG_KEY, sanitized);
-        await ctx.router.applyConfigIfRunning(sanitized);
+        try {
+          await ctx.router.applyConfigIfRunning(sanitized);
+        } finally {
+          if (portChanged) {
+            await ctx.refreshRunningModelBindings();
+          }
+        }
       }
-      if (isLlamaCppLanAccessEnabled(previous ?? {}) !== isLlamaCppLanAccessEnabled(sanitized)) {
+      if (lanAccessChanged) {
         // The model gateway reads MAGPIE_ADDR only at process start.
         await ctx.onLanAccessChanged?.();
       }
@@ -256,19 +272,21 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
   ctx.registerImpl('getGatewayLanToken', async () => ({
     token: ctx.router.getLanToken(),
   }));
-  ctx.registerImpl('regenerateGatewayLanToken', async () => {
-    const token = await ctx.router.regenerateLanToken();
-    let lanAccessSynced = false;
-    if (isLlamaCppLanAccessEnabled(getLlamaCppServiceConfig(ctx.getStore()))) {
-      try {
-        await ctx.onLanAccessTokenRegenerated?.();
-        lanAccessSynced = true;
-      } catch (error) {
-        console.warn('[LlamaCpp] failed to update the LAN gateway key:', error);
+  ctx.registerImpl('regenerateGatewayLanToken', () =>
+    ctx.runServiceTransition(async () => {
+      const token = await ctx.router.regenerateLanToken();
+      let lanAccessSynced = false;
+      if (isLlamaCppLanAccessEnabled(getLlamaCppServiceConfig(ctx.getStore()))) {
+        try {
+          await ctx.onLanAccessTokenRegenerated?.();
+          lanAccessSynced = true;
+        } catch (error) {
+          console.warn('[LlamaCpp] failed to update the LAN gateway key:', error);
+        }
       }
-    }
-    return { token, lanAccessSynced };
-  });
+      return { token, lanAccessSynced };
+    }),
+  );
   ctx.registerImpl('modelsDir', async () => ctx.manager.getModelsDir());
   ctx.registerImpl(
     'setModelsDir',

@@ -10,6 +10,9 @@ const GATEWAY_HOST = '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = 8080;
 const GATEWAY_PATH_PREFIX = '/v1/';
 const MAX_REQUEST_BODY_BYTES = 50 * 1024 * 1024;
+const SMALL_JSON_FALLBACK_MAX_BYTES = 64 * 1024;
+const MAX_ESCAPED_MODEL_FIELD_BYTES = 8 * 1024;
+const GATEWAY_REBIND_FORCE_CLOSE_TIMEOUT_MS = 2_000;
 const LLAMA_CPP_EXCEEDED_PATTERN = /context size has been exceeded/i;
 const PI_LLAMA_CPP_OVERFLOW_PATTERN = /exceeds the available context size/i;
 const PI_LLAMA_CPP_OVERFLOW_HINT = 'exceeds the available context size';
@@ -62,7 +65,7 @@ export function createLlamaCppModelGateway(
     return operation;
   };
 
-  const closeListener = async (): Promise<void> => {
+  const closeListener = async (closeOptions?: { forceAfterMs?: number }): Promise<void> => {
     const current = server;
     if (!current) return;
     server = null;
@@ -71,8 +74,20 @@ export function createLlamaCppModelGateway(
     const closed = new Promise<void>((resolve, reject) => {
       current.close(error => (error ? reject(error) : resolve()));
     });
+    // Drop idle keep-alive sockets immediately so port rebinds and stops do not hang on pooled connections.
+    current.closeIdleConnections();
+    const forceAfterMs = closeOptions?.forceAfterMs;
+    const forceTimer =
+      forceAfterMs && forceAfterMs > 0
+        ? setTimeout(() => current.closeAllConnections(), forceAfterMs)
+        : null;
+    forceTimer?.unref();
     using _shutdown = addAbortListener(shutdownSignal, () => current.closeAllConnections());
-    await closed;
+    try {
+      await closed;
+    } finally {
+      if (forceTimer) clearTimeout(forceTimer);
+    }
   };
 
   return {
@@ -82,7 +97,7 @@ export function createLlamaCppModelGateway(
       changeListener(async () => {
         shutdownSignal.throwIfAborted();
         if (configuredPort === port) return;
-        await closeListener();
+        await closeListener({ forceAfterMs: GATEWAY_REBIND_FORCE_CLOSE_TIMEOUT_MS });
         shutdownSignal.throwIfAborted();
         await new Promise<void>((resolve, reject) => {
           const nextServer = http.createServer((request, response) => {
@@ -192,7 +207,7 @@ function toOpenAiModel(model: { id: string; owned_by?: string }): Record<string,
 
 function writeWithBackpressure(
   response: http.ServerResponse,
-  chunk: string | Buffer,
+  chunk: string | Uint8Array,
   signal: AbortSignal,
 ): Promise<boolean> {
   if (response.writableEnded || response.destroyed || signal.aborted) {
@@ -234,7 +249,12 @@ async function forwardRequest(
   const upstreamResponse = await localFetch(`${upstreamBaseUrl}${request.url ?? ''}`, {
     method: request.method,
     headers: copyRequestHeaders(request.headers),
-    body: body.length > 0 ? new Uint8Array(body) : undefined,
+    body:
+      body.length > 0
+        ? body.buffer instanceof ArrayBuffer
+          ? new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+          : new Uint8Array(body)
+        : undefined,
     signal,
   });
   if (!upstreamResponse.ok) {
@@ -300,7 +320,7 @@ async function forwardRequest(
       if (decoder) {
         const text = decoder.decode(value, { stream: true });
         if (text && !(await flushCompleteSseLines(text))) break;
-      } else if (!(await writeWithBackpressure(response, Buffer.from(value), signal))) {
+      } else if (!(await writeWithBackpressure(response, value, signal))) {
         break;
       }
     }
@@ -425,16 +445,186 @@ async function readRequestBody(request: http.IncomingMessage): Promise<Buffer> {
     }
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks);
+  return chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, size);
 }
 
-function getModelName(body: Buffer): string {
+/**
+ * Extracts the top-level `"model"` string from a JSON request body without
+ * allocating a full UTF-8 string or running JSON.parse on multi-MB payloads.
+ * Uses native `Buffer.indexOf` to skip huge string values (e.g. base64 images).
+ */
+export function extractTopLevelJsonModelName(body: Buffer): string {
+  const scanned = scanTopLevelJsonModelName(body);
+  if (scanned !== null) return scanned;
+  if (body.length > SMALL_JSON_FALLBACK_MAX_BYTES) return '';
   try {
     const parsed = JSON.parse(body.toString('utf8')) as { model?: unknown };
-    return typeof parsed.model === 'string' ? parsed.model.trim() : '';
+    return typeof parsed?.model === 'string' ? parsed.model.trim() : '';
   } catch {
     return '';
   }
+}
+
+function getModelName(body: Buffer): string {
+  return extractTopLevelJsonModelName(body);
+}
+
+function skipJsonWhitespace(buf: Buffer, index: number): number {
+  let i = index;
+  while (i < buf.length) {
+    const b = buf[i];
+    if (b === 0x20 || b === 0x09 || b === 0x0a || b === 0x0d) {
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+function findJsonStringEnd(buf: Buffer, startQuote: number): number {
+  let searchFrom = startQuote + 1;
+  while (searchFrom < buf.length) {
+    const quote = buf.indexOf(0x22, searchFrom);
+    if (quote === -1) return -1;
+    let backslashes = 0;
+    let k = quote - 1;
+    while (k > startQuote && buf[k] === 0x5c) {
+      backslashes += 1;
+      k -= 1;
+    }
+    if ((backslashes & 1) === 0) return quote;
+    searchFrom = quote + 1;
+  }
+  return -1;
+}
+
+function decodeJsonString(buf: Buffer, startQuote: number, endQuote: number): string | null {
+  const backslash = buf.indexOf(0x5c, startQuote + 1);
+  if (backslash === -1 || backslash >= endQuote) {
+    for (let i = startQuote + 1; i < endQuote; i += 1) {
+      if (buf[i] < 0x20) return null;
+    }
+    return buf.toString('utf8', startQuote + 1, endQuote);
+  }
+  if (endQuote - startQuote > MAX_ESCAPED_MODEL_FIELD_BYTES) return null;
+  try {
+    const parsed: unknown = JSON.parse(buf.toString('utf8', startQuote, endQuote + 1));
+    return typeof parsed === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isTopLevelModelKey(buf: Buffer, startQuote: number, endQuote: number): boolean {
+  if (
+    endQuote - startQuote === 6 &&
+    buf[startQuote + 1] === 0x6d &&
+    buf[startQuote + 2] === 0x6f &&
+    buf[startQuote + 3] === 0x64 &&
+    buf[startQuote + 4] === 0x65 &&
+    buf[startQuote + 5] === 0x6c
+  ) {
+    return true;
+  }
+  if (endQuote - startQuote <= 64) {
+    const backslash = buf.indexOf(0x5c, startQuote + 1);
+    if (backslash !== -1 && backslash < endQuote) {
+      return decodeJsonString(buf, startQuote, endQuote) === 'model';
+    }
+  }
+  return false;
+}
+
+function skipJsonValue(buf: Buffer, index: number): number {
+  let i = skipJsonWhitespace(buf, index);
+  const len = buf.length;
+  if (i >= len) return -1;
+  const first = buf[i];
+  if (first === 0x22) {
+    const end = findJsonStringEnd(buf, i);
+    return end === -1 ? -1 : end + 1;
+  }
+  if (first === 0x7b || first === 0x5b) {
+    let depth = 1;
+    i += 1;
+    while (i < len && depth > 0) {
+      const b = buf[i];
+      if (b === 0x22) {
+        const end = findJsonStringEnd(buf, i);
+        if (end === -1) return -1;
+        i = end + 1;
+        continue;
+      }
+      if (b === 0x7b || b === 0x5b) {
+        depth += 1;
+      } else if (b === 0x7d || b === 0x5d) {
+        depth -= 1;
+      }
+      i += 1;
+    }
+    return depth === 0 ? i : -1;
+  }
+  while (i < len) {
+    const b = buf[i];
+    if (
+      b === 0x2c ||
+      b === 0x7d ||
+      b === 0x5d ||
+      b === 0x20 ||
+      b === 0x09 ||
+      b === 0x0a ||
+      b === 0x0d
+    ) {
+      break;
+    }
+    i += 1;
+  }
+  return i;
+}
+
+function scanTopLevelJsonModelName(buf: Buffer): string | null {
+  let i = 0;
+  if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
+    i = 3;
+  }
+  i = skipJsonWhitespace(buf, i);
+  if (i >= buf.length || buf[i] !== 0x7b) return null;
+  i = skipJsonWhitespace(buf, i + 1);
+  if (i >= buf.length) return null;
+  if (buf[i] === 0x7d) return '';
+
+  while (i < buf.length) {
+    i = skipJsonWhitespace(buf, i);
+    if (i >= buf.length || buf[i] !== 0x22) return null;
+    const keyEnd = findJsonStringEnd(buf, i);
+    if (keyEnd === -1) return null;
+    const isModel = isTopLevelModelKey(buf, i, keyEnd);
+    i = skipJsonWhitespace(buf, keyEnd + 1);
+    if (i >= buf.length || buf[i] !== 0x3a) return null;
+    i = skipJsonWhitespace(buf, i + 1);
+    if (i >= buf.length) return null;
+
+    if (isModel && buf[i] === 0x22) {
+      const valueEnd = findJsonStringEnd(buf, i);
+      if (valueEnd === -1) return null;
+      const decoded = decodeJsonString(buf, i, valueEnd);
+      if (decoded === null) return null;
+      return decoded.trim();
+    }
+
+    i = skipJsonValue(buf, i);
+    if (i === -1) return null;
+    i = skipJsonWhitespace(buf, i);
+    if (i >= buf.length) return null;
+    if (buf[i] === 0x2c) {
+      i += 1;
+      continue;
+    }
+    if (buf[i] === 0x7d) return '';
+    return null;
+  }
+  return null;
 }
 
 function writeJson(response: http.ServerResponse, status: number, body: unknown): void {

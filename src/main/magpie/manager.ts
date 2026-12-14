@@ -525,8 +525,11 @@ export class MagpieManager implements MagpieRoutingGateway {
     if (this.subscriptionChange)
       return Promise.reject(new Error('Subscription settings are already changing'));
     if (this.lanAccessChange) return this.lanAccessChange;
-    if (this.state.state === 'starting') return this.pending ?? Promise.resolve(this.status());
     const run = (async (): Promise<MagpieStatus> => {
+      if (this.pending) {
+        await this.pending.catch((): void => {});
+      }
+      if (this.closed) return this.stopping ? await this.stopping : this.status();
       const shouldRun = this.shouldRun();
       if (this.state.state === 'running' && !shouldRun) {
         // LAN was the only reason the process was running.
@@ -551,8 +554,11 @@ export class MagpieManager implements MagpieRoutingGateway {
   }
 
   /** Re-imports the (already rotated) LAN token as the `zhiyuan-lan` gateway key. */
-  onLanAccessTokenRegenerated(): Promise<void> {
-    return this.managementOperations.onLanAccessTokenRegenerated();
+  async onLanAccessTokenRegenerated(): Promise<void> {
+    if (this.lanAccessChange) {
+      await this.lanAccessChange.catch((): void => {});
+    }
+    return await this.managementOperations.onLanAccessTokenRegenerated();
   }
   syncHostProviders(
     definitions: readonly MagpieHostProvider[],

@@ -8,21 +8,36 @@ import type {
 } from '../../shared/llamacpp';
 import {
   LlamaCppIpcChannel,
+  LlamaCppModelLaunchLogLevel,
   LlamaCppModelLaunchLogPhase,
   LlamaCppModelLaunchLogSource,
 } from '../../shared/llamacpp';
-import { createLlamaCppModelLaunchLogFileStore } from '../libs/llamacppModelLaunchLogFile';
+import {
+  createLlamaCppModelLaunchLogFileStore,
+  type LlamaCppModelLaunchLogFileStoreOptions,
+} from '../libs/llamacppModelLaunchLogFile';
+import type {
+  LlamaCppRouterLogStream,
+  LlamaCppRouterModelLogWriter,
+} from '../libs/llamacppRouterLogSplitter';
 import { llamacppContract } from '../../shared/ipc/llamacppContract';
 import { handleIpcContractSubset } from '../ipc/handleIpcContract';
 
-export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
-  broadcast: (channel: string, payload: unknown) => void;
-}): {
+export function registerLlamaCppModelLaunchLogIpcHandlers(
+  input: {
+    broadcast: (channel: string, payload: unknown) => void;
+    userDataPath?: string;
+  } & Omit<LlamaCppModelLaunchLogFileStoreOptions, 'userDataPath'>,
+): {
   clearModelLaunchLog: (modelName: string) => void;
   sendModelLaunchLog: (event: LlamaCppModelLaunchLogEvent) => void;
+  createRouterLogWriter: (input: { modelName: string }) => LlamaCppRouterModelLogWriter;
 } {
   const modelLaunchLogFiles = createLlamaCppModelLaunchLogFileStore({
-    userDataPath: app.getPath('userData'),
+    userDataPath: input.userDataPath ?? app.getPath('userData'),
+    ...(input.maxReadBytes !== undefined ? { maxReadBytes: input.maxReadBytes } : {}),
+    ...(input.maxFiles !== undefined ? { maxFiles: input.maxFiles } : {}),
+    ...(input.maxTotalBytes !== undefined ? { maxTotalBytes: input.maxTotalBytes } : {}),
   });
   const impls: Record<string, unknown> = {};
   const registerImpl = (method: string, fn: unknown): void => {
@@ -31,13 +46,13 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
 
   registerImpl(
     'getLatestModelLaunchLogSession',
-    (_event: unknown, request?: LlamaCppLatestModelLaunchLogSessionInput) =>
-      modelLaunchLogFiles.getLatestSession(request?.modelName),
+    async (_event: unknown, request?: LlamaCppLatestModelLaunchLogSessionInput) =>
+      await modelLaunchLogFiles.getLatestSession(request?.modelName),
   );
 
   registerImpl(
     'readModelLaunchLogFile',
-    (_event: unknown, request?: LlamaCppReadModelLaunchLogFileInput) => {
+    async (_event: unknown, request?: LlamaCppReadModelLaunchLogFileInput) => {
       const sessionId = request?.sessionId?.trim();
       if (!sessionId) {
         return {
@@ -46,7 +61,7 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
         };
       }
 
-      const result = modelLaunchLogFiles.readSessionLog(sessionId, request?.offset);
+      const result = await modelLaunchLogFiles.readSessionLog(sessionId, request?.offset);
       if (!result) {
         return {
           success: false,
@@ -74,6 +89,15 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
     },
   );
 
+  const sendModelLaunchLog = (event: LlamaCppModelLaunchLogEvent): void => {
+    try {
+      modelLaunchLogFiles.append(event);
+    } catch (error) {
+      console.warn('[LlamaCpp] Failed to write model launch log file:', error);
+    }
+    input.broadcast(LlamaCppIpcChannel.ModelLaunchLog, event);
+  };
+
   return {
     clearModelLaunchLog: (modelName: string) => {
       const normalizedModelName = modelName.trim();
@@ -83,18 +107,32 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
       input.broadcast(LlamaCppIpcChannel.ModelLaunchLogCleared, event);
     },
 
-    sendModelLaunchLog: (event: LlamaCppModelLaunchLogEvent) => {
-      if (
-        event.source === LlamaCppModelLaunchLogSource.ProcessOutput ||
-        event.phase === LlamaCppModelLaunchLogPhase.Failed
-      ) {
-        try {
-          modelLaunchLogFiles.append(event);
-        } catch (error) {
-          console.warn('[LlamaCpp] Failed to write model launch log file:', error);
-        }
-      }
-      input.broadcast(LlamaCppIpcChannel.ModelLaunchLog, event);
+    sendModelLaunchLog,
+
+    createRouterLogWriter: ({ modelName }: { modelName: string }): LlamaCppRouterModelLogWriter => {
+      const session = modelLaunchLogFiles.ensureActiveSessionForProcessOutput(modelName);
+      return {
+        filePath: session.filePath,
+        append: async (text: string, stream: LlamaCppRouterLogStream = 'stdout') => {
+          if (!text) return;
+          if (!modelLaunchLogFiles.hasSession(session.sessionId)) return;
+          const event: LlamaCppModelLaunchLogEvent = {
+            sessionId: session.sessionId,
+            modelName: session.modelName,
+            sequence: modelLaunchLogFiles.nextSequence(session.sessionId),
+            createdAt: new Date().toISOString(),
+            level:
+              stream === 'stderr'
+                ? LlamaCppModelLaunchLogLevel.Warn
+                : LlamaCppModelLaunchLogLevel.Info,
+            phase: LlamaCppModelLaunchLogPhase.LoadingModel,
+            source: LlamaCppModelLaunchLogSource.ProcessOutput,
+            message: stream === 'stderr' ? 'llama-server stderr' : 'llama-server stdout',
+            detail: text,
+          };
+          sendModelLaunchLog(event);
+        },
+      };
     },
   };
 }

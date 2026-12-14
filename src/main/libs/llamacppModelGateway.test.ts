@@ -3,7 +3,11 @@ import http from 'node:http';
 import net from 'node:net';
 import { isContextOverflow } from '@earendil-works/pi-ai/compat';
 import { expect, test, vi } from 'vitest';
-import { createLlamaCppModelGateway, normalizeLlamaCppOverflowBody } from './llamacppModelGateway';
+import {
+  createLlamaCppModelGateway,
+  extractTopLevelJsonModelName,
+  normalizeLlamaCppOverflowBody,
+} from './llamacppModelGateway';
 
 test('a failed upstream stream closes the response and releases its model lease', async () => {
   const stream = Promise.withResolvers<http.ServerResponse>();
@@ -419,6 +423,191 @@ test('client disconnect mid-stream aborts upstream and releases model lease', as
     await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
     await upstreamClosed.promise;
   } finally {
+    upstream.closeAllConnections();
+    upstream.close();
+    await gateway.stop();
+  }
+});
+
+test('port change closes idle keep-alive sockets immediately instead of hanging rebind', async () => {
+  const gateway = createLlamaCppModelGateway({
+    acquireModel: vi.fn(),
+    listModels: () => [{ id: 'local' }],
+    shutdownSignal: new AbortController().signal,
+  });
+  const keepAliveAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 60_000 });
+  try {
+    await gateway.start(0);
+    const oldUrl = new URL(`${gateway.baseUrl()}/models`);
+    // Perform one HTTP/1.1 keep-alive request so an idle pooled socket stays open on the server.
+    await new Promise<void>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: oldUrl.hostname,
+          port: Number(oldUrl.port),
+          path: oldUrl.pathname,
+          method: 'GET',
+          agent: keepAliveAgent,
+        },
+        res => {
+          res.resume();
+          res.once('end', () => resolve());
+        },
+      );
+      req.once('error', reject);
+      req.end();
+    });
+
+    const newPort = await new Promise<number>((resolve, reject) => {
+      const srv = net.createServer();
+      srv.listen(0, '127.0.0.1', () => {
+        const addr = srv.address();
+        srv.close(() => {
+          if (!addr || typeof addr === 'string') reject(new Error('missing port'));
+          else resolve(addr.port);
+        });
+      });
+    });
+
+    const startedAt = Date.now();
+    await gateway.start(newPort);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(gateway.baseUrl()).toBe(`http://127.0.0.1:${newPort}/v1`);
+    expect((await fetch(`${gateway.baseUrl()}/models`)).ok).toBe(true);
+  } finally {
+    keepAliveAgent.destroy();
+    await gateway.stop();
+  }
+});
+
+test('extractTopLevelJsonModelName handles nesting, escapes, multi-MB base64 payloads, and malformed JSON without JSON.parse on large bodies', () => {
+  const parseSpy = vi.spyOn(JSON, 'parse');
+  try {
+    // Nested "model" inside messages or metadata must NEVER fool the scanner.
+    expect(
+      extractTopLevelJsonModelName(
+        Buffer.from(
+          JSON.stringify({
+            messages: [
+              { role: 'user', content: '{"model": "fake-inside-string"}' },
+              { role: 'assistant', model: 'fake-nested-key', meta: { model: 'fake-deep' } },
+            ],
+            stream: true,
+          }),
+          'utf8',
+        ),
+      ),
+    ).toBe('');
+
+    expect(
+      extractTopLevelJsonModelName(
+        Buffer.from(
+          JSON.stringify({
+            messages: [
+              { role: 'user', model: 'nested-decoy', content: 'escaped \\"model\\":\\"decoy\\"' },
+            ],
+            model: 'real-top-level',
+          }),
+          'utf8',
+        ),
+      ),
+    ).toBe('real-top-level');
+
+    // Escaped quotes, backslashes, and unicode in model name and surrounding strings.
+    expect(
+      extractTopLevelJsonModelName(
+        Buffer.from(
+          '{\n  "note": "trailing backslash \\\\",\n  "model": "qwen\\/3-\\"8b\\"\\u002dlocal"\n}',
+          'utf8',
+        ),
+      ),
+    ).toBe('qwen/3-"8b"-local');
+
+    // Non-string model values return empty string.
+    expect(extractTopLevelJsonModelName(Buffer.from('{"model": null}', 'utf8'))).toBe('');
+    expect(extractTopLevelJsonModelName(Buffer.from('{"model": 42}', 'utf8'))).toBe('');
+
+    // UTF-8 BOM + leading whitespace.
+    expect(
+      extractTopLevelJsonModelName(
+        Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('  {"model":"bom-model"}')]),
+      ),
+    ).toBe('bom-model');
+
+    // Malformed small JSON returns empty string safely.
+    expect(extractTopLevelJsonModelName(Buffer.from('not-json', 'utf8'))).toBe('');
+    expect(extractTopLevelJsonModelName(Buffer.from('{"model":"unterminated', 'utf8'))).toBe('');
+
+    // Huge 4 MB base64 vision payload with "model" placed AFTER messages: found cleanly with 0 JSON.parse calls!
+    parseSpy.mockClear();
+    const bigBase64 = 'A'.repeat(4 * 1024 * 1024);
+    const largeVisionBody = Buffer.from(
+      `{"messages":[{"role":"user","content":[{"type":"image_url","image_url":{"url":"data:image/png;base64,${bigBase64}"}}]}],"temperature":0.2,"model":"gemma-4-26b-vision"}`,
+      'utf8',
+    );
+    expect(extractTopLevelJsonModelName(largeVisionBody)).toBe('gemma-4-26b-vision');
+    expect(parseSpy).not.toHaveBeenCalled();
+
+    // Large malformed payload (> 64 KB) must NEVER fall back to JSON.parse on main thread.
+    const largeMalformed = Buffer.from(`{"messages":"${'B'.repeat(100_000)}`, 'utf8');
+    expect(extractTopLevelJsonModelName(largeMalformed)).toBe('');
+    expect(parseSpy).not.toHaveBeenCalled();
+  } finally {
+    parseSpy.mockRestore();
+  }
+});
+
+test('forwards large multi-MB vision payload with zero JSON.parse and intact body bytes', async () => {
+  let receivedBytes = 0;
+  let receivedTail = '';
+  const upstream = http.createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', chunk => chunks.push(Buffer.from(chunk)));
+    request.on('end', () => {
+      const full = Buffer.concat(chunks);
+      receivedBytes = full.length;
+      receivedTail = full.subarray(full.length - 40).toString('utf8');
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify({ id: 'ok', choices: [] }));
+    });
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const address = upstream.address();
+  if (!address || typeof address === 'string') throw new Error('Missing upstream port');
+
+  const acquiredModels: string[] = [];
+  const gateway = createLlamaCppModelGateway({
+    acquireModel: async modelName => {
+      acquiredModels.push(modelName);
+      return { baseUrl: `http://127.0.0.1:${address.port}`, release: vi.fn() };
+    },
+    listModels: () => [{ id: 'vision-local' }],
+    shutdownSignal: new AbortController().signal,
+  });
+  const parseSpy = vi.spyOn(JSON, 'parse');
+  try {
+    await gateway.start(0);
+    const payload = Buffer.from(
+      `{"messages":[{"role":"user","content":"${'Z'.repeat(2 * 1024 * 1024)}"}],"model":"vision-local"}`,
+      'utf8',
+    );
+    parseSpy.mockClear();
+    const response = await fetch(`${gateway.baseUrl()}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    });
+    expect(response.status).toBe(200);
+    expect(acquiredModels).toEqual(['vision-local']);
+    expect(receivedBytes).toBe(payload.length);
+    expect(receivedTail).toContain('"model":"vision-local"');
+    const parsedLargePayloads = parseSpy.mock.calls.filter(
+      ([arg]) => typeof arg === 'string' && arg.length > 1024,
+    );
+    expect(parsedLargePayloads).toEqual([]);
+  } finally {
+    parseSpy.mockRestore();
     upstream.closeAllConnections();
     upstream.close();
     await gateway.stop();

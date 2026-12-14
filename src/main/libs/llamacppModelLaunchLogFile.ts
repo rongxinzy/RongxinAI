@@ -1,5 +1,7 @@
-import fs from 'fs';
-import path from 'path';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import path from 'node:path';
 
 import type {
   LlamaCppModelLaunchLogEvent,
@@ -11,137 +13,282 @@ import {
   LlamaCppModelLaunchLogSource,
   LlamaCppModelLaunchLogSessionStatus,
 } from '../../shared/llamacpp';
+import {
+  getLlamaCppModelRuntimeLogDir,
+  MODEL_LAUNCH_LOG_MAX_FILES,
+  MODEL_LAUNCH_LOG_MAX_TOTAL_BYTES,
+  pruneLlamaCppModelLaunchLogFiles,
+} from './llamacppModelRuntimeLog';
 
-const MODEL_LAUNCH_LOG_DIR_SEGMENTS = ['logs', 'llamacpp', 'model-launch'] as const;
 const MODEL_LAUNCH_LOG_EXTENSION = '.txt';
 const MODEL_LAUNCH_LOG_SAFE_NAME_MAX_LENGTH = 80;
 const MODEL_LAUNCH_LOG_DETAIL_SEPARATOR = ' ';
+export const MODEL_LAUNCH_LOG_MAX_READ_BYTES = 256 * 1024;
+const DISK_STATUS_TAIL_BYTES = 4096;
 const LlamaCppProcessLogMessage = {
   Stdout: 'llama-server stdout',
   Stderr: 'llama-server stderr',
 } as const;
 const MODEL_LAUNCH_LOG_DISK_SESSION_ID_PREFIX = 'file:';
 const MODEL_LAUNCH_LOG_FILE_NAME_PATTERN =
-  /^(.+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})\.txt$/;
+  /^(.+)_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})-(\d{2})(?:_(\d+))?\.txt$/;
+
+export type LlamaCppModelLaunchLogFileStoreOptions = {
+  userDataPath: string;
+  maxReadBytes?: number;
+  maxFiles?: number;
+  maxTotalBytes?: number;
+};
 
 export type LlamaCppModelLaunchLogFileStore = ReturnType<
   typeof createLlamaCppModelLaunchLogFileStore
 >;
 
-export function createLlamaCppModelLaunchLogFileStore(input: { userDataPath: string }) {
-  const rootDir = path.join(input.userDataPath, ...MODEL_LAUNCH_LOG_DIR_SEGMENTS);
+export function createLlamaCppModelLaunchLogFileStore(
+  input: LlamaCppModelLaunchLogFileStoreOptions,
+) {
+  const rootDir = getLlamaCppModelRuntimeLogDir(input.userDataPath);
+  const maxReadBytes = Math.max(1, input.maxReadBytes ?? MODEL_LAUNCH_LOG_MAX_READ_BYTES);
+  const maxFiles = Math.max(1, input.maxFiles ?? MODEL_LAUNCH_LOG_MAX_FILES);
+  const maxTotalBytes = Math.max(1, input.maxTotalBytes ?? MODEL_LAUNCH_LOG_MAX_TOTAL_BYTES);
   const sessionsById = new Map<string, LlamaCppModelLaunchLogSession>();
+  const activeSessionIdByModel = new Map<string, string>();
   const clearedModelNames = new Set<string>();
 
-  const ensureSession = (event: LlamaCppModelLaunchLogEvent): LlamaCppModelLaunchLogSession => {
-    const existing = sessionsById.get(event.sessionId);
-    if (existing) return existing;
+  const allocateFileName = (modelName: string, createdAt: Date): string => {
+    const base = `${sanitizeLogFileName(modelName)}_${formatLogFileTimestamp(createdAt)}`;
+    const usedNames = new Set(Array.from(sessionsById.values(), session => session.fileName));
+    for (let suffix = 0; ; suffix += 1) {
+      const candidate =
+        suffix === 0
+          ? `${base}${MODEL_LAUNCH_LOG_EXTENSION}`
+          : `${base}_${suffix}${MODEL_LAUNCH_LOG_EXTENSION}`;
+      if (!usedNames.has(candidate) && !fs.existsSync(path.join(rootDir, candidate))) {
+        return candidate;
+      }
+    }
+  };
 
-    const createdAt = normalizeIsoDate(event.createdAt);
-    const fileName = `${sanitizeLogFileName(event.modelName)}_${formatLogFileTimestamp(createdAt)}${MODEL_LAUNCH_LOG_EXTENSION}`;
+  const createSession = (params: {
+    sessionId: string;
+    modelName: string;
+    createdAt: Date;
+    status: LlamaCppModelLaunchLogSession['status'];
+    sequence: number;
+  }): LlamaCppModelLaunchLogSession => {
+    const fileName = allocateFileName(params.modelName, params.createdAt);
+    const iso = params.createdAt.toISOString();
     const session: LlamaCppModelLaunchLogSession = {
-      sessionId: event.sessionId,
-      modelName: event.modelName,
+      sessionId: params.sessionId,
+      modelName: params.modelName,
       fileName,
       filePath: path.join(rootDir, fileName),
-      startedAt: createdAt.toISOString(),
-      updatedAt: createdAt.toISOString(),
-      status: getSessionStatus(event),
-      sequence: event.sequence,
+      startedAt: iso,
+      updatedAt: iso,
+      status: params.status,
+      sequence: params.sequence,
     };
-
-    sessionsById.set(event.sessionId, session);
+    sessionsById.set(session.sessionId, session);
+    activeSessionIdByModel.set(getLogModelKey(session.modelName), session.sessionId);
     return session;
   };
 
-  const getDiskSession = (sessionId: string): LlamaCppModelLaunchLogSession | null => {
-    const fileName = getDiskSessionFileName(sessionId);
-    if (!fileName) return null;
-    return createDiskSessionFromFile(rootDir, fileName);
+  const pruneAndEvict = (protectedFileName: string): void => {
+    const deleted = pruneLlamaCppModelLaunchLogFiles({
+      rootDir,
+      protectedFileName,
+      maxFiles,
+      maxTotalBytes,
+    });
+    if (deleted.length === 0) return;
+    const deletedSet = new Set(deleted);
+    for (const [sessionId, session] of sessionsById.entries()) {
+      if (!deletedSet.has(session.fileName)) continue;
+      sessionsById.delete(sessionId);
+      const key = getLogModelKey(session.modelName);
+      if (activeSessionIdByModel.get(key) === sessionId) {
+        activeSessionIdByModel.delete(key);
+      }
+    }
   };
 
-  const getAllSessions = (): LlamaCppModelLaunchLogSession[] => {
-    const sessionsByFileName = new Map<string, LlamaCppModelLaunchLogSession>();
-    for (const session of getDiskSessions(rootDir)) {
-      sessionsByFileName.set(session.fileName, session);
+  const resolveOrCreateSession = (
+    event: LlamaCppModelLaunchLogEvent,
+  ): { session: LlamaCppModelLaunchLogSession; isNew: boolean } => {
+    const existing = sessionsById.get(event.sessionId);
+    if (existing) return { session: existing, isNew: false };
+
+    if (event.source === LlamaCppModelLaunchLogSource.ProcessOutput) {
+      const activeId = activeSessionIdByModel.get(getLogModelKey(event.modelName));
+      const active = activeId ? sessionsById.get(activeId) : undefined;
+      if (active) return { session: active, isNew: false };
     }
+
+    const createdAt = normalizeIsoDate(event.createdAt);
+    const session = createSession({
+      sessionId: event.sessionId,
+      modelName: event.modelName,
+      createdAt,
+      status: getSessionStatus(event),
+      sequence: event.sequence,
+    });
+    return { session, isNew: true };
+  };
+
+  const getDiskSession = async (
+    sessionId: string,
+  ): Promise<LlamaCppModelLaunchLogSession | null> => {
+    const fileName = getDiskSessionFileName(sessionId);
+    if (!fileName) return null;
+    return await createDiskSessionFromFile(rootDir, fileName);
+  };
+
+  const getAllSessions = async (): Promise<LlamaCppModelLaunchLogSession[]> => {
+    const sessionsByFileName = new Map<string, LlamaCppModelLaunchLogSession>();
     for (const session of sessionsById.values()) {
       sessionsByFileName.set(session.fileName, session);
+    }
+    for (const session of await getDiskSessions(rootDir, sessionsByFileName)) {
+      if (!sessionsByFileName.has(session.fileName)) {
+        sessionsByFileName.set(session.fileName, session);
+      }
     }
     return Array.from(sessionsByFileName.values());
   };
 
   return {
+    /**
+     * Returns the current in-progress launch session for `modelName` (so router
+     * stdout/stderr lands in the exact same file as the LaunchFlow events), or
+     * allocates a fresh session for an autonomous respawn.
+     */
+    ensureActiveSessionForProcessOutput(
+      modelName: string,
+      now: Date = new Date(),
+    ): LlamaCppModelLaunchLogSession {
+      const normalized = modelName.trim() || 'model';
+      const key = getLogModelKey(normalized);
+      clearedModelNames.delete(key);
+      const activeId = activeSessionIdByModel.get(key);
+      const active = activeId ? sessionsById.get(activeId) : undefined;
+      if (active && active.status === LlamaCppModelLaunchLogSessionStatus.Starting) {
+        return active;
+      }
+      fs.mkdirSync(rootDir, { recursive: true });
+      const session = createSession({
+        sessionId: randomUUID(),
+        modelName: normalized,
+        createdAt: now,
+        status: LlamaCppModelLaunchLogSessionStatus.Starting,
+        sequence: 0,
+      });
+      pruneAndEvict(session.fileName);
+      return session;
+    },
+
+    isModelCleared(modelName: string): boolean {
+      return clearedModelNames.has(getLogModelKey(modelName));
+    },
+
+    hasSession(sessionId: string): boolean {
+      return sessionsById.has(sessionId);
+    },
+
+    nextSequence(sessionId: string): number {
+      const session = sessionsById.get(sessionId);
+      return (session?.sequence ?? 0) + 1;
+    },
+
     append(event: LlamaCppModelLaunchLogEvent): LlamaCppModelLaunchLogSession {
       fs.mkdirSync(rootDir, { recursive: true });
       clearedModelNames.delete(getLogModelKey(event.modelName));
-      const session = ensureSession(event);
-      const updatedAt = normalizeIsoDate(event.createdAt).toISOString();
+      const { session, isNew } = resolveOrCreateSession(event);
+      const eventTime = normalizeIsoDate(event.createdAt).getTime();
+      const prevTime = new Date(session.updatedAt).getTime();
+      const updatedAt = new Date(
+        Number.isNaN(prevTime) ? eventTime : Math.max(eventTime, prevTime),
+      ).toISOString();
       const nextSession: LlamaCppModelLaunchLogSession = {
         ...session,
         updatedAt,
         status: getSessionStatus(event, session.status),
         sequence: Math.max(session.sequence, event.sequence),
       };
-      sessionsById.set(event.sessionId, nextSession);
+      sessionsById.set(nextSession.sessionId, nextSession);
       fs.appendFileSync(nextSession.filePath, formatModelLaunchLogEvent(event), 'utf8');
+      if (isNew) {
+        pruneAndEvict(nextSession.fileName);
+      }
       return nextSession;
     },
 
-    getSession(sessionId: string): LlamaCppModelLaunchLogSession | null {
-      const session = sessionsById.get(sessionId) ?? getDiskSession(sessionId);
+    async getSession(sessionId: string): Promise<LlamaCppModelLaunchLogSession | null> {
+      const session = sessionsById.get(sessionId) ?? (await getDiskSession(sessionId));
       if (!session || clearedModelNames.has(getLogModelKey(session.modelName))) return null;
       return session;
     },
 
-    getLatestSession(modelName?: string): LlamaCppModelLaunchLogSession | null {
+    async getLatestSession(modelName?: string): Promise<LlamaCppModelLaunchLogSession | null> {
       if (modelName && clearedModelNames.has(getLogModelKey(modelName))) return null;
-      const sessions = getAllSessions()
+      const sessions = (await getAllSessions())
         .filter(session => !clearedModelNames.has(getLogModelKey(session.modelName)))
         .filter(session => !modelName || isSameLogModelName(session.modelName, modelName));
       if (sessions.length === 0) return null;
-      return sessions.reduce((latest, session) =>
-        new Date(session.updatedAt).getTime() > new Date(latest.updatedAt).getTime()
-          ? session
-          : latest,
-      );
+      return sessions.reduce((latest, session) => {
+        const sessionTime = new Date(session.updatedAt).getTime();
+        const latestTime = new Date(latest.updatedAt).getTime();
+        if (sessionTime !== latestTime) return sessionTime > latestTime ? session : latest;
+        return session.fileName.localeCompare(latest.fileName) > 0 ? session : latest;
+      });
     },
 
-    readSessionLog(
+    async readSessionLog(
       sessionId: string,
       offset = 0,
-    ): {
+    ): Promise<{
       session: LlamaCppModelLaunchLogSession;
       content: string;
       startOffset: number;
       nextOffset: number;
-    } | null {
-      const session = sessionsById.get(sessionId) ?? getDiskSession(sessionId);
+    } | null> {
+      const session = sessionsById.get(sessionId) ?? (await getDiskSession(sessionId));
       if (!session || clearedModelNames.has(getLogModelKey(session.modelName))) return null;
-      if (!fs.existsSync(session.filePath)) {
-        return { session, content: '', startOffset: 0, nextOffset: 0 };
-      }
       try {
-        const size = fs.statSync(session.filePath).size;
-        const safeOffset =
-          Number.isSafeInteger(offset) && offset > 0 && offset <= size ? offset : 0;
-        const length = size - safeOffset;
-        const buffer = Buffer.alloc(length);
-        if (length > 0) {
-          const fd = fs.openSync(session.filePath, 'r');
-          try {
-            fs.readSync(fd, buffer, 0, length, safeOffset);
-          } finally {
-            fs.closeSync(fd);
+        const handle = await fsPromises.open(session.filePath, 'r');
+        try {
+          const { size } = await handle.stat();
+          const hasValidIncrementalOffset =
+            Number.isSafeInteger(offset) && offset > 0 && offset <= size;
+          const tailStart = Math.max(0, size - maxReadBytes);
+          const startOffset =
+            hasValidIncrementalOffset && size - offset <= maxReadBytes ? offset : tailStart;
+          const readLength = size - startOffset;
+          if (readLength <= 0) {
+            return { session, content: '', startOffset: size, nextOffset: size };
           }
+          const buffer = Buffer.allocUnsafe(readLength);
+          const { bytesRead } = await handle.read(buffer, 0, readLength, startOffset);
+          const jumpedToTail =
+            startOffset > 0 && (!hasValidIncrementalOffset || startOffset !== offset);
+          let trimLeading = 0;
+          if (jumpedToTail) {
+            while (trimLeading < Math.min(3, bytesRead) && (buffer[trimLeading] & 0xc0) === 0x80) {
+              trimLeading += 1;
+            }
+          }
+          return {
+            session,
+            content: buffer.toString('utf8', trimLeading, bytesRead),
+            startOffset: startOffset + trimLeading,
+            nextOffset: startOffset + bytesRead,
+          };
+        } finally {
+          await handle.close();
         }
-        return {
-          session,
-          content: buffer.toString('utf8'),
-          startOffset: safeOffset,
-          nextOffset: size,
-        };
-      } catch {
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          return { session, content: '', startOffset: 0, nextOffset: 0 };
+        }
         return { session, content: '', startOffset: 0, nextOffset: 0 };
       }
     },
@@ -149,7 +296,9 @@ export function createLlamaCppModelLaunchLogFileStore(input: { userDataPath: str
     clearModel(modelName: string): void {
       const normalizedModelName = modelName.trim();
       if (!normalizedModelName) return;
-      clearedModelNames.add(getLogModelKey(normalizedModelName));
+      const modelKey = getLogModelKey(normalizedModelName);
+      clearedModelNames.add(modelKey);
+      activeSessionIdByModel.delete(modelKey);
 
       const fileNamesToDelete = new Set<string>();
       for (const [sessionId, session] of sessionsById.entries()) {
@@ -158,9 +307,15 @@ export function createLlamaCppModelLaunchLogFileStore(input: { userDataPath: str
           sessionsById.delete(sessionId);
         }
       }
-      for (const session of getDiskSessions(rootDir)) {
-        if (isSameLogModelName(session.modelName, normalizedModelName)) {
-          fileNamesToDelete.add(session.fileName);
+      if (fs.existsSync(rootDir)) {
+        for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+          if (!entry.isFile() || !entry.name.endsWith(MODEL_LAUNCH_LOG_EXTENSION)) continue;
+          const parsed = parseLogFileName(entry.name);
+          const candidateName =
+            parsed?.modelName ?? path.basename(entry.name, MODEL_LAUNCH_LOG_EXTENSION);
+          if (isSameLogModelName(candidateName, normalizedModelName)) {
+            fileNamesToDelete.add(entry.name);
+          }
         }
       }
       for (const fileName of fileNamesToDelete) {
@@ -170,13 +325,27 @@ export function createLlamaCppModelLaunchLogFileStore(input: { userDataPath: str
   };
 }
 
-function getDiskSessions(rootDir: string): LlamaCppModelLaunchLogSession[] {
-  if (!fs.existsSync(rootDir)) return [];
-  return fs
-    .readdirSync(rootDir, { withFileTypes: true })
-    .filter(entry => entry.isFile() && entry.name.endsWith(MODEL_LAUNCH_LOG_EXTENSION))
-    .map(entry => createDiskSessionFromFile(rootDir, entry.name))
-    .filter((session): session is LlamaCppModelLaunchLogSession => Boolean(session));
+async function getDiskSessions(
+  rootDir: string,
+  knownByFileName: ReadonlyMap<string, LlamaCppModelLaunchLogSession>,
+): Promise<LlamaCppModelLaunchLogSession[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsPromises.readdir(rootDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const results = await Promise.all(
+    entries
+      .filter(
+        entry =>
+          entry.isFile() &&
+          entry.name.endsWith(MODEL_LAUNCH_LOG_EXTENSION) &&
+          !knownByFileName.has(entry.name),
+      )
+      .map(entry => createDiskSessionFromFile(rootDir, entry.name)),
+  );
+  return results.filter((session): session is LlamaCppModelLaunchLogSession => Boolean(session));
 }
 
 function deleteModelLaunchLogFile(rootDir: string, unsafeFileName: string): void {
@@ -192,25 +361,24 @@ function deleteModelLaunchLogFile(rootDir: string, unsafeFileName: string): void
   }
 }
 
-function createDiskSessionFromFile(
+async function createDiskSessionFromFile(
   rootDir: string,
   unsafeFileName: string,
-): LlamaCppModelLaunchLogSession | null {
+): Promise<LlamaCppModelLaunchLogSession | null> {
   const fileName = path.basename(unsafeFileName);
   if (!fileName.endsWith(MODEL_LAUNCH_LOG_EXTENSION)) return null;
 
   const filePath = path.join(rootDir, fileName);
-  if (!fs.existsSync(filePath)) return null;
-
   let stats: fs.Stats;
   try {
-    stats = fs.statSync(filePath);
+    stats = await fsPromises.stat(filePath);
   } catch {
     return null;
   }
   const parsed = parseLogFileName(fileName);
   const startedAt = parsed?.startedAt ?? stats.birthtime.toISOString();
   const modelName = parsed?.modelName ?? path.basename(fileName, MODEL_LAUNCH_LOG_EXTENSION);
+  const status = await inferDiskSessionStatus(filePath, stats.size);
 
   return {
     sessionId: `${MODEL_LAUNCH_LOG_DISK_SESSION_ID_PREFIX}${fileName}`,
@@ -219,9 +387,48 @@ function createDiskSessionFromFile(
     filePath,
     startedAt,
     updatedAt: stats.mtime.toISOString(),
-    status: LlamaCppModelLaunchLogSessionStatus.Starting,
+    status,
     sequence: 0,
   };
+}
+
+async function inferDiskSessionStatus(
+  filePath: string,
+  size: number,
+): Promise<LlamaCppModelLaunchLogSession['status']> {
+  if (size <= 0) return LlamaCppModelLaunchLogSessionStatus.Starting;
+  try {
+    const handle = await fsPromises.open(filePath, 'r');
+    try {
+      const readLen = Math.min(size, DISK_STATUS_TAIL_BYTES);
+      const buffer = Buffer.allocUnsafe(readLen);
+      const { bytesRead } = await handle.read(buffer, 0, readLen, size - readLen);
+      const tail = buffer.toString('utf8', 0, bytesRead);
+      const lines = tail.split(/\r?\n/);
+      for (let i = lines.length - 1; i >= 0; i -= 1) {
+        const line = lines[i];
+        if (!line) continue;
+        if (
+          line.includes('local_inference.model - INFO - Model started successfully') ||
+          line.includes('cmd_child_to_router:ready')
+        ) {
+          return LlamaCppModelLaunchLogSessionStatus.Succeeded;
+        }
+        if (
+          line.includes('local_inference.model - ERROR - Model startup failed') ||
+          line.includes('local_inference.model - INFO - Model startup cancelled') ||
+          line.includes('exiting due to model loading error')
+        ) {
+          return LlamaCppModelLaunchLogSessionStatus.Failed;
+        }
+      }
+      return LlamaCppModelLaunchLogSessionStatus.Starting;
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return LlamaCppModelLaunchLogSessionStatus.Starting;
+  }
 }
 
 function getDiskSessionFileName(sessionId: string): string | null {
