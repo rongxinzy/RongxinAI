@@ -14,8 +14,30 @@ import {
   PiUiEventType,
   type PiUiEventPayload,
 } from '../../shared/cowork/piUiEvent';
-import type { LlamaCppModelLaunchLogSession } from '../../shared/llamacpp';
+import type {
+  LlamaCppModel,
+  LlamaCppModelLaunchLogSession,
+  LlamaCppModelPreferences,
+  LlamaCppRunningModel,
+  LlamaCppServiceConfig,
+} from '../../shared/llamacpp';
 import { LlamaCppModelLaunchLogSessionStatus } from '../../shared/llamacpp';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
+import {
+  mockLocalInferenceBackends,
+  mockLocalInferenceLocalModels,
+  mockLocalInferenceLogContent,
+  mockLocalInferenceLogSession,
+  mockLocalInferenceMarketplaceModels,
+  mockLocalInferenceNvidiaSmi,
+  mockLocalInferencePreferences,
+  mockLocalInferenceRunningModels,
+  mockLocalInferenceRuntimeInstallSnapshot,
+  mockLocalInferenceServiceConfig,
+  mockLocalInferenceStatus,
+  mockLocalInferenceSystemMemory,
+  PREVIEW_LOCAL_MODELS_DIR,
+} from './fixtures/localInference';
 import {
   mockActivityRuns,
   mockAgents,
@@ -681,6 +703,174 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
         emitUi({ type: PiUiEventType.Stopped, sessionId });
         return Promise.resolve({ success: true });
       },
+    },
+  };
+}
+
+export function createLocalInferenceScenarioOverrides(
+  runtime: BrowserMockRuntime,
+): DeepPartial<ElectronApi> {
+  let localModels: LlamaCppModel[] = mockLocalInferenceLocalModels.map(model => ({ ...model }));
+  let runningModels: LlamaCppRunningModel[] = mockLocalInferenceRunningModels.map(model => ({
+    ...model,
+  }));
+  let modelPreferences: LlamaCppModelPreferences = { ...mockLocalInferencePreferences };
+  let serviceConfig: LlamaCppServiceConfig = { ...mockLocalInferenceServiceConfig };
+  let lanToken = 'zy-lan-preview-8f4e2a19c7b0';
+  let lanTokenCounter = 0;
+
+  return {
+    hardware: {
+      nvidiaSmi: () => Promise.resolve(mockLocalInferenceNvidiaSmi),
+      systemMemory: () => Promise.resolve(mockLocalInferenceSystemMemory),
+    },
+    magpie: {
+      catalog: () =>
+        Promise.resolve({
+          ...mockMagpieCatalog,
+          models: [
+            ...mockMagpieCatalog.models,
+            {
+              id: `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/Qwen4-35B-A3B-Q4_K_M`,
+              display_name: 'Qwen4-35B-A3B-Q4_K_M',
+              owned_by: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+              provider_name: 'Local GPU',
+              context_length: 65536,
+              capabilities: { reasoning: true, tool_use: true, vision: false },
+            },
+          ],
+        }),
+    },
+    llamacpp: {
+      status: () => Promise.resolve(mockLocalInferenceStatus),
+      getRuntimeInstallSnapshot: () => Promise.resolve(mockLocalInferenceRuntimeInstallSnapshot),
+      listBackends: () =>
+        Promise.resolve({
+          success: true,
+          backends: mockLocalInferenceBackends,
+          selection: {
+            version: 'b12977',
+            backend: 'cuda-12',
+            versionBackend: 'b12977-cuda-12',
+          },
+          recommended: {
+            version: 'b12977',
+            backend: 'cuda-12',
+            versionBackend: 'b12977-cuda-12',
+          },
+        }),
+      listLocalModels: () => Promise.resolve(localModels),
+      listRunningModels: () => Promise.resolve(runningModels),
+      modelsDir: () => Promise.resolve(serviceConfig.modelsDir ?? PREVIEW_LOCAL_MODELS_DIR),
+      setModelsDir: (dir: string) => {
+        serviceConfig = { ...serviceConfig, modelsDir: dir };
+        return Promise.resolve(dir);
+      },
+      getServiceConfig: () => Promise.resolve(serviceConfig),
+      setServiceConfig: patch => {
+        serviceConfig = { ...serviceConfig, ...(patch as Partial<LlamaCppServiceConfig>) };
+        return Promise.resolve(serviceConfig);
+      },
+      getGatewayLanToken: () => Promise.resolve({ token: lanToken }),
+      regenerateGatewayLanToken: () => {
+        lanTokenCounter += 1;
+        lanToken = `zy-lan-preview-rotated-${lanTokenCounter}`;
+        return Promise.resolve({ token: lanToken, lanAccessSynced: true });
+      },
+      getModelPreferences: () => Promise.resolve(modelPreferences),
+      setModelPreference: input => {
+        modelPreferences = {
+          ...modelPreferences,
+          [input.modelName]: {
+            ...modelPreferences[input.modelName],
+            ...(input.preference as LlamaCppModelPreferences[string]),
+          },
+        };
+        return Promise.resolve(modelPreferences);
+      },
+      loadModel: input => {
+        const matched = localModels.find(model => model.name === input.model);
+        if (matched && !runningModels.some(model => model.name === matched.name)) {
+          const ctx = input.options?.ctxSize ?? matched.trained_context_length ?? 32768;
+          runningModels = [
+            ...runningModels,
+            { ...matched, status: 'loaded', context_length: ctx, size_vram: matched.size },
+          ];
+        }
+        return Promise.resolve({ success: true as const, runningModels });
+      },
+      unloadModel: modelName => {
+        runningModels = runningModels.filter(model => model.name !== modelName);
+        return Promise.resolve({ success: true as const, runningModels, confirmed: true });
+      },
+      deleteModel: modelName => {
+        localModels = localModels.filter(model => model.name !== modelName);
+        runningModels = runningModels.filter(model => model.name !== modelName);
+        return Promise.resolve({ success: true, deleted: true, removedModelName: modelName });
+      },
+      getLatestModelLaunchLogSession: input =>
+        Promise.resolve({
+          ...mockLocalInferenceLogSession,
+          modelName: input?.modelName ?? mockLocalInferenceLogSession.modelName,
+        }),
+      readModelLaunchLogFile: () =>
+        Promise.resolve({
+          success: true,
+          session: mockLocalInferenceLogSession,
+          content: mockLocalInferenceLogContent,
+          startOffset: 0,
+          nextOffset: mockLocalInferenceLogContent.length,
+        }),
+      installModel: input => {
+        const total = input.fileSizeBytes ?? Math.round(9.1 * 1024 ** 3);
+        const completed = Math.round(total * 0.46);
+        setTimeout(() => {
+          runtime.emit('llamacpp.onInstallProgress', {
+            phase: 'downloading-progress',
+            modelId: input.modelId,
+            modelName: input.displayName ?? input.modelId,
+            percent: 46,
+            completed,
+            total,
+            speed: Math.round(142 * 1024 * 1024),
+            targetPath: `${PREVIEW_LOCAL_MODELS_DIR}/${input.filePath ?? 'model.gguf'}`,
+          });
+        }, 40);
+        return new Promise(resolve => {
+          setTimeout(() => resolve({ success: true, cancelled: false }), 60_000);
+        });
+      },
+      cancelInstall: modelId => {
+        runtime.emit('llamacpp.onInstallProgress', {
+          phase: 'cancelled',
+          modelId,
+          modelName: modelId,
+        });
+        return Promise.resolve({ success: true as const, cancelled: true });
+      },
+    },
+    marketplace: {
+      search: request => {
+        const query = request?.params?.query?.trim().toLowerCase() ?? '';
+        const task = request?.params?.task ?? 'all';
+        const filtered = mockLocalInferenceMarketplaceModels.filter(model => {
+          if (task !== 'all') {
+            const caps = model.capabilities ?? [model.capability];
+            if (!caps.includes(task)) return false;
+          }
+          if (!query) return true;
+          const haystack =
+            `${model.name} ${model.repoId} ${model.description} ${model.tags.join(' ')}`.toLowerCase();
+          return haystack.includes(query);
+        });
+        return Promise.resolve({
+          models: filtered,
+          totalCount: filtered.length,
+          hasMore: false,
+          source: 'curated' as const,
+        });
+      },
+      cancelSearch: () => Promise.resolve({ cancelled: false }),
     },
   };
 }

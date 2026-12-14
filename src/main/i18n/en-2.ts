@@ -12,29 +12,29 @@ export const enMain2 = {
   coworkErrorServerError: 'Server error occurred. Please try again later.',
   coworkErrorEngineNotReady: 'AI engine is starting up. Please wait a few seconds and try again.',
   coworkLlamaCppModelNotRunning:
-    'This local inference model is not running. Load it from Local Inference first or choose another model.',
+    'This Local Inference model is not running. Load it from Local Inference first or choose another model.',
   coworkLlamaCppContextWindowUnknown:
-    'The running local inference model did not report an effective context window. Reload it from Local Inference before sending again.',
+    'The running Local Inference model did not report an effective context window. Reload it from Local Inference before sending again.',
   coworkLlamaCppContextWindowTooSmall:
-    'This local inference model is currently running with too small a context window ({current}); Agent engine requires at least {required}. Increase ctx-size and reload the model.',
+    'This Local Inference model is currently running with too small a context window ({current}); Agent engine requires at least {required}. Increase the context length and reload the model.',
   coworkLlamaCppTrainingContextTooSmall:
-    "This local inference model was trained for only {trained} context tokens, below Agent engine's minimum requirement of {required}. Choose a larger-context model for agent and scheduled-task use.",
+    "This Local Inference model was trained for only {trained} context tokens, below Agent engine's minimum requirement of {required}. Choose a larger-context model for agent and scheduled-task use.",
   coworkLocalModelToolCallingUnsupported:
     'The selected local model does not support tool calling and cannot run Work mode. Choose a model with tool-calling support.',
   coworkLocalModelToolCallingUnknown:
     'The selected local model has unknown tool-calling support. Detect or configure it before running Work mode.',
   coworkLlamaCppContextLimitReached:
-    'This local inference session is already near its context limit ({used} / {limit} tokens). Start a new session (/new) or switch to a larger-context model.',
+    'This Local Inference session is already near its context limit ({used} / {limit} tokens). Start a new session (/new) or switch to a larger-context model.',
   llamacppUnloadVramRecoveryPending:
-    'The model has been removed from the local inference running list, but VRAM may still be reclaiming. Wait a moment before checking again.',
+    'The model has been removed from the Local Inference running list, but VRAM may still be reclaiming. Wait a moment before checking again.',
   llamacppUnloadConfirmationPending:
     'The unload request was sent, but the app has not yet confirmed that the model fully disappeared from the running list. Wait a few seconds and check again.',
   llamacppLaunchContextExceedsTrainingLimit:
-    'The requested load context {requested} exceeds the model training limit {trained}. Lower ctx-size before loading the model.',
+    'The requested load context {requested} exceeds the model training limit {trained}. Lower the context length before loading the model.',
   llamacppCudaBackendFallbackCpu:
-    'The CUDA backend install or validation failed, so ZhiYuan Agent switched to the CPU llama.cpp runtime automatically. Choose a CUDA backend manually in Local Inference → Runtime if needed.',
+    'The CUDA runtime install or validation failed, so ZhiYuan Agent switched to the CPU inference engine automatically. Choose a CUDA runtime manually in Local Inference settings if needed.',
   llamacppCudaBackendFallbackCpuDriver:
-    'The selected CUDA runtime may be incompatible with the installed NVIDIA driver. ZhiYuan Agent switched to the CPU llama.cpp runtime automatically. Upgrade the driver or switch between CUDA 12/13 backends and retry.',
+    'The selected CUDA runtime may be incompatible with the installed NVIDIA driver. ZhiYuan Agent switched to the CPU inference engine automatically. Upgrade the driver or switch between CUDA 12/13 runtimes and retry.',
   llamacppCudaEditionUnsupportedGpu:
     'This GPU reports compute capability {capability}. The CUDA edition requires {required} (RTX 40 series). Install the CPU edition of ZhiYuan Agent or use a compatible GPU.',
   llamacppLaunchContextClampedToTrainingLimit:
@@ -53,20 +53,19 @@ export const enMain2 = {
   llamacppLoadModelFileInvalid: 'The model file is invalid. Download or import the model again.',
   llamacppLoadModelNotFound: 'The model file was not found. Download or import the model again.',
   llamacppLoadModelServiceUnavailable:
-    'The local inference service is unavailable. Please try again later.',
+    'The Local Inference service is unavailable. Please try again later.',
   llamacppLoadModelStartupTimeout:
     'Model loading took too long. Try again later or lower the model configuration.',
   llamacppModelLoadCancelled: 'Model startup was cancelled.',
   llamacppLoadModelUnknown: 'Model loading failed. Please try again later.',
   llamacppModelLoadInProgress: 'A model is already loading. Wait for it to finish and try again.',
   llamacppServiceStartupPortInUse:
-    'The local inference service port is already in use. Check the port setting or close the conflicting process and try again.',
+    'The Local Inference service port is already in use. Check the port setting or close the conflicting process and try again.',
   llamacppServiceStartupUnknown:
-    'The local inference service failed to start. Please try again later.',
-  llamacppModelLaunchLogWindowTitle: 'Model startup logs',
-  localInferenceImportRuntimeDialogTitle: 'Select local inference Backend',
+    'The Local Inference service failed to start. Please try again later.',
+  localInferenceImportRuntimeDialogTitle: 'Select Local Inference runtime',
   localInferenceImportRuntimeDialogMessage:
-    'Select a local inference backend archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. ZhiYuan Agent will validate the platform and backend type before importing it.',
+    'Select a Local Inference runtime archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. ZhiYuan Agent will validate the platform and runtime type before importing it.',
   coworkErrorEmptyResponse:
     'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   coworkErrorUnknown:

@@ -1,15 +1,15 @@
 import { Button } from '@shared/components/ui/button';
-import { LayeredTabsContent } from '@shared/components/ui/layered-tabs';
-import { Tabs } from '@shared/components/ui/tabs';
-import { Download } from 'lucide-react';
+import { PageTabs } from '@shared/components/ui/page-tabs';
+import { Tabs, TabsContent } from '@shared/components/ui/tabs';
+import { AlertCircle, Check, Download, SlidersHorizontal } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
-  LlamaCppModel as OllamaModel,
-  LlamaCppRunningModel as OllamaRunningModel,
-  LlamaCppStatusSnapshot as OllamaStatusSnapshot,
+  LlamaCppModel,
+  LlamaCppRunningModel,
+  LlamaCppStatusSnapshot,
 } from '../../../shared/llamacpp';
-import type { MarketplaceModel, MarketplaceSearchParams } from '../../../shared/marketplace';
+import type { MarketplaceSearchParams } from '../../../shared/marketplace';
 import {
   parseLlamaCppBuildNumber,
   toMarketplaceSearchHardware,
@@ -22,18 +22,23 @@ import {
   showAppSuccessToast,
 } from '../../services/toastNotification';
 import PageHeader from '../PageHeader';
-import { PageTabs } from '@shared/components/ui/page-tabs';
-import { LocalInferenceAccessSettingsDialog } from './components/LocalInferenceAccessSettingsDialog';
-import { LocalInferenceMemorySettingsDialog } from './components/LocalInferenceMemorySettingsDialog';
-import { LocalInferenceSettingsMenu } from './components/LocalInferenceSettingsMenu';
-import { ModelInspectorSidebar, ModelInspectorTab } from './components/ModelInspectorSidebar';
+import { LocalInferenceSettingsSheet } from './components/LocalInferenceSettingsSheet';
 import { MarketplaceDownloadSidebar } from './components/MarketplaceDownloadSidebar';
-import { ModelLibrarySettingsModal } from './components/ModelLibrarySettingsModal';
-import { RuntimeInstallCard } from './components/RuntimeInstallCard';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@shared/components/ui/dialog';
+import {
+  ModelInspectorSheet,
+  ModelInspectorTab,
+  type ModelInspectorSaveInput,
+} from './components/ModelInspectorSheet';
+import { getPreferredContext } from './components/ModelRackRow';
+import { getNextLowerContextPreset } from './components/modelInspectorViewModel';
+import {
+  LocalInferenceSettingsSection,
+  type LocalInferenceSettingsSection as SettingsSection,
+} from './constants';
 import { useI18nLanguage } from './hooks/useI18nLanguage';
 import { useLocalInferenceAccessSettings } from './hooks/useLocalInferenceAccessSettings';
 import { useLocalInferenceMemorySettings } from './hooks/useLocalInferenceMemorySettings';
+import { useLocalInferenceWorkflows } from './hooks/useLocalInferenceWorkflows';
 import { useLocalModelActions } from './hooks/useLocalModelActions';
 import { useMarketplaceHardware } from './hooks/useMarketplaceHardware';
 import { useMarketplaceInstall } from './hooks/useMarketplaceInstall';
@@ -46,23 +51,21 @@ import { MarketplacePanel } from './panels/MarketplacePanel';
 import { ModelsPanel } from './panels/ModelsPanel';
 import {
   LocalInferenceToastKind,
-  type LocalInferenceToastKind as LocalInferenceToastKindType,
   type LocalInferenceSessionState,
   type LocalInferenceTab,
+  type LocalInferenceToastKind as LocalInferenceToastKindType,
 } from './types';
+import { getLocalInferenceUserFacingErrorMessage } from './utils/errors';
 import {
   filterMarketplaceModelsForDevice,
   filterMarketplaceModelsForRecommendation,
-  buildMarketplaceSearchParams,
 } from './utils/marketplace';
 import { getRemainingBusyMs, shouldBlockModelAction } from './utils/modelActions';
-import { getLocalInferenceUserFacingErrorMessage } from './utils/errors';
-import { isSuccessfulMarketplaceInstallProgress, isInstallTerminalPhase } from './utils/progress';
+import { sameRunningModelSnapshot } from './utils/runningModels';
 import {
   readLocalInferenceSessionState,
   writeLocalInferenceSessionState,
 } from './utils/sessionState';
-import { sameRunningModelSnapshot } from './utils/runningModels';
 
 interface LocalInferenceViewProps {
   refreshRequestId?: number;
@@ -74,9 +77,7 @@ interface LocalInferenceViewProps {
   updateBadge?: React.ReactNode;
 }
 
-const LOCAL_INFERENCE_TAB_ORDER: LocalInferenceTab[] = ['models', 'marketplace'];
-
-let cachedStatus: OllamaStatusSnapshot | null = null;
+let cachedStatus: LlamaCppStatusSnapshot | null = null;
 
 const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   refreshRequestId,
@@ -84,44 +85,49 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   isVisible = true,
   onToggleSidebar,
   onNewChat,
-  onOpenModelSettings: _onOpenModelSettings,
+  onOpenModelSettings,
   updateBadge,
 }) => {
   const restoredSessionRef = useRef<LocalInferenceSessionState | null>(null);
   if (restoredSessionRef.current === null) {
     restoredSessionRef.current = readLocalInferenceSessionState();
   }
-  const restoredSession = restoredSessionRef.current;
   const [activeTab, setActiveTab] = useState<LocalInferenceTab>(
-    restoredSession?.activeTab ?? 'models',
+    restoredSessionRef.current?.activeTab ?? 'models',
   );
-  const [runtimeSettingsOpen, setRuntimeSettingsOpen] = useState(false);
-  const [tabDirection, setTabDirection] = useState(1);
-  const [status, setStatus] = useState<OllamaStatusSnapshot | null>(cachedStatus);
-  const [localModels, setLocalModels] = useState<OllamaModel[]>([]);
-  const [runningModels, setRunningModels] = useState<OllamaRunningModel[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(
+    LocalInferenceSettingsSection.Storage,
+  );
+  const [status, setStatus] = useState<LlamaCppStatusSnapshot | null>(cachedStatus);
+  const [localModels, setLocalModels] = useState<LlamaCppModel[]>([]);
+  const [runningModels, setRunningModels] = useState<LlamaCppRunningModel[]>([]);
   const [modelsDir, setModelsDir] = useState('');
-  const [librarySettingsOpen, setLibrarySettingsOpen] = useState(false);
-  const [draftModelsDir, setDraftModelsDir] = useState('');
-  const [inspectorModel, setInspectorModel] = useState<OllamaModel | null>(null);
+  const [inspectorModel, setInspectorModel] = useState<LlamaCppModel | null>(null);
   const [inspectorInitialTab, setInspectorInitialTab] = useState<ModelInspectorTab>(
-    ModelInspectorTab.Overview,
+    ModelInspectorTab.Config,
   );
   const [loading, setLoading] = useState(false);
   const isRunning = status?.status === 'running';
-  const contentViewportRef = useRef<HTMLDivElement>(null);
   useI18nLanguage();
+
+  const updateCachedStatus = useCallback((nextStatus: LlamaCppStatusSnapshot) => {
+    cachedStatus = nextStatus;
+    setStatus(nextStatus);
+  }, []);
+
   const runtimeInstallProgress = useRuntimeInstallProgress();
   const { notifyBackgroundContinuation } = useRuntimeInstallBackgroundNotifications({
     isVisible,
     snapshot: runtimeInstallProgress.snapshot,
     refresh: runtimeInstallProgress.refresh,
   });
+
   const installedModelPathMap = useMemo(
     () =>
       new Map(
         localModels
-          .filter((model): model is OllamaModel & { path: string } => Boolean(model.path))
+          .filter((model): model is LlamaCppModel & { path: string } => Boolean(model.path))
           .map(model => [model.path, model.name]),
       ),
     [localModels],
@@ -151,7 +157,6 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     marketplaceHasSearchedRef,
     setMarketplaceHasSearched,
     searchMarketplace,
-    clearMarketplaceState,
     handleMarketplaceSearch,
     handleMarketplaceQueryChange,
     markMarketplaceInstalled,
@@ -160,13 +165,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
 
   const showToast = useCallback(
     (message: string, kind: LocalInferenceToastKindType = LocalInferenceToastKind.Info) => {
-      if (kind === LocalInferenceToastKind.Error) {
-        showAppErrorToast(message);
-      } else if (kind === LocalInferenceToastKind.Success) {
-        showAppSuccessToast(message);
-      } else {
-        showAppInfoToast(message);
-      }
+      if (kind === LocalInferenceToastKind.Error) showAppErrorToast(message);
+      else if (kind === LocalInferenceToastKind.Success) showAppSuccessToast(message);
+      else showAppInfoToast(message);
     },
     [],
   );
@@ -179,10 +180,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
 
   const refreshStatus = useCallback(async () => {
     const nextStatus = await window.electron.llamacpp.status();
-    cachedStatus = nextStatus;
-    setStatus(nextStatus);
+    updateCachedStatus(nextStatus);
     return nextStatus;
-  }, []);
+  }, [updateCachedStatus]);
 
   const refreshLocalModels = useCallback(async () => {
     const models = await window.electron.llamacpp.listLocalModels();
@@ -193,14 +193,11 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   const refreshModelsDir = useCallback(async () => {
     const nextModelsDir = await window.electron.llamacpp.modelsDir();
     setModelsDir(nextModelsDir);
-    setDraftModelsDir(current => current || nextModelsDir);
     return nextModelsDir;
   }, []);
 
   const refreshRunningModels = useCallback(async () => {
     const models = await window.electron.llamacpp.listRunningModels();
-    // Polling rebuilds this array every tick; keep the previous reference when
-    // nothing visible changed so memoized model cards skip re-rendering.
     setRunningModels(current => (sameRunningModelSnapshot(current, models) ? current : models));
     return models;
   }, []);
@@ -234,20 +231,28 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     marketplaceDownloadPanelProgress,
     marketplaceDownloadPanelVisible,
     setMarketplaceDownloadPanelVisible,
-  } = useMarketplaceInstall({
-    showToast,
-    refreshLocalModels,
-    markMarketplaceInstalled,
-  });
+  } = useMarketplaceInstall({ showToast, refreshLocalModels, markMarketplaceInstalled });
+
+  const canLowerContextForModel = useCallback(
+    (model: LlamaCppModel) => {
+      const currentContext = getPreferredContext(model, undefined, modelPreferences[model.name]);
+      const trainedLimit = model.trained_context_length ?? model.details?.context_length;
+      return getNextLowerContextPreset(currentContext, trainedLimit) !== undefined;
+    },
+    [modelPreferences],
+  );
 
   const {
     loadingModelName,
     cancellingModelLoad,
     unloadingModelName,
+    loadFailures,
+    dismissLoadFailure,
     handleLoadModel,
     handleCancelModelLoad,
     handleUnload,
     handleDelete,
+    handleUnloadAndDelete,
   } = useLocalModelActions({
     runAction,
     showToast,
@@ -257,6 +262,42 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     refreshLocalModels,
     refreshModelPreferences,
     markMarketplaceUninstalled,
+    canLowerContextForModel,
+  });
+
+  const {
+    importingModels,
+    handleImportModelFiles,
+    handleChatWithModel,
+    handleLoadInstalledMarketplaceModel,
+    handleLoadAndChatMarketplaceModel,
+    handleRetryLowerContext,
+    handlePickModelsDir,
+    handleOpenModelsDir,
+  } = useLocalInferenceWorkflows({
+    isRunning,
+    localModels,
+    modelsDir,
+    modelPreferences,
+    marketplaceDownloadPanelProgress,
+    marketplaceQueryRef,
+    marketplaceHasSearchedRef,
+    setStatus: updateCachedStatus,
+    setModelsDir,
+    setRunningModels,
+    setPullProgress,
+    setMarketplaceDownloadPanelVisible,
+    setActiveTab,
+    clearInstallProgressDismissTimer,
+    scheduleInstallProgressDismiss,
+    refreshLocalModels,
+    searchMarketplace,
+    markMarketplaceInstalled,
+    handleLoadModel,
+    saveModelPreferences,
+    runAction,
+    showToast,
+    onNewChat,
   });
 
   const visibleMarketplaceModels = useMemo(() => {
@@ -269,17 +310,15 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     );
     const isRecommendationBrowse =
       marketplaceSearchParams.featuredOnly || marketplaceSearchParams.fit === 'recommended';
-    const filtered =
-      marketplaceSearchParams.fit === 'all'
-        ? scored
-        : isRecommendationBrowse
-          ? filterMarketplaceModelsForRecommendation(scored)
-          : filterMarketplaceModelsForDevice(
-              scored,
-              marketplaceSearchParams.fit,
-              marketplaceSearchParams.minStars,
-            );
-    return filtered;
+    return marketplaceSearchParams.fit === 'all'
+      ? scored
+      : isRecommendationBrowse
+        ? filterMarketplaceModelsForRecommendation(scored)
+        : filterMarketplaceModelsForDevice(
+            scored,
+            marketplaceSearchParams.fit,
+            marketplaceSearchParams.minStars,
+          );
   }, [installedRuntimeBuild, marketplaceHardware, marketplaceModels, marketplaceSearchParams]);
 
   const handleMarketplaceSearchWithHardware = useCallback(
@@ -295,56 +334,37 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     [handleMarketplaceSearch, installedRuntimeBuild, searchHardware],
   );
 
-  const handleRestartStatus = useCallback((nextStatus: OllamaStatusSnapshot) => {
-    cachedStatus = nextStatus;
-    setStatus(nextStatus);
-  }, []);
-
-  const handleRuntimeSettingsOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open) void notifyBackgroundContinuation();
-      setRuntimeSettingsOpen(open);
-    },
-    [notifyBackgroundContinuation],
-  );
-
-  const {
-    serviceConfig,
-    accessSettingsOpen,
-    draftAllowLanAccess,
-    draftKeepRunningOnAppQuit,
-    draftPort,
-    draftLanToken,
-    lanGatewayPort,
-    exampleModelName,
-    setDraftKeepRunningOnAppQuit,
-    setDraftPort,
-    refreshServiceConfig,
-    openAccessSettings,
-    closeAccessSettings,
-    saveAccessSettings,
-    setDraftAllowLanAccess,
-    regenerateLanToken,
-  } = useLocalInferenceAccessSettings({
+  const access = useLocalInferenceAccessSettings({
     isRunning,
     localModels,
     runningModels,
     runAction,
     refreshLocalModels,
-    onRestartStatus: handleRestartStatus,
+    onRestartStatus: updateCachedStatus,
     showToast,
   });
-  const {
-    memorySettingsOpen,
-    draftMemoryPolicy,
-    draftMemoryBudgetPercent,
-    systemMemorySnapshot,
-    setDraftMemoryPolicy,
-    setDraftMemoryBudgetPercent,
-    openMemorySettings,
-    closeMemorySettings,
-    saveMemorySettings,
-  } = useLocalInferenceMemorySettings({ runAction, showToast });
+  const { refreshServiceConfig, openAccessSettings } = access;
+
+  const memory = useLocalInferenceMemorySettings({ runAction, showToast });
+  const { openMemorySettings } = memory;
+
+  const openSettingsSheet = useCallback(
+    (section: SettingsSection = LocalInferenceSettingsSection.Storage) => {
+      setSettingsSection(section);
+      openAccessSettings();
+      openMemorySettings();
+      setSettingsOpen(true);
+    },
+    [openAccessSettings, openMemorySettings],
+  );
+
+  const handleSettingsOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) void notifyBackgroundContinuation();
+      setSettingsOpen(open);
+    },
+    [notifyBackgroundContinuation],
+  );
 
   useMarketplaceRecommendations({
     activeTab,
@@ -357,26 +377,8 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
   });
 
   useEffect(() => {
-    if (activeTab === 'marketplace') return;
-    clearMarketplaceState();
-  }, [activeTab, clearMarketplaceState]);
-
-  const sessionSaveTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (sessionSaveTimerRef.current !== null) {
-      window.clearTimeout(sessionSaveTimerRef.current);
-    }
-    sessionSaveTimerRef.current = window.setTimeout(() => {
-      sessionSaveTimerRef.current = null;
-      writeLocalInferenceSessionState({
-        activeTab,
-      });
-    }, 500);
-    return () => {
-      if (sessionSaveTimerRef.current !== null) {
-        window.clearTimeout(sessionSaveTimerRef.current);
-      }
-    };
+    const timer = window.setTimeout(() => writeLocalInferenceSessionState({ activeTab }), 500);
+    return () => window.clearTimeout(timer);
   }, [activeTab]);
 
   useEffect(() => {
@@ -392,75 +394,15 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
       }
     });
   }, [
+    isVisible,
     refreshLocalModels,
     refreshModelPreferences,
     refreshModelsDir,
+    refreshRequestId,
     refreshRunningModels,
     refreshServiceConfig,
     refreshStatus,
-    isVisible,
-    refreshRequestId,
     runAction,
-  ]);
-
-  useEffect(() => {
-    const unsubscribers = [
-      window.electron.llamacpp.onStatusChanged(nextStatus => {
-        cachedStatus = nextStatus;
-        setStatus(nextStatus);
-        if (nextStatus.status !== 'running') {
-          setRunningModels([]);
-        }
-      }),
-      window.electron.llamacpp.onInstallProgress(progress => {
-        const name = progress.modelName ?? progress.modelId ?? '';
-        if (!name) return;
-        if (!isInstallTerminalPhase(progress.phase)) {
-          clearInstallProgressDismissTimer(name);
-        }
-        setPullProgress(current => ({ ...current, [name]: progress }));
-        if (isInstallTerminalPhase(progress.phase)) {
-          scheduleInstallProgressDismiss(name, progress.phase);
-          void refreshLocalModels()
-            .then(localModels => {
-              if (
-                progress.phase === 'done' &&
-                !isSuccessfulMarketplaceInstallProgress(progress, localModels)
-              ) {
-                setPullProgress(current => ({
-                  ...current,
-                  [name]: {
-                    ...progress,
-                    phase: 'failed',
-                    error: i18nService.t('marketplaceInstallFailed'),
-                  },
-                }));
-                return;
-              }
-              if (progress.phase === 'done') {
-                const params = buildMarketplaceSearchParams({ query: marketplaceQueryRef.current });
-                if (marketplaceHasSearchedRef.current && params) {
-                  void searchMarketplace(params).catch(() => undefined);
-                }
-                markMarketplaceInstalled(name);
-              }
-            })
-            .catch(() => undefined);
-        }
-      }),
-    ];
-    return () => {
-      unsubscribers.forEach(unsubscribe => unsubscribe());
-    };
-  }, [
-    clearInstallProgressDismissTimer,
-    markMarketplaceInstalled,
-    marketplaceHasSearchedRef,
-    marketplaceQueryRef,
-    refreshLocalModels,
-    scheduleInstallProgressDismiss,
-    searchMarketplace,
-    setPullProgress,
   ]);
 
   const runningModelSignature = runningModels.map(model => model.name || model.model).join('|');
@@ -477,115 +419,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
     return () => window.clearInterval(timer);
   }, [isRunning, refreshRunningModels]);
 
-  const handleImportModelFiles = useCallback(async () => {
-    const picked = await window.electron.dialog.selectFiles({
-      multiple: true,
-      title: i18nService.t('localInferenceImportModelsTitle'),
-      filters: [{ name: 'GGUF', extensions: ['gguf'] }],
-    });
-    if (!picked.success || picked.paths.length === 0) return;
-    await runAction(async () => {
-      const result = await window.electron.llamacpp.importModelFiles(picked.paths);
-      if (!result.success) {
-        throw new Error(result.error || i18nService.t('localInferenceImportModelsFailed'));
-      }
-      await refreshLocalModels();
-      const importedCount = result.importedModels.length;
-      if (importedCount > 0) {
-        showToast(
-          i18nService
-            .t('localInferenceImportModelsSuccess')
-            .replace('{count}', String(importedCount)),
-          LocalInferenceToastKind.Success,
-        );
-      } else {
-        showToast(i18nService.t('localInferenceImportModelsEmpty'), LocalInferenceToastKind.Info);
-      }
-    });
-  }, [refreshLocalModels, runAction, showToast]);
-
-  const handleLoadInstalledMarketplaceModel = useCallback(
-    (model: MarketplaceModel) => {
-      void (async () => {
-        const models = localModels.length > 0 ? localModels : await refreshLocalModels();
-        const targetPath = marketplaceDownloadPanelProgress?.targetPath?.trim().toLowerCase();
-        const repoSuffix = model.repoId.split('/').at(-1)?.toLowerCase();
-        const matched = models.find(candidate => {
-          const candidatePath = candidate.path?.trim().toLowerCase();
-          if (targetPath && candidatePath === targetPath) return true;
-          const candidateName = candidate.name.toLowerCase();
-          return (
-            candidateName === model.repoId.toLowerCase() ||
-            (repoSuffix ? candidateName.includes(repoSuffix) : false)
-          );
-        });
-        setMarketplaceDownloadPanelVisible(false);
-        setActiveTab('models');
-        if (matched) {
-          handleLoadModel(matched);
-        }
-      })();
-    },
-    [
-      handleLoadModel,
-      localModels,
-      marketplaceDownloadPanelProgress?.targetPath,
-      refreshLocalModels,
-      setMarketplaceDownloadPanelVisible,
-    ],
-  );
-
-  const handleSaveModelsDir = useCallback(
-    (targetModelsDir = draftModelsDir) => {
-      void runAction(async () => {
-        const nextModelsDir = await window.electron.llamacpp.setModelsDir(targetModelsDir);
-        setModelsDir(nextModelsDir);
-        setDraftModelsDir(nextModelsDir);
-        await refreshLocalModels();
-        setRunningModels([]);
-        const params = buildMarketplaceSearchParams({ query: marketplaceQueryRef.current });
-        if (marketplaceHasSearchedRef.current && params) {
-          await searchMarketplace(params);
-        }
-        showToast(
-          isRunning
-            ? i18nService.t('localInferenceLibrarySavedRestarted')
-            : i18nService.t('localInferenceLibrarySaved'),
-          LocalInferenceToastKind.Success,
-        );
-        setLibrarySettingsOpen(false);
-      });
-    },
-    [
-      draftModelsDir,
-      isRunning,
-      marketplaceHasSearchedRef,
-      marketplaceQueryRef,
-      refreshLocalModels,
-      runAction,
-      searchMarketplace,
-      showToast,
-    ],
-  );
-
-  const handlePickModelsDir = useCallback(async () => {
-    const result = await window.electron.dialog.selectDirectory();
-    if (result.success && result.path) {
-      setDraftModelsDir(result.path);
-      handleSaveModelsDir(result.path);
-    }
-  }, [handleSaveModelsDir]);
-
-  const handleOpenModelsDir = useCallback(() => {
-    if (!modelsDir.trim()) return;
-    void window.electron.shell.openPath(modelsDir.trim());
-  }, [modelsDir]);
-
   const handleSaveModelInspectorPreferences = useCallback(
-    async (
-      modelName: string,
-      input: Parameters<typeof saveModelPreferences>[1],
-    ): Promise<boolean> => saveModelPreferences(modelName, input),
+    async (modelName: string, input: ModelInspectorSaveInput): Promise<boolean> =>
+      saveModelPreferences(modelName, input),
     [saveModelPreferences],
   );
 
@@ -594,15 +430,17 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
       const nextTab = value as LocalInferenceTab;
       if (nextTab === activeTab) return;
       setInspectorModel(null);
-      setTabDirection(
-        LOCAL_INFERENCE_TAB_ORDER.indexOf(nextTab) >= LOCAL_INFERENCE_TAB_ORDER.indexOf(activeTab)
-          ? 1
-          : -1,
-      );
       setActiveTab(nextTab);
     },
     [activeTab],
   );
+
+  const downloadPhase = marketplaceDownloadPanelProgress?.phase;
+  const showDownloadChip = Boolean(
+    marketplaceDownloadModel && (pulling || downloadPhase === 'done' || downloadPhase === 'failed'),
+  );
+  const hasCudaGpu =
+    !marketplaceHardwareChecked || Boolean(marketplaceHardware && marketplaceHardware.gpuCount > 0);
 
   return (
     <div data-page-canvas className="relative flex h-full flex-1 flex-col bg-background">
@@ -619,7 +457,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
           updateBadge={updateBadge}
           actions={
             <div className="flex items-center gap-1.5">
-              {pulling && marketplaceDownloadModel ? (
+              {showDownloadChip ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -627,23 +465,43 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   data-local-inference-download-indicator="true"
                   onClick={openMarketplaceDownloadPanel}
                 >
-                  <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                  {pulling ? (
+                    <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                  ) : downloadPhase === 'done' ? (
+                    <Check
+                      data-icon="inline-start"
+                      className="size-4 text-success"
+                      strokeWidth={1.75}
+                    />
+                  ) : (
+                    <AlertCircle
+                      data-icon="inline-start"
+                      className="size-4 text-destructive"
+                      strokeWidth={1.75}
+                    />
+                  )}
                   <span className="font-mono tabular-nums">
-                    {typeof marketplaceDownloadPanelProgress?.percent === 'number'
-                      ? `${i18nService.t('marketplaceDownloadInProgress')} ${marketplaceDownloadPanelProgress.percent}%`
-                      : i18nService.t('marketplaceDownloadInProgress')}
+                    {pulling
+                      ? typeof marketplaceDownloadPanelProgress?.percent === 'number'
+                        ? `${i18nService.t('marketplaceDownloadInProgress')} ${marketplaceDownloadPanelProgress.percent}%`
+                        : i18nService.t('marketplaceDownloadInProgress')
+                      : downloadPhase === 'done'
+                        ? i18nService.t('localInferenceDownloadDoneChip')
+                        : i18nService.t('localInferenceDownloadFailedChip')}
                   </span>
                 </Button>
               ) : null}
-              <LocalInferenceSettingsMenu
-                onOpenRuntimeSettings={() => setRuntimeSettingsOpen(true)}
-                onOpenAccessSettings={openAccessSettings}
-                onOpenMemorySettings={openMemorySettings}
-                onOpenLibrarySettings={() => {
-                  setDraftModelsDir(modelsDir);
-                  setLibrarySettingsOpen(true);
-                }}
-              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={i18nService.t('localInferenceSettings')}
+                data-local-inference-settings-trigger="true"
+                onClick={() => openSettingsSheet(LocalInferenceSettingsSection.Storage)}
+              >
+                <SlidersHorizontal data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                <span>{i18nService.t('localInferenceSettings')}</span>
+              </Button>
             </div>
           }
           tabs={
@@ -660,9 +518,9 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
             />
           }
         />
+
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div
-            ref={contentViewportRef}
             className={
               activeTab === 'marketplace'
                 ? 'min-w-0 flex-1 overflow-hidden [overflow-anchor:none]'
@@ -676,12 +534,10 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   : 'mx-auto w-full max-w-5xl space-y-4 px-4 py-4 sm:px-6'
               }
             >
-              <LayeredTabsContent
+              <TabsContent
                 value="models"
-                activeValue={activeTab}
-                direction={tabDirection}
-                className="min-h-0"
-                contentClassName="min-h-0"
+                keepMounted
+                className={activeTab === 'models' ? 'min-h-0' : 'hidden'}
               >
                 <ModelsPanel
                   loading={loading}
@@ -694,36 +550,38 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   status={status}
                   hardwareSummary={marketplaceHardware}
                   hardwareSummaryReady={marketplaceHardwareChecked}
-                  onLoadModel={handleLoadModel}
+                  runtimeInstallSnapshot={runtimeInstallProgress.snapshot}
+                  loadFailures={loadFailures}
+                  onNotify={showToast}
+                  onLoadModel={model => void handleLoadModel(model)}
                   onCancelModelLoad={handleCancelModelLoad}
                   onUnload={handleUnload}
                   onDelete={handleDelete}
+                  onUnloadAndDelete={handleUnloadAndDelete}
+                  onChatWithModel={onNewChat ? handleChatWithModel : undefined}
+                  onRetryLowerContext={handleRetryLowerContext}
+                  onDismissLoadFailure={dismissLoadFailure}
                   onOpenInspector={model => {
-                    setInspectorInitialTab(ModelInspectorTab.Overview);
+                    setInspectorInitialTab(ModelInspectorTab.Config);
                     setInspectorModel(model);
                   }}
                   onOpenMarketplace={() => handleTabChange('marketplace')}
                   onOpenLaunchLog={model => {
-                    setInspectorModel(model);
                     setInspectorInitialTab(ModelInspectorTab.Logs);
+                    setInspectorModel(model);
                   }}
-                  onOpenLibrarySettings={() => {
-                    setDraftModelsDir(modelsDir);
-                    setLibrarySettingsOpen(true);
-                  }}
-                  onOpenMemorySettings={openMemorySettings}
-                  onOpenRuntimeSettings={() => setRuntimeSettingsOpen(true)}
+                  onOpenRuntimeSettings={() =>
+                    openSettingsSheet(LocalInferenceSettingsSection.Runtime)
+                  }
+                  onOpenModelSettings={onOpenModelSettings}
                   onImportModelFiles={() => void handleImportModelFiles()}
-                  showRegisteredModelsTitle={false}
                 />
-              </LayeredTabsContent>
-              <LayeredTabsContent
-                keepMounted={false}
+              </TabsContent>
+
+              <TabsContent
                 value="marketplace"
-                activeValue={activeTab}
-                direction={tabDirection}
-                className="flex min-h-0 flex-1 flex-col"
-                contentClassName="flex min-h-0 flex-1 flex-col"
+                keepMounted
+                className={activeTab === 'marketplace' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
               >
                 <MarketplacePanel
                   loading={loading}
@@ -743,10 +601,14 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                   onSearch={handleMarketplaceSearchWithHardware}
                   onInstall={handleMarketplaceInstall}
                   onOpenDownloadPanel={openMarketplaceDownloadPanel}
+                  onOpenRuntimeSettings={() =>
+                    openSettingsSheet(LocalInferenceSettingsSection.Runtime)
+                  }
                 />
-              </LayeredTabsContent>
+              </TabsContent>
             </div>
           </div>
+
           <MarketplaceDownloadSidebar
             visible={marketplaceDownloadPanelVisible && marketplaceDownloadModel !== null}
             model={marketplaceDownloadModel}
@@ -754,90 +616,79 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
             onClose={() => setMarketplaceDownloadPanelVisible(false)}
             onCancel={modelId => void window.electron.llamacpp.cancelInstall(modelId)}
             onLoadModel={handleLoadInstalledMarketplaceModel}
-          />
-          <ModelInspectorSidebar
-            open={inspectorModel !== null}
-            model={inspectorModel}
-            initialTab={inspectorInitialTab}
-            runningModel={
-              inspectorModel
-                ? runningModels.find(
-                    model =>
-                      model.name === inspectorModel.name || model.model === inspectorModel.name,
-                  )
+            onRetry={
+              marketplaceDownloadModel
+                ? () => void handleMarketplaceInstall(marketplaceDownloadModel)
                 : undefined
             }
-            preference={inspectorModel ? modelPreferences[inspectorModel.name] : undefined}
-            serviceConfig={serviceConfig}
-            onOpenChange={nextOpen => {
-              if (!nextOpen) {
-                setInspectorModel(null);
-                setInspectorInitialTab(ModelInspectorTab.Overview);
-              }
-            }}
-            onValidationError={message => showToast(message, LocalInferenceToastKind.Error)}
-            onSavePreferences={input => {
-              if (!inspectorModel) return Promise.resolve(false);
-              return handleSaveModelInspectorPreferences(inspectorModel.name, input);
-            }}
+            onLoadAndChat={
+              marketplaceDownloadModel
+                ? () => handleLoadAndChatMarketplaceModel(marketplaceDownloadModel)
+                : undefined
+            }
           />
         </div>
       </Tabs>
 
-      <Dialog open={runtimeSettingsOpen} onOpenChange={handleRuntimeSettingsOpenChange}>
-        <DialogContent className="max-h-[85vh] gap-4 overflow-y-auto sm:max-w-2xl">
-          <DialogHeader className="theme-control-sizing-19 gap-1">
-            <DialogTitle>{i18nService.t('localInferenceRuntimeSettings')}</DialogTitle>
-          </DialogHeader>
-          <RuntimeInstallCard
-            runtimeInstallSnapshot={runtimeInstallProgress.snapshot}
-            hasCudaGpu={
-              !marketplaceHardwareChecked ||
-              Boolean(marketplaceHardware && marketplaceHardware.gpuCount > 0)
-            }
-            onNotify={showToast}
-          />
-        </DialogContent>
-      </Dialog>
-
-      <ModelLibrarySettingsModal
-        isOpen={librarySettingsOpen}
-        modelsDir={modelsDir}
-        draftModelsDir={draftModelsDir}
+      <ModelInspectorSheet
+        open={inspectorModel !== null}
+        model={inspectorModel}
+        initialTab={inspectorInitialTab}
         saving={loading}
-        onClose={() => setLibrarySettingsOpen(false)}
-        onChangeModelsDir={setDraftModelsDir}
-        onPickDirectory={handlePickModelsDir}
+        runningModel={
+          inspectorModel
+            ? runningModels.find(
+                model => model.name === inspectorModel.name || model.model === inspectorModel.name,
+              )
+            : undefined
+        }
+        preference={inspectorModel ? modelPreferences[inspectorModel.name] : undefined}
+        serviceConfig={access.serviceConfig}
+        onOpenChange={nextOpen => {
+          if (!nextOpen) {
+            setInspectorModel(null);
+            setInspectorInitialTab(ModelInspectorTab.Config);
+          }
+        }}
+        onValidationError={message => showToast(message, LocalInferenceToastKind.Error)}
+        onNotify={showToast}
+        onSavePreferences={input => {
+          if (!inspectorModel) return Promise.resolve(false);
+          return handleSaveModelInspectorPreferences(inspectorModel.name, input);
+        }}
+      />
+
+      <LocalInferenceSettingsSheet
+        open={settingsOpen}
+        initialSection={settingsSection}
+        saving={loading}
+        importingModels={importingModels}
+        modelsDir={modelsDir}
+        memoryPolicy={memory.draftMemoryPolicy}
+        memoryBudgetPercent={memory.draftMemoryBudgetPercent}
+        systemMemorySnapshot={memory.systemMemorySnapshot}
+        runtimeInstallSnapshot={runtimeInstallProgress.snapshot}
+        hasCudaGpu={hasCudaGpu}
+        allowLanAccess={access.draftAllowLanAccess}
+        keepRunningOnAppQuit={access.draftKeepRunningOnAppQuit}
+        willRestartOnSave={isRunning}
+        port={access.draftPort}
+        lanGatewayPort={access.lanGatewayPort}
+        lanToken={access.draftLanToken}
+        exampleModelName={access.exampleModelName}
+        onOpenChange={handleSettingsOpenChange}
+        onPickDirectory={() => void handlePickModelsDir()}
         onOpenDirectory={handleOpenModelsDir}
         onImportModelFiles={() => void handleImportModelFiles()}
-      />
-      <LocalInferenceAccessSettingsDialog
-        isOpen={accessSettingsOpen}
-        saving={loading}
-        allowLanAccess={draftAllowLanAccess}
-        keepRunningOnAppQuit={draftKeepRunningOnAppQuit}
-        willRestartOnSave={isRunning}
-        port={draftPort}
-        lanGatewayPort={lanGatewayPort}
-        lanToken={draftLanToken}
-        exampleModelName={exampleModelName}
-        onAllowLanAccessChange={setDraftAllowLanAccess}
-        onKeepRunningOnAppQuitChange={setDraftKeepRunningOnAppQuit}
-        onPortChange={setDraftPort}
-        onClose={closeAccessSettings}
-        onSave={saveAccessSettings}
-        onRegenerateLanToken={regenerateLanToken}
-      />
-      <LocalInferenceMemorySettingsDialog
-        isOpen={memorySettingsOpen}
-        saving={loading}
-        policy={draftMemoryPolicy}
-        memoryBudgetPercent={draftMemoryBudgetPercent}
-        systemMemorySnapshot={systemMemorySnapshot}
-        onPolicyChange={setDraftMemoryPolicy}
-        onMemoryBudgetPercentChange={setDraftMemoryBudgetPercent}
-        onClose={closeMemorySettings}
-        onSave={saveMemorySettings}
+        onMemoryPolicyChange={memory.setDraftMemoryPolicy}
+        onMemoryBudgetPercentChange={memory.setDraftMemoryBudgetPercent}
+        onSaveMemorySettings={memory.saveMemorySettings}
+        onAllowLanAccessChange={access.setDraftAllowLanAccess}
+        onKeepRunningOnAppQuitChange={access.setDraftKeepRunningOnAppQuit}
+        onPortChange={access.setDraftPort}
+        onSaveAccessSettings={access.saveAccessSettings}
+        onRegenerateLanToken={access.regenerateLanToken}
+        onNotify={showToast}
       />
     </div>
   );

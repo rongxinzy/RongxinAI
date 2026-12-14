@@ -30,7 +30,7 @@ export function useMarketplaceRecommendations({
     const params = buildMarketplaceSearchParams({
       query,
       featuredOnly: false,
-      fit: 'all',
+      fit: hardware && hardware.gpuCount > 0 ? 'compatible' : 'all',
       hardware,
       installedLlamaCppBuild,
     });

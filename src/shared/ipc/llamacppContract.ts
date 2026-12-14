@@ -22,7 +22,6 @@ import type {
   LlamaCppModelLaunchResult,
   LlamaCppModelPreferences,
   LlamaCppModelUnloadResult,
-  LlamaCppOpenModelLaunchLogWindowResult,
   LlamaCppReadModelLaunchLogFileResult,
   LlamaCppRuntimeImportResult,
   LlamaCppRuntimeInstallResult,
@@ -124,10 +123,6 @@ const ReadModelLaunchLogFileInputSchema = z
 
 const LatestModelLaunchLogSessionInputSchema = z
   .object({ modelName: z.string().optional() })
-  .passthrough();
-
-const OpenModelLaunchLogWindowInputSchema = z
-  .object({ sessionId: z.string().optional(), modelName: z.string().optional() })
   .passthrough();
 
 /**
@@ -309,11 +304,6 @@ export const llamacppContract = defineIpcContract({
     channel: LlamaCppIpcChannel.ReadModelLaunchLogFile,
     args: z.tuple([ReadModelLaunchLogFileInputSchema]),
     result: typed<LlamaCppReadModelLaunchLogFileResult>(),
-  },
-  openModelLaunchLogWindow: {
-    channel: LlamaCppIpcChannel.OpenModelLaunchLogWindow,
-    args: z.tuple([OpenModelLaunchLogWindowInputSchema.optional()]),
-    result: typed<LlamaCppOpenModelLaunchLogWindowResult>(),
   },
   installModel: {
     channel: LlamaCppIpcChannel.InstallModel,

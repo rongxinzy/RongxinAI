@@ -81,9 +81,85 @@ export function buildMarketplaceSearchParams(input: {
   };
 }
 
+function humanizeMarketplaceConfidence(confidence?: string): string | null {
+  if (!confidence) return null;
+  const normalized = confidence.trim().toLowerCase();
+  if (normalized === 'a' || normalized === 'high') {
+    return i18nService.t('marketplaceConfidenceHigh');
+  }
+  if (normalized === 'b' || normalized === 'medium') {
+    return i18nService.t('marketplaceConfidenceMedium');
+  }
+  if (normalized === 'c' || normalized === 'd' || normalized === 'low') {
+    return i18nService.t('marketplaceConfidenceLow');
+  }
+  return null;
+}
+
 export function formatMarketplaceScore(stars?: number, confidence?: string): string {
   if (!stars || stars <= 0) return i18nService.t('marketplaceScoreUnavailable');
-  return `${stars.toFixed(1)}${confidence ? ` · ${confidence}` : ''}`;
+  const confidenceLabel = humanizeMarketplaceConfidence(confidence);
+  return confidenceLabel ? `${stars.toFixed(1)} · ${confidenceLabel}` : stars.toFixed(1);
+}
+
+const KNOWN_SCORE_REASON_KEYS: Record<string, string> = {
+  任务匹配度有限: 'marketplaceReasonTaskLimited',
+  综合任务表现: 'marketplaceReasonGeneralTask',
+  端侧加载与最小推理探针已通过: 'marketplaceReasonRuntimeVerified',
+  '文件已校验，模型卡声明支持本地运行，仍待端侧探针': 'marketplaceReasonRuntimeDocumented',
+  '文件已校验，运行兼容性仍待端侧探针': 'marketplaceReasonRuntimePending',
+  '检测设备后可给出更准确的适配建议。': 'marketplaceReasonDetectHardware',
+  '需要 NVIDIA CUDA 显卡才可运行本地推理。': 'marketplaceReasonCudaRequired',
+  '目录尚未提供 GGUF 文件大小，暂不猜测是否适配。': 'marketplaceReasonSizeMissing',
+  '稀疏 MoE 架构支持显存+内存混跑，活跃权重与上下文常驻显存。': 'marketplaceReasonHybridGood',
+  '稀疏 MoE 架构需显存+内存混跑且系统内存较紧，建议关闭其他高占用应用。':
+    'marketplaceReasonHybridLimited',
+  '按当前显存与内存容量，适合直接运行。': 'marketplaceReasonFitExcellent',
+  '双 GPU 按层拆分显存充裕，适合直接运行。': 'marketplaceReasonFitExcellentDualGpu',
+  '可以运行，建议使用推荐上下文长度。': 'marketplaceReasonFitGood',
+  '需双 GPU 按层拆分运行，建议使用推荐上下文长度。': 'marketplaceReasonFitGoodDualGpu',
+  '可以尝试，可能需要降低上下文或选择更小量化。': 'marketplaceReasonFitLimited',
+  '双 GPU 显存较紧，可能需要降低上下文或选择更小量化。': 'marketplaceReasonFitLimitedDualGpu',
+  '当前显存容量不足，建议选择更小量化。': 'marketplaceReasonFitUnsupported',
+  设备适配信息待补充: 'marketplaceReasonFitInfoPending',
+};
+
+function sanitizeReasonJargon(text: string): string {
+  return text
+    .replace(/\bModelScope\b/gi, '')
+    .replace(/魔搭/g, '')
+    .replace(/\bSHA-?256\b/gi, '')
+    .replace(/\bllama\.cpp\b/gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function humanizeMarketplaceScoreReason(reason: string): string {
+  const trimmed = reason.trim();
+  if (!trimmed) return '';
+
+  const runtimePrefixMatch = trimmed.match(/^需升级推理引擎至\s*b(\d+)\+[；;]\s*(.+)$/);
+  if (runtimePrefixMatch) {
+    const prefix = i18nService
+      .t('marketplaceRuntimeUpgradeRequired')
+      .replace('{build}', runtimePrefixMatch[1]);
+    const rest = humanizeMarketplaceScoreReason(runtimePrefixMatch[2]);
+    return rest ? `${prefix} · ${rest}` : prefix;
+  }
+
+  const taskMatch = trimmed.match(/^适合\s*([a-z]+)\s*任务$/i);
+  if (taskMatch) {
+    const taskKey = taskMatch[1].toLowerCase();
+    const localizedTask = isMarketplaceCapability(taskKey)
+      ? capabilityLabel(taskKey)
+      : taskMatch[1];
+    return i18nService.t('marketplaceReasonTaskMatch').replace('{task}', localizedTask);
+  }
+
+  const exactKey = KNOWN_SCORE_REASON_KEYS[trimmed];
+  if (exactKey) return i18nService.t(exactKey);
+
+  return sanitizeReasonJargon(trimmed);
 }
 
 export function marketplaceFitLabel(

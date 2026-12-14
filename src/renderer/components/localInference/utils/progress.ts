@@ -9,7 +9,18 @@ export function isPullInProgress(progress?: Record<string, unknown>): boolean {
 
 export function formatPullProgress(progress: Record<string, unknown>): string {
   const summary = formatInstallProgressSummary(progress);
+  if (summary.error) return summary.error;
   return summary.primary || summary.phase || i18nService.t('loading');
+}
+
+function normalizeInstallError(rawError: string): string {
+  const firstLine = rawError
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map(line => line.trim())
+    .find(Boolean);
+  if (!firstLine) return '';
+  return firstLine.replace(/^(?:Error:\s*)+/i, '').trim();
 }
 
 export function formatInstallProgressSummary(progress: Record<string, unknown>): {
@@ -18,7 +29,7 @@ export function formatInstallProgressSummary(progress: Record<string, unknown>):
   error?: string;
 } {
   const status = readProgressStatus(progress);
-  const error = typeof progress.error === 'string' ? progress.error : '';
+  const error = typeof progress.error === 'string' ? normalizeInstallError(progress.error) : '';
   const completed = typeof progress.completed === 'number' ? progress.completed : undefined;
   const total = typeof progress.total === 'number' ? progress.total : undefined;
   const percent = typeof progress.percent === 'number' ? progress.percent : undefined;
@@ -182,10 +193,4 @@ export function formatBytes(value: number): string {
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   const index = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   return `${(value / 1024 ** index).toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
-}
-
-export function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString();
 }

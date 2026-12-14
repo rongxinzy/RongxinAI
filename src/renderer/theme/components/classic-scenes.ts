@@ -90,40 +90,6 @@ function classicScenes() {
     'scene-expert-artwork': recipe({
       base: { 'border-radius': 'inherit', 'background-color': 'transparent' },
     }),
-    'scene-access-switch': recipe({
-      base: { 'border-color': 'var(--border)' },
-      checked: { 'border-color': 'var(--primary)', 'background-color': 'var(--primary)' },
-    }),
-    'scene-access-switch-off': recipe({ base: { 'background-color': 'var(--muted)' } }),
-    'scene-memory-choice': recipe({
-      base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
-        padding: '0.75rem',
-        'border-width': '1px',
-        'border-style': 'solid',
-        'border-color': 'var(--border)',
-      },
-      hover: { 'background-color': 'color-mix(in oklab, var(--muted) 50%, transparent)' },
-    }),
-    'scene-market-loading': recipe({
-      base: { width: '2.5rem', height: '2.5rem', 'border-radius': 'var(--zy-style-radius-lg)' },
-    }),
-    'scene-model-empty': recipe({
-      base: {
-        'border-width': '1px',
-        'border-style': 'dashed',
-        'border-color': 'var(--border)',
-        'border-radius': 'var(--zy-style-radius-lg)',
-        'background-color': 'var(--card)',
-        padding: '1.5rem',
-      },
-    }),
-    'scene-model-empty-title': recipe({
-      base: {
-        'font-size': 'var(--zy-component-text-lg)',
-        'font-weight': 'var(--zy-component-font-weight-semibold)',
-      },
-    }),
     'scene-history': recipe({
       base: {
         'border-radius': 'var(--zy-style-radius-lg)',

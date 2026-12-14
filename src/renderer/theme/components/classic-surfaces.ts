@@ -721,17 +721,6 @@ function classicModalEffects() {
         'box-shadow': 'var(--zy-style-shadow-sm)',
       },
     }),
-    'local-context-modal': recipe({
-      base: {
-        ...border,
-        'background-color': 'var(--popover)',
-        'border-radius': 'var(--zy-style-radius-xl)',
-        'box-shadow': 'var(--zy-style-shadow-modal)',
-      },
-    }),
-    'local-capability-modal': recipe({
-      base: { ...border, ...surface, 'border-radius': 'var(--zy-style-radius-xl)' },
-    }),
     'skill-modal-backdrop': recipe({
       base: {
         'background-color':

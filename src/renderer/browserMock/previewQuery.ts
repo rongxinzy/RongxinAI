@@ -23,6 +23,8 @@ export const PreviewScenario = {
   Coding: 'coding',
   /** Official-site screenshot demo (siteDemo/). */
   Site: 'site',
+  /** Populated Local Inference workstation preview (dual RTX 4090M + Marketplace). */
+  LocalInference: 'local-inference',
 } as const;
 
 export type PreviewScenario = (typeof PreviewScenario)[keyof typeof PreviewScenario];
@@ -47,6 +49,7 @@ export function readPreviewScenario(searchParams = readPreviewSearchParams()): P
   if (raw === PreviewScenario.Loading) return PreviewScenario.Loading;
   if (raw === PreviewScenario.Coding) return PreviewScenario.Coding;
   if (raw === PreviewScenario.Site) return PreviewScenario.Site;
+  if (raw === PreviewScenario.LocalInference) return PreviewScenario.LocalInference;
   return PreviewScenario.Default;
 }
 

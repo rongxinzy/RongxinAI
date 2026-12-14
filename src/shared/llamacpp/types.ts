@@ -264,19 +264,6 @@ export type LlamaCppReadModelLaunchLogFileResult = {
   error?: string;
 };
 
-export type LlamaCppModelLaunchLogWindowTarget = {
-  sessionId?: string;
-  modelName?: string;
-};
-
-export type LlamaCppOpenModelLaunchLogWindowInput = LlamaCppModelLaunchLogWindowTarget;
-
-export type LlamaCppOpenModelLaunchLogWindowResult = {
-  success: boolean;
-  session?: LlamaCppModelLaunchLogSession;
-  error?: string;
-};
-
 export type LlamaCppServiceConfig = {
   host?: string;
   listenHost?: string;

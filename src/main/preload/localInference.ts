@@ -19,8 +19,6 @@ export const localInferenceApi = {
       onPush(LlamaCppIpcChannel.ModelLaunchLog, callback),
     onModelLaunchLogCleared: (callback: (event: unknown) => void) =>
       onPush(LlamaCppIpcChannel.ModelLaunchLogCleared, callback),
-    onModelLaunchLogWindowTargetChanged: (callback: (target: unknown) => void) =>
-      onPush(LlamaCppIpcChannel.ModelLaunchLogWindowTargetChanged, callback),
   },
 
   hardware: {

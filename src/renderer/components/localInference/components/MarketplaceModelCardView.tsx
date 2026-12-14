@@ -1,4 +1,3 @@
-import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import {
   Select,
@@ -8,6 +7,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@shared/components/ui/select';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
 import {
   AlertTriangle,
@@ -15,6 +15,7 @@ import {
   Ban,
   Check,
   CheckCircle2,
+  ChevronRight,
   CircleHelp,
   Download,
   Gauge,
@@ -47,13 +48,14 @@ interface MarketplaceModelCardViewProps {
   details: MarketplaceDetailRow[];
   variants: MarketplaceVariant[];
   selectedVariant?: MarketplaceVariant;
+  recommendedVariantId?: string;
   hardwareSummary?: MarketplaceHardwareProfile;
   isInstalled?: boolean;
   onSelectVariant: (id: string) => void;
   loading: boolean;
-  installable: boolean;
   isDownloadActive: boolean;
   onOpenDownload: () => void;
+  onOpenRuntimeSettings?: () => void;
   onInstall: () => void;
   onOpenModel: () => void;
 }
@@ -63,7 +65,7 @@ const fitPresentation = {
   good: {
     icon: ThumbsUp,
     tone: 'text-muted-foreground',
-    bar: 'bg-muted-foreground/50',
+    bar: 'bg-foreground/55',
     fallbackPct: 62,
   },
   limited: { icon: Gauge, tone: 'text-warning', bar: 'bg-warning', fallbackPct: 84 },
@@ -79,8 +81,19 @@ const fitPresentation = {
   { icon: typeof CheckCircle2; tone: string; bar: string; fallbackPct: number }
 >;
 
-function variantLabel(variant: MarketplaceVariant) {
-  return `${variant.quantization ?? MARKETPLACE_GGUF_FORMAT} · ${formatBytes(variant.totalSizeBytes)}${variant.isSplit ? ` · ${variant.files.length}${i18nService.t('marketplaceVariantParts')}` : ''}`;
+function variantTriggerLabel(variant: MarketplaceVariant, isRecommended: boolean): string {
+  const quant = variant.quantization ?? MARKETPLACE_GGUF_FORMAT;
+  return isRecommended ? `${quant} · ${i18nService.t('marketplaceQuantRecommended')}` : quant;
+}
+
+function variantOptionLabel(variant: MarketplaceVariant, isRecommended: boolean): string {
+  const parts = [
+    variant.quantization ?? MARKETPLACE_GGUF_FORMAT,
+    isRecommended ? i18nService.t('marketplaceQuantRecommended') : null,
+    variant.totalSizeBytes > 0 ? formatBytes(variant.totalSizeBytes) : null,
+    variant.isSplit ? `${variant.files.length}${i18nService.t('marketplaceVariantParts')}` : null,
+  ].filter(Boolean);
+  return parts.join(' · ');
 }
 
 function getDeviceCapacityMiB(hardwareSummary?: MarketplaceHardwareProfile): number {
@@ -92,8 +105,7 @@ function getDeviceCapacityMiB(hardwareSummary?: MarketplaceHardwareProfile): num
 }
 
 function formatMiBAsGiB(mib: number): string {
-  const gib = mib / 1024;
-  return `${gib >= 10 ? gib.toFixed(1) : gib.toFixed(1)} GB`;
+  return `${(mib / 1024).toFixed(1)} GB`;
 }
 
 /** Stateless editorial spec-index row: selection and download orchestration stay in the controller. */
@@ -102,13 +114,14 @@ export function MarketplaceModelCardView({
   details,
   variants,
   selectedVariant,
+  recommendedVariantId,
   hardwareSummary,
   isInstalled = false,
   onSelectVariant,
   loading,
-  installable,
   isDownloadActive,
   onOpenDownload,
+  onOpenRuntimeSettings,
   onInstall,
   onOpenModel,
 }: MarketplaceModelCardViewProps) {
@@ -119,6 +132,7 @@ export function MarketplaceModelCardView({
   const { icon: FitIcon, tone, bar, fallbackPct } = fitPresentation[fitStatus];
 
   const isHybridRamOffload = Boolean(model.fit?.hybridRamOffload);
+  const isGpuBlocked = Boolean(model.fit?.gpuRequired);
   const estimatedRamMiB = model.fit?.estimatedRamMiB;
   const estimatedMemoryMiB =
     model.fit?.estimatedVramMiB ??
@@ -137,6 +151,7 @@ export function MarketplaceModelCardView({
     hybridPoolCapacityMiB > 0 && totalEstimatedMiB && totalEstimatedMiB > 0
       ? Math.min(100, Math.max(6, Math.round((totalEstimatedMiB / hybridPoolCapacityMiB) * 100)))
       : fallbackPct;
+  const fitBarScale = Number((fitBarPercent / 100).toFixed(3));
 
   const parameterLabel =
     model.sizes[0]?.trim() ||
@@ -148,6 +163,30 @@ export function MarketplaceModelCardView({
     selectedVariant?.quantization ||
     getMarketplaceRecommendedQuantization(model.recommendedTag) ||
     MARKETPLACE_GGUF_FORMAT;
+
+  const secondaryLine =
+    [publisher, ...capabilities.map(capabilityLabel)].filter(Boolean).join(' · ') ||
+    model.description;
+  const isVariantRecommended = (variant: MarketplaceVariant) =>
+    recommendedVariantId ? variant.id === recommendedVariantId : variant.isRecommended;
+  const runtimeUpgradeTitle = model.fit?.requiredLlamaCppBuild
+    ? i18nService
+        .t('marketplaceRuntimeUpgradeRequired')
+        .replace('{build}', String(model.fit.requiredLlamaCppBuild))
+    : undefined;
+
+  const installButton = (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      disabled={loading || isGpuBlocked}
+      onClick={onInstall}
+    >
+      <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+      {i18nService.t('marketplaceInstall')}
+    </Button>
+  );
 
   return (
     <MarketplaceCardLayout>
@@ -166,7 +205,7 @@ export function MarketplaceModelCardView({
                 target="_blank"
                 rel="noreferrer"
                 title={displayName}
-                className="truncate text-sm font-medium text-foreground hover:underline"
+                className="min-w-0 truncate text-sm font-medium text-foreground hover:underline"
                 onClick={event => {
                   event.preventDefault();
                   onOpenModel();
@@ -175,7 +214,10 @@ export function MarketplaceModelCardView({
                 {displayName}
               </a>
             ) : (
-              <span className="truncate text-sm font-medium text-foreground" title={displayName}>
+              <span
+                className="min-w-0 truncate text-sm font-medium text-foreground"
+                title={displayName}
+              >
                 {displayName}
               </span>
             )}
@@ -186,43 +228,27 @@ export function MarketplaceModelCardView({
                 aria-hidden="true"
               />
             ) : null}
-            {publisher ? (
-              <Badge
-                variant="outline"
-                className="hidden max-w-28 truncate text-xs font-normal sm:inline-flex"
-              >
-                {publisher}
-              </Badge>
-            ) : null}
-            {isHybridRamOffload ? (
-              <Badge
-                variant="outline"
-                className="shrink-0 gap-1 text-xs font-normal text-muted-foreground"
-                data-marketplace-hybrid-moe-badge="true"
-              >
-                <Layers className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                {i18nService.t('marketplaceHybridMoeBadge')}
-              </Badge>
-            ) : null}
-            {model.fit?.requiresRuntimeUpgrade && model.fit?.requiredLlamaCppBuild ? (
-              <Badge
-                variant="outline"
-                className="shrink-0 gap-1 text-xs font-normal text-warning"
-                data-marketplace-runtime-warning="true"
-              >
-                <AlertTriangle className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                {i18nService
-                  .t('marketplaceRuntimeUpgradeRequired')
-                  .replace('{build}', String(model.fit.requiredLlamaCppBuild))}
-              </Badge>
-            ) : null}
           </div>
-          <p
-            className="mt-0.5 truncate text-xs text-muted-foreground"
-            title={model.description || capabilities.map(capabilityLabel).join(' · ')}
-          >
-            {model.description || capabilities.map(capabilityLabel).join(' · ')}
-          </p>
+          {secondaryLine ? (
+            <p className="mt-0.5 truncate text-xs text-muted-foreground" title={secondaryLine}>
+              {secondaryLine}
+            </p>
+          ) : null}
+          {model.fit?.requiresRuntimeUpgrade && model.fit?.requiredLlamaCppBuild ? (
+            <button
+              type="button"
+              data-marketplace-runtime-warning="true"
+              title={runtimeUpgradeTitle}
+              aria-label={runtimeUpgradeTitle}
+              onClick={() => onOpenRuntimeSettings?.()}
+              disabled={!onOpenRuntimeSettings}
+              className="mt-0.5 inline-flex max-w-full cursor-pointer items-center gap-1 text-xs font-medium text-warning transition-opacity duration-150 hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring disabled:cursor-default disabled:hover:opacity-100"
+            >
+              <AlertTriangle className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span className="truncate">{i18nService.t('marketplaceRuntimeUpgradeAction')}</span>
+              <ChevronRight className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -237,19 +263,15 @@ export function MarketplaceModelCardView({
             <SelectTrigger
               size="sm"
               aria-label={i18nService.t('marketplaceSelectQuantization')}
-              className="h-8 w-full min-w-0 font-mono text-xs tabular-nums"
+              className="w-full min-w-0 font-mono text-xs tabular-nums"
             >
               <SelectValue className="min-w-0 truncate">
-                {selectedVariant ? variantLabel(selectedVariant) : fallbackQuant}
+                {selectedVariant
+                  ? variantTriggerLabel(selectedVariant, isVariantRecommended(selectedVariant))
+                  : fallbackQuant}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent
-              side="bottom"
-              sideOffset={4}
-              alignItemWithTrigger={false}
-              data-marketplace-model-select="true"
-              className="max-h-48"
-            >
+            <SelectContent side="bottom" sideOffset={4} alignItemWithTrigger={false}>
               <SelectGroup>
                 {variants.map(variant => (
                   <SelectItem
@@ -257,33 +279,28 @@ export function MarketplaceModelCardView({
                     value={variant.id}
                     className="font-mono text-xs tabular-nums"
                   >
-                    {variantLabel(variant)}
+                    {variantOptionLabel(variant, isVariantRecommended(variant))}
                   </SelectItem>
                 ))}
               </SelectGroup>
             </SelectContent>
           </Select>
         ) : (
-          <Badge variant="outline" className="font-mono text-xs font-normal">
+          <span className="block truncate font-mono text-xs tabular-nums text-foreground">
             {fallbackQuant}
-          </Badge>
+          </span>
         )}
       </div>
 
       <div role="cell" className="flex min-w-0 flex-col gap-1">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <div className={cn('inline-flex min-w-0 items-center gap-1 truncate', tone)}>
+          <div className={cn('inline-flex min-w-0 items-center gap-1', tone)}>
             <FitIcon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             <span className="truncate">
-              {model.fit?.gpuRequired
+              {isGpuBlocked
                 ? i18nService.t('marketplaceCudaGpuRequired')
                 : marketplaceFitLabel(model.fit?.status)}
             </span>
-            {model.fit?.requiresDualGpuSplit && !isHybridRamOffload ? (
-              <span className="shrink-0 text-muted-foreground">
-                · {i18nService.t('marketplaceDualGpuSplitBadge')}
-              </span>
-            ) : null}
           </div>
           {estimatedMemoryMiB && estimatedMemoryMiB > 0 ? (
             <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
@@ -297,18 +314,43 @@ export function MarketplaceModelCardView({
           className="h-1 w-full overflow-hidden rounded-full bg-sidebar-accent"
         >
           <div
-            className={cn('h-full rounded-full transition-[width] duration-150 ease-out', bar)}
-            style={{ width: `${fitBarPercent}%` }}
+            data-fit-percent={fitBarPercent}
+            className={cn(
+              'h-full w-full origin-left rounded-full transition-transform duration-150 ease-out motion-reduce:transition-none',
+              bar,
+            )}
+            style={{ transform: `scaleX(${fitBarScale})` }}
           />
         </div>
-        {isHybridRamOffload && estimatedRamMiB && estimatedRamMiB > 0 ? (
-          <span
-            className="truncate font-mono text-xs tabular-nums text-muted-foreground"
-            data-marketplace-hybrid-ram-usage="true"
-          >
-            {i18nService
-              .t('marketplaceHybridRamUsage')
-              .replace('{ram}', formatMiBAsGiB(estimatedRamMiB))}
+        {isHybridRamOffload ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  data-marketplace-hybrid-moe-badge="true"
+                  data-marketplace-hybrid-ram-usage={
+                    estimatedRamMiB && estimatedRamMiB > 0 ? 'true' : undefined
+                  }
+                  className="inline-flex max-w-full items-center gap-1 truncate font-mono text-xs tabular-nums text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                />
+              }
+            >
+              <Layers className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+              <span className="truncate">
+                {i18nService.t('marketplaceHybridMoeBadge')}
+                {estimatedRamMiB && estimatedRamMiB > 0
+                  ? ` · ${i18nService
+                      .t('marketplaceHybridRamUsage')
+                      .replace('{ram}', formatMiBAsGiB(estimatedRamMiB))}`
+                  : ''}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>{i18nService.t('marketplaceHybridMoeTooltip')}</TooltipContent>
+          </Tooltip>
+        ) : model.fit?.requiresDualGpuSplit ? (
+          <span className="truncate text-xs text-muted-foreground">
+            {i18nService.t('marketplaceDualGpuSplitBadge')}
           </span>
         ) : null}
       </div>
@@ -324,38 +366,24 @@ export function MarketplaceModelCardView({
       <div role="cell" className="flex items-center justify-end gap-1.5">
         <MarketplaceModelDetails model={model} details={details} />
         {isDownloadActive ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            className="min-w-20"
-            onClick={onOpenDownload}
-          >
+          <Button type="button" variant="secondary" size="sm" onClick={onOpenDownload}>
             <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
             {i18nService.t('marketplaceDownloadInProgress')}
           </Button>
         ) : isInstalled ? (
-          <Badge
-            variant="outline"
-            className="h-8 gap-1 rounded-lg px-2.5 text-xs font-medium text-success"
-          >
-            <Check className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium whitespace-nowrap text-success">
+            <Check className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             {i18nService.t('marketplaceInstalled')}
-          </Badge>
+          </span>
+        ) : isGpuBlocked ? (
+          <Tooltip>
+            <TooltipTrigger render={<span className="inline-flex" tabIndex={0} />}>
+              {installButton}
+            </TooltipTrigger>
+            <TooltipContent>{i18nService.t('marketplaceCudaGpuRequiredTooltip')}</TooltipContent>
+          </Tooltip>
         ) : (
-          <Button
-            type="button"
-            variant={installable && fitStatus === 'excellent' ? 'default' : 'outline'}
-            size="sm"
-            className="min-w-20"
-            disabled={loading}
-            onClick={onInstall}
-          >
-            <Download data-icon="inline-start" className="size-4" strokeWidth={1.75} />
-            {installable
-              ? i18nService.t('marketplaceInstall')
-              : i18nService.t('marketplaceVerifyAndInstall')}
-          </Button>
+          installButton
         )}
       </div>
     </MarketplaceCardLayout>

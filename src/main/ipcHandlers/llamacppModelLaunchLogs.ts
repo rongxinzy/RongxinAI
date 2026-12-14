@@ -4,7 +4,6 @@ import type {
   LlamaCppLatestModelLaunchLogSessionInput,
   LlamaCppModelLaunchLogClearedEvent,
   LlamaCppModelLaunchLogEvent,
-  LlamaCppOpenModelLaunchLogWindowInput,
   LlamaCppReadModelLaunchLogFileInput,
 } from '../../shared/llamacpp';
 import {
@@ -13,9 +12,8 @@ import {
   LlamaCppModelLaunchLogSource,
 } from '../../shared/llamacpp';
 import { createLlamaCppModelLaunchLogFileStore } from '../libs/llamacppModelLaunchLogFile';
-import { openLlamaCppModelLaunchLogWindow } from '../libs/llamacppModelLaunchLogWindow';
 import { llamacppContract } from '../../shared/ipc/llamacppContract';
-import { handleIpcContract, handleIpcContractSubset } from '../ipc/handleIpcContract';
+import { handleIpcContractSubset } from '../ipc/handleIpcContract';
 
 export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
   broadcast: (channel: string, payload: unknown) => void;
@@ -66,35 +64,6 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
     },
   );
 
-  registerImpl(
-    'openModelLaunchLogWindow',
-    async (_event: unknown, request?: LlamaCppOpenModelLaunchLogWindowInput) => {
-      const sessionId = request?.sessionId?.trim();
-      const modelName = request?.modelName?.trim();
-      const session = sessionId
-        ? modelLaunchLogFiles.getSession(sessionId)
-        : modelLaunchLogFiles.getLatestSession(modelName);
-      const windowInput = {
-        ...(session ? { sessionId: session.sessionId, modelName: session.modelName } : {}),
-        ...(!sessionId && modelName ? { modelName } : {}),
-      };
-
-      try {
-        await openLlamaCppModelLaunchLogWindow(windowInput);
-        return {
-          success: true,
-          ...(session ? { session } : {}),
-        };
-      } catch (error) {
-        console.error('[LlamaCpp] Failed to open model launch log window:', error);
-        return {
-          success: false,
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-    },
-  );
-
   // The subset signature cannot name K here; keys drive registration and the
   // values are the closures collected above.
   handleIpcContractSubset(
@@ -102,7 +71,6 @@ export function registerLlamaCppModelLaunchLogIpcHandlers(input: {
     impls as {
       getLatestModelLaunchLogSession: never;
       readModelLaunchLogFile: never;
-      openModelLaunchLogWindow: never;
     },
   );
 

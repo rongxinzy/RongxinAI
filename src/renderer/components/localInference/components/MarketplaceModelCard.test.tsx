@@ -99,12 +99,13 @@ describe('MarketplaceModelCard', () => {
       expect(statusLabel.parentElement).toHaveClass(tone);
     },
   );
-  test('renders the display name and an enabled install button for verified models', () => {
+  test('renders the display name and a secondary install button for verified models', () => {
     renderCard(makeModel({ name: 'Alpha Model', repoId: 'acme/Alpha Model-GGUF' }));
 
     expect(screen.getByText('Alpha Model')).toBeInTheDocument();
-    const installButton = screen.getByRole('button', { name: /安装/ });
+    const installButton = screen.getByRole('button', { name: /下载/ });
     expect(installButton).toBeEnabled();
+    expect(installButton).toHaveClass('theme-button-secondary');
   });
 
   test('moves the ModelScope link to the model title', async () => {
@@ -123,7 +124,7 @@ describe('MarketplaceModelCard', () => {
     ).toHaveBeenCalledWith(detailUrl);
   });
 
-  test('pending models offer verify-and-install instead of a dead button', async () => {
+  test('pending models stay actionable with a clean download button', async () => {
     // Listing-only catalogue records carry no file metadata yet; the button
     // stays actionable so the install flow can hydrate the model on demand.
     const user = userEvent.setup();
@@ -132,11 +133,27 @@ describe('MarketplaceModelCard', () => {
 
     renderCard(model, { onInstall });
 
-    const verifyButton = screen.getByRole('button', { name: /校验并安装|Verify & install/ });
-    expect(verifyButton).toBeEnabled();
+    const downloadButton = screen.getByRole('button', { name: /下载|Install/ });
+    expect(downloadButton).toBeEnabled();
 
-    await user.click(verifyButton);
+    await user.click(downloadButton);
     expect(onInstall).toHaveBeenCalledWith(expect.objectContaining({ repoId: model.repoId }));
+  });
+
+  test('disables install when NVIDIA CUDA GPU is required', async () => {
+    const user = userEvent.setup();
+    const onInstall = vi.fn();
+    renderCard(
+      makeModel({
+        fit: { status: 'unsupported', gpuRequired: true },
+      }),
+      { onInstall },
+    );
+
+    const installButton = screen.getByRole('button', { name: /下载|Install/ });
+    expect(installButton).toBeDisabled();
+    await user.click(installButton);
+    expect(onInstall).not.toHaveBeenCalled();
   });
   test('opens the download sidebar from an active download card', async () => {
     const user = userEvent.setup();
@@ -182,7 +199,7 @@ describe('MarketplaceModelCard', () => {
     await user.click(screen.getByRole('combobox', { name: '选择量化版本' }));
     await user.click(await screen.findByRole('option', { name: /Q5_K_M/ }));
 
-    await user.click(screen.getByRole('button', { name: /安装/ }));
+    await user.click(screen.getByRole('button', { name: /下载/ }));
     expect(onInstall).toHaveBeenCalledWith(
       expect.objectContaining({ filePath: 'model-Q5_K_M.gguf' }),
     );
@@ -221,7 +238,7 @@ describe('MarketplaceModelCard', () => {
     // A single split variant has nothing to choose, but it must be installable
     // (previously such repos were dropped entirely as "pending").
     expect(screen.queryByRole('combobox', { name: '选择量化版本' })).toBeNull();
-    const installButton = screen.getByRole('button', { name: /安装/ });
+    const installButton = screen.getByRole('button', { name: /下载/ });
     expect(installButton).toBeEnabled();
 
     await user.click(installButton);
@@ -230,7 +247,7 @@ describe('MarketplaceModelCard', () => {
     );
   });
 
-  test('renders a 3px visual VRAM fit bar scaled against device memory', () => {
+  test('renders a visual VRAM fit bar scaled with transform scaleX', () => {
     const { container } = renderCard(
       makeModel({
         fit: { status: 'excellent', estimatedVramMiB: 8192 },
@@ -250,7 +267,8 @@ describe('MarketplaceModelCard', () => {
 
     const fitBar = container.querySelector('[data-marketplace-vram-fit-bar="true"]');
     expect(fitBar).toBeInTheDocument();
-    expect(fitBar?.firstElementChild).toHaveStyle({ width: '50%' });
+    expect(fitBar?.firstElementChild).toHaveStyle({ transform: 'scaleX(0.5)' });
+    expect(fitBar?.firstElementChild).toHaveAttribute('data-fit-percent', '50');
   });
 
   test('auto-selects highest-quality fitting quant and dynamically recalculates fit on switch', async () => {
@@ -309,16 +327,20 @@ describe('MarketplaceModelCard', () => {
       ],
     });
 
+    const onOpenRuntimeSettings = vi.fn();
     const { container } = renderCard(multiQuant, {
       hardwareSummary: dual4090M,
       installedRuntimeBuild: 9244,
+      onOpenRuntimeSettings,
     });
 
-    // Auto-selects Q5_K_M (highest quality fitting 32GB VRAM) and shows runtime upgrade warning for b9244 < b12969
+    // Auto-selects Q5_K_M (highest quality fitting 32GB VRAM) and shows clickable runtime upgrade action for b9244 < b12969
     expect(screen.getByRole('combobox', { name: '选择量化版本' })).toHaveTextContent('Q5_K_M');
-    expect(container.querySelector('[data-marketplace-runtime-warning="true"]')).toHaveTextContent(
-      'b12969',
-    );
+    const runtimeWarning = container.querySelector('[data-marketplace-runtime-warning="true"]');
+    expect(runtimeWarning).toHaveTextContent('需升级引擎');
+    expect(runtimeWarning).toHaveAttribute('aria-label', expect.stringContaining('b12969'));
+    await user.click(runtimeWarning as HTMLElement);
+    expect(onOpenRuntimeSettings).toHaveBeenCalledOnce();
     expect(screen.getByText(/双卡拆分/)).toBeInTheDocument();
 
     // Switching sparse MoE Qwen4-35B-A3B to Q8_0 (42GB) on 32GB VRAM + 64GB RAM activates hybrid VRAM+RAM MoE offload

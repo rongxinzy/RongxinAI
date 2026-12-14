@@ -17,7 +17,9 @@ import {
 import {
   LocalInferenceToastKind,
   type LocalInferenceToastKind as LocalInferenceToastKindType,
+  type ModelLoadFailure,
 } from '../types';
+import { getLocalInferenceUserFacingErrorMessage } from '../utils/errors';
 import { getRemainingBusyMs, shouldBlockModelAction } from '../utils/modelActions';
 
 type UseLocalModelActionsInput = {
@@ -29,22 +31,26 @@ type UseLocalModelActionsInput = {
   refreshLocalModels: () => Promise<LlamaCppModel[]>;
   refreshModelPreferences: () => Promise<LlamaCppModelPreferences>;
   markMarketplaceUninstalled: (modelName: string) => void;
+  canLowerContextForModel?: (model: LlamaCppModel) => boolean;
 };
 
 type UseLocalModelActionsResult = {
   loadingModelName: string | null;
   cancellingModelLoad: boolean;
   unloadingModelName: string | null;
-  handleLoadModel: (model: LlamaCppModel) => void;
+  loadFailures: Record<string, ModelLoadFailure>;
+  dismissLoadFailure: (modelName: string) => void;
+  handleLoadModel: (model: LlamaCppModel) => Promise<boolean>;
   handleCancelModelLoad: () => void;
   handleUnload: (modelName: string) => void;
   handleDelete: (modelName: string) => void;
+  handleUnloadAndDelete: (modelName: string) => void;
 };
 
 /**
- * Owns local model lifecycle actions: load (with cancellation), unload (with a
- * minimum busy duration and settle polling) and delete, plus their busy
- * indicators surfaced by the models panel.
+ * Owns local model lifecycle actions: load (with cancellation and persistent
+ * inline failure state), unload (with a minimum busy duration and settle
+ * polling), and delete / unload-and-delete.
  */
 export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocalModelActionsResult {
   const {
@@ -56,12 +62,22 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
     refreshLocalModels,
     refreshModelPreferences,
     markMarketplaceUninstalled,
+    canLowerContextForModel,
   } = input;
   const [loadingModelName, setLoadingModelName] = useState<string | null>(null);
   const [cancellingModelLoad, setCancellingModelLoad] = useState(false);
   const cancelledModelLoadRef = useRef(false);
   const [unloadingModelName, setUnloadingModelName] = useState<string | null>(null);
+  const [loadFailures, setLoadFailures] = useState<Record<string, ModelLoadFailure>>({});
   const loadingModelNameRef = useRef<string | null>(null);
+
+  const dismissLoadFailure = useCallback((modelName: string) => {
+    setLoadFailures(current => {
+      if (!(modelName in current)) return current;
+      const { [modelName]: _removed, ...rest } = current;
+      return rest;
+    });
+  }, []);
 
   const waitForUnloadSettle = useCallback(
     async (modelName: string) => {
@@ -82,13 +98,15 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
   );
 
   const handleLoadModel = useCallback(
-    (model: LlamaCppModel) => {
+    async (model: LlamaCppModel): Promise<boolean> => {
       const modelName = model.name;
-      if (loadingModelNameRef.current) return;
+      if (loadingModelNameRef.current) return false;
       loadingModelNameRef.current = modelName;
       cancelledModelLoadRef.current = false;
       setLoadingModelName(modelName);
-      void runAction(async () => {
+      dismissLoadFailure(modelName);
+      let loaded = false;
+      await runAction(async () => {
         try {
           const launchInput: LlamaCppModelLaunchInput = {
             model: modelName,
@@ -97,6 +115,7 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
           const result = await window.electron.llamacpp.loadModel(launchInput);
           setRunningModels(result.runningModels);
           notifyLlamaCppRunningModelsChanged();
+          loaded = true;
           if (result.warning) {
             showToast(result.warning, LocalInferenceToastKind.Info);
           }
@@ -106,7 +125,15 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
             notifyLlamaCppRunningModelsChanged();
             return;
           }
-          throw loadError;
+          const message = getLocalInferenceUserFacingErrorMessage(loadError);
+          setLoadFailures(current => ({
+            ...current,
+            [modelName]: {
+              modelName,
+              message,
+              canLowerContext: canLowerContextForModel ? canLowerContextForModel(model) : false,
+            },
+          }));
         } finally {
           await refreshStatus().catch(() => undefined);
           loadingModelNameRef.current = null;
@@ -115,8 +142,17 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
           cancelledModelLoadRef.current = false;
         }
       });
+      return loaded;
     },
-    [refreshRunningModels, refreshStatus, runAction, setRunningModels, showToast],
+    [
+      canLowerContextForModel,
+      dismissLoadFailure,
+      refreshRunningModels,
+      refreshStatus,
+      runAction,
+      setRunningModels,
+      showToast,
+    ],
   );
 
   const handleCancelModelLoad = useCallback(() => {
@@ -183,6 +219,7 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
   const handleDelete = useCallback(
     (modelName: string) => {
       if (shouldBlockModelAction({ modelName, unloadingModelName })) return;
+      dismissLoadFailure(modelName);
       void runAction(async () => {
         await window.electron.llamacpp.deleteModel(modelName);
         await refreshLocalModels();
@@ -193,6 +230,7 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
       });
     },
     [
+      dismissLoadFailure,
       markMarketplaceUninstalled,
       refreshLocalModels,
       refreshModelPreferences,
@@ -202,13 +240,52 @@ export function useLocalModelActions(input: UseLocalModelActionsInput): UseLocal
     ],
   );
 
+  const handleUnloadAndDelete = useCallback(
+    (modelName: string) => {
+      if (shouldBlockModelAction({ modelName, unloadingModelName })) return;
+      dismissLoadFailure(modelName);
+      setUnloadingModelName(modelName);
+      void runAction(async () => {
+        try {
+          const unloadResult = await window.electron.llamacpp.unloadModel(modelName);
+          setRunningModels(unloadResult.runningModels);
+          if (!unloadResult.confirmed) {
+            await waitForUnloadSettle(modelName);
+          }
+          await window.electron.llamacpp.deleteModel(modelName);
+          await refreshLocalModels();
+          await refreshRunningModels();
+          await refreshModelPreferences();
+          markMarketplaceUninstalled(modelName);
+          notifyLlamaCppRunningModelsChanged();
+        } finally {
+          setUnloadingModelName(current => (current === modelName ? null : current));
+        }
+      });
+    },
+    [
+      dismissLoadFailure,
+      markMarketplaceUninstalled,
+      refreshLocalModels,
+      refreshModelPreferences,
+      refreshRunningModels,
+      runAction,
+      setRunningModels,
+      unloadingModelName,
+      waitForUnloadSettle,
+    ],
+  );
+
   return {
     loadingModelName,
     cancellingModelLoad,
     unloadingModelName,
+    loadFailures,
+    dismissLoadFailure,
     handleLoadModel,
     handleCancelModelLoad,
     handleUnload,
     handleDelete,
+    handleUnloadAndDelete,
   };
 }

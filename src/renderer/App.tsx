@@ -34,10 +34,7 @@ import Sidebar from './components/Sidebar';
 import AppUpdateSidebarEntry from './components/update/AppUpdateSidebarEntry';
 import WindowTitleBar from './components/window/WindowTitleBar';
 import { agentService } from './services/agent';
-import {
-  refreshMagpieModels,
-  notifyLlamaCppRunningModelsChanged,
-} from './services/availableModels';
+import { refreshMagpieModels } from './services/availableModels';
 import { configService } from './services/config';
 import { coworkService } from './services/cowork';
 import { i18nService } from './services/i18n';
@@ -182,7 +179,7 @@ const App: React.FC = () => {
       // Reload first so existing settings listeners receive the authoritative model configuration.
       void configService
         .reload()
-        .then(() => notifyLlamaCppRunningModelsChanged())
+        .then(() => refreshAvailableModels())
         .catch(error => {
           console.error('[App] failed to reload config after model bindings changed:', error);
         });
@@ -367,7 +364,10 @@ const App: React.FC = () => {
   useEffect(() => {
     const previousView = previousMainViewRef.current;
     previousMainViewRef.current = mainView;
-    if (previousView !== MainView.Settings || mainView === MainView.Settings) return;
+    const leftModelConfigView =
+      (previousView === MainView.Settings || previousView === MainView.LocalInference) &&
+      mainView !== previousView;
+    if (!leftModelConfigView) return;
     void refreshAvailableModels();
   }, [mainView, refreshAvailableModels]);
 
@@ -392,12 +392,11 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const handler = () => {
-      if (managedModelsOnly || !localInferenceEnabled) return;
-      setMainView(MainView.LocalInference);
+      handleShowLocalInference();
     };
     window.addEventListener('app:show-local-inference', handler);
     return () => window.removeEventListener('app:show-local-inference', handler);
-  }, [managedModelsOnly, localInferenceEnabled]);
+  }, [handleShowLocalInference]);
 
   // 鐩戝惉鎵樼洏鑿滃崟鎵撳紑璁剧疆鐨?IPC 浜嬩欢
   useEffect(() => {

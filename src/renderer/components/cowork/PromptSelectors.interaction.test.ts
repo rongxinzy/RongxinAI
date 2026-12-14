@@ -5,6 +5,8 @@ import { createElement, useState } from 'react';
 import { beforeAll, expect, test, vi } from 'vitest';
 
 import { CoworkPermissionMode } from '../../../shared/cowork/constants';
+import { LlamaCppAgentEligibilityReason } from '../../../shared/llamacpp';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
 import { toCatalogModel } from '../../services/availableModels';
 import { CoworkModelPicker } from './CoworkModelPicker';
 import PermissionModeMenu from './PermissionModeMenu';
@@ -155,4 +157,98 @@ test('distinguishes identical model names with unique catalog IDs using keyboard
   await user.click(screen.getByRole('combobox', { name: 'searchModels' }));
   await user.keyboard('{ArrowDown}{Enter}');
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(duplicates[1]);
+});
+
+test('deduplicates ready local models in CoworkModelPicker instead of repeating them in a top slot', async () => {
+  const user = userEvent.setup();
+  const onSelect = vi.fn();
+  const localModel = {
+    id: `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/qwen-local`,
+    name: 'Qwen Local',
+    providerKey: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+    llamaCppAgentEligibility: {
+      eligible: true,
+      reason: LlamaCppAgentEligibilityReason.Eligible,
+      requiredContextWindow: 32768,
+      runtimeContextWindow: 65536,
+      trainedContextWindow: 131072,
+      canIncreaseContextWindow: false,
+    },
+  };
+  render(
+    createElement(CoworkModelPicker, {
+      models: [localModel, models[0]],
+      selectedModel: models[0],
+      open: true,
+      onOpenChange: vi.fn(),
+      onSelect,
+    }),
+  );
+  const localOptions = screen.getAllByRole('option', { name: 'Qwen Local' });
+  expect(localOptions).toHaveLength(1);
+  expect(screen.queryByRole('button', { name: /llamaCppProviderOpenLocalInference/ })).toBeNull();
+  await user.click(localOptions[0]);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(localModel);
+});
+
+test('offers an actionable Local Inference entry when no local model is running', async () => {
+  const user = userEvent.setup();
+  const onOpenChange = vi.fn();
+  const showLocalInference = vi.fn();
+  window.addEventListener('app:show-local-inference', showLocalInference);
+  try {
+    render(
+      createElement(CoworkModelPicker, {
+        models,
+        selectedModel: models[0],
+        open: true,
+        onOpenChange,
+        onSelect: vi.fn(),
+      }),
+    );
+    const localAction = screen.getByRole('button', {
+      name: /llamaCppProviderOpenLocalInference/,
+    });
+    expect(localAction).toBeEnabled();
+    await user.click(localAction);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(showLocalInference).toHaveBeenCalledTimes(1);
+  } finally {
+    window.removeEventListener('app:show-local-inference', showLocalInference);
+  }
+});
+
+test('shows an actionable context cue when a running local model is below 32K context', async () => {
+  const user = userEvent.setup();
+  const onOpenLocalModels = vi.fn();
+  const smallLocalModel = {
+    id: `${LOCAL_GPU_MAGPIE_PROVIDER_ID}/small-local`,
+    name: 'Small Local',
+    providerKey: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+    llamaCppAgentEligibility: {
+      eligible: false,
+      reason: LlamaCppAgentEligibilityReason.RuntimeContextTooSmall,
+      requiredContextWindow: 32768,
+      runtimeContextWindow: 8192,
+      trainedContextWindow: 131072,
+      canIncreaseContextWindow: true,
+    },
+  };
+  render(
+    createElement(CoworkModelPicker, {
+      models: [smallLocalModel, models[0]],
+      selectedModel: models[0],
+      open: true,
+      onOpenChange: vi.fn(),
+      onSelect: vi.fn(),
+      onOpenLocalModels,
+    }),
+  );
+  const cueButton = screen.getByRole('button', {
+    name: /Small Local/,
+  });
+  expect(cueButton).toBeEnabled();
+  expect(cueButton).toHaveAccessibleDescription('agentLlamaCppContextTooSmallHint');
+  await user.click(cueButton);
+  expect(onOpenLocalModels).toHaveBeenCalledTimes(1);
 });

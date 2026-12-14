@@ -17,6 +17,7 @@ import {
   extractQuantization,
   filterMarketplaceModelsForDevice,
   filterMarketplaceModelsForRecommendation,
+  formatMarketplaceScore,
   getInstallableMarketplaceModels,
   getMarketplaceCapabilityTags,
   getMarketplaceDisplayName,
@@ -26,6 +27,7 @@ import {
   getMarketplacePublisher,
   getMarketplaceRecommendedQuantization,
   groupMarketplaceVariants,
+  humanizeMarketplaceScoreReason,
   selectBestMarketplaceVariantForHardware,
 } from './marketplace';
 
@@ -414,4 +416,19 @@ test('selects best hybrid VRAM+RAM variant for large sparse MoE when no variant 
 
   const picked = selectBestMarketplaceVariantForHardware(moeModel, variants, dual4090M, 12977);
   expect(picked?.quantization).toBe('Q5_K_M');
+});
+
+test('humanizes score confidence codes into localized labels instead of raw letters', () => {
+  expect(formatMarketplaceScore(4.5, 'A')).toBe('4.5 · 高');
+  expect(formatMarketplaceScore(4.5, 'high')).toBe('4.5 · 高');
+  expect(formatMarketplaceScore(4.0, 'B')).toBe('4.0 · 中');
+  expect(formatMarketplaceScore(3.5, 'D')).toBe('3.5 · 低');
+});
+
+test('humanizes score reasons and strips raw ModelScope/SHA-256 jargon', () => {
+  expect(humanizeMarketplaceScoreReason('适合chat任务')).toBe('适合对话任务');
+  expect(humanizeMarketplaceScoreReason('端侧加载与最小推理探针已通过')).toBe('已通过本机运行验证');
+  expect(humanizeMarketplaceScoreReason('Verified via ModelScope SHA-256 check')).not.toMatch(
+    /ModelScope|SHA-256/i,
+  );
 });

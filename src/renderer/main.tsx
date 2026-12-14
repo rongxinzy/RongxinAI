@@ -1,14 +1,9 @@
 import './index.css';
 
-import { TooltipProvider } from '@shared/components/ui/tooltip';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { Provider } from 'react-redux';
 
-import {
-  LlamaCppModelLaunchLogWindowQuery,
-  LlamaCppModelLaunchLogWindowView,
-} from '../shared/llamacpp';
 import { EnterpriseSessionGate } from './components/enterprise/EnterpriseSessionGate';
 import { ContextMenu } from './components/ContextMenu';
 import { startRuntimeNoticeListener } from './services/runtimeNotice';
@@ -17,11 +12,6 @@ const rootElement = document.getElementById('root');
 if (!rootElement) {
   throw new Error('Failed to find the root element');
 }
-
-const routeParams = new URLSearchParams(window.location.search);
-const isModelLaunchLogWindow =
-  routeParams.get(LlamaCppModelLaunchLogWindowQuery.View) ===
-  LlamaCppModelLaunchLogWindowView.ModelLaunchLog;
 
 const root = ReactDOM.createRoot(rootElement);
 let activityUnsubscribe: (() => void) | null = null;
@@ -33,19 +23,6 @@ async function renderRoot(): Promise<void> {
   if (import.meta.env.DEV && typeof window.electron?.platform !== 'string') {
     const { installBrowserMock } = await import('./browserMock/installMock');
     installBrowserMock();
-  }
-
-  if (isModelLaunchLogWindow) {
-    const { ModelLaunchLogWindow } =
-      await import('./components/localInference/windows/ModelLaunchLogWindow');
-    root.render(
-      <React.StrictMode>
-        <TooltipProvider>
-          <ModelLaunchLogWindow />
-        </TooltipProvider>
-      </React.StrictMode>,
-    );
-    return;
   }
 
   const [{ default: App }, { store }] = await Promise.all([import('./App'), import('./store')]);

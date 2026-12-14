@@ -25,5 +25,10 @@ describe('previewQuery', () => {
     expect(buildPreviewSearch({ scenario: PreviewScenario.Loading, skipBoot: true })).toBe(
       '?previewScenario=loading&previewSkipBoot=1',
     );
+    expect(
+      readPreviewScenario(
+        new URLSearchParams(`${PreviewQuery.Scenario}=${PreviewScenario.LocalInference}`),
+      ),
+    ).toBe(PreviewScenario.LocalInference);
   });
 });

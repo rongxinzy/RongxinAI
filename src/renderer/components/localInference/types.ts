@@ -16,3 +16,9 @@ export type LocalInferenceSessionState = {
 };
 
 export type InstallProgressState = Record<string, LlamaCppInstallProgress>;
+
+export type ModelLoadFailure = {
+  modelName: string;
+  message: string;
+  canLowerContext: boolean;
+};

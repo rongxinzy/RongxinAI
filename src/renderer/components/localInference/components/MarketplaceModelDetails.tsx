@@ -11,6 +11,7 @@ import { i18nService } from '../../../services/i18n';
 import {
   formatDownloadCount,
   formatMarketplaceScore,
+  humanizeMarketplaceScoreReason,
   marketplaceFitLabel,
 } from '../utils/marketplace';
 
@@ -42,7 +43,9 @@ export function MarketplaceModelDetails({
     { label: i18nService.t('marketplaceFitLabel'), value: marketplaceFitLabel(model.fit?.status) },
   ];
   const downloads = formatDownloadCount(model.downloads);
-  const scoreReasons = model.score?.reasons ?? [];
+  const scoreReasons = Array.from(
+    new Set((model.score?.reasons ?? []).map(humanizeMarketplaceScoreReason).filter(Boolean)),
+  );
   if (downloads) rows.push({ label: i18nService.t('marketplaceDownloadsLabel'), value: downloads });
 
   return (
@@ -55,7 +58,7 @@ export function MarketplaceModelDetails({
           <Button
             type="button"
             variant="ghost"
-            size="icon"
+            size="icon-sm"
             aria-label={i18nService.t('marketplaceDetails')}
           />
         }
@@ -65,32 +68,42 @@ export function MarketplaceModelDetails({
       <PopoverContent
         side="bottom"
         align="end"
-        className="theme-control-sizing-21 max-h-96 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+        className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0"
       >
-        <PopoverTitle>{i18nService.t('marketplaceDetails')}</PopoverTitle>
-        <p className="break-all text-xs text-muted-foreground">{model.repoId}</p>
-        <dl className="flex flex-col gap-2">
-          {rows.map(row => (
-            <div key={row.label} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
-              <dt className="text-xs text-muted-foreground">{row.label}</dt>
-              <dd className="min-w-0 break-words text-right text-sm text-foreground">
-                {row.value ?? i18nService.t('marketplaceMetadataUnavailable')}
-              </dd>
-            </div>
-          ))}
-        </dl>
-        {scoreReasons.length ? (
-          <div className="flex flex-col gap-2 border-t border-border-subtle pt-3">
-            <p className="text-xs font-medium text-muted-foreground">
-              {i18nService.t('marketplaceScoreReasons')}
-            </p>
-            {scoreReasons.map(reason => (
-              <p key={reason} className="break-words text-xs text-muted-foreground">
-                {reason}
-              </p>
-            ))}
+        <div className="flex max-h-[min(70vh,30rem)] flex-col gap-3 overflow-y-auto p-4">
+          <div className="flex flex-col gap-0.5">
+            <PopoverTitle>{i18nService.t('marketplaceDetails')}</PopoverTitle>
+            <p className="break-all text-xs text-muted-foreground">{model.repoId}</p>
           </div>
-        ) : null}
+          <dl className="flex flex-col gap-2">
+            {rows.map(row => (
+              <div
+                key={row.label}
+                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3"
+              >
+                <dt className="text-xs text-muted-foreground">{row.label}</dt>
+                <dd className="min-w-0 break-words text-right text-sm text-foreground tabular-nums">
+                  {row.value ?? i18nService.t('marketplaceMetadataUnavailable')}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {scoreReasons.length ? (
+            <div className="flex flex-col gap-1.5 border-t border-border pt-3">
+              <p className="text-xs font-medium text-muted-foreground">
+                {i18nService.t('marketplaceScoreReasons')}
+              </p>
+              {scoreReasons.map(reason => (
+                <p
+                  key={reason}
+                  className="break-words text-xs leading-relaxed text-muted-foreground"
+                >
+                  {reason}
+                </p>
+              ))}
+            </div>
+          ) : null}
+        </div>
       </PopoverContent>
     </Popover>
   );

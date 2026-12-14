@@ -2,9 +2,12 @@ import { describe, expect, test } from 'vitest';
 
 import {
   formatModelInspectorContext,
+  formatResidencyValue,
   getModelInspectorContextLimit,
   getModelInspectorContextValue,
   getModelInspectorMemoryProjection,
+  getNextLowerContextPreset,
+  isLikelyMoeModel,
   MODEL_INSPECTOR_CONTEXT_MAX,
   parseModelInspectorContextK,
 } from './modelInspectorViewModel';
@@ -59,5 +62,21 @@ describe('modelInspectorViewModel', () => {
     expect(parseModelInspectorContextK('3', 65536)).toBeUndefined();
     expect(parseModelInspectorContextK('65', 65536)).toBeUndefined();
     expect(parseModelInspectorContextK('4.5', 65536)).toBeUndefined();
+  });
+
+  test('detects MoE models and selects next lower context preset for recovery', () => {
+    expect(isLikelyMoeModel({ name: 'Qwen3-8B-Q4_K_M.gguf' })).toBe(false);
+    expect(isLikelyMoeModel({ name: 'Qwen3-30B-A3B-Q4_K_M.gguf' })).toBe(true);
+    expect(isLikelyMoeModel({ name: 'Dense-7B.gguf' }, { nCpuMoe: 4 })).toBe(true);
+
+    expect(getNextLowerContextPreset(65536, 131072)).toBe(32768);
+    expect(getNextLowerContextPreset(32768, 131072)).toBe(16384);
+    expect(getNextLowerContextPreset(4096, 131072)).toBeUndefined();
+  });
+
+  test('formats 60-minute residency as one hour instead of 60 minutes', () => {
+    expect(formatResidencyValue({ residency: { mode: 'timed', idleMinutes: 60 } })).toMatch(
+      /1 小时|1 hour/i,
+    );
   });
 });

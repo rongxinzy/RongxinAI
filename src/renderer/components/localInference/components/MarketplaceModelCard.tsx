@@ -27,6 +27,7 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
   installedRuntimeBuild,
   onInstall,
   onOpenDownload,
+  onOpenRuntimeSettings,
 }: {
   model: MarketplaceModel;
   loading: boolean;
@@ -36,6 +37,7 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
   installedRuntimeBuild?: number;
   onInstall: (model: MarketplaceModel) => Promise<void>;
   onOpenDownload: () => void;
+  onOpenRuntimeSettings?: () => void;
 }) {
   const variants = useMemo(() => groupMarketplaceVariants(model.files), [model.files]);
   const defaultVariant = useMemo(
@@ -130,27 +132,20 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
         ]
       : []),
   ];
-  const installable = Boolean(
-    model.metadataStatus === 'verified' &&
-    selectedVariant &&
-    selectedVariant.files.length > 0 &&
-    selectedVariant.files.every(
-      file => file.downloadUrl && file.sha256 && (file.sizeBytes ?? 0) > 0,
-    ),
-  );
   return (
     <MarketplaceModelCardView
       model={effectiveModel}
       details={details}
       variants={variants}
       selectedVariant={selectedVariant}
+      recommendedVariantId={defaultVariant?.id}
       hardwareSummary={hardwareSummary}
       isInstalled={isInstalled ?? model.installed}
       onSelectVariant={setSelectedVariantId}
       loading={loading}
-      installable={installable}
       isDownloadActive={isDownloadActive}
       onOpenDownload={onOpenDownload}
+      onOpenRuntimeSettings={onOpenRuntimeSettings}
       onOpenModel={() => {
         if (model.detailUrl) void openExternalUrl(model.detailUrl);
       }}
