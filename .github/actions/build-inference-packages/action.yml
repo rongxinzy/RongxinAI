@@ -140,12 +140,6 @@ runs:
       run: |
         bash scripts/ci/with-download-retries.sh bun run setup:posix-uv-runtime
         bash scripts/ci/with-download-retries.sh bun run setup:posix-python-runtime
-    - name: Sync vendor llama.cpp CPU edition
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-      if: ${{ inputs.inference-edition != 'lite' }}
-      run: node scripts/sync-vendor-llamacpp-cpu-edition.cjs
-      env:
-        LLAMACPP_CPU_TARGET_ID: ${{ inputs.runtime-target }}
     - name: Prepare pinned Windows CUDA runtime
       if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'windows' }}
       uses: ./.github/actions/prepare-windows-cuda

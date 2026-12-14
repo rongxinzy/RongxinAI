@@ -1,6 +1,5 @@
 export const InferenceEdition = {
   Lite: 'lite',
-  Cpu: 'cpu',
   Cuda: 'cuda',
 } as const;
 
@@ -17,14 +16,14 @@ export function normalizeInferenceEdition(value: string | undefined | null): Inf
 }
 
 export function isLocalInferenceEnabledForEdition(edition: InferenceEdition): boolean {
-  return edition === InferenceEdition.Cpu || edition === InferenceEdition.Cuda;
+  return edition === InferenceEdition.Lite || edition === InferenceEdition.Cuda;
 }
 
 export function isBundledRuntimeEdition(edition: InferenceEdition): boolean {
-  return isLocalInferenceEnabledForEdition(edition);
+  return edition === InferenceEdition.Cuda;
 }
 
-/** Windows/Linux x64 ship lite and CUDA; macOS ships cpu (Metal). */
+/** Windows/Linux x64 ship lite and CUDA editions. */
 export function isCudaInferenceEditionSupported(
   edition: InferenceEdition,
   platform: NodeJS.Platform,

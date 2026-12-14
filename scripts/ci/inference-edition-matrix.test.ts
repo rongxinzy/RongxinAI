@@ -152,12 +152,9 @@ test('POSIX packaging stages the inference runtime through the builder hook', ()
   const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as {
     scripts: Record<string, string>;
   };
-  for (const edition of ['cpu', 'cuda']) {
-    expect(scripts[`dist:linux:${edition}`]).toMatch(
-      new RegExp(`ZHIYUAN_UPDATE_VARIANT=${edition} bun run dist:linux$`),
-    );
-    expect(scripts[`dist:linux:${edition}`]).not.toContain('prepare:inference-edition-runtime');
-  }
+  expect(scripts['dist:linux:cpu']).toBeUndefined();
+  expect(scripts['dist:linux:cuda']).toMatch(/ZHIYUAN_UPDATE_VARIANT=cuda bun run dist:linux$/);
+  expect(scripts['dist:linux:cuda']).not.toContain('prepare:inference-edition-runtime');
   const index = steps.findIndex(step => step.name === 'Build Linux packages');
   expect(index).toBeGreaterThan(-1);
   const build = steps[index];

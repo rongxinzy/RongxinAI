@@ -202,8 +202,8 @@ async function createArchiveServer(input: {
 }
 
 describe('llamacpp backend manager', () => {
-  test('recommends CUDA 13 for Windows x64 with NVIDIA when available', () => {
-    const manifest = buildFallbackManifest('b9505');
+  test('recommends CUDA 13 for Windows x64 with NVIDIA driver >= 580', () => {
+    const manifest = buildFallbackManifest('b12977');
 
     const ref = recommendLlamaCppBackend({
       manifest,
@@ -214,43 +214,53 @@ describe('llamacpp backend manager', () => {
       driverVersion: '580.42.01',
     });
 
-    expect(ref?.versionBackend).toBe('b9505/win-x64-cuda-13');
+    expect(ref?.versionBackend).toBe('b12977/win-x64-cuda-13');
   });
 
-  test('recommends linux x64 cpu backend from fallback manifest', () => {
-    const manifest = buildFallbackManifest('b9505');
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'linux',
-      arch: 'x64',
-      hasNvidiaGpu: false,
-      config: {},
-    });
-    expect(ref?.versionBackend).toBe('b9505/linux-x64');
+  test('returns undefined when no NVIDIA GPU is present (CPU/Vulkan retired)', () => {
+    const manifest = buildFallbackManifest('b12977');
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'win32',
+        arch: 'x64',
+        hasNvidiaGpu: false,
+        config: {},
+      }),
+    ).toBeUndefined();
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'linux',
+        arch: 'x64',
+        hasNvidiaGpu: false,
+        config: {},
+      }),
+    ).toBeUndefined();
   });
 
-  test('recommends CUDA 13 before CUDA 12 for Windows x64 with NVIDIA', () => {
+  test('recommends CUDA 13 before CUDA 12 for Windows x64 with NVIDIA driver >= 580', () => {
     const manifest = {
       schemaVersion: 1 as const,
-      defaultVersion: 'b9518',
+      defaultVersion: 'b12977',
       backends: [
         {
-          version: 'b9518',
+          version: 'b12977',
           backend: 'win-x64-cuda-12',
           platform: 'win32' as const,
           arch: 'x64',
           accelerator: 'cuda' as const,
           cudaMajor: '12' as const,
-          archive: { assetName: 'llama-b9518-bin-win-cuda-12.4-x64.zip' },
+          archive: { assetName: 'llama-b12977-bin-win-cuda-12.4-x64.zip' },
         },
         {
-          version: 'b9518',
+          version: 'b12977',
           backend: 'win-x64-cuda-13',
           platform: 'win32' as const,
           arch: 'x64',
           accelerator: 'cuda' as const,
           cudaMajor: '13' as const,
-          archive: { assetName: 'llama-b9518-bin-win-cuda-13.3-x64.zip' },
+          archive: { assetName: 'llama-b12977-bin-win-cuda-13.5-x64.zip' },
         },
       ],
     };
@@ -264,11 +274,11 @@ describe('llamacpp backend manager', () => {
       driverVersion: '580.42.01',
     });
 
-    expect(ref?.versionBackend).toBe('b9518/win-x64-cuda-13');
+    expect(ref?.versionBackend).toBe('b12977/win-x64-cuda-13');
   });
 
-  test('recommends Linux x64 CUDA when NVIDIA GPU is available', () => {
-    const manifest = buildFallbackManifest('b9505');
+  test('recommends Linux x64 CUDA 12 when NVIDIA driver < 580', () => {
+    const manifest = buildFallbackManifest('b12977');
     const ref = recommendLlamaCppBackend({
       manifest,
       platform: 'linux',
@@ -277,131 +287,12 @@ describe('llamacpp backend manager', () => {
       config: {},
       driverVersion: '550.54.15',
     });
-    expect(ref?.versionBackend).toBe('b9505/linux-x64-cuda-12');
-  });
-
-  test('recommends Vulkan for Windows x64 without NVIDIA when available', () => {
-    const manifest = buildFallbackManifest('b9505');
-
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'x64',
-      hasNvidiaGpu: false,
-      config: {},
-    });
-
-    expect(ref?.versionBackend).toBe('b9505/win-x64-vulkan');
-  });
-
-  test('recommends Vulkan before CPU for Windows x64 without NVIDIA when available', () => {
-    const manifest = {
-      schemaVersion: 1 as const,
-      defaultVersion: 'b9518',
-      backends: [
-        {
-          version: 'b9518',
-          backend: 'win-x64',
-          platform: 'win32' as const,
-          arch: 'x64',
-          accelerator: 'cpu' as const,
-          archive: { assetName: 'llama-b9518-bin-win-cpu-x64.zip' },
-        },
-        {
-          version: 'b9518',
-          backend: 'win-x64-vulkan',
-          platform: 'win32' as const,
-          arch: 'x64',
-          accelerator: 'vulkan' as const,
-          archive: { assetName: 'llama-b9518-bin-win-vulkan-x64.zip' },
-        },
-      ],
-    };
-
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'x64',
-      hasNvidiaGpu: false,
-      config: {},
-    });
-
-    expect(ref?.versionBackend).toBe('b9518/win-x64-vulkan');
-  });
-
-  test('does not auto-recommend HIP for Windows x64 without NVIDIA when CPU is available', () => {
-    const manifest = {
-      schemaVersion: 1 as const,
-      defaultVersion: 'b9518',
-      backends: [
-        {
-          version: 'b9518',
-          backend: 'win-x64-hip',
-          platform: 'win32' as const,
-          arch: 'x64',
-          accelerator: 'hip' as const,
-          archive: { assetName: 'llama-b9518-bin-win-hip-radeon-x64.tar.gz' },
-        },
-        {
-          version: 'b9518',
-          backend: 'win-x64',
-          platform: 'win32' as const,
-          arch: 'x64',
-          accelerator: 'cpu' as const,
-          archive: { assetName: 'llama-b9518-bin-win-cpu-x64.tar.gz' },
-        },
-      ],
-    };
-
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'x64',
-      hasNvidiaGpu: false,
-      config: {},
-    });
-
-    expect(ref?.versionBackend).toBe('b9518/win-x64');
-  });
-
-  test('does not auto-recommend Adreno for Windows ARM64 when generic CPU backend is available', () => {
-    const manifest = {
-      schemaVersion: 1 as const,
-      defaultVersion: 'b9518',
-      backends: [
-        {
-          version: 'b9518',
-          backend: 'win-arm64-opencl-adreno',
-          platform: 'win32' as const,
-          arch: 'arm64',
-          accelerator: 'cpu' as const,
-          archive: { assetName: 'llama-b9518-bin-win-opencl-adreno-arm64.tar.gz' },
-        },
-        {
-          version: 'b9518',
-          backend: 'win-arm64',
-          platform: 'win32' as const,
-          arch: 'arm64',
-          accelerator: 'cpu' as const,
-          archive: { assetName: 'llama-b9518-bin-win-cpu-arm64.tar.gz' },
-        },
-      ],
-    };
-
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'arm64',
-      hasNvidiaGpu: false,
-      config: {},
-    });
-
-    expect(ref?.versionBackend).toBe('b9518/win-arm64');
+    expect(ref?.versionBackend).toBe('b12977/linux-x64-cuda-12');
   });
 
   test('reads a root manifest and aggregates version manifests', async () => {
     const originalFetch = global.fetch;
-    const responses = new Map<string, any>([
+    const responses = new Map<string, unknown>([
       [
         'https://example.com/llamacpp/manifest.json',
         {
@@ -493,63 +384,84 @@ describe('llamacpp backend manager', () => {
     }
   });
 
-  test('reads bundled backend manifest and injects local archive URLs when available', async () => {
+  test('fetches remote R2 manifest first and falls back to bundled offline manifest on failure', async () => {
     const originalCwd = process.cwd();
     const originalFetch = global.fetch;
     const originalPlatform = process.platform;
     const projectRoot = createRuntimeRoot();
     const manifestDir = path.join(projectRoot, 'resources', 'llamacpp-backends');
-    const archiveDir = manifestDir;
     fs.mkdirSync(manifestDir, { recursive: true });
-    fs.mkdirSync(archiveDir, { recursive: true });
     fs.writeFileSync(
       path.join(manifestDir, 'manifest.json'),
       JSON.stringify({
         schemaVersion: 1,
-        defaultVersion: 'b9244',
-        releaseBaseUrl: 'https://example.com/llamacpp/b9244',
+        defaultVersion: 'b12977',
+        releaseBaseUrl: 'https://rongxinai.krli.org/llamacpp/b12977',
         backends: [
           {
-            version: 'b9244',
-            backend: 'win-x64',
+            version: 'b12977',
+            backend: 'win-x64-cuda-12',
             platform: 'win32',
             arch: 'x64',
-            accelerator: 'cpu',
-            archive: { assetName: 'llama-b9244-bin-win-cpu-x64.zip' },
+            accelerator: 'cuda',
+            cudaMajor: '12',
+            archive: { assetName: 'llama-b12977-bin-win-cuda-12.4-x64.zip' },
           },
         ],
       }),
       'utf8',
     );
-    fs.writeFileSync(path.join(archiveDir, 'llama-b9244-bin-win-cpu-x64.zip'), 'zip');
+    fs.writeFileSync(path.join(manifestDir, 'llama-b12977-bin-win-cuda-12.4-x64.zip'), 'zip');
     vi.spyOn(process, 'cwd').mockReturnValue(projectRoot);
-    Object.defineProperty(process, 'platform', {
-      value: 'win32',
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        throw new Error('fetch should not be called');
-      }) as typeof fetch,
-    );
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+
+    const remoteFetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({
+        schemaVersion: 1,
+        defaultVersion: 'b13171',
+        releaseBaseUrl: 'https://rongxinai.krli.org/llamacpp/b13171',
+        backends: [
+          {
+            version: 'b13171',
+            backend: 'win-x64-cuda-12',
+            platform: 'win32',
+            arch: 'x64',
+            accelerator: 'cuda',
+            cudaMajor: '12',
+            archive: { assetName: 'llama-b13171-bin-win-cuda-12.4-x64.zip' },
+          },
+        ],
+      }),
+    }));
+    vi.stubGlobal('fetch', remoteFetch as unknown as typeof fetch);
 
     try {
-      const manifest = await fetchLlamaCppBackendManifest({});
+      const online = await fetchLlamaCppBackendManifest({});
+      expect(remoteFetch).toHaveBeenCalledTimes(1);
+      expect(online.defaultVersion).toBe('b13171');
 
-      expect(manifest.defaultVersion).toBe('b9244');
-      expect(manifest.backends[0]?.archive?.url).toMatch(/^file:\/\//);
-      expect(manifest.backends[0]?.archive?.url).toContain('llama-b9244-bin-win-cpu-x64.zip');
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          throw new Error('network offline');
+        }) as typeof fetch,
+      );
+      const offline = await fetchLlamaCppBackendManifest({});
+      expect(offline.defaultVersion).toBe('b12977');
+      expect(offline.backends[0]?.archive?.url).toMatch(/^file:\/\//);
+      expect(offline.backends[0]?.archive?.url).toContain('llama-b12977-bin-win-cuda-12.4-x64.zip');
     } finally {
       global.fetch = originalFetch;
       vi.restoreAllMocks();
-      Object.defineProperty(process, 'platform', {
-        value: originalPlatform,
-      });
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
       process.chdir(originalCwd);
     }
   });
 
-  test('reads the packaged backend manifest without requesting the remote manifest', async () => {
+  test('falls back to packaged backend manifest when remote R2 fetch fails', async () => {
     const originalFetch = global.fetch;
     const originalPlatform = process.platform;
     const originalPackaged = app.isPackaged;
@@ -561,22 +473,23 @@ describe('llamacpp backend manager', () => {
       path.join(manifestDir, 'manifest.json'),
       JSON.stringify({
         schemaVersion: 1,
-        defaultVersion: 'b9244',
-        releaseBaseUrl: 'https://example.com/llamacpp/b9244',
+        defaultVersion: 'b12977',
+        releaseBaseUrl: 'https://rongxinai.krli.org/llamacpp/b12977',
         backends: [
           {
-            version: 'b9244',
-            backend: 'win-x64',
+            version: 'b12977',
+            backend: 'win-x64-cuda-12',
             platform: 'win32',
             arch: 'x64',
-            accelerator: 'cpu',
+            accelerator: 'cuda',
+            cudaMajor: '12',
+            archive: { assetName: 'llama-b12977-bin-win-cuda-12.4-x64.zip' },
           },
         ],
       }),
       'utf8',
     );
 
-    // Simulate the post-packaging resources directory used by Electron.
     Object.defineProperty(app, 'isPackaged', { configurable: true, value: true });
     Object.defineProperty(process, 'resourcesPath', {
       configurable: true,
@@ -586,14 +499,13 @@ describe('llamacpp backend manager', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
-        throw new Error('fetch should not be called');
+        throw new Error('offline');
       }) as typeof fetch,
     );
 
     try {
       const manifest = await fetchLlamaCppBackendManifest({});
-
-      expect(manifest.defaultVersion).toBe('b9244');
+      expect(manifest.defaultVersion).toBe('b12977');
       expect(manifest.backends).toHaveLength(1);
     } finally {
       global.fetch = originalFetch;
@@ -650,8 +562,8 @@ describe('llamacpp backend manager', () => {
   test('lists installed backend and current selection', async () => {
     const originalPlatform = process.platform;
     const runtimeRoot = createRuntimeRoot();
-    const manifest = buildFallbackManifest('b9505');
-    const ref = toBackendRef('b9505', 'win-x64');
+    const manifest = buildFallbackManifest('b12977');
+    const ref = toBackendRef('b12977', 'win-x64-cuda-12');
     writeInstalledBackend(runtimeRoot, ref.version, ref.backend, 'win32');
     syncCurrentBackend(runtimeRoot, ref);
     Object.defineProperty(process, 'platform', {
@@ -664,13 +576,13 @@ describe('llamacpp backend manager', () => {
         manifest,
         platform: 'win32',
         arch: 'x64',
-        hasNvidiaGpu: false,
+        hasNvidiaGpu: true,
       });
 
-      expect(result.selection?.versionBackend).toBe('b9505/win-x64');
-      expect(readCurrentBackendRef(runtimeRoot)?.versionBackend).toBe('b9505/win-x64');
+      expect(result.selection?.versionBackend).toBe('b12977/win-x64-cuda-12');
+      expect(readCurrentBackendRef(runtimeRoot)?.versionBackend).toBe('b12977/win-x64-cuda-12');
       expect(
-        result.backends.find(backend => backend.versionBackend === 'b9505/win-x64'),
+        result.backends.find(backend => backend.versionBackend === 'b12977/win-x64-cuda-12'),
       ).toMatchObject({
         installed: true,
         current: true,
@@ -734,7 +646,7 @@ describe('llamacpp backend manager', () => {
     const beforeReplace = vi.fn(async () =>
       expect(fs.readFileSync(executable, 'utf8')).toBe('previous binary'),
     );
-    using pointer = invalid
+    using _pointer = invalid
       ? undefined
       : vi.spyOn(fs, 'symlinkSync').mockImplementationOnce(() => {
           throw new Error('fixture pointer failure');
@@ -885,7 +797,7 @@ describe('llamacpp backend manager', () => {
       ],
     };
 
-    const progressEvents: any[] = [];
+    const progressEvents: LlamaCppInstallProgress[] = [];
 
     try {
       const downloadDir = path.join(runtimeRoot, 'downloads', 'b9518_win-x64');

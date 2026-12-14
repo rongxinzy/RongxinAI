@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -8,42 +9,26 @@ const extractZip = require('extract-zip');
 const tar = require('tar');
 
 const DEFAULT_LLAMACPP_RUNTIME_GITHUB_REPO = 'ggml-org/llama.cpp';
-const DEFAULT_LLAMACPP_RUNTIME_RELEASE_TAG = 'b9505';
 const DEFAULT_LLAMACPP_RUNTIME_RELEASES_URL = 'https://rongxinai.krli.org/llamacpp';
 const OfficialAssetByTarget = {
-  'mac-arm64': 'llama-{tag}-bin-macos-arm64.tar.gz',
-  'mac-x64': 'llama-{tag}-bin-macos-x64.tar.gz',
-  'win-x64': 'llama-{tag}-bin-win-cpu-x64.zip',
-  'win-x64-vulkan': 'llama-{tag}-bin-win-vulkan-x64.zip',
   'win-x64-cuda-12': 'llama-{tag}-bin-win-cuda-12.4-x64.zip',
-  'win-arm64': 'llama-{tag}-bin-win-cpu-arm64.tar.gz',
-  'linux-x64': 'llama-{tag}-bin-ubuntu-x64.tar.gz',
-  'linux-x64-vulkan': 'llama-{tag}-bin-ubuntu-vulkan-x64.tar.gz',
-  'linux-x64-cuda-12': 'llama-{tag}-bin-ubuntu-cuda-12.4-x64.tar.gz',
-  'linux-x64-cuda-13': 'llama-{tag}-bin-ubuntu-cuda-13.3-x64.tar.gz',
-  'linux-arm64': 'llama-{tag}-bin-ubuntu-arm64.tar.gz',
+  'win-x64-cuda-13': 'llama-{tag}-bin-win-cuda-13.5-x64.zip',
+  'linux-x64-cuda-12': 'llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz',
+  'linux-x64-cuda-13': 'llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz',
 };
 const CompanionAssetsByTarget = {
-  'win-x64-cuda-12': ['cudart-llama-bin-win-cuda-12.4-x64.tar.gz'],
+  'win-x64-cuda-12': ['cudart-llama-bin-win-cuda-12.4-x64.zip'],
+  'win-x64-cuda-13': ['cudart-llama-bin-win-cuda-13.5-x64.zip'],
+  'linux-x64-cuda-12': ['cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz'],
+  'linux-x64-cuda-13': ['cudart-llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz'],
 };
 
 function resolveHostTargetId() {
-  const platformMap = {
-    darwin: 'mac',
-    win32: 'win',
-    linux: 'linux',
-  };
-  const archMap = {
-    x64: 'x64',
-    arm64: 'arm64',
-    ia32: 'ia32',
-  };
-  const platform = platformMap[process.platform];
-  const arch = archMap[process.arch];
-  if (!platform || !arch) {
-    throw new Error(`Unsupported host platform/arch: ${process.platform}/${process.arch}`);
-  }
-  return `${platform}-${arch}`;
+  if (process.platform === 'win32' && process.arch === 'x64') return 'win-x64-cuda-12';
+  if (process.platform === 'linux' && process.arch === 'x64') return 'linux-x64-cuda-12';
+  throw new Error(
+    `Unsupported host platform/arch for CUDA llama.cpp runtime: ${process.platform}/${process.arch}`,
+  );
 }
 
 function resolveExecutableName(targetId) {
@@ -86,7 +71,66 @@ function resolveRuntimeReleaseTag(rootDir, env = process.env) {
     return packageTag.trim();
   }
 
-  return DEFAULT_LLAMACPP_RUNTIME_RELEASE_TAG;
+  throw new Error(
+    'Missing llamacpp.runtimeReleaseTag in package.json (or set LLAMACPP_RUNTIME_RELEASE_TAG).',
+  );
+}
+
+function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  hash.update(fs.readFileSync(filePath));
+  return hash.digest('hex');
+}
+
+function readExpectedAssetSha256(assetName, rootDir = path.resolve(__dirname, '..')) {
+  const checksumsPath = path.join(rootDir, 'resources', 'llamacpp-backends', 'bundle-checksums.json');
+  try {
+    const checksums = JSON.parse(fs.readFileSync(checksumsPath, 'utf8'));
+    const pinned = checksums?.sha256?.[assetName];
+    if (typeof pinned === 'string' && /^[a-f0-9]{64}$/i.test(pinned)) {
+      return pinned.toLowerCase();
+    }
+  } catch {
+    // Fall through to manifest lookup.
+  }
+  const manifestPath = path.join(rootDir, 'resources', 'llamacpp-backends', 'manifest.json');
+  try {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    for (const entry of manifest?.backends ?? []) {
+      for (const item of [entry.archive, ...(entry.companions ?? [])]) {
+        if (
+          item?.assetName === assetName &&
+          typeof item.sha256 === 'string' &&
+          /^[a-f0-9]{64}$/i.test(item.sha256)
+        ) {
+          return item.sha256.toLowerCase();
+        }
+      }
+    }
+  } catch {
+    // Ignore missing manifest.
+  }
+  return undefined;
+}
+
+function verifyArchiveSha256(filePath, assetName, options = {}) {
+  const rootDir = options.rootDir ?? path.resolve(__dirname, '..');
+  const env = options.env ?? process.env;
+  if (isTruthyEnv(env.LLAMACPP_RUNTIME_SKIP_SHA256)) return;
+  const expected = options.expectedSha256 ?? readExpectedAssetSha256(assetName, rootDir);
+  if (!expected) {
+    if (env.LLAMACPP_RUNTIME_URL?.trim() || env.LLAMACPP_RUNTIME_RELEASE_TAG?.trim()) return;
+    throw new Error(
+      `Missing pinned SHA-256 checksum for ${assetName} in resources/llamacpp-backends/bundle-checksums.json.`,
+    );
+  }
+  const actual = sha256File(filePath);
+  if (actual !== expected.toLowerCase()) {
+    fs.rmSync(filePath, { force: true });
+    throw new Error(
+      `SHA-256 mismatch for ${assetName}: expected ${expected.toLowerCase()}, got ${actual}.`,
+    );
+  }
 }
 
 function resolveOfficialRuntimeAssetName(targetId, env = process.env) {
@@ -278,6 +322,7 @@ async function main() {
     const archivePath = path.join(tempDir, archiveName);
     const extractDir = path.join(tempDir, 'extract');
     const sourceUrl = await downloadFileWithFallback(urls, archivePath, rootDir, targetId);
+    verifyArchiveSha256(archivePath, archiveName, { rootDir });
     fs.mkdirSync(extractDir, { recursive: true });
     await extractArchive(archivePath, extractDir);
     fs.rmSync(targetRuntimeDir, { recursive: true, force: true });
@@ -356,6 +401,7 @@ function installNormalizedRuntime(options) {
       const archivePath = path.join(tempDir, companion.assetName);
       const extractDir = path.join(tempDir, 'extract');
       downloadFileWithFallbackSync(companion.urls, archivePath, rootDir, targetId);
+      verifyArchiveSha256(archivePath, companion.assetName, { rootDir });
       fs.mkdirSync(extractDir, { recursive: true });
       extractArchiveSync(archivePath, extractDir);
       copyDirectoryContents(findRuntimePayloadDirectory(extractDir), targetBinDir);
@@ -530,6 +576,7 @@ if (require.main === module && process.argv[2] === '--extract-only') {
 
 module.exports = {
   extractArchiveToDirectory,
+  readExpectedAssetSha256,
   resolveAssetDownloadSources,
   formatDownloadFailureMessage,
   resolveArchiveExtension,
@@ -542,4 +589,5 @@ module.exports = {
   resolveRuntimeDownloadSources,
   resolveRuntimeCompanionDownloadSources,
   resolveRuntimeReleaseTag,
+  verifyArchiveSha256,
 };

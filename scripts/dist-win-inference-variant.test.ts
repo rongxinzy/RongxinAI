@@ -41,14 +41,12 @@ function captureBuild(args: string[], env: NodeJS.ProcessEnv, failingStep?: stri
   return { calls, execute, ensureWindowsJobRunner };
 }
 
-test('Windows dist scripts preserve ZHIYUAN_UPDATE_VARIANT for each inference edition', () => {
+test('Windows dist scripts preserve ZHIYUAN_UPDATE_VARIANT for supported editions', () => {
   const offline = packageJson.scripts['dist:win:offline'];
   expect(offline).not.toMatch(/ZHIYUAN_UPDATE_VARIANT=lite/);
   expect(offline).toBe('node scripts/build-windows.cjs');
 
-  expect(packageJson.scripts['dist:win:cpu']).toBe(
-    'cross-env ZHIYUAN_UPDATE_VARIANT=cpu bun run dist:win:offline',
-  );
+  expect(packageJson.scripts['dist:win:cpu']).toBeUndefined();
   expect(packageJson.scripts['dist:win:cuda']).toBe(
     'cross-env ZHIYUAN_UPDATE_VARIANT=cuda bun run dist:win:offline',
   );
@@ -57,9 +55,7 @@ test('Windows dist scripts preserve ZHIYUAN_UPDATE_VARIANT for each inference ed
   const signed = packageJson.scripts['dist:win:signed'];
   expect(signed).not.toMatch(/ZHIYUAN_UPDATE_VARIANT=lite/);
   expect(signed).toBe('node scripts/build-windows.cjs --signed');
-  expect(packageJson.scripts['dist:win:signed:cpu']).toBe(
-    'cross-env ZHIYUAN_UPDATE_VARIANT=cpu bun run dist:win:signed',
-  );
+  expect(packageJson.scripts['dist:win:signed:cpu']).toBeUndefined();
   expect(packageJson.scripts['dist:win:signed:cuda']).toBe(
     'cross-env ZHIYUAN_UPDATE_VARIANT=cuda bun run dist:win:signed',
   );

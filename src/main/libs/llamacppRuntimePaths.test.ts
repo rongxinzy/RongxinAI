@@ -5,11 +5,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import type { NvidiaSmiSnapshot } from '../../shared/hardware';
-import { LlamaCppRuntimeBackend } from '../../shared/llamacpp';
+import { LlamaCppRuntimeBackend, LlamaCppRuntimeCudaMajor } from '../../shared/llamacpp';
 import type { BundledRuntimeManifest } from './llamacppBundledRuntime';
-import { clearBundledVulkanGpuProbeCache } from './llamacppBundledRuntimeSelection';
 import { resolveLlamaCppRuntimeTargetId } from './llamacppRuntimeConstants';
-import { findLlamaCppExecutable } from './llamacppRuntimePaths';
+import { findLlamaCppExecutable, selectLlamaCppRuntimeTarget } from './llamacppRuntimePaths';
 
 test.each([
   ['darwin', 'arm64', 'mac-arm64'],
@@ -18,6 +17,48 @@ test.each([
   ['linux', 'arm64', 'linux-arm64'],
 ] as const)('maps %s %s to %s', (platform, arch, target) => {
   expect(resolveLlamaCppRuntimeTargetId(platform, arch)).toBe(target);
+});
+
+test('selectLlamaCppRuntimeTarget requires NVIDIA CUDA GPU and rejects CPU-only targets', () => {
+  expect(
+    selectLlamaCppRuntimeTarget({
+      platform: 'win32',
+      arch: 'x64',
+      runtimeBackend: LlamaCppRuntimeBackend.Auto,
+      runtimeCudaMajor: LlamaCppRuntimeCudaMajor.Cuda12,
+      hasNvidiaGpu: true,
+    }),
+  ).toEqual({ ok: true, targetId: 'win-x64-cuda-12' });
+
+  expect(
+    selectLlamaCppRuntimeTarget({
+      platform: 'win32',
+      arch: 'x64',
+      runtimeBackend: LlamaCppRuntimeBackend.Auto,
+      runtimeCudaMajor: LlamaCppRuntimeCudaMajor.Cuda13,
+      hasNvidiaGpu: true,
+    }),
+  ).toEqual({ ok: true, targetId: 'win-x64-cuda-13' });
+
+  expect(
+    selectLlamaCppRuntimeTarget({
+      platform: 'win32',
+      arch: 'x64',
+      runtimeBackend: LlamaCppRuntimeBackend.Auto,
+      runtimeCudaMajor: LlamaCppRuntimeCudaMajor.Cuda12,
+      hasNvidiaGpu: false,
+    }),
+  ).toMatchObject({ ok: false });
+
+  expect(
+    selectLlamaCppRuntimeTarget({
+      platform: 'win32',
+      arch: 'x64',
+      runtimeBackend: LlamaCppRuntimeBackend.Cpu,
+      runtimeCudaMajor: LlamaCppRuntimeCudaMajor.Cuda12,
+      hasNvidiaGpu: true,
+    }),
+  ).toMatchObject({ ok: false });
 });
 
 const mocks = vi.hoisted(() => ({
@@ -50,26 +91,23 @@ const originalPlatform = process.platform;
 let root: string;
 let manifest: BundledRuntimeManifest;
 
-function nvidiaSnapshot(computeCapability: string): NvidiaSmiSnapshot {
+function nvidiaSnapshot(capabilities: string[]): NvidiaSmiSnapshot {
   return {
     source: 'nvidia-smi',
     available: true,
     checkedAt: new Date().toISOString(),
-    gpus: [
-      {
-        index: 0,
-        name: 'NVIDIA GPU',
-        computeCapability,
-        memoryTotalMiB: 8192,
-        memoryFreeMiB: 8192,
-      },
-    ],
+    gpus: capabilities.map((computeCapability, index) => ({
+      index,
+      name: `NVIDIA GPU ${index}`,
+      computeCapability,
+      memoryTotalMiB: 16384,
+      memoryFreeMiB: 16384,
+    })),
   };
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  clearBundledVulkanGpuProbeCache();
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-executable-'));
   mocks.root.mockReturnValue(root);
   mocks.bundled.mockReturnValue(true);
@@ -77,19 +115,16 @@ beforeEach(() => {
   manifest = {
     schemaVersion: 1,
     backend: {
-      version: 'b9244',
+      version: 'b12977',
       backend: 'win-x64-cuda-rtx40-sm89',
-      versionBackend: 'b9244/win-x64-cuda-rtx40-sm89',
+      versionBackend: 'b12977/win-x64-cuda-12-sm89',
     },
     executable: 'bin/llama-server.exe',
-    cpuFallbackExecutable: 'cpu-fallback/llama-server.exe',
   };
   mocks.manifest.mockImplementation(() => manifest);
-  for (const relative of [manifest.executable, manifest.cpuFallbackExecutable!]) {
-    const file = path.join(root, relative);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, 'test-executable');
-  }
+  const file = path.join(root, manifest.executable);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'test-executable');
 });
 
 afterEach(() => {
@@ -98,36 +133,29 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-test('router executable lookup selects the bundled CPU fallback without an NVIDIA driver', async () => {
-  await expect(findLlamaCppExecutable()).resolves.toBe(
-    path.join(root, manifest.cpuFallbackExecutable!),
-  );
+test('bundled CUDA executable fails cleanly without an NVIDIA driver (no CPU fallback)', async () => {
+  await expect(findLlamaCppExecutable()).rejects.toThrow();
   expect(mocks.execFile).not.toHaveBeenCalled();
 });
 
-test('router executable lookup keeps CUDA on a supported RTX 40 GPU', async () => {
-  mocks.nvidia.mockResolvedValue(nvidiaSnapshot('8.9'));
+test('bundled CUDA executable runs on supported RTX 40 (8.9) and hybrid multi-GPU [8.6, 8.9]', async () => {
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
+  await expect(findLlamaCppExecutable()).resolves.toBe(path.join(root, manifest.executable));
+
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.6', '8.9']));
   await expect(findLlamaCppExecutable()).resolves.toBe(path.join(root, manifest.executable));
 });
 
-test('the specialized CUDA build uses CPU on an unsupported NVIDIA GPU', async () => {
-  mocks.nvidia.mockResolvedValue(nvidiaSnapshot('8.6'));
-  await expect(findLlamaCppExecutable()).resolves.toBe(
-    path.join(root, manifest.cpuFallbackExecutable!),
-  );
+test('bundled sm_89 CUDA edition rejects older NVIDIA GPUs instead of falling back to CPU', async () => {
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.6']));
+  await expect(findLlamaCppExecutable()).rejects.toThrow();
 });
 
-test('an explicit CPU preference selects the CPU binary even on a supported GPU', async () => {
-  mocks.nvidia.mockResolvedValue(nvidiaSnapshot('8.9'));
+test('explicit CPU backend preference is rejected', async () => {
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
   await expect(
     findLlamaCppExecutable({ runtimeBackend: LlamaCppRuntimeBackend.Cpu }),
-  ).resolves.toBe(path.join(root, manifest.cpuFallbackExecutable!));
-});
-
-test('an unsupported CUDA installation without a fallback fails before spawning', async () => {
-  delete manifest.cpuFallbackExecutable;
-  await expect(findLlamaCppExecutable()).rejects.toThrow();
-  expect(mocks.execFile).not.toHaveBeenCalled();
+  ).rejects.toThrow('CPU-only local inference is retired');
 });
 
 test('a missing bundled manifest does not select an unrelated executable', async () => {
@@ -135,51 +163,19 @@ test('a missing bundled manifest does not select an unrelated executable', async
   await expect(findLlamaCppExecutable()).resolves.toBeNull();
 });
 
-test('a missing CPU executable fails instead of retrying the incompatible CUDA binary', async () => {
-  fs.unlinkSync(path.join(root, manifest.cpuFallbackExecutable!));
-  await expect(findLlamaCppExecutable()).rejects.toThrow('runtime executable is missing');
-  expect(mocks.execFile).not.toHaveBeenCalled();
-});
-
-test.each(['win32', 'linux'] as const)(
-  'CPU editions retain manifest-based Vulkan selection on %s',
-  async platform => {
-    Object.defineProperty(process, 'platform', { value: platform });
-    manifest.backend.backend = 'win-x64-cpu-vulkan-bundle';
-    manifest.vulkanExecutable = manifest.executable;
-    mocks.execFile.mockImplementation((_file, _args, _options, callback) => {
-      callback(null, 'Vulkan0: Intel UHD Graphics 770\n', '');
-    });
-    await expect(findLlamaCppExecutable()).resolves.toBe(
-      path.join(root, manifest.vulkanExecutable),
-    );
-    expect(mocks.nvidia).not.toHaveBeenCalled();
-    expect(mocks.execFile).toHaveBeenCalledOnce();
-  },
-);
-
-test('macOS uses its primary bundled runtime without Vulkan probing', async () => {
-  Object.defineProperty(process, 'platform', { value: 'darwin' });
-  manifest.backend.backend = 'mac-arm64';
-  manifest.vulkanExecutable = manifest.executable;
-  await expect(findLlamaCppExecutable()).resolves.toBe(path.join(root, manifest.executable));
-  expect(mocks.nvidia).not.toHaveBeenCalled();
-  expect(mocks.execFile).not.toHaveBeenCalled();
-});
-
-test('bundled hash verification awaits the worker and rejects a modified CPU executable', async () => {
-  manifest.cpuFallbackSha256 = 'a'.repeat(64);
+test('bundled hash verification awaits the worker and rejects a modified CUDA executable', async () => {
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
+  manifest.sha256 = 'a'.repeat(64);
   mocks.hash.mockResolvedValue('b'.repeat(64));
   const readSync = vi.spyOn(fs, 'readFileSync');
   await expect(findLlamaCppExecutable()).rejects.toThrow('SHA-256 verification');
-  expect(mocks.hash).toHaveBeenCalledWith(path.join(root, manifest.cpuFallbackExecutable!));
+  expect(mocks.hash).toHaveBeenCalledWith(path.join(root, manifest.executable));
   expect(readSync).not.toHaveBeenCalled();
 });
 
 test('bundled hash verification accepts the worker digest', async () => {
-  manifest.cpuFallbackSha256 = 'a'.repeat(64);
-  mocks.hash.mockResolvedValue(manifest.cpuFallbackSha256);
-  await expect(findLlamaCppExecutable()).resolves.toBe(
-    path.join(root, manifest.cpuFallbackExecutable!),
-  );
+  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
+  manifest.sha256 = 'a'.repeat(64);
+  mocks.hash.mockResolvedValue(manifest.sha256);
+  await expect(findLlamaCppExecutable()).resolves.toBe(path.join(root, manifest.executable));
 });

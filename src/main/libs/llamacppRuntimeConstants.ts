@@ -3,6 +3,7 @@ export const LlamaCppRuntimeTargetId = {
   MacX64: 'mac-x64',
   WinX64: 'win-x64',
   WinX64Cuda12: 'win-x64-cuda-12',
+  WinX64Cuda13: 'win-x64-cuda-13',
   WinArm64: 'win-arm64',
   LinuxX64: 'linux-x64',
   LinuxX64Cuda12: 'linux-x64-cuda-12',

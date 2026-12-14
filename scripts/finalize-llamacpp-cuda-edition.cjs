@@ -4,7 +4,6 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
 
 const { verifyWindowsDllClosure } = require('./windows-pe-imports.cjs');
 const {
@@ -22,7 +21,6 @@ const { verifyLinuxCudaServerLdd } = require('./stage-linux-cuda-runtime-libs.cj
 const ROOT = path.resolve(__dirname, '..');
 const BUNDLED_MANIFEST_PATH = path.join(ROOT, 'resources', 'llamacpp-backends', 'manifest.json');
 const CUDA_EDITION_ROOT = path.join(ROOT, 'vendor', 'llamacpp', 'cuda');
-const CPU_EDITION_ROOT = path.join(ROOT, 'vendor', 'llamacpp', 'cpu');
 
 function sha256File(filePath) {
   const hash = crypto.createHash('sha256');
@@ -34,13 +32,6 @@ function resolveCudaBackendId(platform) {
   if (platform === 'win32' || platform === 'win') return 'win-x64-cuda-12';
   if (platform === 'linux') return 'linux-x64-cuda-12';
   throw new Error(`Unsupported platform for CUDA edition finalize: ${platform}`);
-}
-
-function readExpectedArchiveSha256(backendId) {
-  if (!fs.existsSync(BUNDLED_MANIFEST_PATH)) return undefined;
-  const manifest = JSON.parse(fs.readFileSync(BUNDLED_MANIFEST_PATH, 'utf8'));
-  const entry = manifest.backends?.find(item => item.backend === backendId);
-  return entry?.archive?.sha256?.trim().toLowerCase();
 }
 
 async function downloadToFile(urls, outputPath) {
@@ -93,59 +84,22 @@ function copyDirectoryContents(sourceDir, targetDir) {
   }
 }
 
-function ensureCpuEditionStaged(targetId) {
-  const cpuManifestPath = path.join(CPU_EDITION_ROOT, 'manifest.json');
-  if (fs.existsSync(cpuManifestPath)) return;
-  const sync = spawnSync(
-    process.execPath,
-    [path.join(__dirname, 'sync-vendor-llamacpp-cpu-edition.cjs')],
-    {
-      cwd: ROOT,
-      stdio: 'inherit',
-      env: { ...process.env, LLAMACPP_CPU_TARGET_ID: targetId },
-    },
-  );
-  if (sync.status !== 0) {
-    throw new Error('CPU edition sync failed; required for CUDA cpu-fallback embedding.');
-  }
-}
-
-function writeCpuFallback(hostTargetId, executableName) {
-  const cpuFallbackRoot = path.join(CUDA_EDITION_ROOT, 'cpu-fallback');
-  fs.rmSync(cpuFallbackRoot, { recursive: true, force: true });
-  const releaseTag = resolveRuntimeReleaseTag(ROOT);
-  const cpuBackendDir = path.join(CPU_EDITION_ROOT, 'backends', releaseTag, hostTargetId, 'bin');
-  const cpuBinSource = fs.existsSync(cpuBackendDir)
-    ? cpuBackendDir
-    : path.join(CPU_EDITION_ROOT, 'bin');
-  copyDirectoryContents(cpuBinSource, cpuFallbackRoot);
-  assertNoNvidiaDriverLibraries(cpuFallbackRoot);
-  return path.join('cpu-fallback', executableName).replace(/\\/g, '/');
-}
-
 function writeManifest(input) {
   const manifest = {
     schemaVersion: 1,
     backend: {
-      version: 'bundled',
+      version: input.releaseTag,
       backend: `${input.hostTargetId}-cuda-rtx40-sm89`,
       versionBackend: `${input.releaseTag}/${input.cudaBackendId}-sm89`,
     },
     executable: `bin/${input.executableName}`,
-    cpuFallbackExecutable: input.cpuFallbackExecutable,
     cudaLibraries: input.cudaLibraries,
     archiveSha256: input.archiveSha256,
   };
   if (input.cudaRuntimeLibrariesDigest) {
     manifest.cudaRuntimeLibrariesDigest = input.cudaRuntimeLibrariesDigest;
   }
-  if (input.cpuFallbackArchiveSha256) {
-    manifest.cpuFallbackArchiveSha256 = input.cpuFallbackArchiveSha256;
-  }
   manifest.sha256 = sha256File(path.join(CUDA_EDITION_ROOT, manifest.executable));
-  manifest.cpuFallbackSha256 = sha256File(
-    path.join(CUDA_EDITION_ROOT, input.cpuFallbackExecutable),
-  );
   fs.writeFileSync(
     path.join(CUDA_EDITION_ROOT, 'manifest.json'),
     `${JSON.stringify(manifest, null, 2)}\n`,
@@ -154,7 +108,6 @@ function writeManifest(input) {
 }
 
 async function finalizeLinuxEdition(hostTargetId, cudaBackendId, executableName, builtServerBytes) {
-  ensureCpuEditionStaged(hostTargetId);
   const binDir = path.join(CUDA_EDITION_ROOT, 'bin');
   const builtServerPath = path.join(binDir, executableName);
   if (!fs.existsSync(builtServerPath)) {
@@ -176,46 +129,42 @@ async function finalizeLinuxEdition(hostTargetId, cudaBackendId, executableName,
     verifyLinuxCudaServerLdd(builtServerPath);
   }
 
-  const cpuFallbackExecutable = writeCpuFallback(hostTargetId, executableName);
+  fs.rmSync(path.join(CUDA_EDITION_ROOT, 'cpu-fallback'), { recursive: true, force: true });
   const releaseTag = resolveRuntimeReleaseTag(ROOT);
-  const cpuArchiveSha256 = readExpectedArchiveSha256('linux-x64');
   const manifest = writeManifest({
     hostTargetId,
     cudaBackendId,
     executableName,
-    cpuFallbackExecutable,
     cudaLibraries: 'cuda-toolkit-staged',
     archiveSha256: buildInfo.librariesDigest,
     cudaRuntimeLibrariesDigest: buildInfo.librariesDigest,
-    cpuFallbackArchiveSha256: cpuArchiveSha256,
     releaseTag,
   });
   console.log(
-    `[finalize-llamacpp-cuda-edition] Staged Linux CUDA edition with toolkit libraries and CPU fallback (${manifest.sha256.slice(0, 12)}…).`,
+    `[finalize-llamacpp-cuda-edition] Staged Linux CUDA edition with toolkit libraries (${manifest.sha256.slice(0, 12)}…).`,
   );
 }
 
-function readPinnedCudaRuntimeArchive(backendId) {
-  const manifest = JSON.parse(fs.readFileSync(BUNDLED_MANIFEST_PATH, 'utf8'));
+function readPinnedCudaRuntimeArchive(backendId, manifestPath = BUNDLED_MANIFEST_PATH) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const entry = manifest.backends?.find(item => item.backend === backendId);
-  const archive = entry?.cudaRuntimeArchive;
-  if (!archive?.assetName || !/^[0-9a-f]{64}$/.test(archive.sha256 || '')) {
-    throw new Error(`Missing pinned cudaRuntimeArchive (assetName + sha256) for ${backendId}`);
+  const archive = Array.isArray(entry?.companions) ? entry.companions[0] : undefined;
+  if (!archive?.assetName || !/^[0-9a-f]{64}$/i.test(archive.sha256 || '')) {
+    throw new Error(`Missing pinned companion CUDA runtime archive (assetName + sha256) for ${backendId}`);
   }
   return archive;
 }
 
 // Windows CUDA edition layout (bin/):
 //   llama-server.exe + llama/ggml DLLs  - self-built by build-llamacpp-cuda-rtx40.sh (sm_89)
-//   cudart64_12 / cublas64_12 / cublasLt64_12.dll - official llama.cpp cudart asset, sha256-pinned
-// Everything the server imports must sit beside it: users have the NVIDIA driver
-// (nvcuda.dll) but no CUDA toolkit and nothing useful on PATH.
+//   cudart64_12 / cublas64_12 / cublasLt64_12.dll - official llama.cpp cudart companion, sha256-pinned
 async function finalizeWindowsEdition(hostTargetId, cudaBackendId, executableName) {
-  ensureCpuEditionStaged(hostTargetId);
-
   const binDir = path.join(CUDA_EDITION_ROOT, 'bin');
   const runtime = readPinnedCudaRuntimeArchive(cudaBackendId);
-  const urls = resolveAssetDownloadSources(hostTargetId, runtime.assetName, { rootDir: ROOT });
+  const urls = resolveAssetDownloadSources(hostTargetId, runtime.assetName, {
+    rootDir: ROOT,
+    allowOfficialFallback: true,
+  });
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-cuda-edition-'));
   const archivePath = path.join(tempDir, runtime.assetName);
   const extractDir = path.join(tempDir, 'extract');
@@ -223,7 +172,7 @@ async function finalizeWindowsEdition(hostTargetId, cudaBackendId, executableNam
   try {
     await downloadToFile(urls, archivePath);
     const actualSha256 = sha256File(archivePath);
-    if (actualSha256 !== runtime.sha256) {
+    if (actualSha256 !== runtime.sha256.toLowerCase()) {
       throw new Error(
         `CUDA runtime archive SHA-256 mismatch: expected ${runtime.sha256}, got ${actualSha256}`,
       );
@@ -242,19 +191,18 @@ async function finalizeWindowsEdition(hostTargetId, cudaBackendId, executableNam
       }
     }
 
-    const cpuFallbackExecutable = writeCpuFallback(hostTargetId, executableName);
+    fs.rmSync(path.join(CUDA_EDITION_ROOT, 'cpu-fallback'), { recursive: true, force: true });
     const releaseTag = resolveRuntimeReleaseTag(ROOT);
     const manifest = writeManifest({
       hostTargetId,
       cudaBackendId,
       executableName,
-      cpuFallbackExecutable,
       cudaLibraries: 'bundled-full',
       archiveSha256: runtime.sha256,
       releaseTag,
     });
     console.log(
-      `[finalize-llamacpp-cuda-edition] Staged Windows CUDA edition: self-built server, ${bundledDlls.length} bundled DLLs (${bundledDlls.join(', ')}), CPU fallback (${manifest.sha256.slice(0, 12)}…).`,
+      `[finalize-llamacpp-cuda-edition] Staged Windows CUDA edition: self-built server, ${bundledDlls.length} bundled DLLs (${bundledDlls.join(', ')}) (${manifest.sha256.slice(0, 12)}…).`,
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
@@ -298,6 +246,7 @@ async function main() {
 module.exports = {
   assertNoNvidiaDriverLibraries,
   NVIDIA_DRIVER_CUDA_LIB,
+  readPinnedCudaRuntimeArchive,
 };
 
 if (require.main === module) {
