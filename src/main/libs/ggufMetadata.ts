@@ -57,18 +57,37 @@ function readGgufMetadataMap(filePath: string): Map<string, unknown> | undefined
   }
 }
 
-function ggufBlockCount(metadata: Map<string, unknown>): number | undefined {
-  for (const [key, value] of metadata.entries()) {
-    if (!key.endsWith('.block_count')) continue;
-    const parsed = typeof value === 'bigint' ? Number(value) : value;
-    return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed >= 0
-      ? parsed
+function readArchUintField(metadata: Map<string, unknown>, suffix: string): number | undefined {
+  const architecture = metadata.get('general.architecture');
+  const preferredKey =
+    typeof architecture === 'string' && architecture.trim()
+      ? `${architecture.trim()}.${suffix}`
       : undefined;
+  if (preferredKey && metadata.has(preferredKey)) {
+    return parseNonNegativeSafeInt(metadata.get(preferredKey));
+  }
+  const suffixWithDot = `.${suffix}`;
+  for (const [key, value] of metadata.entries()) {
+    if (!key.endsWith(suffixWithDot)) continue;
+    const parsed = parseNonNegativeSafeInt(value);
+    if (parsed !== undefined) return parsed;
   }
   return undefined;
 }
 
-export type GgufPlacementMetadata = { blockCount?: number; kvBytesPerToken?: number };
+function parseNonNegativeSafeInt(value: unknown): number | undefined {
+  const parsed = typeof value === 'bigint' ? Number(value) : value;
+  return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed >= 0
+    ? parsed
+    : undefined;
+}
+
+export type GgufPlacementMetadata = {
+  blockCount?: number;
+  kvBytesPerToken?: number;
+  expertCount?: number;
+  expertUsedCount?: number;
+};
 
 export function readGgufPlacementMetadata(
   filePath: string,
@@ -77,10 +96,17 @@ export function readGgufPlacementMetadata(
 ): GgufPlacementMetadata {
   const metadata = readGgufMetadataMap(filePath);
   if (!metadata) return {};
-  const blockCount = ggufBlockCount(metadata);
+  const blockCount = readArchUintField(metadata, 'block_count');
+  const expertCount = readArchUintField(metadata, 'expert_count');
+  const expertUsedCount = readArchUintField(metadata, 'expert_used_count');
   const shape = resolveGgufKvCacheShapeFromMetadata(metadata);
   const bytes = shape ? estimateKvBytesPerTokenFromGgufShape({ shape, cacheTypeK, cacheTypeV }) : 0;
-  return { blockCount, kvBytesPerToken: bytes > 0 ? bytes : undefined };
+  return {
+    blockCount,
+    kvBytesPerToken: bytes > 0 ? bytes : undefined,
+    ...(expertCount !== undefined ? { expertCount } : {}),
+    ...(expertUsedCount !== undefined ? { expertUsedCount } : {}),
+  };
 }
 
 export function ggufSupportsThinkingToggle(filePath: string): boolean {

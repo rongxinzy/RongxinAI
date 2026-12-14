@@ -1,3 +1,4 @@
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
 import type { MagpieModel, MagpieProviderSummary } from '../../../shared/magpie/types';
 
 type MagpieNativeApi = 'openai-responses' | 'anthropic-messages' | 'openai-completions';
@@ -170,6 +171,26 @@ export function resolveMagpieModelCompat(
       supportsStore: true,
       supportsDeveloperRole: true,
       maxTokensField: 'max_completion_tokens',
+    };
+  }
+
+  const isLocalGpu =
+    ownedBy === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
+    providerId === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
+    modelPrefix === LOCAL_GPU_MAGPIE_PROVIDER_ID;
+  if (isLocalGpu) {
+    return {
+      sendSessionAffinityHeaders: true,
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: (selected.supported_reasoning_levels?.length ?? 0) > 0,
+      maxTokensField: 'max_tokens',
+      ...(selected.reasoning === true
+        ? {
+            thinkingFormat: 'qwen-chat-template',
+            requiresReasoningContentOnAssistantMessages: true,
+          }
+        : {}),
     };
   }
 

@@ -80,6 +80,23 @@ describe('llamacppModelLoadRetry', () => {
     expect(attemptLoad.mock.calls[1][0].options?.ctxSize).toBeUndefined();
   });
 
+  test('halves fallbackContextSize on VRAM OOM when initial ctxSize is unset', async () => {
+    const attemptLoad = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('CUDA error: out of memory'))
+      .mockResolvedValueOnce('loaded');
+
+    const result = await loadLlamaCppModelWithRetry({
+      initialInput: { model: 'qwen4.gguf' },
+      fallbackContextSize: 32_768,
+      attemptLoad,
+    });
+
+    expect(result.result).toBe('loaded');
+    expect(attemptLoad).toHaveBeenCalledTimes(2);
+    expect(attemptLoad.mock.calls[1][0].options?.ctxSize).toBe(16_384);
+  });
+
   test('unloads the target running model before retry', async () => {
     const attemptLoad = vi
       .fn()

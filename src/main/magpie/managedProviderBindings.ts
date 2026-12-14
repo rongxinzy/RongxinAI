@@ -51,7 +51,8 @@ export class ManagedMagpieProviderBindings {
         name: model.name,
         contextWindow: model.contextWindow,
         maxTokens: model.maxTokens,
-        input: ['text'],
+        input: model.input ?? ['text'],
+        ...(model.reasoningLevels ? { reasoningLevels: model.reasoningLevels } : {}),
         agentEligibility: model.agentEligibility,
       })),
     };

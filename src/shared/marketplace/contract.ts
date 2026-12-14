@@ -29,6 +29,15 @@ const MarketplaceSearchParamsSchema = z.object({
   quantization: z.string().optional(),
   minStars: z.number().optional(),
   language: z.string().optional(),
+  hardware: z
+    .object({
+      totalVramMiB: z.number(),
+      gpuCount: z.number(),
+      systemMemoryMiB: z.number(),
+      isDualGpu: z.boolean().optional(),
+    })
+    .optional(),
+  installedLlamaCppBuild: z.number().optional(),
 });
 
 export const MarketplaceSearchRequestSchema = z.object({

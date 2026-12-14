@@ -14,6 +14,7 @@ import type { InstallProgressState } from '../types';
 import {
   buildMarketplaceSearchParams,
   capabilityLabel,
+  extractQuantization,
   filterMarketplaceModelsForDevice,
   filterMarketplaceModelsForRecommendation,
   getInstallableMarketplaceModels,
@@ -25,6 +26,7 @@ import {
   getMarketplacePublisher,
   getMarketplaceRecommendedQuantization,
   groupMarketplaceVariants,
+  selectBestMarketplaceVariantForHardware,
 } from './marketplace';
 
 test('finds marketplace download progress by repository id', () => {
@@ -330,4 +332,86 @@ test('excludes mmproj files from variants', () => {
   ]);
   expect(variants).toHaveLength(1);
   expect(variants[0].files[0].path).toBe('Model-Q4_K_M.gguf');
+});
+
+test('extracts modern GGUF quantization names including BF16, FP16, MXFP4, UD-*, TQ*, and IQ1_*', () => {
+  expect(extractQuantization('Model-BF16.gguf')).toBe('BF16');
+  expect(extractQuantization('Model-FP16.gguf')).toBe('FP16');
+  expect(extractQuantization('gpt-oss-20b-MXFP4.gguf')).toBe('MXFP4');
+  expect(extractQuantization('Qwen3-35B-UD-Q4_K_XL.gguf')).toBe('UD-Q4_K_XL');
+  expect(extractQuantization('GLM-4.7-UD-TQ1_0.gguf')).toBe('UD-TQ1_0');
+  expect(extractQuantization('DeepSeek-R1-TQ1_0.gguf')).toBe('TQ1_0');
+  expect(extractQuantization('DeepSeek-R1-TQ2_0.gguf')).toBe('TQ2_0');
+  expect(extractQuantization('Llama-IQ1_S.gguf')).toBe('IQ1_S');
+  expect(extractQuantization('Llama-IQ1_M.gguf')).toBe('IQ1_M');
+});
+
+test('auto-selects highest-quality quantization fitting dual RTX 4090M 32GB VRAM', () => {
+  const dual4090M = {
+    totalVramMiB: 32768,
+    freeVramMiB: 31000,
+    gpuCount: 2,
+    gpuNames: ['GeForce RTX 4090 Laptop GPU', 'GeForce RTX 4090 Laptop GPU'],
+    systemMemoryMiB: 65536,
+    freeSystemMemoryMiB: 48000,
+    isDualGpu: true,
+  };
+  const files = [
+    file('Qwen4-35B-Q4_K_M.gguf', 19 * 1024 ** 3, { isRecommended: true }),
+    file('Qwen4-35B-Q5_K_M.gguf', 23 * 1024 ** 3),
+    file('Qwen4-35B-Q8_0.gguf', 37 * 1024 ** 3),
+  ];
+  const variants = groupMarketplaceVariants(files);
+  const dummyModel = {
+    source: 'modelscope-gguf',
+    id: 'unsloth/Qwen4-35B-A3B-GGUF',
+    repoId: 'unsloth/Qwen4-35B-A3B-GGUF',
+    name: 'Qwen4-35B-A3B',
+    description: '',
+    tags: ['chat'],
+    sizes: ['35B'],
+    recommendedTag: 'Q4_K_M',
+    capability: MarketplaceCapability.Chat,
+    installed: false,
+    files,
+  } satisfies MarketplaceModel;
+
+  const picked = selectBestMarketplaceVariantForHardware(dummyModel, variants, dual4090M, 12977);
+  expect(picked?.quantization).toBe('Q5_K_M');
+});
+
+test('selects best hybrid VRAM+RAM variant for large sparse MoE when no variant fits VRAM alone', () => {
+  const dual4090M = {
+    totalVramMiB: 32768,
+    freeVramMiB: 31000,
+    gpuCount: 2,
+    gpuNames: ['GeForce RTX 4090 Laptop GPU', 'GeForce RTX 4090 Laptop GPU'],
+    systemMemoryMiB: 65536,
+    freeSystemMemoryMiB: 48000,
+    isDualGpu: true,
+  };
+  const files = [
+    file('Qwen3-Next-80B-A3B-Q4_K_M.gguf', 48 * 1024 ** 3, { isRecommended: true }),
+    file('Qwen3-Next-80B-A3B-Q5_K_M.gguf', 58 * 1024 ** 3),
+    file('Qwen3-Next-80B-A3B-Q8_0.gguf', 85 * 1024 ** 3),
+  ];
+  const variants = groupMarketplaceVariants(files);
+  const moeModel = {
+    source: 'modelscope-gguf',
+    id: 'unsloth/Qwen3-Next-80B-A3B-GGUF',
+    repoId: 'unsloth/Qwen3-Next-80B-A3B-GGUF',
+    name: 'Qwen3-Next-80B-A3B',
+    description: '',
+    tags: ['chat', 'moe'],
+    sizes: ['80B'],
+    recommendedTag: 'Q4_K_M',
+    capability: MarketplaceCapability.Chat,
+    parameterCount: 80,
+    activeParams: 3,
+    installed: false,
+    files,
+  } satisfies MarketplaceModel;
+
+  const picked = selectBestMarketplaceVariantForHardware(moeModel, variants, dual4090M, 12977);
+  expect(picked?.quantization).toBe('Q5_K_M');
 });

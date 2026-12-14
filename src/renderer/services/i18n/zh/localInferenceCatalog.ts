@@ -12,6 +12,11 @@ export const zhLocalInferenceCatalog: Record<string, string> = {
   localInferenceLibraryDirectoryHint: '模型将自动下载或手动导入至此目录。',
   localInferenceChangeDirectory: '修改目录',
   localInferenceOpenLibraryDirectory: '打开目录',
+  localInferenceImportModels: '导入本地 GGUF',
+  localInferenceImportModelsTitle: '选择本地 GGUF 模型文件',
+  localInferenceImportModelsSuccess: '已导入 {count} 个本地模型',
+  localInferenceImportModelsFailed: '导入本地模型失败',
+  localInferenceImportModelsEmpty: '未发现可导入的新 GGUF 模型文件',
   localInferenceLibrarySaved: '模型库目录已保存',
   localInferenceLibrarySavedRestarted: '模型库目录已保存，本地推理已重启，模型需要重新加载',
   localInferenceConfigureContext: '配置上下文',
@@ -92,7 +97,7 @@ export const zhLocalInferenceCatalog: Record<string, string> = {
   localInferenceImportGuideStep1LinkLabel: '查看官方预编译发布页 ↗',
   localInferenceImportGuideStep1Url: 'https://github.com/ggml-org/llama.cpp/releases',
   localInferenceImportGuideStep1WinNote:
-    'Windows 用户请选择包含 "win-cpu-x64" 或 "win-cpu-arm64" 的 zip 文件',
+    'Windows 用户请选择包含 "win-cuda-12.4-x64"（或对应 CUDA 版本）的 zip 文件',
   localInferenceImportGuideStep1MacNote:
     'macOS 用户请选择包含 "macos-arm64" 或 "macos-x64" 的 tar.gz 文件',
   localInferenceImportGuideStep1LinuxNote:

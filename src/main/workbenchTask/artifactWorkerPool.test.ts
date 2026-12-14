@@ -225,7 +225,7 @@ test('the worker scans GGUF paths, preserves the model projection, and survives 
 
   const models = await pool.scanLocalModels(directory);
   expect(models).toMatchObject([
-    { name: 'installed', path: path.join(installed, 'a-00001-of-00002.gguf'), size: 7 },
+    { name: 'installed', path: path.join(installed, 'a-00001-of-00002.gguf'), size: 14 },
     { name: 'installed/b', path: path.join(installed, 'b.gguf'), size: 7 },
     { name: 'linked', path: path.join(directory, 'linked', 'other.gguf'), size: 8 },
   ]);

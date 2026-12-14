@@ -138,6 +138,8 @@ export const LlamaCppServiceConfigFieldKey = {
   FlashAttn: 'flashAttn',
   CacheTypeK: 'cacheTypeK',
   CacheTypeV: 'cacheTypeV',
+  MoeCacheMib: 'moeCacheMib',
+  MoeCacheCpuShare: 'moeCacheCpuShare',
   Jinja: 'jinja',
   Mlock: 'mlock',
 } as const;

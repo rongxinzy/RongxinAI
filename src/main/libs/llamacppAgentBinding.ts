@@ -4,6 +4,7 @@ import {
   type LlamaCppModelPreferences,
   type LlamaCppRunningModel,
 } from '../../shared/llamacpp';
+import { ModelCapabilityStatus } from '../../shared/providers';
 
 export type { LlamaCppAgentEligibility } from '../../shared/llamacpp';
 export {
@@ -12,11 +13,15 @@ export {
   LlamaCppAgentEligibilityReason,
 } from '../../shared/llamacpp';
 
+export const LOCAL_GPU_REASONING_LEVELS = ['none', 'low', 'medium', 'high'] as const;
+
 export type LlamaCppRunningModelBinding = {
   id: string;
   name: string;
   contextWindow?: number;
   maxTokens?: number;
+  input?: ('text' | 'image')[];
+  reasoningLevels?: string[];
   agentEligibility: LlamaCppAgentEligibility;
 };
 
@@ -32,7 +37,15 @@ function normalizePositiveInteger(value: number | undefined): number | undefined
 export function buildLlamaCppRunningModelBinding(
   model: Pick<
     LlamaCppRunningModel,
-    'name' | 'model' | 'id' | 'runtime_context_length' | 'trained_context_length' | 'details'
+    | 'name'
+    | 'model'
+    | 'id'
+    | 'runtime_context_length'
+    | 'trained_context_length'
+    | 'details'
+    | 'args'
+    | 'mmprojPath'
+    | 'supportsThinkingToggle'
   >,
   preferences?: LlamaCppModelPreferences,
 ): LlamaCppRunningModelBinding | null {
@@ -48,6 +61,16 @@ export function buildLlamaCppRunningModelBinding(
   const contextWindow = runtimeContextLength
     ? Math.min(runtimeContextLength, preference?.ctxSize ?? runtimeContextLength)
     : undefined;
+  const imageCapability = preference?.capabilities?.imageInput;
+  const hasMmproj = Boolean(model.mmprojPath?.trim()) || hasMmprojFlag(model.args);
+  const supportsImage =
+    imageCapability === ModelCapabilityStatus.Supported ||
+    (imageCapability !== ModelCapabilityStatus.Unsupported && hasMmproj);
+  const reasoningCapability = preference?.capabilities?.reasoning;
+  const supportsReasoning =
+    reasoningCapability === ModelCapabilityStatus.Supported ||
+    (reasoningCapability !== ModelCapabilityStatus.Unsupported &&
+      model.supportsThinkingToggle === true);
 
   return {
     id: modelName,
@@ -58,11 +81,24 @@ export function buildLlamaCppRunningModelBinding(
           maxTokens: Math.min(preference?.maxTokens ?? contextWindow, contextWindow),
         }
       : {}),
+    ...(supportsImage ? { input: ['text', 'image'] as ('text' | 'image')[] } : {}),
+    ...(supportsReasoning ? { reasoningLevels: [...LOCAL_GPU_REASONING_LEVELS] } : {}),
     agentEligibility: assessLlamaCppAgentEligibility({
       runtimeContextWindow: contextWindow,
       trainedContextWindow: trainedContextLength,
     }),
   };
+}
+
+function hasMmprojFlag(args: string[] | undefined): boolean {
+  if (!Array.isArray(args)) return false;
+  for (let i = 0; i < args.length; i += 1) {
+    const entry = args[i]?.trim();
+    if (!entry) continue;
+    if ((entry === '--mmproj' || entry === '-mm') && Boolean(args[i + 1]?.trim())) return true;
+    if (/^--mmproj=.+/.test(entry)) return true;
+  }
+  return false;
 }
 
 export function buildLlamaCppRunningModelBindings(

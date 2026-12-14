@@ -212,7 +212,7 @@ test('installModel keeps an interrupted partial file for a later Range resume', 
   const install = manager.installModel(
     { modelId: 'Qwen/Qwen3-8B-GGUF' },
     progress => {
-      if (progress.targetPath?.endsWith('mmproj-F16.gguf') && progress.completed === 1) {
+      if (progress.targetPath?.endsWith('mmproj-F16.gguf') && progress.completed === 9) {
         controller.abort(new Error('Install cancelled'));
       }
     },

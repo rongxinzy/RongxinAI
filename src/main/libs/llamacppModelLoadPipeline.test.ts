@@ -45,7 +45,7 @@ describe('llamacppModelLoadPipeline', () => {
     ]);
   });
 
-  test('keeps cpu launch input unchanged for cpu runtime', async () => {
+  test('rejects cpu runtime under CUDA-only inference policy', async () => {
     const launchInput: LlamaCppModelLaunchInput = {
       model: 'qwen.gguf',
       options: { ctxSize: 2048 },
@@ -55,17 +55,20 @@ describe('llamacppModelLoadPipeline', () => {
       runningModels: [runningModel('qwen.gguf')],
     }));
 
-    const result = await loadLlamaCppModelThroughPipeline({
-      launchInput,
-      runtimeBackend: LlamaCppRuntimeBackend.Cpu,
-      runtimeCapabilities: gpuCapabilities(0, ['cpu']),
-      nvidiaSnapshot: null,
-      loadModel,
-      listRunningModels: async () => [runningModel('qwen.gguf')],
-    });
+    await expect(
+      loadLlamaCppModelThroughPipeline({
+        launchInput,
+        runtimeBackend: LlamaCppRuntimeBackend.Cpu,
+        runtimeCapabilities: gpuCapabilities(0, ['cpu']),
+        nvidiaSnapshot: null,
+        loadModel,
+        listRunningModels: async () => [],
+      }),
+    ).rejects.toMatchObject({
+      reason: LlamaCppModelLoadFailureReason.GpuNotFound,
+    } satisfies Partial<LlamaCppModelLoadError>);
 
-    expect(loadModel).toHaveBeenCalledWith(launchInput);
-    expect(result.finalInput).toEqual(launchInput);
+    expect(loadModel).not.toHaveBeenCalled();
   });
 
   test('retries once with a reduced context size after a retryable load failure', async () => {
@@ -80,7 +83,14 @@ describe('llamacppModelLoadPipeline', () => {
 
     const result = await loadLlamaCppModelThroughPipeline({
       launchInput: { model: 'qwen.gguf', options: { ctxSize: 8192 } },
-      runtimeBackend: LlamaCppRuntimeBackend.Cpu,
+      runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+      runtimeCapabilities: gpuCapabilities(
+        1,
+        ['cuda'],
+        [{ id: 'CUDA0', name: 'GPU 0', backend: 'cuda' }],
+      ),
+      nvidiaSnapshot: availableSnapshot([{ index: 0, memoryFreeMiB: 16_000 }]),
+      modelSizeBytes: gib(7),
       loadModel,
       listRunningModels: async () => [runningModel('qwen.gguf', 'loading')],
       unloadModel,
@@ -120,7 +130,14 @@ describe('llamacppModelLoadPipeline', () => {
     await expect(
       loadLlamaCppModelThroughPipeline({
         launchInput: { model: 'qwen.gguf', options: { ctxSize: 4096 } },
-        runtimeBackend: LlamaCppRuntimeBackend.Cpu,
+        runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+        runtimeCapabilities: gpuCapabilities(
+          1,
+          ['cuda'],
+          [{ id: 'CUDA0', name: 'GPU 0', backend: 'cuda' }],
+        ),
+        nvidiaSnapshot: availableSnapshot([{ index: 0, memoryFreeMiB: 16_000 }]),
+        modelSizeBytes: gib(7),
         loadModel: async () => ({
           success: true,
           runningModels: [runningModel('qwen.gguf', 'loading')],

@@ -562,9 +562,12 @@ export class WorkbenchArtifactWorkerPool {
             if (
               response.error ||
               !placement ||
-              [placement.blockCount, placement.kvBytesPerToken].some(
-                value => value !== undefined && (!Number.isSafeInteger(value) || value < 0),
-              )
+              [
+                placement.blockCount,
+                placement.kvBytesPerToken,
+                placement.expertCount,
+                placement.expertUsedCount,
+              ].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0))
             ) {
               this.finish(created, new Error(response.error || 'Invalid GGUF metadata result.'));
             } else this.finish(created, undefined, false, placement);

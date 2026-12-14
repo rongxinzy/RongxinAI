@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import {
   getLlamaCppGpuDetectionState,
+  isSupportedLlamaCppKvCacheType,
   LLAMACPP_STRUCTURED_SERVICE_FIELD_KEYS,
   LlamaCppGpuDetectionState,
   validateLlamaCppStructuredServiceConfig,
@@ -14,7 +15,7 @@ test('validateLlamaCppStructuredServiceConfig rejects Chinese values for structu
     device: '显卡0',
     gpuLayers: '自动',
     tensorSplit: '按张量拆分',
-    splitMode: 'tensor',
+    splitMode: 'layer',
   });
 
   expect(result.fieldErrors.mainGpu?.code).toBe('integer-range');
@@ -35,13 +36,15 @@ test('validateLlamaCppStructuredServiceConfig accepts valid structured values', 
     cacheRam: '8192',
     ctxSize: '4096',
     tensorSplit: '3,2',
-    splitMode: 'tensor',
+    splitMode: 'layer',
     mainGpu: '2',
     batchSize: '2048',
     ubatchSize: '512',
     threads: '-1',
     threadsBatch: '8',
     gpuLayers: 'auto',
+    moeCacheMib: '6144',
+    moeCacheCpuShare: '0.25',
     runtimeDevices: {
       success: true,
       devices: [
@@ -137,13 +140,27 @@ test('getLlamaCppGpuDetectionState distinguishes available, unavailable, failed,
   ).toBe(LlamaCppGpuDetectionState.Available);
 });
 
-test('validateLlamaCppStructuredServiceConfig requires tensor split mode for tensorSplit', () => {
-  const result = validateLlamaCppStructuredServiceConfig({
-    tensorSplit: '3,2',
-    splitMode: 'layer',
-  });
+test('validateLlamaCppStructuredServiceConfig requires layer or row split mode for tensorSplit', () => {
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '3,2',
+      splitMode: 'none',
+    }).fieldErrors.tensorSplit?.code,
+  ).toBe('tensor-split-requires-mode');
 
-  expect(result.fieldErrors.tensorSplit?.code).toBe('tensor-split-requires-mode');
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '1,1',
+      splitMode: 'layer',
+    }).fieldErrors.tensorSplit,
+  ).toBeUndefined();
+
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '1,1',
+      splitMode: 'row',
+    }).fieldErrors.tensorSplit,
+  ).toBeUndefined();
 });
 
 test('validateLlamaCppStructuredServiceConfig keeps field coverage aligned with the visible structured fields', () => {
@@ -163,5 +180,30 @@ test('validateLlamaCppStructuredServiceConfig keeps field coverage aligned with 
     'threads',
     'threadsBatch',
     'gpuLayers',
+    'moeCacheMib',
+    'moeCacheCpuShare',
   ]);
+});
+
+test('validateLlamaCppStructuredServiceConfig validates moeCacheMib, moeCacheCpuShare, and f8_e4m3 KV support', () => {
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      moeCacheMib: '-1',
+      moeCacheCpuShare: '1.5',
+    }).fieldErrors,
+  ).toEqual({
+    moeCacheMib: { code: 'integer-range', min: 0, max: 65_536 },
+    moeCacheCpuShare: { code: 'moe-cache-cpu-share-range', min: 0, max: 1 },
+  });
+
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      moeCacheMib: '8192',
+      moeCacheCpuShare: '0.5',
+    }).hasErrors,
+  ).toBe(false);
+
+  expect(isSupportedLlamaCppKvCacheType('f8_e4m3')).toBe(true);
+  expect(isSupportedLlamaCppKvCacheType('q8_0')).toBe(true);
+  expect(isSupportedLlamaCppKvCacheType('f8_e5m2')).toBe(false);
 });

@@ -10,6 +10,7 @@ import {
 } from '@shared/components/ui/select';
 import { cn } from '@shared/lib/utils';
 import {
+  AlertTriangle,
   BadgeCheck,
   Ban,
   Check,
@@ -17,10 +18,14 @@ import {
   CircleHelp,
   Download,
   Gauge,
+  Layers,
   ThumbsUp,
 } from 'lucide-react';
 import type { MarketplaceModel } from '../../../../shared/marketplace';
-import type { MarketplaceHardwareProfile } from '../../../../shared/marketplace/scoring';
+import {
+  computeSafeHybridSystemRamMiB,
+  type MarketplaceHardwareProfile,
+} from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
 import {
   capabilityLabel,
@@ -113,14 +118,24 @@ export function MarketplaceModelCardView({
   const fitStatus = model.fit?.status ?? 'unknown';
   const { icon: FitIcon, tone, bar, fallbackPct } = fitPresentation[fitStatus];
 
+  const isHybridRamOffload = Boolean(model.fit?.hybridRamOffload);
+  const estimatedRamMiB = model.fit?.estimatedRamMiB;
   const estimatedMemoryMiB =
     model.fit?.estimatedVramMiB ??
     model.fit?.estimatedSystemMemoryMiB ??
     (selectedVariant?.totalSizeBytes ? selectedVariant.totalSizeBytes / (1024 * 1024) : undefined);
   const deviceCapacityMiB = getDeviceCapacityMiB(hardwareSummary);
+  const hybridPoolCapacityMiB =
+    isHybridRamOffload && hardwareSummary
+      ? deviceCapacityMiB + computeSafeHybridSystemRamMiB(hardwareSummary.systemMemoryMiB)
+      : deviceCapacityMiB;
+  const totalEstimatedMiB =
+    isHybridRamOffload && estimatedMemoryMiB && estimatedRamMiB
+      ? estimatedMemoryMiB + estimatedRamMiB
+      : estimatedMemoryMiB;
   const fitBarPercent =
-    deviceCapacityMiB > 0 && estimatedMemoryMiB && estimatedMemoryMiB > 0
-      ? Math.min(100, Math.max(6, Math.round((estimatedMemoryMiB / deviceCapacityMiB) * 100)))
+    hybridPoolCapacityMiB > 0 && totalEstimatedMiB && totalEstimatedMiB > 0
+      ? Math.min(100, Math.max(6, Math.round((totalEstimatedMiB / hybridPoolCapacityMiB) * 100)))
       : fallbackPct;
 
   const parameterLabel =
@@ -177,6 +192,28 @@ export function MarketplaceModelCardView({
                 className="hidden max-w-28 truncate text-xs font-normal sm:inline-flex"
               >
                 {publisher}
+              </Badge>
+            ) : null}
+            {isHybridRamOffload ? (
+              <Badge
+                variant="outline"
+                className="shrink-0 gap-1 text-xs font-normal text-muted-foreground"
+                data-marketplace-hybrid-moe-badge="true"
+              >
+                <Layers className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                {i18nService.t('marketplaceHybridMoeBadge')}
+              </Badge>
+            ) : null}
+            {model.fit?.requiresRuntimeUpgrade && model.fit?.requiredLlamaCppBuild ? (
+              <Badge
+                variant="outline"
+                className="shrink-0 gap-1 text-xs font-normal text-warning"
+                data-marketplace-runtime-warning="true"
+              >
+                <AlertTriangle className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                {i18nService
+                  .t('marketplaceRuntimeUpgradeRequired')
+                  .replace('{build}', String(model.fit.requiredLlamaCppBuild))}
               </Badge>
             ) : null}
           </div>
@@ -237,7 +274,16 @@ export function MarketplaceModelCardView({
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className={cn('inline-flex min-w-0 items-center gap-1 truncate', tone)}>
             <FitIcon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span className="truncate">{marketplaceFitLabel(model.fit?.status)}</span>
+            <span className="truncate">
+              {model.fit?.gpuRequired
+                ? i18nService.t('marketplaceCudaGpuRequired')
+                : marketplaceFitLabel(model.fit?.status)}
+            </span>
+            {model.fit?.requiresDualGpuSplit && !isHybridRamOffload ? (
+              <span className="shrink-0 text-muted-foreground">
+                · {i18nService.t('marketplaceDualGpuSplitBadge')}
+              </span>
+            ) : null}
           </div>
           {estimatedMemoryMiB && estimatedMemoryMiB > 0 ? (
             <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
@@ -255,6 +301,16 @@ export function MarketplaceModelCardView({
             style={{ width: `${fitBarPercent}%` }}
           />
         </div>
+        {isHybridRamOffload && estimatedRamMiB && estimatedRamMiB > 0 ? (
+          <span
+            className="truncate font-mono text-xs tabular-nums text-muted-foreground"
+            data-marketplace-hybrid-ram-usage="true"
+          >
+            {i18nService
+              .t('marketplaceHybridRamUsage')
+              .replace('{ram}', formatMiBAsGiB(estimatedRamMiB))}
+          </span>
+        ) : null}
       </div>
 
       <div

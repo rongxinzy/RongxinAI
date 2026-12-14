@@ -48,12 +48,6 @@ runs:
         set -euo pipefail
         node scripts/ci/runtime-tree-integrity.cjs verify vendor/llamacpp/cuda
         node -e "const fs=require('node:fs');const root='vendor/llamacpp/cuda/bin';require('./scripts/windows-pe-imports.cjs').verifyWindowsDllClosure(root,'llama-server.exe',{extraRoots:fs.readdirSync(root).filter(n=>/^ggml-.*\.dll\$/i.test(n))})"
-    - name: Launch the CPU fallback with a clean PATH
-      shell: powershell
-      run: |
-        $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-        & .\vendor\llamacpp\cuda\cpu-fallback\llama-server.exe --version
-        if ($LASTEXITCODE -ne 0) { throw 'Cached CPU fallback cannot start' }
     - uses: actions/cache/save@v5
       if: steps.runtime.outputs.cache-hit != 'true'
       with:

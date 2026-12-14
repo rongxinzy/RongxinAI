@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 
 import {
-  isLikelyCudaDriverMismatchError,
   LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID,
   type LlamaCppBackendListResult,
   type LlamaCppBackendRef,
@@ -18,8 +17,8 @@ import {
   type LlamaCppServiceConfig,
   type LlamaCppStatusSnapshot,
 } from '../../../shared/llamacpp';
-import { t } from '../../i18n';
 import { scanLocalModelsAsync } from '../../workbenchTask/artifactWorkerPool';
+import { collectModelDeleteFilePaths } from '../llamacppModelCatalog';
 import {
   isLocalInferenceFeatureEnabled,
   usesBundledLlamaCppRuntime,
@@ -32,7 +31,6 @@ import {
   installLlamaCppBackend,
   listLlamaCppBackends,
   recommendLlamaCppBackend,
-  recommendLlamaCppCpuBackend,
   uninstallLlamaCppBackend,
 } from '../llamacppBackendManager';
 import {
@@ -180,7 +178,7 @@ export class LlamaCppManager extends EventEmitter {
       modelName: ref.versionBackend,
     } satisfies LlamaCppInstallProgress);
 
-    let result = await installLlamaCppBackend({
+    const result = await installLlamaCppBackend({
       runtimeRoot,
       ref,
       platform: process.platform,
@@ -193,43 +191,10 @@ export class LlamaCppManager extends EventEmitter {
         this.emit('install-progress', {
           ...progress,
           modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-          modelName: ref!.versionBackend,
+          modelName: ref.versionBackend,
         } satisfies LlamaCppInstallProgress);
       },
     });
-
-    let installWarning: string | undefined;
-    if (!result.success && ref.backend.includes('cuda') && !options.signal?.aborted) {
-      const cpuRef = recommendLlamaCppCpuBackend({
-        manifest,
-        platform: process.platform,
-        arch: process.arch,
-        config,
-      });
-      if (cpuRef && cpuRef.versionBackend !== ref.versionBackend) {
-        installWarning = isLikelyCudaDriverMismatchError(result.error)
-          ? t('llamacppCudaBackendFallbackCpuDriver')
-          : t('llamacppCudaBackendFallbackCpu');
-        ref = cpuRef;
-        result = await installLlamaCppBackend({
-          runtimeRoot,
-          ref: cpuRef,
-          platform: process.platform,
-          arch: process.arch,
-          hasNvidiaGpu: false,
-          manifest,
-          switchCurrent: false,
-          signal: options.signal,
-          onProgress: progress => {
-            this.emit('install-progress', {
-              ...progress,
-              modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-              modelName: cpuRef.versionBackend,
-            } satisfies LlamaCppInstallProgress);
-          },
-        });
-      }
-    }
 
     if (result.success && result.executablePath) {
       if (backendRequiresDeviceValidation(ref)) {
@@ -293,7 +258,7 @@ export class LlamaCppManager extends EventEmitter {
         error: result.cancelled ? undefined : 'error' in result ? result.error : undefined,
       } satisfies LlamaCppInstallProgress);
     }
-    return installWarning && result.success ? { ...result, warning: installWarning } : result;
+    return result;
   }
 
   private async activateInstalledBackend(
@@ -314,23 +279,18 @@ export class LlamaCppManager extends EventEmitter {
       return { success: false, plan: { kind: 'needs-manual', message: error }, error };
     }
 
-    let preferCpuFallback = false;
-    let installWarning: string | undefined;
     if (shouldEnforceCudaEditionGpuPolicy() && !primaryGpuSupportsCudaEdition(nvidiaSnapshot)) {
-      installWarning = resolveCudaEditionGpuMessage(nvidiaSnapshot);
-      preferCpuFallback = Boolean(manifest.cpuFallbackExecutable);
-      if (!preferCpuFallback) {
-        return {
-          success: false,
-          plan: { kind: 'needs-manual', message: installWarning },
-          error: installWarning,
-        };
-      }
+      const error = resolveCudaEditionGpuMessage(nvidiaSnapshot);
+      return {
+        success: false,
+        plan: { kind: 'needs-manual', message: error },
+        error,
+      };
     }
 
     let resolved: ResolvedBundledRuntime;
     try {
-      resolved = await resolveBundledEditionRuntime({ manifest, preferCpuFallback });
+      resolved = await resolveBundledEditionRuntime({ manifest, preferCpuFallback: false });
       options.signal?.throwIfAborted();
       await options.activate(resolved.backend);
     } catch (error) {
@@ -348,7 +308,6 @@ export class LlamaCppManager extends EventEmitter {
       success: true,
       plan: { kind: 'ready', executablePath: resolved.executablePath },
       executablePath: resolved.executablePath,
-      ...(installWarning ? { warning: installWarning } : {}),
     };
   }
 
@@ -717,7 +676,12 @@ export class LlamaCppManager extends EventEmitter {
         error: 'Only models in the app-managed models directory can be deleted.',
       };
     }
+    const associatedFiles = collectModelDeleteFilePaths(target);
     await deleteFile(modelName, target);
+    for (const filePath of associatedFiles) {
+      if (path.resolve(filePath) === target) continue;
+      await fs.promises.rm(filePath, { force: true }).catch(() => {});
+    }
     await removeEmptyParentDirs(parent, root);
     return { success: true, deleted: true, removedModelName: modelName };
   }

@@ -50,6 +50,7 @@ function translateRuntimeError(error: string | undefined): string | undefined {
 
 type RuntimeInstallCardProps = {
   runtimeInstallSnapshot: LlamaCppRuntimeInstallSnapshot;
+  hasCudaGpu?: boolean;
   onNotify?: (message: string, kind: LocalInferenceToastKind, autoDismiss?: boolean) => void;
 };
 
@@ -77,7 +78,11 @@ function isRuntimeDownloadProgress(progress: LlamaCppInstallProgress | null): bo
   );
 }
 
-export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: RuntimeInstallCardProps) {
+export function RuntimeInstallCard({
+  runtimeInstallSnapshot,
+  hasCudaGpu = true,
+  onNotify,
+}: RuntimeInstallCardProps) {
   const [usesBundledRuntime, setUsesBundledRuntime] = useState<boolean | null>(null);
   const [backends, setBackends] = useState<LlamaCppBackendInfo[]>([]);
   const [selectedKey, setSelectedKey] = useState('');
@@ -116,7 +121,9 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
       throw new Error(list.error || i18nService.t('localInferenceBackendListFailed'));
     const compatible = list.backends.filter(
       backend =>
-        backend.platform === window.electron.platform && backend.arch === window.electron.arch,
+        backend.platform === window.electron.platform &&
+        backend.arch === window.electron.arch &&
+        backend.backend !== 'cpu',
     );
     setBackends(compatible);
     const preferred =
@@ -262,6 +269,11 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
             </TooltipContent>
           </Tooltip>
         </div>
+        <p className="text-xs text-muted-foreground">
+          {hasCudaGpu
+            ? i18nService.t('localInferenceRuntimeCudaDownloadHint')
+            : i18nService.t('localInferenceRuntimeCudaUnavailableHint')}
+        </p>
         <div>
           <Select
             value={selectedKey}
@@ -395,7 +407,7 @@ export function RuntimeInstallCard({ runtimeInstallSnapshot, onNotify }: Runtime
               <Button
                 type="button"
                 className="min-w-16"
-                disabled={selectedInstalled}
+                disabled={selectedInstalled || !hasCudaGpu || backends.length === 0}
                 onClick={() => void startInstall()}
               >
                 {error && !selectedInstalled ? (

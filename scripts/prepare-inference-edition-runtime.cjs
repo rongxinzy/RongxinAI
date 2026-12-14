@@ -30,26 +30,16 @@ function refreshRuntimeManifest(targetRoot) {
     throw new Error(`Bundled runtime executable missing: ${manifest.executable}`);
   }
   manifest.sha256 = sha256File(executablePath);
-  if (manifest.vulkanExecutable) {
-    const vulkanPath = path.join(targetRoot, manifest.vulkanExecutable);
-    if (fs.existsSync(vulkanPath)) {
-      manifest.vulkanSha256 = sha256File(vulkanPath);
-    }
-  }
-  if (manifest.cpuFallbackExecutable) {
-    const fallbackPath = path.join(targetRoot, manifest.cpuFallbackExecutable);
-    if (fs.existsSync(fallbackPath)) {
-      manifest.cpuFallbackSha256 = sha256File(fallbackPath);
-    }
-  }
   fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
 
 function main() {
-  const edition = (process.env.ZHIYUAN_UPDATE_VARIANT || 'cpu').trim().toLowerCase();
-  if (edition === 'lite') {
-    console.log('[prepare-inference-edition-runtime] lite edition skips bundled llama.cpp.');
+  const edition = (process.env.ZHIYUAN_UPDATE_VARIANT || 'lite').trim().toLowerCase();
+  if (edition !== 'cuda') {
+    console.log(
+      `[prepare-inference-edition-runtime] ${edition} edition skips bundled llama.cpp (CUDA-only bundling).`,
+    );
     return;
   }
 

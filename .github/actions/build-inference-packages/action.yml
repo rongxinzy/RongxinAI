@@ -121,12 +121,6 @@ runs:
     - name: Set up bundled Skill Python dependencies
       shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
       run: bun run setup:skill-python-runtime
-    - name: Sync vendor llama.cpp CPU edition
-      shell: ${{ inputs.platform == 'windows' && 'pwsh' || 'bash -e {0}' }}
-      if: ${{ inputs.inference-edition != 'lite' }}
-      run: node scripts/sync-vendor-llamacpp-cpu-edition.cjs
-      env:
-        LLAMACPP_CPU_TARGET_ID: ${{ inputs.runtime-target }}
     - name: Prepare pinned Windows CUDA runtime
       if: ${{ inputs.inference-edition == 'cuda' && inputs.platform == 'windows' }}
       uses: ./.github/actions/prepare-windows-cuda

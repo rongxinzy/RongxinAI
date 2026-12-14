@@ -7,11 +7,80 @@ import { setImmediate as yieldToMainLoop } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 
 import type { MarketplaceModel, MarketplaceSearchParams } from '../../shared/marketplace';
+import {
+  isSpeculativeDraftModelFile,
+  matchesMarketplaceFitFilter,
+  rankMarketplaceModelForCatalog,
+  resolveModelMinLlamaCppBuild,
+  scoreMarketplaceModel,
+  toMarketplaceHardwareProfile,
+} from '../../shared/marketplace/scoring';
 import type { CatalogUpdate, CatalogVersion } from './modelCatalogUpdateTypes';
 
 export const LOCAL_MODEL_CATALOG_FILE = 'model-catalog.sqlite';
 
-type CatalogRow = { payload: string };
+type CatalogRow = { payload: string; position?: number; featuredRank?: number | null };
+
+const DRAFT_REPO_PATTERN = /(?:^|[-_./])(eagle3?|dspark|mtp|dflash\d*)(?:[-_./]|$)/i;
+const EXCLUDED_REPO_PATTERN = /^strata-engine\//i;
+const NAME_PARAM_BILLIONS_PATTERN = /(?:^|[-_.\s/])(\d+(?:\.\d+)?)b(?=$|[-_.\s/])/gi;
+
+function resolveSanitizedParameterCount(model: MarketplaceModel): number | undefined {
+  const raw = model.parameterCount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw >= 0.5) {
+    return raw;
+  }
+  const haystack = `${model.repoId} ${model.name}`;
+  let largest: number | undefined;
+  for (const match of haystack.matchAll(NAME_PARAM_BILLIONS_PATTERN)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 10 && value <= 2000) {
+      if (largest === undefined || value > largest) largest = value;
+    }
+  }
+  return largest ?? raw;
+}
+
+function sanitizeRuntimeModel(model: MarketplaceModel): MarketplaceModel | null {
+  if (DRAFT_REPO_PATTERN.test(model.repoId) || EXCLUDED_REPO_PATTERN.test(model.repoId)) {
+    return null;
+  }
+  let files = model.files;
+  let filePath = model.filePath;
+  if (files?.length) {
+    const filtered = files.filter(file => !isSpeculativeDraftModelFile(file.path));
+    if (filtered.length === 0) return null;
+    const nonMmproj = filtered.filter(file => file.kind !== 'mmproj');
+    if (nonMmproj.length === 0) return null;
+    if (filtered.length !== files.length) {
+      files = filtered;
+      if (!files.some(file => file.isRecommended && file.kind !== 'mmproj')) {
+        const best =
+          nonMmproj.find(file => /q4_k_m|mxfp4|q5_k_m|q6_k|q8_0/i.test(file.path)) ??
+          [...nonMmproj].sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0))[0];
+        files = files.map(file => ({ ...file, isRecommended: file.path === best.path }));
+        filePath = best.path;
+      }
+    }
+  }
+  const minLlamaCppBuild = resolveModelMinLlamaCppBuild(model);
+  const parameterCount = resolveSanitizedParameterCount(model);
+  const sizes =
+    parameterCount !== model.parameterCount &&
+    typeof parameterCount === 'number' &&
+    parameterCount >= 10 &&
+    (model.sizes.length === 0 || (model.sizes.length === 1 && model.sizes[0] === 'small'))
+      ? [parameterCount <= 32 ? 'workstation' : 'large']
+      : model.sizes;
+  return {
+    ...model,
+    ...(parameterCount !== undefined ? { parameterCount } : {}),
+    sizes,
+    ...(files ? { files } : {}),
+    ...(filePath ? { filePath } : {}),
+    ...(minLlamaCppBuild ? { minLlamaCppBuild } : {}),
+  };
+}
 
 export class LocalModelCatalog {
   private activePath: string | undefined;
@@ -112,13 +181,63 @@ export class LocalModelCatalog {
       }
       const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
       const order = params.featuredOnly ? 'featured_rank, position, repo_id' : 'position, repo_id';
-      const { totalCount } = db
-        .prepare(`SELECT count(*) AS totalCount FROM catalog_models ${where}`)
-        .get(...values) as { totalCount: number };
       const rows = db
-        .prepare(`SELECT payload FROM catalog_models ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
-        .all(...values, limit, start) as CatalogRow[];
-      const models = rows.map(row => JSON.parse(row.payload) as MarketplaceModel);
+        .prepare(
+          `SELECT payload, position, featured_rank AS featuredRank FROM catalog_models ${where} ORDER BY ${order}`,
+        )
+        .all(...values) as CatalogRow[];
+
+      const hardware = toMarketplaceHardwareProfile(params.hardware);
+      const scoringContext = {
+        hardware,
+        task: params.task,
+        installedLlamaCppBuild: params.installedLlamaCppBuild,
+      };
+      const applyFitFilter = Boolean(
+        params.fit && params.fit !== 'all' && (hardware || params.fit === 'unsupported'),
+      );
+      const minStars = params.minStars && params.minStars > 0 ? params.minStars : 0;
+
+      const ranked: Array<{
+        model: MarketplaceModel;
+        rank: number;
+        position: number;
+        featuredRank: number | null;
+      }> = [];
+      for (const row of rows) {
+        const parsed = sanitizeRuntimeModel(JSON.parse(row.payload) as MarketplaceModel);
+        if (!parsed) continue;
+        const scored = scoreMarketplaceModel(parsed, scoringContext);
+        if (applyFitFilter && !matchesMarketplaceFitFilter(scored.fit.status, params.fit)) {
+          continue;
+        }
+        if (minStars > 0 && scored.score.stars < minStars) {
+          continue;
+        }
+        const modelWithScore = hardware
+          ? { ...parsed, score: scored.score, fit: scored.fit }
+          : parsed;
+        ranked.push({
+          model: modelWithScore,
+          rank: rankMarketplaceModelForCatalog(modelWithScore, scoringContext),
+          position: row.position ?? 0,
+          featuredRank: row.featuredRank ?? null,
+        });
+      }
+
+      ranked.sort((left, right) => {
+        if (params.featuredOnly) {
+          const leftFeatured = left.featuredRank ?? Number.MAX_SAFE_INTEGER;
+          const rightFeatured = right.featuredRank ?? Number.MAX_SAFE_INTEGER;
+          if (leftFeatured !== rightFeatured) return leftFeatured - rightFeatured;
+        }
+        if (right.rank !== left.rank) return right.rank - left.rank;
+        if (left.position !== right.position) return left.position - right.position;
+        return left.model.repoId.localeCompare(right.model.repoId);
+      });
+
+      const totalCount = ranked.length;
+      const models = ranked.slice(start, start + limit).map(entry => entry.model);
       return {
         ...version,
         models,
@@ -135,7 +254,7 @@ export class LocalModelCatalog {
       const row = db
         .prepare('SELECT payload FROM catalog_models WHERE repo_id = ? COLLATE NOCASE')
         .get(repoId) as CatalogRow | undefined;
-      return row ? (JSON.parse(row.payload) as MarketplaceModel) : null;
+      return row ? sanitizeRuntimeModel(JSON.parse(row.payload) as MarketplaceModel) : null;
     });
   }
 

@@ -99,6 +99,7 @@ export function buildLlamaServerArgs(
 export function buildLlamaServerModelArgs(input: {
   config: LlamaCppServiceConfig;
   modelPath: string;
+  mmprojPath?: string;
   port: number;
   options?: LlamaCppModelLaunchInput['options'];
 }): string[] {
@@ -113,6 +114,10 @@ export function buildLlamaServerModelArgs(input: {
     '--no-ui',
     '--no-slots',
   ];
+  appendArg(args, '--mmproj', input.mmprojPath);
+  if (input.options?.nCpuMoe !== undefined) {
+    args.push('--n-cpu-moe', String(input.options.nCpuMoe));
+  }
   appendSharedLlamaServerArgs(args, config);
   return args;
 }
@@ -139,6 +144,8 @@ function appendSharedLlamaServerArgs(args: string[], config: LlamaCppServiceConf
   appendArg(args, '--flash-attn', config.flashAttn);
   appendArg(args, '--cache-type-k', config.cacheTypeK);
   appendArg(args, '--cache-type-v', config.cacheTypeV);
+  appendArg(args, '--moe-cache-mib', config.moeCacheMib);
+  appendArg(args, '--moe-cache-cpu-share', config.moeCacheCpuShare);
   if (config.jinja === 'on') args.push('--jinja');
   if (config.jinja === 'off') args.push('--no-jinja');
   appendArg(args, '--reasoning', config.reasoning);
@@ -170,13 +177,19 @@ function applyModelLaunchOptions(
     ...(options.batchSize !== undefined ? { batchSize: String(options.batchSize) } : {}),
     ...(options.ubatchSize !== undefined ? { ubatchSize: String(options.ubatchSize) } : {}),
     ...(options.gpuLayers !== undefined ? { gpuLayers: String(options.gpuLayers) } : {}),
+    ...(options.moeCacheMib !== undefined ? { moeCacheMib: String(options.moeCacheMib) } : {}),
+    ...(options.moeCacheCpuShare !== undefined
+      ? { moeCacheCpuShare: String(options.moeCacheCpuShare) }
+      : {}),
     ...(options.threads !== undefined ? { threads: String(options.threads) } : {}),
     ...(options.device ? { device: options.device } : {}),
     ...(options.mainGpu !== undefined ? { mainGpu: String(options.mainGpu) } : {}),
     ...(options.splitMode ? { splitMode: options.splitMode } : {}),
     ...(options.tensorSplit ? { tensorSplit: options.tensorSplit } : {}),
     ...(options.flashAttn ? { flashAttn: options.flashAttn } : {}),
-    ...(options.mmap === false ? { noMmap: true } : {}),
+    ...(options.parallel !== undefined ? { parallel: String(options.parallel) } : {}),
+    ...(typeof options.mmap === 'boolean' ? { noMmap: !options.mmap } : {}),
+    ...(options.reasoning ? { reasoning: options.reasoning } : {}),
     ...(options.reasoningFormat ? { reasoningFormat: options.reasoningFormat } : {}),
     ...(options.chatTemplate ? { chatTemplate: options.chatTemplate } : {}),
   };
@@ -215,6 +228,8 @@ export function filterLlamaCppServiceConfigByRuntimeCapabilities(
   clearWhenUnsupported('flashAttn', LlamaCppServiceConfigFieldKey.FlashAttn);
   clearWhenUnsupported('cacheTypeK', LlamaCppServiceConfigFieldKey.CacheTypeK);
   clearWhenUnsupported('cacheTypeV', LlamaCppServiceConfigFieldKey.CacheTypeV);
+  clearWhenUnsupported('moeCacheMib', LlamaCppServiceConfigFieldKey.MoeCacheMib);
+  clearWhenUnsupported('moeCacheCpuShare', LlamaCppServiceConfigFieldKey.MoeCacheCpuShare);
   clearWhenUnsupported('jinja', LlamaCppServiceConfigFieldKey.Jinja);
   clearWhenUnsupported('mlock', LlamaCppServiceConfigFieldKey.Mlock);
 
@@ -222,7 +237,7 @@ export function filterLlamaCppServiceConfigByRuntimeCapabilities(
     delete next.cacheReuse;
     delete next.cacheRam;
   }
-  if (next.splitMode !== 'tensor') {
+  if (next.splitMode !== 'layer' && next.splitMode !== 'row') {
     delete next.tensorSplit;
   }
   if (runtimeCapabilities.deviceProbeSucceeded && runtimeCapabilities.gpuDeviceCount <= 1) {
@@ -388,6 +403,10 @@ export function buildLlamaCppServiceConfigFieldSupport(input: {
       hasGpu && (unknownHelpSupport || hasFlag('--cache-type-k')),
     [LlamaCppServiceConfigFieldKey.CacheTypeV]:
       hasGpu && (unknownHelpSupport || hasFlag('--cache-type-v')),
+    [LlamaCppServiceConfigFieldKey.MoeCacheMib]:
+      hasGpu && (unknownHelpSupport || hasFlag('--moe-cache-mib')),
+    [LlamaCppServiceConfigFieldKey.MoeCacheCpuShare]:
+      hasGpu && (unknownHelpSupport || hasFlag('--moe-cache-cpu-share')),
     [LlamaCppServiceConfigFieldKey.Jinja]: unknownHelpSupport || hasFlag('--jinja', '--no-jinja'),
     [LlamaCppServiceConfigFieldKey.Mlock]: unknownHelpSupport || hasFlag('--mlock'),
   };
@@ -402,7 +421,7 @@ function appendArg(args: string[], name: string, value: string | undefined): voi
 function inferLlamaCppDeviceBackend(id: string, name: string): string {
   const source = `${id} ${name}`.toLowerCase();
   if (source.includes('cuda')) return 'cuda';
-  if (source.includes('metal')) return 'metal';
+  if (source.includes('metal') || /^mtl\d*\b/.test(source)) return 'metal';
   if (source.includes('vulkan')) return 'vulkan';
   if (source.includes('opencl') || source.includes('adreno')) return 'opencl';
   if (source.includes('rocm') || source.includes('hip')) return 'rocm';

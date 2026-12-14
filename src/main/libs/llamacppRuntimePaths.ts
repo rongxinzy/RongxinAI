@@ -20,7 +20,7 @@ import { usesBundledLlamaCppRuntime } from './inferenceEditionPolicy';
 import { readBundledLlamaCppRuntimeManifest } from './llamacppBundledRuntime';
 import { resolveBundledEditionRuntime } from './llamacppBundledRuntimeSelection';
 import {
-  primaryGpuSupportsCudaEdition,
+  hasAnySupportedCudaEditionGpu,
   resolveCudaEditionGpuMessage,
   shouldEnforceCudaEditionGpuPolicy,
 } from './llamacppCudaEditionPolicy';
@@ -38,20 +38,19 @@ export async function findLlamaCppExecutable(
   if (usesBundledLlamaCppRuntime()) {
     const manifest = readBundledLlamaCppRuntimeManifest();
     if (!manifest) return null;
-    let preferCpuFallback = config.runtimeBackend === LlamaCppRuntimeBackend.Cpu;
+    if (config.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
+      throw new Error('CPU-only local inference is retired; a CUDA GPU is required.');
+    }
     if (manifest.backend.backend.includes('cuda')) {
       const snapshot = await getLlamaCppNvidiaSnapshot();
       const unsupportedGpu =
         !hasAvailableNvidiaGpu(snapshot) ||
-        (shouldEnforceCudaEditionGpuPolicy() && !primaryGpuSupportsCudaEdition(snapshot));
+        (shouldEnforceCudaEditionGpuPolicy() && !hasAnySupportedCudaEditionGpu(snapshot));
       if (unsupportedGpu) {
-        if (!manifest.cpuFallbackExecutable) {
-          throw new Error(resolveCudaEditionGpuMessage(snapshot));
-        }
-        preferCpuFallback = true;
+        throw new Error(resolveCudaEditionGpuMessage(snapshot));
       }
     }
-    return (await resolveBundledEditionRuntime({ manifest, preferCpuFallback })).executablePath;
+    return (await resolveBundledEditionRuntime({ manifest })).executablePath;
   }
 
   for (const candidate of buildLlamaCppExecutableCandidates({
@@ -199,61 +198,39 @@ export function selectLlamaCppRuntimeTarget(input: {
     };
   }
 
+  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
+    return { ok: false, error: 'CPU-only local inference is retired; a CUDA GPU is required.' };
+  }
+
   if (input.platform === 'linux' && baseTargetId === LlamaCppRuntimeTargetId.LinuxX64) {
-    if (input.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
-      return { ok: true, targetId: LlamaCppRuntimeTargetId.LinuxX64 };
-    }
-    if (input.runtimeBackend === LlamaCppRuntimeBackend.Cuda) {
-      if (!input.hasNvidiaGpu) {
-        return { ok: false, error: 'CUDA runtime requires an NVIDIA GPU on Linux.' };
-      }
-      return {
-        ok: true,
-        targetId:
-          input.runtimeCudaMajor === LlamaCppRuntimeCudaMajor.Cuda13
-            ? LlamaCppRuntimeTargetId.LinuxX64Cuda13
-            : LlamaCppRuntimeTargetId.LinuxX64Cuda12,
-      };
+    if (!input.hasNvidiaGpu) {
+      return { ok: false, error: 'CUDA runtime requires an NVIDIA GPU on Linux.' };
     }
     return {
       ok: true,
-      targetId: input.hasNvidiaGpu
-        ? input.runtimeCudaMajor === LlamaCppRuntimeCudaMajor.Cuda13
+      targetId:
+        input.runtimeCudaMajor === LlamaCppRuntimeCudaMajor.Cuda13
           ? LlamaCppRuntimeTargetId.LinuxX64Cuda13
-          : LlamaCppRuntimeTargetId.LinuxX64Cuda12
-        : LlamaCppRuntimeTargetId.LinuxX64,
+          : LlamaCppRuntimeTargetId.LinuxX64Cuda12,
     };
   }
 
-  if (input.platform !== 'win32') {
-    return { ok: true, targetId: baseTargetId };
-  }
-
-  if (baseTargetId !== LlamaCppRuntimeTargetId.WinX64) {
-    if (input.runtimeBackend === LlamaCppRuntimeBackend.Cuda) {
-      return {
-        ok: false,
-        error: 'CUDA runtime is only supported on Windows x64.',
-      };
-    }
-    return { ok: true, targetId: baseTargetId };
-  }
-
-  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
-    return { ok: true, targetId: LlamaCppRuntimeTargetId.WinX64 };
-  }
-  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cuda) {
+  if (input.platform === 'win32' && baseTargetId === LlamaCppRuntimeTargetId.WinX64) {
     if (!input.hasNvidiaGpu) {
       return { ok: false, error: 'CUDA runtime requires an NVIDIA GPU on Windows.' };
     }
-    return { ok: true, targetId: LlamaCppRuntimeTargetId.WinX64Cuda12 };
+    return {
+      ok: true,
+      targetId:
+        input.runtimeCudaMajor === LlamaCppRuntimeCudaMajor.Cuda13
+          ? LlamaCppRuntimeTargetId.WinX64Cuda13
+          : LlamaCppRuntimeTargetId.WinX64Cuda12,
+    };
   }
 
   return {
-    ok: true,
-    targetId: input.hasNvidiaGpu
-      ? LlamaCppRuntimeTargetId.WinX64Cuda12
-      : LlamaCppRuntimeTargetId.WinX64,
+    ok: false,
+    error: `CUDA runtime is only supported on Windows/Linux x64 with an NVIDIA GPU (got ${input.platform}/${input.arch}).`,
   };
 }
 

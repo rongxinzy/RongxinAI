@@ -4,7 +4,10 @@ import path from 'node:path';
 
 import { afterEach, describe, expect, test } from 'vitest';
 
-import { assertNoNvidiaDriverLibraries } from './finalize-llamacpp-cuda-edition.cjs';
+import {
+  assertNoNvidiaDriverLibraries,
+  readPinnedCudaRuntimeArchive,
+} from './finalize-llamacpp-cuda-edition.cjs';
 
 const temporaryDirectories: string[] = [];
 
@@ -32,5 +35,11 @@ describe('finalizeLlamaCppCudaEdition', () => {
     const root = tempRoot();
     fs.writeFileSync(path.join(root, 'libcudart.so.12'), 'runtime');
     expect(() => assertNoNvidiaDriverLibraries(root)).not.toThrow();
+  });
+
+  test('readPinnedCudaRuntimeArchive reads unified companions schema from manifest.json', () => {
+    const runtime = readPinnedCudaRuntimeArchive('win-x64-cuda-12');
+    expect(runtime.assetName).toBe('cudart-llama-bin-win-cuda-12.4-x64.zip');
+    expect(runtime.sha256).toMatch(/^[a-f0-9]{64}$/);
   });
 });

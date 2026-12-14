@@ -13,6 +13,7 @@ import {
 export const LlamaCppModelLoadRetryDefaults = {
   MaxRetries: 1,
   MinContextSize: 128,
+  FallbackBaseContextSize: 32_768,
 } as const;
 
 export type LlamaCppModelLoadAttemptRecord = {
@@ -41,6 +42,8 @@ export type LlamaCppModelLoadRetryInput<T> = {
   signal?: AbortSignal;
   maxRetries?: number;
   minContextSize?: number;
+  /** Baseline context window to halve when an OOM/context error occurs with ctxSize unset. */
+  fallbackContextSize?: number;
   onLog?: LlamaCppModelLaunchLogReporter;
 };
 
@@ -99,7 +102,13 @@ export async function loadLlamaCppModelWithRetry<T>(
         listRunningModels: input.listRunningModels,
         unloadModel: input.unloadModel,
       });
-      currentInput = halveLlamaCppModelLoadContext(currentInput, minContextSize);
+      currentInput = halveLlamaCppModelLoadContext(
+        currentInput,
+        minContextSize,
+        isMemoryOrContextLoadFailure(failureReason)
+          ? (input.fallbackContextSize ?? LlamaCppModelLoadRetryDefaults.FallbackBaseContextSize)
+          : undefined,
+      );
       input.onLog?.({
         level: LlamaCppModelLaunchLogLevel.Warn,
         phase: LlamaCppModelLaunchLogPhase.Retrying,
@@ -145,8 +154,9 @@ function describeRetryInput(
 export function halveLlamaCppModelLoadContext(
   input: LlamaCppModelLaunchInput,
   minContextSize: number = LlamaCppModelLoadRetryDefaults.MinContextSize,
+  fallbackBaseContextSize?: number,
 ): LlamaCppModelLaunchInput {
-  const currentContextSize = input.options?.ctxSize;
+  const currentContextSize = input.options?.ctxSize ?? fallbackBaseContextSize;
   if (!currentContextSize || currentContextSize <= 0) {
     return normalizeModelLoadInput(input);
   }
@@ -159,6 +169,14 @@ export function halveLlamaCppModelLoadContext(
       ctxSize: nextContextSize,
     },
   });
+}
+
+function isMemoryOrContextLoadFailure(reason: LlamaCppModelLoadFailureReason): boolean {
+  return (
+    reason === 'vram_insufficient' ||
+    reason === 'system_memory_insufficient' ||
+    reason === 'context_too_large'
+  );
 }
 
 async function unloadTargetModelBeforeRetry(input: {

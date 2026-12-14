@@ -1,0 +1,73 @@
+name: Sync llama.cpp CUDA binaries to Cloudflare R2
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Upstream ggml-org/llama.cpp release tag (defaults to package.json pin)
+        type: string
+        default: b12977
+      dry_run:
+        description: Validate upstream assets and print upload plan without writing to R2
+        type: boolean
+        default: true
+      bucket:
+        description: Target Cloudflare R2 bucket name (defaults to vars.LLAMACPP_R2_BUCKET)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  sync-llamacpp-r2:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.dry_run && '' || 'release' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - name: Configure R2 S3 credentials
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" && -n "$R2_ACCESS_KEY_ID" && -n "$R2_SECRET_ACCESS_KEY" ]] || {
+            echo 'Missing Cloudflare R2 secrets' >&2
+            exit 1
+          }
+          {
+            echo "AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID"
+            echo "AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY"
+            echo "AWS_DEFAULT_REGION=auto"
+            echo "AWS_ENDPOINT_URL_S3=https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          } >> "$GITHUB_ENV"
+      - name: Sync llama.cpp release to R2
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          R2_BUCKET: ${{ inputs.bucket || vars.LLAMACPP_R2_BUCKET }}
+          SYNC_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(scripts/sync-llamacpp-r2.mjs)
+          if [[ -n "$R2_BUCKET" ]]; then
+            args+=(--bucket "$R2_BUCKET")
+          fi
+          if [[ -n "$SYNC_TAG" ]]; then
+            args+=(--tag "$SYNC_TAG")
+          fi
+          if [[ "$DRY_RUN" == 'true' ]]; then
+            args+=(--dry-run)
+          fi
+          node "${args[@]}"

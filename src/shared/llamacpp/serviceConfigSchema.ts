@@ -1,3 +1,4 @@
+import { normalizeLlamaCppKvCacheType } from './kvCacheTypes';
 import type { LlamaCppServiceConfig } from './types';
 
 export const LlamaCppStructuredServiceFieldKey = {
@@ -16,6 +17,8 @@ export const LlamaCppStructuredServiceFieldKey = {
   Threads: 'threads',
   ThreadsBatch: 'threadsBatch',
   GpuLayers: 'gpuLayers',
+  MoeCacheMib: 'moeCacheMib',
+  MoeCacheCpuShare: 'moeCacheCpuShare',
 } as const;
 
 export type LlamaCppStructuredServiceFieldKey =
@@ -37,6 +40,8 @@ export const LLAMACPP_STRUCTURED_SERVICE_FIELD_KEYS = [
   LlamaCppStructuredServiceFieldKey.Threads,
   LlamaCppStructuredServiceFieldKey.ThreadsBatch,
   LlamaCppStructuredServiceFieldKey.GpuLayers,
+  LlamaCppStructuredServiceFieldKey.MoeCacheMib,
+  LlamaCppStructuredServiceFieldKey.MoeCacheCpuShare,
 ] as const satisfies readonly LlamaCppStructuredServiceFieldKey[];
 
 export const LlamaCppStructuredServiceFieldErrorCode = {
@@ -51,6 +56,7 @@ export const LlamaCppStructuredServiceFieldErrorCode = {
   MainGpuOutOfRange: 'main-gpu-out-of-range',
   TensorSplitFormat: 'tensor-split-format',
   TensorSplitRequiresMode: 'tensor-split-requires-mode',
+  MoeCacheCpuShareRange: 'moe-cache-cpu-share-range',
 } as const;
 
 export type LlamaCppStructuredServiceFieldErrorCode =
@@ -93,9 +99,17 @@ export const LLAMACPP_STRUCTURED_INTEGER_RANGES = {
   [LlamaCppStructuredServiceFieldKey.UbatchSize]: { min: 1, max: 65_536 },
   [LlamaCppStructuredServiceFieldKey.Threads]: { min: -1, max: 512 },
   [LlamaCppStructuredServiceFieldKey.ThreadsBatch]: { min: -1, max: 512 },
+  [LlamaCppStructuredServiceFieldKey.MoeCacheMib]: { min: 0, max: 65_536 },
 } as const satisfies Partial<
   Record<LlamaCppStructuredServiceFieldKey, { min: number; max: number }>
 >;
+
+export const LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE = { min: 0, max: 1 } as const;
+
+export function isSupportedLlamaCppKvCacheType(value: string | undefined): boolean {
+  const trimmed = value?.trim().toLowerCase();
+  return Boolean(trimmed && normalizeLlamaCppKvCacheType(trimmed) === trimmed);
+}
 
 export const LLAMACPP_GPU_LAYERS_MAX = 4_096;
 
@@ -130,6 +144,9 @@ export function validateLlamaCppStructuredServiceConfig(input: StructuredConfigI
   const tensorSplitError = validateTensorSplitField(input.tensorSplit, input.splitMode);
   if (tensorSplitError) fieldErrors.tensorSplit = tensorSplitError;
 
+  const moeCacheCpuShareError = validateMoeCacheCpuShareField(input.moeCacheCpuShare);
+  if (moeCacheCpuShareError) fieldErrors.moeCacheCpuShare = moeCacheCpuShareError;
+
   return {
     hasErrors: Object.keys(fieldErrors).length > 0,
     fieldErrors,
@@ -155,6 +172,33 @@ function validateIntegerField(
       code: LlamaCppStructuredServiceFieldErrorCode.IntegerRange,
       min: range.min,
       max: range.max,
+    };
+  }
+  return null;
+}
+
+function validateMoeCacheCpuShareField(
+  value: string | undefined,
+): LlamaCppStructuredServiceFieldError | null {
+  const trimmed = value?.trim();
+  if (!trimmed) return null;
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) {
+    return {
+      code: LlamaCppStructuredServiceFieldErrorCode.MoeCacheCpuShareRange,
+      min: LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.min,
+      max: LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.max,
+    };
+  }
+  const parsed = Number(trimmed);
+  if (
+    !Number.isFinite(parsed) ||
+    parsed < LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.min ||
+    parsed > LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.max
+  ) {
+    return {
+      code: LlamaCppStructuredServiceFieldErrorCode.MoeCacheCpuShareRange,
+      min: LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.min,
+      max: LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.max,
     };
   }
   return null;
@@ -283,7 +327,7 @@ function validateTensorSplitField(
 ): LlamaCppStructuredServiceFieldError | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
-  if (splitMode !== 'tensor') {
+  if (splitMode !== 'layer' && splitMode !== 'row') {
     return { code: LlamaCppStructuredServiceFieldErrorCode.TensorSplitRequiresMode };
   }
   const parts = trimmed

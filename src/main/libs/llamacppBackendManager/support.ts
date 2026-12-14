@@ -204,9 +204,15 @@ export function normalizeArch(arch: string): string {
 }
 
 export function normalizeBackendId(backend: string): string {
-  if (/^win-cuda-13(?:\.\d+)?-x64$/i.test(backend)) return 'win-x64-cuda-13';
+  if (/^win-cuda-13(?:\.\d+)?-x64$/i.test(backend)) return LlamaCppRuntimeTargetId.WinX64Cuda13;
   if (/^win-cuda-12(?:\.\d+)?-x64$/i.test(backend)) return LlamaCppRuntimeTargetId.WinX64Cuda12;
   if (/^win-cuda-\d+(?:\.\d+)?-x64$/i.test(backend)) return LlamaCppRuntimeTargetId.WinX64Cuda12;
+  if (/^(?:ubuntu|linux)-cuda-13(?:\.\d+)?-x64$/i.test(backend)) {
+    return LlamaCppRuntimeTargetId.LinuxX64Cuda13;
+  }
+  if (/^(?:ubuntu|linux)-cuda-12(?:\.\d+)?-x64$/i.test(backend)) {
+    return LlamaCppRuntimeTargetId.LinuxX64Cuda12;
+  }
   if (backend === 'win-cpu-x64') return LlamaCppRuntimeTargetId.WinX64;
   if (backend === 'win-cpu-arm64') return LlamaCppRuntimeTargetId.WinArm64;
   if (backend === 'win-x64-vulkan') return 'win-x64-vulkan';
@@ -721,13 +727,16 @@ export function hasAnyCudaRuntimeMarkers(rootDir: string): boolean {
 }
 
 export function hasCuda12RuntimeMarkers(rootDir: string): boolean {
-  return hasMarker(rootDir, /(?:cudart64_12|cublas64_12|cublasLt64_12|cuda-12\.4|win-cuda-12\.)/i);
+  return hasMarker(
+    rootDir,
+    /(?:cudart64_12|cublas64_12|cublasLt64_12|cuda-12\.\d+|win-cuda-12\.)/i,
+  );
 }
 
 export function hasCuda13RuntimeMarkers(rootDir: string): boolean {
   return hasMarker(
     rootDir,
-    /(?:cudart64_13|cublas64_13|cublasLt64_13|cuda-13\.[13]|win-cuda-13\.)/i,
+    /(?:cudart64_13|cublas64_13|cublasLt64_13|cuda-13\.\d+|win-cuda-13\.)/i,
   );
 }
 

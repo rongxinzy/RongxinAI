@@ -13,22 +13,26 @@
   "version": "2026.7.16",
   "llamacpp": {
     "runtimeRepo": "https://github.com/ggml-org/llama.cpp.git",
-    "runtimeReleaseTag": "b9244",
+    "runtimeReleaseTag": "b12977",
     "runtimeAssets": {
-      "mac-arm64": "llama-{tag}-bin-macos-arm64.tar.gz",
-      "mac-x64": "llama-{tag}-bin-macos-x64.tar.gz",
-      "win-x64": "llama-{tag}-bin-win-cpu-x64.zip",
-      "win-x64-vulkan": "llama-{tag}-bin-win-vulkan-x64.zip",
       "win-x64-cuda-12": "llama-{tag}-bin-win-cuda-12.4-x64.zip",
-      "win-arm64": "llama-{tag}-bin-win-cpu-arm64.zip",
-      "linux-x64": "llama-{tag}-bin-ubuntu-x64.tar.gz",
-      "linux-x64-vulkan": "llama-{tag}-bin-ubuntu-vulkan-x64.tar.gz",
-      "linux-x64-cuda-12": "llama-{tag}-bin-ubuntu-cuda-12.4-x64.tar.gz",
-      "linux-x64-cuda-13": "llama-{tag}-bin-ubuntu-cuda-13.3-x64.tar.gz",
-      "linux-arm64": "llama-{tag}-bin-ubuntu-arm64.tar.gz"
+      "win-x64-cuda-13": "llama-{tag}-bin-win-cuda-13.5-x64.zip",
+      "linux-x64-cuda-12": "llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz",
+      "linux-x64-cuda-13": "llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz"
     },
     "runtimeCompanionAssets": {
-      "win-x64-cuda-12": []
+      "win-x64-cuda-12": [
+        "cudart-llama-bin-win-cuda-12.4-x64.zip"
+      ],
+      "win-x64-cuda-13": [
+        "cudart-llama-bin-win-cuda-13.5-x64.zip"
+      ],
+      "linux-x64-cuda-12": [
+        "cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+      ],
+      "linux-x64-cuda-13": [
+        "cudart-llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz"
+      ]
     }
   },
   "engram": {
@@ -139,9 +143,7 @@
     "dist:mac:arm64": "node scripts/build-macos.cjs --arm64",
     "dist:win": "node scripts/build-windows.cjs",
     "dist:win:enterprise": "node scripts/build-windows.cjs --enterprise",
-    "dist:win:cpu": "cross-env ZHIYUAN_UPDATE_VARIANT=cpu node scripts/build-windows.cjs",
     "dist:win:cuda": "cross-env ZHIYUAN_UPDATE_VARIANT=cuda node scripts/build-windows.cjs",
-    "sync:vendor-llamacpp-cpu": "node scripts/sync-vendor-llamacpp-cpu-edition.cjs",
     "finalize:vendor-llamacpp-cuda": "node scripts/finalize-llamacpp-cuda-edition.cjs",
     "clean:release": "rimraf release",
     "generate:tray-icons": "node scripts/generate-tray-icons.js",
@@ -170,19 +172,11 @@
     "engram:runtime:linux-arm64": "node scripts/download-engram-runtime.cjs linux-arm64",
     "llamacpp:runtime:host": "node scripts/llamacpp-runtime-host.cjs",
     "llamacpp:runtime:download": "node scripts/download-llamacpp-runtime.cjs",
-    "llamacpp:runtime:download:mac-arm64": "node scripts/download-llamacpp-runtime.cjs mac-arm64",
-    "llamacpp:runtime:download:mac-x64": "node scripts/download-llamacpp-runtime.cjs mac-x64",
-    "llamacpp:runtime:download:win-x64": "node scripts/download-llamacpp-runtime.cjs win-x64",
     "llamacpp:runtime:download:win-x64-cuda-12": "node scripts/download-llamacpp-runtime.cjs win-x64-cuda-12",
-    "llamacpp:runtime:download:linux-x64": "node scripts/download-llamacpp-runtime.cjs linux-x64",
+    "llamacpp:runtime:download:win-x64-cuda-13": "node scripts/download-llamacpp-runtime.cjs win-x64-cuda-13",
     "llamacpp:runtime:download:linux-x64-cuda-12": "node scripts/download-llamacpp-runtime.cjs linux-x64-cuda-12",
     "llamacpp:runtime:download:linux-x64-cuda-13": "node scripts/download-llamacpp-runtime.cjs linux-x64-cuda-13",
-    "llamacpp:runtime:download:linux-arm64": "node scripts/download-llamacpp-runtime.cjs linux-arm64",
-    "llamacpp:runtime:mac-arm64": "node scripts/run-build-llamacpp-runtime.cjs mac-arm64 && node scripts/sync-llamacpp-runtime-current.cjs mac-arm64",
-    "llamacpp:runtime:mac-x64": "node scripts/run-build-llamacpp-runtime.cjs mac-x64 && node scripts/sync-llamacpp-runtime-current.cjs mac-x64",
-    "llamacpp:runtime:win-x64": "node scripts/run-build-llamacpp-runtime.cjs win-x64 && node scripts/sync-llamacpp-runtime-current.cjs win-x64",
-    "llamacpp:runtime:linux-x64": "node scripts/run-build-llamacpp-runtime.cjs linux-x64 && node scripts/sync-llamacpp-runtime-current.cjs linux-x64",
-    "llamacpp:runtime:linux-arm64": "node scripts/run-build-llamacpp-runtime.cjs linux-arm64 && node scripts/sync-llamacpp-runtime-current.cjs linux-arm64",
+    "llamacpp:sync:r2": "node scripts/sync-llamacpp-r2.mjs",
     "upload:artifact": "node scripts/upload-artifact.cjs",
     "regenerate:icon": "python3 scripts/generate-app-icons.py",
     "fix:mac-icon": "bash scripts/fix-mac-icon-display.sh",

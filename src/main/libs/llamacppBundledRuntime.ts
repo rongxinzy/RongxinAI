@@ -14,9 +14,6 @@ export type BundledRuntimeManifest = {
   backend: LlamaCppBackendRef;
   executable: string;
   sha256?: string;
-  vulkanExecutable?: string;
-  vulkanSha256?: string;
-  vulkanBackend?: LlamaCppBackendRef;
   cpuFallbackExecutable?: string;
   cpuFallbackSha256?: string;
   cpuFallbackBackend?: LlamaCppBackendRef;
@@ -30,7 +27,7 @@ export function resolveBundledLlamaCppRuntimeRoot(): string {
   if (app.isPackaged) {
     return path.join(process.resourcesPath, LLAMACPP_BUNDLED_RUNTIME_DIR);
   }
-  const edition = process.env.ZHIYUAN_UPDATE_VARIANT?.trim() || 'cpu';
+  const edition = process.env.ZHIYUAN_UPDATE_VARIANT?.trim() || 'cuda';
   return path.join(process.cwd(), 'vendor', 'llamacpp', edition);
 }
 

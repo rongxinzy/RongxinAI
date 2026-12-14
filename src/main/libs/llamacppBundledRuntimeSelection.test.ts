@@ -3,17 +3,7 @@ import path from 'path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-const execFileMock = vi.hoisted(() => vi.fn());
-
-vi.mock('node:child_process', () => ({
-  execFile: execFileMock,
-}));
-
-import {
-  clearBundledVulkanGpuProbeCache,
-  detectUsableBundledVulkanGpu,
-  resolveBundledEditionRuntime,
-} from './llamacppBundledRuntimeSelection';
+import { resolveBundledEditionRuntime } from './llamacppBundledRuntimeSelection';
 
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => process.cwd() },
@@ -27,109 +17,76 @@ function writeExecutable(root: string, relativePath: string) {
 }
 
 describe('llamacppBundledRuntimeSelection', () => {
-  const vendorRoot = path.join(process.cwd(), 'vendor', 'llamacpp', 'cpu');
+  const vendorRoot = path.join(process.cwd(), 'vendor', 'llamacpp', 'cuda');
   let previousVariant: string | undefined;
 
   beforeEach(() => {
     previousVariant = process.env.ZHIYUAN_UPDATE_VARIANT;
     process.env.ZHIYUAN_USE_BUNDLED_LLAMACPP = '1';
-    process.env.ZHIYUAN_UPDATE_VARIANT = 'cpu';
+    process.env.ZHIYUAN_UPDATE_VARIANT = 'cuda';
     fs.rmSync(vendorRoot, { recursive: true, force: true });
     fs.mkdirSync(vendorRoot, { recursive: true });
-    clearBundledVulkanGpuProbeCache();
-    execFileMock.mockImplementation((file, args, options, callback) => {
-      const cb =
-        typeof options === 'function'
-          ? options
-          : typeof callback === 'function'
-            ? callback
-            : undefined;
-      if (!cb) return;
-      if (Array.isArray(args) && args[0] === '--list-devices') {
-        cb(null, 'CUDA0: NVIDIA Test GPU\n', '');
-        return;
-      }
-      cb(new Error('unexpected execFile invocation'));
-    });
   });
 
   afterEach(() => {
-    execFileMock.mockReset();
     vi.restoreAllMocks();
     if (previousVariant === undefined) delete process.env.ZHIYUAN_UPDATE_VARIANT;
     else process.env.ZHIYUAN_UPDATE_VARIANT = previousVariant;
     delete process.env.ZHIYUAN_USE_BUNDLED_LLAMACPP;
   });
 
-  test('prefers vulkan on win/linux when gpu probe succeeds', async () => {
-    const vulkanRel = 'backends/b9244/linux-x64-vulkan/bin/llama-server';
-    const cpuRel = 'backends/b9244/linux-x64/bin/llama-server';
-    writeExecutable(vendorRoot, vulkanRel);
-    writeExecutable(vendorRoot, cpuRel);
+  test('resolves bundled CUDA executable directly', async () => {
+    const cudaRel = 'bin/llama-server';
+    writeExecutable(vendorRoot, cudaRel);
     const manifest = {
-      schemaVersion: 2,
-      backend: { version: 'b9244', backend: 'linux-x64-cpu-vulkan-bundle' },
-      executable: vulkanRel,
-      vulkanExecutable: vulkanRel,
-      cpuFallbackExecutable: cpuRel,
+      schemaVersion: 1,
+      backend: {
+        version: 'b12977',
+        backend: 'linux-x64-cuda-rtx40-sm89',
+        versionBackend: 'b12977/linux-x64-cuda-12-sm89',
+      },
+      executable: cudaRel,
     };
-    fs.writeFileSync(path.join(vendorRoot, 'manifest.json'), JSON.stringify(manifest));
 
     const resolved = await resolveBundledEditionRuntime({ manifest, platform: 'linux' });
-    expect(resolved.accelerator).toBe('vulkan');
+    expect(resolved.accelerator).toBe('cuda');
+    expect(resolved.executablePath).toBe(path.join(vendorRoot, cudaRel));
   });
 
-  test('falls back to cpu when gpu probe fails', async () => {
-    const vulkanRel = 'backends/b9244/linux-x64-vulkan/bin/llama-server';
-    const cpuRel = 'backends/b9244/linux-x64/bin/llama-server';
-    writeExecutable(vendorRoot, vulkanRel);
-    writeExecutable(vendorRoot, cpuRel);
+  test('rejects retired CPU fallback requests', async () => {
+    const cudaRel = 'bin/llama-server.exe';
+    writeExecutable(vendorRoot, cudaRel);
     const manifest = {
-      schemaVersion: 2,
-      backend: { version: 'b9244', backend: 'linux-x64-cpu-vulkan-bundle' },
-      executable: vulkanRel,
-      vulkanExecutable: vulkanRel,
-      cpuFallbackExecutable: cpuRel,
-    };
-    fs.writeFileSync(path.join(vendorRoot, 'manifest.json'), JSON.stringify(manifest));
-    execFileMock.mockImplementation((file, args, options, callback) => {
-      const cb =
-        typeof options === 'function'
-          ? options
-          : typeof callback === 'function'
-            ? callback
-            : undefined;
-      if (!cb) return;
-      cb(new Error('vulkan probe failed'));
-    });
-
-    const resolved = await resolveBundledEditionRuntime({ manifest, platform: 'linux' });
-    expect(resolved.accelerator).toBe('cpu');
-    expect(resolved.executablePath).toBe(path.join(vendorRoot, cpuRel));
-  });
-
-  test('forceCpuPath selects cpu fallback', async () => {
-    const vulkanRel = 'backends/b9244/win-x64-vulkan/bin/llama-server.exe';
-    const cpuRel = 'backends/b9244/win-x64/bin/llama-server.exe';
-    writeExecutable(vendorRoot, vulkanRel);
-    writeExecutable(vendorRoot, cpuRel);
-    const manifest = {
-      schemaVersion: 2,
-      backend: { version: 'b9244', backend: 'win-x64-cpu-vulkan-bundle' },
-      executable: vulkanRel,
-      vulkanExecutable: vulkanRel,
-      cpuFallbackExecutable: cpuRel,
+      schemaVersion: 1,
+      backend: {
+        version: 'b12977',
+        backend: 'win-x64-cuda-rtx40-sm89',
+        versionBackend: 'b12977/win-x64-cuda-12-sm89',
+      },
+      executable: cudaRel,
     };
 
-    const resolved = await resolveBundledEditionRuntime({
-      manifest,
-      forceCpuPath: true,
-      platform: 'win32',
-    });
-    expect(resolved.accelerator).toBe('cpu');
+    await expect(
+      resolveBundledEditionRuntime({ manifest, preferCpuFallback: true, platform: 'win32' }),
+    ).rejects.toThrow('CPU-only local inference is retired');
+    await expect(
+      resolveBundledEditionRuntime({ manifest, forceCpuPath: true, platform: 'win32' }),
+    ).rejects.toThrow('CPU-only local inference is retired');
   });
 
-  test('detectUsableBundledVulkanGpu returns false for missing binary', async () => {
-    await expect(detectUsableBundledVulkanGpu('/does/not/exist')).resolves.toBe(false);
+  test('rejects missing bundled executable', async () => {
+    const manifest = {
+      schemaVersion: 1,
+      backend: {
+        version: 'b12977',
+        backend: 'win-x64-cuda-rtx40-sm89',
+        versionBackend: 'b12977/win-x64-cuda-12-sm89',
+      },
+      executable: 'bin/llama-server.exe',
+    };
+
+    await expect(resolveBundledEditionRuntime({ manifest, platform: 'win32' })).rejects.toThrow(
+      'runtime executable is missing',
+    );
   });
 });

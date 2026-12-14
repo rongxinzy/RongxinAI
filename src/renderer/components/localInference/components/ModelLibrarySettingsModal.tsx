@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from '@shared/components/ui/dialog';
 import { Input } from '@shared/components/ui/input';
-import { FolderOpen, FolderUp, Settings2 } from 'lucide-react';
+import { FilePlus2, FolderOpen, FolderUp, Settings2 } from 'lucide-react';
 
 import { i18nService } from '../../../services/i18n';
 import { localInferenceCompactButtonClass } from '../constants';
@@ -21,6 +21,7 @@ type ModelLibrarySettingsModalProps = {
   onChangeModelsDir: (value: string) => void;
   onPickDirectory: () => void;
   onOpenDirectory: () => void;
+  onImportModelFiles?: () => void;
 };
 
 export function ModelLibrarySettingsModal({
@@ -32,6 +33,7 @@ export function ModelLibrarySettingsModal({
   onChangeModelsDir,
   onPickDirectory,
   onOpenDirectory,
+  onImportModelFiles,
 }: ModelLibrarySettingsModalProps) {
   return (
     <Dialog
@@ -65,6 +67,18 @@ export function ModelLibrarySettingsModal({
               disabled={saving}
             />
             <div className="flex flex-wrap justify-end gap-2">
+              {onImportModelFiles ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={localInferenceCompactButtonClass}
+                  onClick={onImportModelFiles}
+                  disabled={saving}
+                >
+                  <FilePlus2 data-icon="inline-start" />
+                  {i18nService.t('localInferenceImportModels')}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"

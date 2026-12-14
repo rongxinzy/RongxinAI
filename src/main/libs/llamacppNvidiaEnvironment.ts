@@ -30,5 +30,6 @@ export async function resolveLlamaCppHostServiceDefaults(
     nvidiaSnapshot: await getLlamaCppNvidiaSnapshot(),
     platform: process.platform,
     totalMemoryMiB: Math.floor(os.totalmem() / (1024 * 1024)),
+    logicalCpuCount: os.cpus().length || undefined,
   });
 }

@@ -13,6 +13,8 @@ export type LlamaCppRouterEvictionCandidate = {
   modelName: string;
   /** Residency last-used timestamp (ms); missing entries sort as never used. */
   lastUsedAt?: number;
+  /** True when the model is pinned (e.g. Forever residency) and must not be evicted. */
+  pinned?: boolean;
   /** Lower bound position from the router's listing order as an LRU fallback. */
   routerOrder: number;
 };
@@ -21,7 +23,7 @@ export type LlamaCppRouterEvictionPlan = {
   /** Evictable models in eviction order (LRU first). */
   evictable: string[];
   /** Candidates that must be kept, with the reason they are protected. */
-  protected: Array<{ modelName: string; reason: 'busy' | 'unknown' }>;
+  protected: Array<{ modelName: string; reason: 'busy' | 'unknown' | 'pinned' }>;
 };
 
 const LLAMACPP_ROUTER_EVICTION_NEVER_USED_LAST_USED_AT = Number.NEGATIVE_INFINITY;
@@ -39,6 +41,11 @@ export function planLlamaCppRouterEviction(input: {
     const modelName = candidate.modelName.trim();
     if (!modelName || seen.has(modelName)) continue;
     seen.add(modelName);
+
+    if (candidate.pinned) {
+      protectedEntries.push({ modelName, reason: 'pinned' });
+      continue;
+    }
 
     const slots = input.slotsByModel.get(modelName);
     if (!slots || slots === LLAMACPP_ROUTER_SLOTS_BUSY_UNKNOWN) {
@@ -66,16 +73,16 @@ function compareEvictionCandidates(
 }
 
 /**
- * Router-mode capacity recovery during a model load: evicts idle models
- * (LRU first, guarded by the /slots probe — never busy or unknown ones) until
- * the running count drops below `limit`, re-checking after each eviction.
- * Returns the evicted names in order; when the list is shorter than needed
- * the caller still fails with its existing limit-reached error.
+ * Router-mode capacity recovery during a model load: evicts idle, non-pinned
+ * models (LRU first, guarded by the /slots probe — never busy, pinned, or
+ * unknown ones) until the running count drops below `limit`.
  */
 export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   limit: number;
   runningModelNames: string[];
   targetModelName: string;
+  lastUsedAt?: (modelName: string) => number | undefined;
+  isPinned?: (modelName: string) => boolean;
   slotsBusy: (modelName: string) => Promise<boolean>;
   stopModel: (modelName: string) => Promise<unknown>;
 }): Promise<string[]> {
@@ -83,17 +90,23 @@ export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   let running = input.runningModelNames.filter(name => name && name !== input.targetModelName);
   if (running.length < input.limit) return evicted;
 
-  // Probe slots once per candidate; a model that turns busy after its probe
-  // is still protected by the probe result at eviction time.
   const candidates: LlamaCppRouterEvictionCandidate[] = [];
   const slotsByModel = new Map<string, LlamaCppRouterModelSlots>();
   for (const [routerOrder, modelName] of running.entries()) {
-    candidates.push({ modelName, routerOrder });
-    slotsByModel.set(modelName, {
-      busy: await input.slotsBusy(modelName),
-      processingSlots: 0,
-      totalSlots: 0,
+    const pinned = input.isPinned?.(modelName) === true;
+    candidates.push({
+      modelName,
+      routerOrder,
+      pinned,
+      lastUsedAt: input.lastUsedAt?.(modelName),
     });
+    if (!pinned) {
+      slotsByModel.set(modelName, {
+        busy: await input.slotsBusy(modelName),
+        processingSlots: 0,
+        totalSlots: 0,
+      });
+    }
   }
   const plan = planLlamaCppRouterEviction({ candidates, slotsByModel });
 

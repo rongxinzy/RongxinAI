@@ -1,5 +1,6 @@
 import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
 import { Cpu, FolderOpen, SlidersHorizontal } from 'lucide-react';
 import type {
@@ -50,6 +51,10 @@ function formatGiBFromMiB(mib: number): string {
   return `${gib >= 10 ? gib.toFixed(0) : gib.toFixed(1)} GB`;
 }
 
+function formatExactGiBFromMiB(mib: number): string {
+  return `${(mib / 1024).toFixed(1)} GB`;
+}
+
 function getRunningModelFootprintBytes(model: LlamaCppRunningModel): number {
   return model.size_vram && model.size_vram > 0 ? model.size_vram : (model.size ?? 0);
 }
@@ -60,6 +65,18 @@ function getRunningModelShortName(model: LlamaCppRunningModel): string {
     .replace(/\.gguf$/i, '')
     .replace(/[-_.\s]?gguf$/i, '')
     .trim();
+}
+
+function formatGpuPrimaryLabel(
+  parts: ReturnType<typeof formatMarketplaceHardwareSummaryParts>,
+): string {
+  const gpuPrefix =
+    parts.gpuCount >= 2
+      ? parts.gpuNames.length === 1
+        ? `${parts.gpuCount}× ${parts.gpuNames[0]}`
+        : `${parts.gpuCount}× GPU`
+      : parts.gpuNames[0] || `GPU ×${parts.gpuCount}`;
+  return `${gpuPrefix} · ${parts.totalVramGiB} GB`;
 }
 
 export function HardwareTelemetryStrip({
@@ -100,10 +117,33 @@ export function HardwareTelemetryStrip({
   const hardwarePrimaryLabel = !hardwareSummaryReady
     ? i18nService.t('marketplaceHardwareDetecting')
     : hasGpuVram
-      ? `${parts.gpuNames[0] || `GPU ×${parts.gpuCount}`} · ${parts.totalVramGiB} GB`
-      : parts.systemMemoryGiB !== null
-        ? `${i18nService.t('marketplaceHardwareMemoryLabel')} ${parts.systemMemoryGiB} GB`
-        : i18nService.t('marketplaceHardwareNotDetected');
+      ? formatGpuPrimaryLabel(parts)
+      : i18nService.t('localInferenceCudaGpuRequired');
+
+  const gpuMemoryPoolSuffix = hasGpuVram
+    ? parts.systemMemoryGiB !== null
+      ? `${i18nService.t('localInferenceTelemetryVramUnit')} · ${parts.systemMemoryGiB} GB ${i18nService.t('localInferenceTelemetryRamUnit')}`
+      : i18nService.t('localInferenceTelemetryVramUnit')
+    : null;
+
+  const gpuLabelNode = (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+      <Cpu
+        className="size-4 shrink-0 text-muted-foreground"
+        strokeWidth={1.75}
+        aria-hidden="true"
+      />
+      <span className="truncate font-mono tabular-nums">{hardwarePrimaryLabel}</span>
+      {gpuMemoryPoolSuffix ? (
+        <span
+          className="shrink-0 font-mono text-xs font-normal tabular-nums text-muted-foreground"
+          data-local-inference-memory-pool="true"
+        >
+          {gpuMemoryPoolSuffix}
+        </span>
+      ) : null}
+    </span>
+  );
 
   return (
     <section
@@ -123,17 +163,40 @@ export function HardwareTelemetryStrip({
           <span aria-hidden="true" className="text-border">
             |
           </span>
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
-            <Cpu
-              className="size-4 shrink-0 text-muted-foreground"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
-            <span className="truncate font-mono tabular-nums">{hardwarePrimaryLabel}</span>
-          </span>
-          {hasGpuVram && parts.systemMemoryGiB !== null ? (
+          {hasGpuVram && parts.gpus.length > 0 ? (
+            <Tooltip>
+              <TooltipTrigger render={gpuLabelNode} />
+              <TooltipContent side="bottom" align="start">
+                <div className="flex flex-col gap-1 font-mono text-xs tabular-nums">
+                  {parts.gpus.map(gpu => (
+                    <div key={gpu.index} className="flex items-center justify-between gap-3">
+                      <span>
+                        GPU {gpu.index} · {gpu.name}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {formatExactGiBFromMiB(gpu.freeVramMiB)}{' '}
+                        {i18nService.t('marketplaceHardwarePerGpuFree')} /{' '}
+                        {formatGiBFromMiB(gpu.totalVramMiB)}
+                      </span>
+                    </div>
+                  ))}
+                  {parts.systemMemoryGiB !== null ? (
+                    <div className="flex items-center justify-between gap-3 border-t border-border pt-1 text-muted-foreground">
+                      <span>{i18nService.t('localInferenceTelemetrySystemMemory')}</span>
+                      <span>
+                        {parts.systemMemoryGiB} GB {i18nService.t('localInferenceTelemetryRamUnit')}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            gpuLabelNode
+          )}
+          {!hasGpuVram && parts.systemMemoryGiB !== null ? (
             <Badge variant="outline" className="font-mono text-xs font-normal tabular-nums">
-              RAM {parts.systemMemoryGiB} GB
+              {i18nService.t('localInferenceTelemetryRamUnit')} {parts.systemMemoryGiB} GB
             </Badge>
           ) : null}
           {status?.runtimeBackend ? (
@@ -210,6 +273,13 @@ export function HardwareTelemetryStrip({
                 {segment.bytes > 0 ? (
                   <span className="font-mono tabular-nums">{formatBytes(segment.bytes)}</span>
                 ) : null}
+              </span>
+            ))
+          ) : parts.gpus.length >= 2 ? (
+            parts.gpus.map(gpu => (
+              <span key={gpu.index} className="font-mono tabular-nums">
+                GPU {gpu.index}: {formatExactGiBFromMiB(gpu.freeVramMiB)} /{' '}
+                {formatGiBFromMiB(gpu.totalVramMiB)}
               </span>
             ))
           ) : (

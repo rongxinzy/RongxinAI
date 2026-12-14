@@ -288,6 +288,28 @@ test('default tail capacity is a named constant', () => {
   expect(DEFAULT_LLAMACPP_ROUTER_LOG_TAIL_LINES).toBeGreaterThan(0);
 });
 
+test('keeps stdout and stderr partial lines separate, handles multi-byte UTF-8 and spaces in model names', async () => {
+  const { splitter } = createRecordingSplitter();
+
+  const spawn = Buffer.from(
+    '0.18.371.713 I srv load: spawning server instance with name=My Qwen4 Model on port 41234\n',
+    'utf8',
+  );
+  splitter.appendChunk(spawn, 'stdout');
+
+  // Split a 3-byte UTF-8 character ("中") across stdout chunks while interleaving stderr.
+  const utf8Line = Buffer.from('[41234] 中文日志', 'utf8');
+  splitter.appendChunk(utf8Line.subarray(0, 9), 'stdout');
+  splitter.appendChunk(Buffer.from('[41234] stderr warn\n', 'utf8'), 'stderr');
+  splitter.appendChunk(Buffer.concat([utf8Line.subarray(9), Buffer.from('\n', 'utf8')]), 'stdout');
+  splitter.flush();
+  await splitter.idle();
+
+  const tail = splitter.getRecentLines('My Qwen4 Model');
+  expect(tail).toContain('stderr warn');
+  expect(tail).toContain('中文日志');
+});
+
 function stripPortPrefix(line: string): string {
   return line.replace(/^\[\s?\d{1,5}\]\s?/, '');
 }

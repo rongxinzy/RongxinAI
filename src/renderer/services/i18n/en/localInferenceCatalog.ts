@@ -13,6 +13,11 @@ export const enLocalInferenceCatalog: Record<string, string> = {
   localInferenceLibraryDirectoryHint: 'Models are downloaded or imported into this directory.',
   localInferenceChangeDirectory: 'Change Directory',
   localInferenceOpenLibraryDirectory: 'Open Directory',
+  localInferenceImportModels: 'Import Local GGUF',
+  localInferenceImportModelsTitle: 'Select local GGUF model files',
+  localInferenceImportModelsSuccess: 'Imported {count} local model(s)',
+  localInferenceImportModelsFailed: 'Failed to import local model files',
+  localInferenceImportModelsEmpty: 'No new GGUF model files were imported',
   localInferenceLibrarySaved: 'Model library directory saved',
   localInferenceLibrarySavedRestarted:
     'Model library directory saved. local inference restarted; load a model again.',
@@ -102,7 +107,7 @@ export const enLocalInferenceCatalog: Record<string, string> = {
   localInferenceImportGuideStep1LinkLabel: 'View official releases page ↗',
   localInferenceImportGuideStep1Url: 'https://github.com/ggml-org/llama.cpp/releases',
   localInferenceImportGuideStep1WinNote:
-    'Windows users: choose a zip containing "win-cpu-x64" or "win-cpu-arm64"',
+    'Windows users: choose a CUDA zip containing "win-cuda-12.4-x64" (or your matching CUDA version)',
   localInferenceImportGuideStep1MacNote:
     'macOS users: choose a tar.gz containing "macos-arm64" or "macos-x64"',
   localInferenceImportGuideStep1LinuxNote:

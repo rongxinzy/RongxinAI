@@ -3,8 +3,14 @@ import {
   MarketplaceCapability,
   type MarketplaceModel,
   type MarketplaceModelFile,
+  type MarketplaceSearchHardware,
   type MarketplaceSearchParams,
 } from '../../../../shared/marketplace';
+import {
+  matchesMarketplaceFitFilter,
+  scoreMarketplaceModel,
+  type MarketplaceHardwareProfile,
+} from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
 import {
   MARKETPLACE_INITIAL_MODEL_COUNT,
@@ -34,10 +40,18 @@ export function buildMarketplaceSearchParams(input: {
   minStars?: number;
   featuredOnly?: boolean;
   limit?: number;
+  hardware?: MarketplaceSearchHardware;
+  installedLlamaCppBuild?: number;
 }): MarketplaceSearchParams | null {
   const query = input.query.trim();
   const limit =
     input.limit ?? (query ? MARKETPLACE_SEARCH_MAX_MODEL_COUNT : MARKETPLACE_INITIAL_MODEL_COUNT);
+  const hardwareFields = {
+    ...(input.hardware ? { hardware: input.hardware } : {}),
+    ...(input.installedLlamaCppBuild !== undefined
+      ? { installedLlamaCppBuild: input.installedLlamaCppBuild }
+      : {}),
+  };
   if (!query) {
     return {
       limit,
@@ -50,6 +64,7 @@ export function buildMarketplaceSearchParams(input: {
       size: input.size,
       fit: input.fit ?? 'all',
       minStars: input.minStars,
+      ...hardwareFields,
     };
   }
   if (!isMarketplaceSearchQuery(query)) return null;
@@ -62,6 +77,7 @@ export function buildMarketplaceSearchParams(input: {
     size: input.size,
     fit: input.fit,
     minStars: input.minStars,
+    ...hardwareFields,
   };
 }
 
@@ -123,33 +139,7 @@ export function filterMarketplaceModelsForDevice(
 ): MarketplaceModel[] {
   return models
     .filter(model => !minStars || (model.score?.stars ?? 0) >= minStars)
-    .filter(model => {
-      const status = model.fit?.status ?? 'unknown';
-      switch (fit) {
-        case 'recommended':
-          return status === 'excellent' || status === 'good' || status === 'limited';
-        case 'excellent':
-          return status === 'excellent';
-        case 'compatible':
-          return (
-            status === 'excellent' ||
-            status === 'good' ||
-            status === 'limited' ||
-            status === 'unknown'
-          );
-        case 'unsupported':
-          // The explicit unsupported filter is removed from the UI; kept for
-          // type completeness of the fit filter union.
-          return false;
-        case 'all':
-        default:
-          // "不限" lists every GGUF model, including ones this device cannot
-          // run — the card marks them as not fitting so the choice stays
-          // honest while the directory stays complete. Unknown (hardware not
-          // detected) is always visible so a healthy default never collapses.
-          return true;
-      }
-    });
+    .filter(model => matchesMarketplaceFitFilter(model.fit?.status, fit));
 }
 
 export function getMarketplaceInstallProgress(
@@ -283,7 +273,7 @@ export function getMarketplaceGridColumnCount({
 const GGUF_SHARD_PATTERN = /-\d{5}-of-\d{5}\.gguf$/i;
 const GGUF_MMPROJ_PATTERN = /(?:^|[/_.-])mmproj(?:[/_.-]|$)/i;
 const QUANTIZATION_PATTERN =
-  /(?:^|[-_.])(q[234568](?:_[0-9]+)?(?:_[kmst](?:_?[sml])?)?|iq[1-4]_[a-z0-9]+|f16|f32)(?:[-_.]|$)/i;
+  /(?:^|[-_./])((?:ud[-_])?(?:q[234568](?:_[0-9]+)?(?:_[kmst](?:_?(?:xl|[sml]))?)?|iq[1-4]_[a-z0-9]+|tq[12]_0)|mxfp4(?:_moe)?|bf16|fp16|f16|f32)(?:[-_.]|$)/i;
 
 export type MarketplaceVariant = {
   id: string;
@@ -294,9 +284,89 @@ export type MarketplaceVariant = {
   isRecommended: boolean;
 };
 
-function extractQuantization(filePath: string): string | null {
+export function extractQuantization(filePath: string): string | null {
   const base = filePath.split('/').at(-1) ?? filePath;
-  return base.match(QUANTIZATION_PATTERN)?.[1]?.toUpperCase() ?? null;
+  const match = base.match(QUANTIZATION_PATTERN)?.[1];
+  return match ? match.toUpperCase().replace(/^UD_/, 'UD-') : null;
+}
+
+function quantizationQualityScore(quantization: string | null): number {
+  const q = (quantization ?? '').toUpperCase();
+  if (!q) return 50;
+  if (q === 'Q8_0' || q === 'UD-Q8_K_XL') return 100;
+  if (q === 'Q6_K' || q === 'UD-Q6_K_XL') return 92;
+  if (q === 'Q5_K_M' || q === 'Q5_K_L' || q === 'UD-Q5_K_XL') return 86;
+  if (q === 'Q5_K_S' || q === 'Q5_0' || q === 'Q5_1') return 82;
+  if (q === 'Q4_K_M' || q === 'Q4_K_L' || q === 'UD-Q4_K_XL' || q.startsWith('MXFP4')) return 78;
+  if (q === 'BF16' || q === 'FP16' || q === 'F16') return 75;
+  if (q === 'Q4_K_S' || q === 'Q4_0' || q === 'Q4_1' || q === 'IQ4_NL') return 72;
+  if (q === 'IQ4_XS') return 68;
+  if (q === 'Q3_K_L' || q === 'Q3_K_M' || q === 'UD-Q3_K_XL') return 60;
+  if (q === 'Q3_K_S' || q.startsWith('IQ3_')) return 54;
+  if (q.startsWith('Q2_') || q.startsWith('UD-Q2_') || q.startsWith('IQ2_')) return 44;
+  if (q.startsWith('TQ2') || q.startsWith('TQ1') || q.startsWith('UD-TQ') || q.startsWith('IQ1')) {
+    return 32;
+  }
+  if (q === 'F32') return 70;
+  return 55;
+}
+
+/**
+ * Auto-selects the highest-quality quantization variant that fits the device's
+ * VRAM budget at agent context length. Falls back to variants[0] when hardware
+ * is unknown or has no CUDA GPU.
+ */
+export function selectBestMarketplaceVariantForHardware(
+  model: MarketplaceModel,
+  variants: MarketplaceVariant[],
+  hardware?: MarketplaceHardwareProfile,
+  installedLlamaCppBuild?: number,
+): MarketplaceVariant | undefined {
+  if (variants.length === 0) return undefined;
+  if (variants.length === 1 || !hardware || hardware.gpuCount === 0 || hardware.totalVramMiB <= 0) {
+    return variants[0];
+  }
+  const scored = variants.map(variant => ({
+    variant,
+    fit: scoreMarketplaceModel(model, {
+      hardware,
+      variantFiles: variant.files,
+      installedLlamaCppBuild,
+    }).fit,
+    quality: quantizationQualityScore(variant.quantization),
+  }));
+  const comfortableInVram = scored.filter(
+    item =>
+      !item.fit.hybridRamOffload && (item.fit.status === 'excellent' || item.fit.status === 'good'),
+  );
+  if (comfortableInVram.length > 0) {
+    comfortableInVram.sort(
+      (left, right) =>
+        right.quality - left.quality ||
+        (left.fit.status === 'excellent' ? -1 : 1) - (right.fit.status === 'excellent' ? -1 : 1),
+    );
+    return comfortableInVram[0].variant;
+  }
+  const limitedInVram = scored.filter(
+    item => !item.fit.hybridRamOffload && item.fit.status === 'limited',
+  );
+  if (limitedInVram.length > 0) {
+    limitedInVram.sort((left, right) => right.quality - left.quality);
+    return limitedInVram[0].variant;
+  }
+  const hybridRunnable = scored.filter(
+    item =>
+      item.fit.hybridRamOffload && (item.fit.status === 'good' || item.fit.status === 'limited'),
+  );
+  if (hybridRunnable.length > 0) {
+    hybridRunnable.sort(
+      (left, right) =>
+        (left.fit.status === 'good' ? -1 : 1) - (right.fit.status === 'good' ? -1 : 1) ||
+        right.quality - left.quality,
+    );
+    return hybridRunnable[0].variant;
+  }
+  return variants[0];
 }
 
 function shardGroupKey(filePath: string): string | null {

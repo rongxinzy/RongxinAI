@@ -44,6 +44,7 @@ const ModelLaunchInputSchema = z
   .object({
     model: z.string().min(1),
     modelPath: z.string().optional(),
+    mmprojPath: z.string().optional(),
     options: z
       .object({
         ctxSize: z.number().optional(),
@@ -51,10 +52,12 @@ const ModelLaunchInputSchema = z
         ubatchSize: z.number().optional(),
         gpuLayers: z.union([z.number(), z.literal('auto'), z.literal('all')]).optional(),
         nCpuMoe: z.number().optional(),
+        moeCacheMib: z.number().int().min(0).max(65_536).optional(),
+        moeCacheCpuShare: z.number().min(0).max(1).optional(),
         threads: z.number().optional(),
         device: z.string().optional(),
         mainGpu: z.number().optional(),
-        splitMode: z.enum(['none', 'layer', 'row', 'tensor']).optional(),
+        splitMode: z.enum(['none', 'layer', 'row']).optional(),
         tensorSplit: z.string().optional(),
         mmap: z.boolean().optional(),
         flashAttn: z.enum(['on', 'off', 'auto']).optional(),
@@ -105,6 +108,10 @@ const ServiceConfigSchema = z
     orchestrator: z.string().optional(),
     modelsDir: z.string().optional(),
     runtimeVersion: z.string().optional(),
+    cacheTypeK: z.string().optional(),
+    cacheTypeV: z.string().optional(),
+    moeCacheMib: z.string().optional(),
+    moeCacheCpuShare: z.string().optional(),
   })
   .passthrough();
 
@@ -144,6 +151,8 @@ const ModelPreferenceSchema = z
     ctxSize: z.number().optional(),
     maxTokens: z.number().optional(),
     nCpuMoe: z.number().optional(),
+    moeCacheMib: z.number().int().min(0).max(65_536).optional(),
+    moeCacheCpuShare: z.number().min(0).max(1).optional(),
     capabilities: z.record(z.string(), z.unknown()).optional(),
     residency: z
       .object({ mode: z.string(), idleMinutes: z.number().optional() })

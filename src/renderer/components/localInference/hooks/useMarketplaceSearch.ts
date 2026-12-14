@@ -29,6 +29,8 @@ function marketplacePageCacheKey(params: MarketplaceSearchParams): string {
     fit: params.fit ?? 'all',
     quantization: params.quantization ?? '',
     minStars: params.minStars ?? null,
+    hardware: params.hardware ?? null,
+    installedLlamaCppBuild: params.installedLlamaCppBuild ?? null,
   });
 }
 

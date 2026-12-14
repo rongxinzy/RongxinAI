@@ -32,7 +32,7 @@ export function readPackagedInferenceEdition(): InferenceEdition {
 export function resolveEffectiveInferenceEdition(): InferenceEdition {
   const edition = readPackagedInferenceEdition();
   if (!isCudaInferenceEditionSupported(edition, process.platform, process.arch)) {
-    return edition === InferenceEdition.Cuda ? InferenceEdition.Cpu : edition;
+    return InferenceEdition.Lite;
   }
   return edition;
 }
@@ -49,7 +49,6 @@ export function usesBundledLlamaCppRuntime(): boolean {
 }
 
 export function allowEndUserLlamaCppRuntimeDownload(): boolean {
-  if (process.env.LLAMACPP_ALLOW_RUNTIME_DOWNLOAD === '1') return true;
-  if (!app.isPackaged) return true;
-  return !usesBundledLlamaCppRuntime();
+  const edition = resolveEffectiveInferenceEdition();
+  return edition === InferenceEdition.Lite || edition === InferenceEdition.Cuda;
 }

@@ -89,3 +89,31 @@ test('a GPU refresh abandoned by its gateway cannot publish a stale endpoint', a
   expect(bindings.localGpuEligibility(model.id)).toBeUndefined();
   expect(sink.syncHostProviders).not.toHaveBeenCalled();
 });
+
+test('propagates local GPU multimodal image input and reasoning levels to Magpie', async () => {
+  const sink = { syncHostProviders: vi.fn(async () => {}) };
+  const bindings = new ManagedMagpieProviderBindings(new ZhiyuanManagedProviderBridge(), sink);
+  const visionModel = buildLlamaCppRunningModelBinding({
+    name: 'minicpm5-v',
+    runtime_context_length: 32768,
+    mmprojPath: '/models/minicpm5/mmproj-F16.gguf',
+    supportsThinkingToggle: true,
+  })!;
+  bindings.setGpuSnapshot('http://127.0.0.1:8080/v1', [visionModel]);
+  await bindings.synchronize();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith(
+    [
+      expect.objectContaining({
+        id: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+        models: [
+          expect.objectContaining({
+            id: 'minicpm5-v',
+            input: ['text', 'image'],
+            reasoningLevels: ['none', 'low', 'medium', 'high'],
+          }),
+        ],
+      }),
+    ],
+    undefined,
+  );
+});

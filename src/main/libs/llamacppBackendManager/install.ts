@@ -200,7 +200,7 @@ export async function installLlamaCppBackend(input: {
     writeBackendBuildInfo(stagedBackend, {
       ...input.ref,
       target: input.ref.backend,
-      source: 'gitee-manifest',
+      source: 'r2-manifest',
       platform: normalizePlatform(entry.platform),
       arch: entry.arch,
       accelerator: entry.accelerator,
@@ -298,7 +298,11 @@ export async function importLlamaCppBackendArchive(input: {
     platform: parsed.platform,
     arch: parsed.arch,
     accelerator: inferBackendAccelerator(parsed.ref.backend),
-    cudaMajor: parsed.ref.backend.includes('cuda-12') ? '12' : undefined,
+    cudaMajor: parsed.ref.backend.includes('cuda-13')
+      ? '13'
+      : parsed.ref.backend.includes('cuda-12')
+        ? '12'
+        : undefined,
     archive: { assetName: path.basename(input.archivePath) },
   };
   const validation = validateBackendForMachine(

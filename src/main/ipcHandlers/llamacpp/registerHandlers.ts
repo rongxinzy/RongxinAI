@@ -25,17 +25,16 @@ import {
 import { LlamaCppRouterOrchestrator } from '../../libs/llamacppRouterOrchestrator';
 import { createLlamaCppRuntimeInstallState } from '../../libs/llamacppRuntimeInstallState';
 import { LlamaCppServiceTransitionLock } from '../../libs/llamacppServiceTransitionLock';
+import { resolveLlamaCppHostServiceDefaults } from '../../libs/llamacppNvidiaEnvironment';
 import type { SqliteStore } from '../../sqliteStore';
 import { registerLlamaCppModelLaunchLogIpcHandlers } from '../llamacppModelLaunchLogs';
-import {
-  enforceLlamaCppParallelTwo,
-  getLlamaCppModelPreferences,
-  getLlamaCppServiceConfig,
-} from './config';
+import { getLlamaCppModelPreferences, getLlamaCppServiceConfig } from './config';
 import {
   broadcastLlamaCppModelResidencyState,
+  enrichRunningModelsWithLocalMeta,
   waitForLlamaCppModelUnloadConfirmation,
   waitForLlamaCppStartupModelBindings,
+  type LlamaCppLocalModelMeta,
   type LlamaCppModelBindingRefreshResult,
 } from './helpers';
 import { registerLlamaCppModelHandlers } from './modelHandlers';
@@ -77,11 +76,13 @@ export function registerLlamaCppIpcHandlers(
       win.webContents.send(channel, payload);
     });
   };
+  const localModelMetaByName = new Map<string, LlamaCppLocalModelMeta>();
+  const lastUsedAtByModel = new Map<string, number>();
   const projectBindings = (
     runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
   ) =>
     buildLlamaCppRunningModelBindings(
-      runningModels,
+      enrichRunningModelsWithLocalMeta(runningModels, localModelMetaByName),
       getLlamaCppModelPreferences(options.getStore()),
     );
   const updateRunningModelBindings = async (
@@ -175,6 +176,9 @@ export function registerLlamaCppIpcHandlers(
       getStore: options.getStore,
       getServiceConfig: resolveServiceConfig,
     });
+  let loadModelOnDemandImpl = async (_modelName: string): Promise<void> => {
+    throw new Error(t('llamacppLoadModelServiceUnavailable'));
+  };
   const createRouterOrchestrator = (): LlamaCppRouterOrchestrator =>
     new LlamaCppRouterOrchestrator({
       userDataPath: app.getPath('userData'),
@@ -188,8 +192,13 @@ export function registerLlamaCppIpcHandlers(
       acquireModelLease: (modelName, load) => {
         if (closing || serviceTransitionLock.isActive())
           throw new Error(t('llamacppLoadModelServiceUnavailable'));
+        lastUsedAtByModel.set(modelName.trim(), Date.now());
         return runWhileOpen(() => residency.acquire(modelName, load));
       },
+      loadModelOnDemand: async modelName => {
+        await loadModelOnDemandImpl(modelName);
+      },
+      resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
       onModelEvicted: modelName => residency.markUnloaded(modelName),
     });
   // The implementation is chosen once, at registration, from the config's
@@ -281,7 +290,6 @@ export function registerLlamaCppIpcHandlers(
     }
   };
 
-  enforceLlamaCppParallelTwo(options.getStore());
   const runtimeInstallState = createLlamaCppRuntimeInstallState();
   manager.on('install-progress', progress => {
     if (progress.modelId === LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID) {
@@ -328,6 +336,8 @@ export function registerLlamaCppIpcHandlers(
     routerOrchestrator,
     residency,
     serviceTransitionLock,
+    localModelMetaByName,
+    lastUsedAtByModel,
     getStore: options.getStore,
     runServiceTransition,
     readRunningModels,
@@ -338,7 +348,9 @@ export function registerLlamaCppIpcHandlers(
     registerImpl,
   });
   hasActiveModelLoad = modelControl.hasActiveModelLoad;
-
+  loadModelOnDemandImpl = async modelName => {
+    await modelControl.loadModelCore({ model: modelName });
+  };
   const initializeBindings = async () => {
     await routerOrchestrator?.finishDaemonHandoff();
     await refreshRunningModelBindings();

@@ -7,7 +7,7 @@ source "${ROOT_DIR}/scripts/bash-windows-path.sh"
 PACKAGE_JSON_FOR_NODE="$(to_windows_node_path "${ROOT_DIR}/package.json")"
 SRC_DIR="${LLAMACPP_SRC:-${ROOT_DIR}/.cache/llama.cpp-src}"
 RELEASE_TAG="$(
-  node -p "JSON.parse(require('fs').readFileSync('${PACKAGE_JSON_FOR_NODE}','utf8')).llamacpp?.runtimeReleaseTag || 'b9244'"
+  node -e "const tag = JSON.parse(require('fs').readFileSync('${PACKAGE_JSON_FOR_NODE}','utf8')).llamacpp?.runtimeReleaseTag; if (!tag) { throw new Error('Missing llamacpp.runtimeReleaseTag in package.json'); } process.stdout.write(tag);"
 )"
 
 if [[ -f "${SRC_DIR}/CMakeLists.txt" ]]; then

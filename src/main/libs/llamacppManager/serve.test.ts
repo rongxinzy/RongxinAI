@@ -18,6 +18,7 @@ import {
   LLAMACPP_PRESET_GLOBAL_GPU_KEYS,
   listLlamaCppRuntimeDevices,
   LlamaCppManager,
+  modelLaunchOptionsToPreset,
   parseLlamaCppHelpFlags,
   parseLlamaCppListDevicesOutput,
   replaceIniSectionKeys,
@@ -255,6 +256,8 @@ test('buildLlamaServerArgs keeps GPU placement flags off the router command line
       mainGpu: '1',
       splitMode: 'layer',
       tensorSplit: '3,1',
+      moeCacheMib: '6144',
+      moeCacheCpuShare: '0.25',
     },
     '/models/custom',
     '/presets/custom.ini',
@@ -267,6 +270,8 @@ test('buildLlamaServerArgs keeps GPU placement flags off the router command line
     '--gpu-layers',
     '--n-gpu-layers',
     '--split-mode',
+    '--moe-cache-mib',
+    '--moe-cache-cpu-share',
   ]) {
     expect(args).not.toContain(flag);
   }
@@ -333,6 +338,71 @@ test('buildLlamaServerModelArgs starts one loopback model without router flags',
   expect(args).not.toContain('--models-max');
 });
 
+test('wires b12977 --moe-cache-mib, --moe-cache-cpu-share, and f8_e4m3 KV flags across single-model args, presets, and capability probes', () => {
+  const args = buildLlamaServerModelArgs({
+    config: {
+      ctxSize: '32768',
+      cacheTypeK: 'f8_e4m3',
+      cacheTypeV: 'f8_e4m3',
+      flashAttn: 'on',
+      threads: '12',
+    },
+    modelPath: '/models/sparse-moe.gguf',
+    port: 18082,
+    options: {
+      moeCacheMib: 6144,
+      moeCacheCpuShare: 0.25,
+      gpuLayers: 'auto',
+    },
+  });
+
+  expect(args).toEqual(
+    expect.arrayContaining([
+      '--cache-type-k',
+      'f8_e4m3',
+      '--cache-type-v',
+      'f8_e4m3',
+      '--moe-cache-mib',
+      '6144',
+      '--moe-cache-cpu-share',
+      '0.25',
+      '--threads',
+      '12',
+    ]),
+  );
+
+  expect(
+    modelLaunchOptionsToPreset({
+      gpuLayers: 'auto',
+      moeCacheMib: 6144,
+      moeCacheCpuShare: 0.25,
+    }),
+  ).toEqual({
+    'n-gpu-layers': 'auto',
+    'moe-cache-mib': 6144,
+    'moe-cache-cpu-share': 0.25,
+  });
+
+  expect(
+    buildLlamaCppPresetGlobalGpuSection({
+      moeCacheMib: '4096',
+      moeCacheCpuShare: '0.2',
+    }),
+  ).toEqual({
+    'moe-cache-mib': '4096',
+    'moe-cache-cpu-share': '0.2',
+  });
+
+  const support = runtimeServe.buildLlamaCppServiceConfigFieldSupport({
+    helpProbeSucceeded: true,
+    flags: ['--moe-cache-mib', '--moe-cache-cpu-share', '--cache-type-k', '--cache-type-v'],
+    devices: [{ id: 'CUDA0', name: 'RTX 4090 Laptop GPU', backend: 'cuda' }],
+    runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+  });
+  expect(support.moeCacheMib).toBe(true);
+  expect(support.moeCacheCpuShare).toBe(true);
+});
+
 test('selectLlamaCppRuntimeTarget chooses fixed CUDA 12 on Windows NVIDIA auto mode', () => {
   expect(
     selectLlamaCppRuntimeTarget({
@@ -348,7 +418,7 @@ test('selectLlamaCppRuntimeTarget chooses fixed CUDA 12 on Windows NVIDIA auto m
   });
 });
 
-test('selectLlamaCppRuntimeTarget falls back to CPU on Windows auto mode without NVIDIA', () => {
+test('selectLlamaCppRuntimeTarget rejects Windows auto mode without NVIDIA under CUDA-only policy', () => {
   expect(
     selectLlamaCppRuntimeTarget({
       platform: 'win32',
@@ -358,12 +428,12 @@ test('selectLlamaCppRuntimeTarget falls back to CPU on Windows auto mode without
       hasNvidiaGpu: false,
     }),
   ).toEqual({
-    ok: true,
-    targetId: 'win-x64',
+    ok: false,
+    error: 'CUDA runtime requires an NVIDIA GPU on Windows.',
   });
 });
 
-test('selectLlamaCppRuntimeTarget keeps CPU when explicitly requested on Windows', () => {
+test('selectLlamaCppRuntimeTarget rejects explicit CPU backend on Windows under CUDA-only policy', () => {
   expect(
     selectLlamaCppRuntimeTarget({
       platform: 'win32',
@@ -373,8 +443,8 @@ test('selectLlamaCppRuntimeTarget keeps CPU when explicitly requested on Windows
       hasNvidiaGpu: true,
     }),
   ).toEqual({
-    ok: true,
-    targetId: 'win-x64',
+    ok: false,
+    error: 'CPU-only local inference is retired; a CUDA GPU is required.',
   });
 });
 

@@ -1,27 +1,62 @@
+import fs from 'fs';
+import path from 'path';
+
 import type { LlamaCppBackendManifest, LlamaCppBackendManifestEntry } from '../../shared/llamacpp';
 import { LlamaCppRuntimeTargetId } from './llamacppRuntimeConstants';
 
-export const DEFAULT_RUNTIME_VERSION = 'b9518';
+const PINNED_RUNTIME_FALLBACK = 'b12977';
+
+function readPinnedRuntimeReleaseTag(): string {
+  const candidates = [
+    path.join(process.cwd(), 'package.json'),
+    path.resolve(__dirname, '..', '..', '..', 'package.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(candidate, 'utf8')) as {
+        llamacpp?: { runtimeReleaseTag?: unknown };
+      };
+      if (typeof parsed.llamacpp?.runtimeReleaseTag === 'string') {
+        const tag = parsed.llamacpp.runtimeReleaseTag.trim();
+        if (tag) return tag;
+      }
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return PINNED_RUNTIME_FALLBACK;
+}
+
+export const DEFAULT_RUNTIME_VERSION = readPinnedRuntimeReleaseTag();
 export const DEFAULT_RELEASE_BASE_URL = 'https://rongxinai.krli.org/llamacpp';
 
-function createFallbackEntry(
-  version: string,
-  backend: string,
-  platform: NodeJS.Platform,
-  arch: string,
-  accelerator: LlamaCppBackendManifestEntry['accelerator'],
-  assetName: string,
-): LlamaCppBackendManifestEntry {
+function createCudaFallbackEntry(input: {
+  version: string;
+  backend: string;
+  platform: NodeJS.Platform;
+  arch: string;
+  cudaMajor: '12' | '13';
+  assetName: string;
+  companionAssetName: string;
+}): LlamaCppBackendManifestEntry {
+  const baseUrl = `${DEFAULT_RELEASE_BASE_URL}/${input.version}`;
   return {
-    version,
-    backend,
-    platform,
-    arch,
-    accelerator,
+    version: input.version,
+    backend: input.backend,
+    platform: input.platform,
+    arch: input.arch,
+    accelerator: 'cuda',
+    cudaMajor: input.cudaMajor,
     archive: {
-      assetName,
-      url: `${DEFAULT_RELEASE_BASE_URL}/${version}/${assetName}`,
+      assetName: input.assetName,
+      url: `${baseUrl}/${input.assetName}`,
     },
+    companions: [
+      {
+        assetName: input.companionAssetName,
+        url: `${baseUrl}/${input.companionAssetName}`,
+      },
+    ],
   };
 }
 
@@ -31,150 +66,42 @@ export function buildFallbackManifest(version = DEFAULT_RUNTIME_VERSION): LlamaC
     defaultVersion: version,
     releaseBaseUrl: `${DEFAULT_RELEASE_BASE_URL}/${version}`,
     backends: [
-      createFallbackEntry(
+      createCudaFallbackEntry({
         version,
-        LlamaCppRuntimeTargetId.WinX64,
-        'win32',
-        'x64',
-        'cpu',
-        `llama-${version}-bin-win-cpu-x64.tar.gz`,
-      ),
-      {
-        ...createFallbackEntry(
-          version,
-          LlamaCppRuntimeTargetId.WinX64Cuda12,
-          'win32',
-          'x64',
-          'cuda',
-          `llama-${version}-bin-win-cuda-12.4-x64.tar.gz`,
-        ),
+        backend: LlamaCppRuntimeTargetId.WinX64Cuda12,
+        platform: 'win32',
+        arch: 'x64',
         cudaMajor: '12',
-        companions: [
-          {
-            assetName: `cudart-llama-bin-win-cuda-12.4-x64.tar.gz`,
-            url: `${DEFAULT_RELEASE_BASE_URL}/${version}/cudart-llama-bin-win-cuda-12.4-x64.tar.gz`,
-          },
-        ],
-      },
-      {
-        ...createFallbackEntry(
-          version,
-          'win-x64-cuda-13',
-          'win32',
-          'x64',
-          'cuda',
-          `llama-${version}-bin-win-cuda-13.3-x64.tar.gz`,
-        ),
+        assetName: `llama-${version}-bin-win-cuda-12.4-x64.zip`,
+        companionAssetName: 'cudart-llama-bin-win-cuda-12.4-x64.zip',
+      }),
+      createCudaFallbackEntry({
+        version,
+        backend: LlamaCppRuntimeTargetId.WinX64Cuda13,
+        platform: 'win32',
+        arch: 'x64',
         cudaMajor: '13',
-        companions: [
-          {
-            assetName: `cudart-llama-bin-win-cuda-13.3-x64.tar.gz`,
-            url: `${DEFAULT_RELEASE_BASE_URL}/${version}/cudart-llama-bin-win-cuda-13.3-x64.tar.gz`,
-          },
-        ],
-      },
-      createFallbackEntry(
+        assetName: `llama-${version}-bin-win-cuda-13.5-x64.zip`,
+        companionAssetName: 'cudart-llama-bin-win-cuda-13.5-x64.zip',
+      }),
+      createCudaFallbackEntry({
         version,
-        'win-x64-vulkan',
-        'win32',
-        'x64',
-        'vulkan',
-        `llama-${version}-bin-win-vulkan-x64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        'win-x64-hip',
-        'win32',
-        'x64',
-        'hip',
-        `llama-${version}-bin-win-hip-radeon-x64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.WinArm64,
-        'win32',
-        'arm64',
-        'cpu',
-        `llama-${version}-bin-win-cpu-arm64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        'win-arm64-opencl-adreno',
-        'win32',
-        'arm64',
-        'cpu',
-        `llama-${version}-bin-win-opencl-adreno-arm64.tar.gz`,
-      ),
-      {
-        ...createFallbackEntry(
-          version,
-          LlamaCppRuntimeTargetId.LinuxX64Cuda12,
-          'linux',
-          'x64',
-          'cuda',
-          `llama-${version}-bin-ubuntu-cuda-12.4-x64.tar.gz`,
-        ),
+        backend: LlamaCppRuntimeTargetId.LinuxX64Cuda12,
+        platform: 'linux',
+        arch: 'x64',
         cudaMajor: '12',
-      },
-      {
-        ...createFallbackEntry(
-          version,
-          LlamaCppRuntimeTargetId.LinuxX64Cuda13,
-          'linux',
-          'x64',
-          'cuda',
-          `llama-${version}-bin-ubuntu-cuda-13.3-x64.tar.gz`,
-        ),
+        assetName: `llama-${version}-bin-ubuntu-cuda-12.8-x64.tar.gz`,
+        companionAssetName: `cudart-llama-${version}-bin-ubuntu-cuda-12.8-x64.tar.gz`,
+      }),
+      createCudaFallbackEntry({
+        version,
+        backend: LlamaCppRuntimeTargetId.LinuxX64Cuda13,
+        platform: 'linux',
+        arch: 'x64',
         cudaMajor: '13',
-      },
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.MacX64,
-        'darwin',
-        'x64',
-        'cpu',
-        `llama-${version}-bin-macos-x64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.MacArm64,
-        'darwin',
-        'arm64',
-        'cpu',
-        `llama-${version}-bin-macos-arm64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.LinuxX64,
-        'linux',
-        'x64',
-        'cpu',
-        `llama-${version}-bin-ubuntu-x64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.LinuxArm64,
-        'linux',
-        'arm64',
-        'cpu',
-        `llama-${version}-bin-ubuntu-arm64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.MacArm64,
-        'darwin',
-        'arm64',
-        'metal',
-        `llama-${version}-bin-macos-arm64.tar.gz`,
-      ),
-      createFallbackEntry(
-        version,
-        LlamaCppRuntimeTargetId.MacX64,
-        'darwin',
-        'x64',
-        'metal',
-        `llama-${version}-bin-macos-x64.tar.gz`,
-      ),
+        assetName: `llama-${version}-bin-ubuntu-cuda-13.5-x64.tar.gz`,
+        companionAssetName: `cudart-llama-${version}-bin-ubuntu-cuda-13.5-x64.tar.gz`,
+      }),
     ],
   };
 }

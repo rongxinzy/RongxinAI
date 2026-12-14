@@ -2,8 +2,9 @@ import type { SqliteStore } from '../../sqliteStore';
 import {
   DEFAULT_LLAMACPP_SERVICE_CONFIG,
   getLlamaCppAcceleratorDevices,
-  getLlamaCppModelsMaxLimitViolation,
+  isSupportedLlamaCppKvCacheType,
   LLAMACPP_GPU_LAYERS_MAX,
+  LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE,
   LLAMACPP_STRUCTURED_INTEGER_RANGES,
   LlamaCppGatewayAccessMode,
   LlamaCppOrchestrator,
@@ -12,7 +13,6 @@ import {
   LlamaCppMemoryPolicy,
   LlamaCppModelResidencyMode,
   LlamaCppStructuredServiceFieldKey,
-  normalizeLlamaCppKvCacheType,
 } from '../../../shared/llamacpp';
 import type {
   LlamaCppModelLaunchInput,
@@ -37,7 +37,7 @@ const LLAMACPP_MODEL_PREFERENCE_CAPABILITY_KEYS = [
 
 const LLAMACPP_SANITIZED_NUMERIC_DEFAULTS = {
   modelsMax: DEFAULT_LLAMACPP_SERVICE_CONFIG.modelsMax ?? '0',
-  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '120',
+  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '600',
   threadsHttp: DEFAULT_LLAMACPP_SERVICE_CONFIG.threadsHttp ?? '4',
   cacheReuse: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheReuse ?? '256',
   cacheRam: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheRam ?? '8192',
@@ -77,10 +77,19 @@ export function applyStoredModelPreferencesToLaunchInput(
   input: LlamaCppModelLaunchInput,
 ): LlamaCppModelLaunchInput {
   const preference = getLlamaCppModelPreferences(store)[input.model.trim()];
-  // ctxSize and nCpuMoe apply independently: either may be absent.
+  // ctxSize, nCpuMoe, moeCacheMib, and moeCacheCpuShare apply independently.
   const ctxSize = input.options?.ctxSize ? undefined : preference?.ctxSize;
   const nCpuMoe = input.options?.nCpuMoe !== undefined ? undefined : preference?.nCpuMoe;
-  if (!ctxSize && nCpuMoe === undefined) {
+  const moeCacheMib =
+    input.options?.moeCacheMib !== undefined ? undefined : preference?.moeCacheMib;
+  const moeCacheCpuShare =
+    input.options?.moeCacheCpuShare !== undefined ? undefined : preference?.moeCacheCpuShare;
+  if (
+    !ctxSize &&
+    nCpuMoe === undefined &&
+    moeCacheMib === undefined &&
+    moeCacheCpuShare === undefined
+  ) {
     return input;
   }
 
@@ -90,6 +99,8 @@ export function applyStoredModelPreferencesToLaunchInput(
       ...input.options,
       ...(ctxSize ? { ctxSize } : {}),
       ...(nCpuMoe !== undefined ? { nCpuMoe } : {}),
+      ...(moeCacheMib !== undefined ? { moeCacheMib } : {}),
+      ...(moeCacheCpuShare !== undefined ? { moeCacheCpuShare } : {}),
     },
   };
 }
@@ -170,6 +181,8 @@ export function sanitizeLlamaCppModelPreference(
     ctxSize?: unknown;
     maxTokens?: unknown;
     nCpuMoe?: unknown;
+    moeCacheMib?: unknown;
+    moeCacheCpuShare?: unknown;
     capabilities?: Record<string, unknown>;
     residency?: { mode?: unknown; idleMinutes?: unknown };
   };
@@ -207,6 +220,22 @@ export function sanitizeLlamaCppModelPreference(
     candidate.nCpuMoe >= 0
       ? candidate.nCpuMoe
       : undefined;
+  const moeCacheMibRange =
+    LLAMACPP_STRUCTURED_INTEGER_RANGES[LlamaCppStructuredServiceFieldKey.MoeCacheMib];
+  const moeCacheMib =
+    typeof candidate.moeCacheMib === 'number' &&
+    Number.isSafeInteger(candidate.moeCacheMib) &&
+    candidate.moeCacheMib >= moeCacheMibRange.min &&
+    candidate.moeCacheMib <= moeCacheMibRange.max
+      ? candidate.moeCacheMib
+      : undefined;
+  const moeCacheCpuShare =
+    typeof candidate.moeCacheCpuShare === 'number' &&
+    Number.isFinite(candidate.moeCacheCpuShare) &&
+    candidate.moeCacheCpuShare >= LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.min &&
+    candidate.moeCacheCpuShare <= LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE.max
+      ? candidate.moeCacheCpuShare
+      : undefined;
   const capabilities = Object.fromEntries(
     LLAMACPP_MODEL_PREFERENCE_CAPABILITY_KEYS.flatMap(key => {
       const status = candidate.capabilities?.[key];
@@ -234,12 +263,16 @@ export function sanitizeLlamaCppModelPreference(
   return ctxSize ||
     maxTokens ||
     nCpuMoe !== undefined ||
+    moeCacheMib !== undefined ||
+    moeCacheCpuShare !== undefined ||
     Object.keys(capabilities).length > 0 ||
     residency
     ? {
         ...(ctxSize ? { ctxSize } : {}),
         ...(maxTokens ? { maxTokens } : {}),
         ...(nCpuMoe !== undefined ? { nCpuMoe } : {}),
+        ...(moeCacheMib !== undefined ? { moeCacheMib } : {}),
+        ...(moeCacheCpuShare !== undefined ? { moeCacheCpuShare } : {}),
         ...(Object.keys(capabilities).length > 0 ? { capabilities } : {}),
         ...(residency ? { residency } : {}),
       }
@@ -278,6 +311,8 @@ export function sanitizeLlamaCppServiceConfig(
     LLAMACPP_STRUCTURED_INTEGER_RANGES[LlamaCppStructuredServiceFieldKey.ThreadsBatch];
   const mainGpuRange =
     LLAMACPP_STRUCTURED_INTEGER_RANGES[LlamaCppStructuredServiceFieldKey.MainGpu];
+  const moeCacheMibRange =
+    LLAMACPP_STRUCTURED_INTEGER_RANGES[LlamaCppStructuredServiceFieldKey.MoeCacheMib];
   const host = config?.host?.trim();
   const listenHost = config?.listenHost?.trim();
   const gatewayAccessMode = config?.gatewayAccessMode;
@@ -373,6 +408,11 @@ export function sanitizeLlamaCppServiceConfig(
     splitMode,
     runtimeDevices,
   });
+  const moeCacheMib = normalizeBoundedIntegerString(config?.moeCacheMib, moeCacheMibRange);
+  const moeCacheCpuShare = normalizeFractionString(
+    config?.moeCacheCpuShare,
+    LLAMACPP_MOE_CACHE_CPU_SHARE_RANGE,
+  );
   const reasoningBudget = normalizeSignedIntegerString(config?.reasoningBudget);
 
   if (host === '0.0.0.0' && !listenHost) {
@@ -432,6 +472,8 @@ export function sanitizeLlamaCppServiceConfig(
   if (isOnOffAuto(config?.flashAttn)) next.flashAttn = config.flashAttn;
   if (isLlamaCppKvCacheType(config?.cacheTypeK)) next.cacheTypeK = config.cacheTypeK.trim();
   if (isLlamaCppKvCacheType(config?.cacheTypeV)) next.cacheTypeV = config.cacheTypeV.trim();
+  if (moeCacheMib) next.moeCacheMib = moeCacheMib;
+  if (moeCacheCpuShare) next.moeCacheCpuShare = moeCacheCpuShare;
   if (isOnOffAuto(config?.jinja)) next.jinja = config.jinja;
   if (isOnOffAuto(config?.reasoning)) next.reasoning = config.reasoning;
   if (isReasoningFormat(config?.reasoningFormat)) next.reasoningFormat = config.reasoningFormat;
@@ -477,6 +519,28 @@ function normalizeIntegerString(value: string | undefined): string | undefined {
   if (!trimmed) return undefined;
   if (!/^\d+$/.test(trimmed)) return undefined;
   return trimmed;
+}
+
+function normalizeBoundedIntegerString(
+  value: string | undefined,
+  range: { min: number; max: number },
+): string | undefined {
+  const normalized = normalizeIntegerString(value);
+  if (!normalized) return undefined;
+  const parsed = Number.parseInt(normalized, 10);
+  if (!Number.isFinite(parsed) || parsed < range.min || parsed > range.max) return undefined;
+  return normalized;
+}
+
+function normalizeFractionString(
+  value: string | undefined,
+  range: { min: number; max: number },
+): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < range.min || parsed > range.max) return undefined;
+  return String(parsed);
 }
 
 function normalizeIntegerNumber(
@@ -604,7 +668,7 @@ function normalizeTensorSplit(
 ): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  if (options?.splitMode !== 'tensor') return undefined;
+  if (options?.splitMode !== 'layer' && options?.splitMode !== 'row') return undefined;
 
   const parts = trimmed
     .split(',')
@@ -637,7 +701,7 @@ function normalizeTensorSplit(
 }
 
 function isSplitMode(value: unknown): value is NonNullable<LlamaCppServiceConfig['splitMode']> {
-  return value === 'none' || value === 'layer' || value === 'row' || value === 'tensor';
+  return value === 'none' || value === 'layer' || value === 'row';
 }
 
 function isOnOffAuto(value: unknown): value is 'on' | 'off' | 'auto' {
@@ -661,8 +725,7 @@ function isRuntimeCudaMajor(
 }
 
 function isLlamaCppKvCacheType(value: unknown): value is string {
-  if (typeof value !== 'string' || !value.trim()) return false;
-  return normalizeLlamaCppKvCacheType(value) === value.trim().toLowerCase();
+  return typeof value === 'string' && isSupportedLlamaCppKvCacheType(value);
 }
 
 function isLlamaCppOrchestrator(value: unknown): value is LlamaCppOrchestrator {

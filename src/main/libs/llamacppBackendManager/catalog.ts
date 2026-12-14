@@ -15,7 +15,6 @@ import {
   resolvePreferredLlamaCppRuntimeCudaMajor,
 } from '../../../shared/llamacpp';
 import { readBundledLlamaCppBackendManifest } from '../llamacppBackendResources';
-import { LlamaCppRuntimeTargetId } from '../llamacppRuntimeConstants';
 import {
   buildFallbackManifest,
   DEFAULT_RUNTIME_VERSION,
@@ -50,12 +49,6 @@ export async function fetchLlamaCppBackendManifest(
 ): Promise<LlamaCppBackendManifest> {
   const explicitUrl = env.LLAMACPP_BACKEND_MANIFEST_URL?.trim();
   const version = env.LLAMACPP_RUNTIME_VERSION?.trim() || DEFAULT_RUNTIME_VERSION;
-  if (!explicitUrl) {
-    const bundledManifest = readBundledLlamaCppBackendManifest();
-    if (bundledManifest?.backends.length) {
-      return normalizeManifest(bundledManifest, resolveBundledManifestUrl());
-    }
-  }
   const manifestUrl = explicitUrl || `${DEFAULT_RELEASE_BASE_URL}/manifest.json`;
   try {
     const manifest = await fetchManifestFromUrl(manifestUrl);
@@ -63,6 +56,23 @@ export async function fetchLlamaCppBackendManifest(
       throw new Error('The backend manifest does not contain any backends.');
     return manifest;
   } catch (error) {
+    if (!explicitUrl) {
+      const bundledManifest = readBundledLlamaCppBackendManifest();
+      if (bundledManifest?.backends.length) {
+        if (shouldLogManifestFallbackWarning()) {
+          console.warn(
+            '[LlamaCppBackend] remote manifest fetch failed, using bundled offline manifest:',
+            error,
+          );
+          setHasLoggedManifestFallback();
+        } else {
+          console.debug(
+            '[LlamaCppBackend] remote manifest fetch failed again, continuing with bundled offline manifest.',
+          );
+        }
+        return normalizeManifest(bundledManifest, resolveBundledManifestUrl());
+      }
+    }
     if (shouldLogManifestFallbackWarning()) {
       console.warn('[LlamaCppBackend] manifest fetch failed, using built-in fallback:', error);
       setHasLoggedManifestFallback();
@@ -125,7 +135,11 @@ export async function listLlamaCppBackends(input: {
         platform: String(buildInfo?.platform ?? input.platform),
         arch: String(buildInfo?.arch ?? input.arch),
         accelerator,
-        cudaMajor: ref.backend.includes('cuda-12') ? ('12' as const) : undefined,
+        cudaMajor: ref.backend.includes('cuda-13')
+          ? ('13' as const)
+          : ref.backend.includes('cuda-12')
+            ? ('12' as const)
+            : undefined,
         installed: true,
         recommended: recommended?.versionBackend === ref.versionBackend,
         current: selection?.versionBackend === ref.versionBackend,
@@ -228,20 +242,14 @@ export function recommendLlamaCppBackend(input: {
   return selected ? toBackendRef(selected.version, selected.backend) : undefined;
 }
 
-export function recommendLlamaCppCpuBackend(input: {
+export function recommendLlamaCppCpuBackend(_input: {
   manifest: LlamaCppBackendManifest;
   platform: NodeJS.Platform;
   arch: string;
   config?: LlamaCppServiceConfig;
 }): LlamaCppBackendRef | undefined {
-  return recommendLlamaCppBackend({
-    ...input,
-    hasNvidiaGpu: false,
-    config: {
-      ...input.config,
-      runtimeBackend: LlamaCppRuntimeBackend.Cpu,
-    },
-  });
+  // CPU-only local inference is retired; never silently fall back from CUDA to CPU.
+  return undefined;
 }
 
 function selectBackendByPriority(
@@ -254,45 +262,14 @@ function selectBackendByPriority(
     preferredCudaMajor: (typeof LlamaCppRuntimeCudaMajor)[keyof typeof LlamaCppRuntimeCudaMajor];
   },
 ): LlamaCppBackendManifestEntry | undefined {
+  if (input.desiredBackend === LlamaCppRuntimeBackend.Cpu) {
+    return undefined;
+  }
   if ((input.platform === 'win32' || input.platform === 'linux') && input.arch === 'x64') {
-    if (input.desiredBackend === LlamaCppRuntimeBackend.Cpu) {
-      return compatible.find(entry => entry.accelerator === 'cpu');
-    }
-    if (input.desiredBackend === LlamaCppRuntimeBackend.Cuda) {
-      return pickCudaBackendEntry(compatible, input.preferredCudaMajor);
-    }
-    if (input.hasNvidiaGpu) {
-      return (
-        pickCudaBackendEntry(compatible, input.preferredCudaMajor) ??
-        compatible.find(entry => entry.accelerator === 'cpu')
-      );
-    }
-    if (input.platform === 'win32') {
-      return (
-        compatible.find(entry => entry.accelerator === 'vulkan') ??
-        compatible.find(entry => entry.accelerator === 'cpu')
-      );
-    }
-    return (
-      compatible.find(entry => entry.accelerator === 'cpu') ??
-      compatible.find(entry => entry.accelerator === 'vulkan')
-    );
+    if (!input.hasNvidiaGpu) return undefined;
+    return pickCudaBackendEntry(compatible, input.preferredCudaMajor);
   }
-  if (input.platform === 'win32' && input.arch === 'arm64') {
-    return (
-      compatible.find(entry => entry.backend === LlamaCppRuntimeTargetId.WinArm64) ??
-      compatible.find(entry => entry.accelerator === 'cpu') ??
-      compatible[0]
-    );
-  }
-  return (
-    compatible.find(entry => entry.accelerator === 'metal') ??
-    compatible.find(entry => entry.accelerator === 'cuda') ??
-    compatible.find(entry => entry.accelerator === 'vulkan') ??
-    compatible.find(entry => entry.accelerator === 'hip') ??
-    compatible.find(entry => entry.accelerator === 'cpu') ??
-    compatible[0]
-  );
+  return undefined;
 }
 
 function pickCudaBackendEntry(

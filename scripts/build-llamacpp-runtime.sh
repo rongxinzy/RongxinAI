@@ -14,7 +14,7 @@ if [[ "${TARGET_ID}" == "win-x64-cuda-12" ]]; then
 fi
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC_DIR="${LLAMACPP_SRC:-/Users/whz/Desktop/rongx/llama.cpp}"
+SRC_DIR="${LLAMACPP_SRC:-${ROOT_DIR}/.cache/llama.cpp-src}"
 RUNTIME_DIR="${ROOT_DIR}/vendor/llamacpp-runtime/${TARGET_ID}"
 BUILD_DIR="${SRC_DIR}/build-zhiyuan-${TARGET_ID}"
 

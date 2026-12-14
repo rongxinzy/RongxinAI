@@ -32,6 +32,8 @@ export type MarketplaceModel = {
   downloads?: number;
   detailUrl?: string;
   parameterCount?: number;
+  activeParams?: number;
+  trainedContext?: number;
   publishedAt?: string;
   installed: boolean;
   installedPath?: string;
@@ -50,6 +52,7 @@ export type MarketplaceModel = {
   evidence?: MarketplaceEvidence[];
   publisherVerified?: boolean;
   mmprojFilePath?: string;
+  minLlamaCppBuild?: number;
   runtime?: MarketplaceRuntimeEvidence;
   metadataStatus?: 'verified' | 'pending' | 'unavailable';
 };
@@ -66,6 +69,7 @@ type MarketplaceRuntimeEvidence = {
   source: 'modelscope-file-api' | 'local-runtime';
   observedAt: string;
   revision?: string;
+  minLlamaCppBuild?: number;
   reasons: string[];
 };
 
@@ -106,8 +110,21 @@ export type MarketplaceFit = {
   status: 'excellent' | 'good' | 'limited' | 'unsupported' | 'unknown';
   estimatedVramMiB?: number;
   estimatedSystemMemoryMiB?: number;
+  estimatedRamMiB?: number;
+  hybridRamOffload?: boolean;
   recommendedContext?: number;
+  requiresDualGpuSplit?: boolean;
+  requiresRuntimeUpgrade?: boolean;
+  requiredLlamaCppBuild?: number;
+  gpuRequired?: boolean;
   reason?: string;
+};
+
+export type MarketplaceSearchHardware = {
+  totalVramMiB: number;
+  gpuCount: number;
+  systemMemoryMiB: number;
+  isDualGpu?: boolean;
 };
 
 export type MarketplaceSearchParams = {
@@ -125,6 +142,8 @@ export type MarketplaceSearchParams = {
   quantization?: string;
   minStars?: number;
   language?: string;
+  hardware?: MarketplaceSearchHardware;
+  installedLlamaCppBuild?: number;
 };
 
 export type MarketplaceSearchResult = {
