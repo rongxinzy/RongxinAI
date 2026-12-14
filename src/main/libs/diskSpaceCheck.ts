@@ -6,10 +6,18 @@ export const DEFAULT_DISK_HEADROOM_RATIO = 0.05;
 
 export type StatfsImpl = (targetPath: fs.PathLike) => Promise<Pick<fs.StatsFs, 'bavail' | 'bsize'>>;
 
+export const DiskSpaceTargetKind = {
+  MODELS: 'models',
+  RUNTIME: 'runtime',
+} as const;
+
+export type DiskSpaceTargetKind = (typeof DiskSpaceTargetKind)[keyof typeof DiskSpaceTargetKind];
+
 export type DiskSpaceCheckOptions = {
   minHeadroomBytes?: number;
   headroomRatio?: number;
   statfsImpl?: StatfsImpl;
+  targetKind?: DiskSpaceTargetKind;
 };
 
 export class InsufficientDiskSpaceError extends Error {
@@ -22,17 +30,19 @@ export class InsufficientDiskSpaceError extends Error {
     requiredBytes: number;
     availableBytes: number;
     targetDir: string;
+    targetKind?: DiskSpaceTargetKind;
     message?: string;
     cause?: unknown;
   }) {
     const requiredBytes = Math.max(0, Math.ceil(input.requiredBytes));
     const availableBytes = Math.max(0, Math.floor(input.availableBytes));
     const targetDir = path.resolve(input.targetDir);
+    const remediation = formatDiskSpaceRemediation(input.targetKind);
     const message =
       input.message ??
       (requiredBytes > 0
-        ? `Insufficient disk space in "${targetDir}": requires ${formatDiskBytes(requiredBytes)} (including safety headroom), but only ${formatDiskBytes(availableBytes)} is available. Free up disk space or choose a different models folder in settings.`
-        : `Insufficient disk space in "${targetDir}": only ${formatDiskBytes(availableBytes)} is available. Free up disk space or choose a different models folder in settings.`);
+        ? `Insufficient disk space in "${targetDir}": requires ${formatDiskBytes(requiredBytes)} (including safety headroom), but only ${formatDiskBytes(availableBytes)} is available. ${remediation}`
+        : `Insufficient disk space in "${targetDir}": only ${formatDiskBytes(availableBytes)} is available. ${remediation}`);
     super(message, input.cause !== undefined ? { cause: input.cause } : undefined);
     this.name = 'InsufficientDiskSpaceError';
     this.requiredBytes = requiredBytes;
@@ -84,6 +94,7 @@ export async function assertSufficientDiskSpace(
       requiredBytes: totalRequiredBytes,
       availableBytes,
       targetDir,
+      targetKind: options.targetKind,
     });
   }
 }
@@ -105,6 +116,16 @@ async function findNearestExistingAncestor(targetDir: string): Promise<string | 
       current = parent;
     }
   }
+}
+
+function formatDiskSpaceRemediation(targetKind?: DiskSpaceTargetKind): string {
+  if (targetKind === DiskSpaceTargetKind.MODELS) {
+    return 'Free up disk space or choose a different models folder in settings.';
+  }
+  if (targetKind === DiskSpaceTargetKind.RUNTIME) {
+    return 'Free up disk space on the drive hosting the local inference runtime and try again.';
+  }
+  return 'Free up disk space and try again.';
 }
 
 function formatDiskBytes(bytes: number): string {

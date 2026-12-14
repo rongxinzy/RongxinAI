@@ -102,21 +102,6 @@ export function buildLlamaCppPresetGlobalGpuSection(
   return values;
 }
 
-export function resolveImportedModelTargetPath(importDir: string, sourcePath: string): string {
-  const extension = path.extname(sourcePath) || '.gguf';
-  const baseName = path.basename(sourcePath, extension);
-  let attempt = 0;
-
-  while (true) {
-    const suffix = attempt === 0 ? '' : `-${attempt + 1}`;
-    const candidate = path.join(importDir, `${baseName}${suffix}${extension}`);
-    if (!fs.lstatSync(candidate, { throwIfNoEntry: false })) {
-      return candidate;
-    }
-    attempt += 1;
-  }
-}
-
 export function modelLaunchOptionsToPreset(
   options: NonNullable<LlamaCppModelLaunchInput['options']>,
 ): Record<string, string | number | boolean> {

@@ -12,7 +12,7 @@ import type {
   LlamaCppRuntimeInstallResult,
   LlamaCppRuntimeUninstallResult,
 } from '../../../shared/llamacpp';
-import { assertSufficientDiskSpace } from '../diskSpaceCheck';
+import { assertSufficientDiskSpace, DiskSpaceTargetKind } from '../diskSpaceCheck';
 import { allowEndUserLlamaCppRuntimeDownload } from '../inferenceEditionPolicy';
 import { backendRequiresDeviceValidation } from '../llamacppBackendValidation';
 import { resolveLlamaCppExecutableName } from '../llamacppRuntimeConstants';
@@ -169,6 +169,7 @@ export async function installLlamaCppBackend(input: {
       await assertSufficientDiskSpace(
         input.runtimeRoot,
         Math.ceil(estimatedArchiveBytes * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+        { targetKind: DiskSpaceTargetKind.RUNTIME },
       );
     }
     reportProgress({ phase: 'downloading' });
@@ -186,6 +187,7 @@ export async function installLlamaCppBackend(input: {
     await assertSufficientDiskSpace(
       input.runtimeRoot,
       Math.ceil(mainArchiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+      { targetKind: DiskSpaceTargetKind.RUNTIME },
     );
     const extractDir = path.join(tempDir, 'extract-main');
     fs.mkdirSync(extractDir, { recursive: true });
@@ -220,6 +222,7 @@ export async function installLlamaCppBackend(input: {
       await assertSufficientDiskSpace(
         input.runtimeRoot,
         Math.ceil(companionArchiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+        { targetKind: DiskSpaceTargetKind.RUNTIME },
       );
       const companionExtractDir = path.join(
         tempDir,
@@ -414,6 +417,7 @@ export async function importLlamaCppBackendArchive(input: {
     await assertSufficientDiskSpace(
       input.runtimeRoot,
       Math.ceil(archiveSize * BACKEND_ARCHIVE_PEAK_DISK_MULTIPLIER),
+      { targetKind: DiskSpaceTargetKind.RUNTIME },
     );
     const extractDir = path.join(tempDir, 'extract');
     fs.mkdirSync(extractDir, { recursive: true });

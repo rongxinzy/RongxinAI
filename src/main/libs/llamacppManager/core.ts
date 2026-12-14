@@ -20,7 +20,7 @@ import {
   type LlamaCppStatusSnapshot,
 } from '../../../shared/llamacpp';
 import { scanLocalModelsAsync } from '../../workbenchTask/artifactWorkerPool';
-import { assertSufficientDiskSpace } from '../diskSpaceCheck';
+import { assertSufficientDiskSpace, DiskSpaceTargetKind } from '../diskSpaceCheck';
 import {
   collectModelDeleteFilePaths,
   MMPROJ_FILE_PATTERN,
@@ -777,9 +777,20 @@ export class LlamaCppManager extends EventEmitter {
       await assertGgufMagicHeader(source);
       totalSourceBytes += stat.size;
     }
-    await assertSufficientDiskSpace(modelsDir, totalSourceBytes);
+    await assertSufficientDiskSpace(modelsDir, totalSourceBytes, {
+      targetKind: DiskSpaceTargetKind.MODELS,
+    });
 
     const groups = groupImportedModelSources(sources);
+    for (const [groupIndex, group] of groups.entries()) {
+      const plannedTargetDir = resolveImportedModelDir(importDir, group.slug);
+      // mkdtemp appends 6 random characters; pre-check both final and staged paths before copying.
+      const plannedStageDir = path.join(importDir, '.gguf-import-XXXXXX', String(groupIndex));
+      for (const file of group.files) {
+        assertSafeWin32PathLength(path.join(plannedTargetDir, file.fileName));
+        assertSafeWin32PathLength(path.join(plannedStageDir, file.fileName));
+      }
+    }
     const stagingDir = await fs.promises.mkdtemp(path.join(importDir, '.gguf-import-'));
     const publishedDirs: string[] = [];
     const importedPaths = new Set<string>();

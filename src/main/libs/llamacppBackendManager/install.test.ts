@@ -523,6 +523,9 @@ test('installLlamaCppBackend fails fast on insufficient disk space before downlo
 
   expect(preDownloadResult.success).toBe(false);
   expect(preDownloadResult.error).toContain('Insufficient disk space');
+  expect(preDownloadResult.error).toContain('local inference runtime');
+  expect(preDownloadResult.error).not.toContain('models folder');
+  expect(preDownloadResult.error?.toLowerCase()).not.toContain('llama.cpp');
   // Download cache remains empty because pre-flight rejected before copying/downloading.
   expect(fs.readdirSync(getLlamaCppBackendDownloadDir(runtimeRoot, ref))).toEqual([]);
 
@@ -549,6 +552,8 @@ test('installLlamaCppBackend fails fast on insufficient disk space before downlo
   });
   expect(preExtractResult.success).toBe(false);
   expect(preExtractResult.error).toContain('Insufficient disk space');
+  expect(preExtractResult.error).toContain('local inference runtime');
+  expect(preExtractResult.error).not.toContain('models folder');
 });
 
 test('getLlamaCppBackendDir rejects Windows reserved names and trailing dots', () => {
