@@ -283,6 +283,9 @@ export const zhLocalInferenceService: Record<string, string> = {
   localInferenceTokenRemaining: '剩余',
   localInferenceMetricsSpeed: '速度: {speed} tokens/s',
   localInferenceVram: '显存',
+  localInferenceTelemetryVramUnit: '显存',
+  localInferenceTelemetryRamUnit: '内存',
+  localInferenceTelemetrySystemMemory: '系统内存',
   localInferenceLaunchTitle: '启动模型',
   localInferenceLaunchLifecycleTitle: '启动一个桌面模型实例',
   localInferenceLaunchLifecycleDescription:

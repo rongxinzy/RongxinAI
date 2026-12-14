@@ -120,6 +120,12 @@ export function HardwareTelemetryStrip({
       ? formatGpuPrimaryLabel(parts)
       : i18nService.t('localInferenceCudaGpuRequired');
 
+  const gpuMemoryPoolSuffix = hasGpuVram
+    ? parts.systemMemoryGiB !== null
+      ? `${i18nService.t('localInferenceTelemetryVramUnit')} · ${parts.systemMemoryGiB} GB ${i18nService.t('localInferenceTelemetryRamUnit')}`
+      : i18nService.t('localInferenceTelemetryVramUnit')
+    : null;
+
   const gpuLabelNode = (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
       <Cpu
@@ -128,6 +134,14 @@ export function HardwareTelemetryStrip({
         aria-hidden="true"
       />
       <span className="truncate font-mono tabular-nums">{hardwarePrimaryLabel}</span>
+      {gpuMemoryPoolSuffix ? (
+        <span
+          className="shrink-0 font-mono text-xs font-normal tabular-nums text-muted-foreground"
+          data-local-inference-memory-pool="true"
+        >
+          {gpuMemoryPoolSuffix}
+        </span>
+      ) : null}
     </span>
   );
 
@@ -166,15 +180,23 @@ export function HardwareTelemetryStrip({
                       </span>
                     </div>
                   ))}
+                  {parts.systemMemoryGiB !== null ? (
+                    <div className="flex items-center justify-between gap-3 border-t border-border pt-1 text-muted-foreground">
+                      <span>{i18nService.t('localInferenceTelemetrySystemMemory')}</span>
+                      <span>
+                        {parts.systemMemoryGiB} GB {i18nService.t('localInferenceTelemetryRamUnit')}
+                      </span>
+                    </div>
+                  ) : null}
                 </div>
               </TooltipContent>
             </Tooltip>
           ) : (
             gpuLabelNode
           )}
-          {parts.systemMemoryGiB !== null ? (
+          {!hasGpuVram && parts.systemMemoryGiB !== null ? (
             <Badge variant="outline" className="font-mono text-xs font-normal tabular-nums">
-              RAM {parts.systemMemoryGiB} GB
+              {i18nService.t('localInferenceTelemetryRamUnit')} {parts.systemMemoryGiB} GB
             </Badge>
           ) : null}
           {status?.runtimeBackend ? (

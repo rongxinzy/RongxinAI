@@ -22,9 +22,29 @@ export const LOCAL_MODEL_CATALOG_FILE = 'model-catalog.sqlite';
 type CatalogRow = { payload: string; position?: number; featuredRank?: number | null };
 
 const DRAFT_REPO_PATTERN = /(?:^|[-_./])(eagle3?|dspark|mtp|dflash\d*)(?:[-_./]|$)/i;
+const EXCLUDED_REPO_PATTERN = /^strata-engine\//i;
+const NAME_PARAM_BILLIONS_PATTERN = /(?:^|[-_.\s/])(\d+(?:\.\d+)?)b(?=$|[-_.\s/])/gi;
+
+function resolveSanitizedParameterCount(model: MarketplaceModel): number | undefined {
+  const raw = model.parameterCount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw >= 0.5) {
+    return raw;
+  }
+  const haystack = `${model.repoId} ${model.name}`;
+  let largest: number | undefined;
+  for (const match of haystack.matchAll(NAME_PARAM_BILLIONS_PATTERN)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 10 && value <= 2000) {
+      if (largest === undefined || value > largest) largest = value;
+    }
+  }
+  return largest ?? raw;
+}
 
 function sanitizeRuntimeModel(model: MarketplaceModel): MarketplaceModel | null {
-  if (DRAFT_REPO_PATTERN.test(model.repoId)) return null;
+  if (DRAFT_REPO_PATTERN.test(model.repoId) || EXCLUDED_REPO_PATTERN.test(model.repoId)) {
+    return null;
+  }
   let files = model.files;
   let filePath = model.filePath;
   if (files?.length) {
@@ -44,8 +64,18 @@ function sanitizeRuntimeModel(model: MarketplaceModel): MarketplaceModel | null 
     }
   }
   const minLlamaCppBuild = resolveModelMinLlamaCppBuild(model);
+  const parameterCount = resolveSanitizedParameterCount(model);
+  const sizes =
+    parameterCount !== model.parameterCount &&
+    typeof parameterCount === 'number' &&
+    parameterCount >= 10 &&
+    (model.sizes.length === 0 || (model.sizes.length === 1 && model.sizes[0] === 'small'))
+      ? [parameterCount <= 32 ? 'workstation' : 'large']
+      : model.sizes;
   return {
     ...model,
+    ...(parameterCount !== undefined ? { parameterCount } : {}),
+    sizes,
     ...(files ? { files } : {}),
     ...(filePath ? { filePath } : {}),
     ...(minLlamaCppBuild ? { minLlamaCppBuild } : {}),

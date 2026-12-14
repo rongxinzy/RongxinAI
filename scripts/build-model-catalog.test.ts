@@ -77,6 +77,52 @@ describe('build-model-catalog ingestion helpers', () => {
       makeFile('llama-2-7b.Q4_K_M.gguf', 4_000_000_000, { isRecommended: true }),
     ]);
     expect(catalogBuilder.sanitizeCatalogModel(legacy)).toBeNull();
+
+    // Third-party strata-engine repos are excluded (Strata retirement #1477)
+    expect(catalogBuilder.isObsoleteCatalogRepo('strata-engine/Qwen4-35B-A3B-Strata')).toBe(true);
+    const strataRepo = makeModel('strata-engine/Qwen4-35B-A3B-Strata', [
+      makeFile('Qwen4-35B-A3B-PLE-Q8_0.gguf', 21_800_000_000, { isRecommended: true }),
+    ]);
+    expect(catalogBuilder.sanitizeCatalogModel(strataRepo)).toBeNull();
+  });
+
+  test('repairs anomalously tiny upstream parameterCount (< 0.5) when repo name specifies >= 10B', () => {
+    const gemma = makeModel(
+      'unsloth/gemma-4-26B-A4B-it-GGUF',
+      [makeFile('gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf', 16_500_000_000)],
+      { parameterCount: 0.4197, sizes: ['small'] },
+    );
+    const cleanedGemma = catalogBuilder.sanitizeCatalogModel(gemma);
+    expect(cleanedGemma?.parameterCount).toBe(26);
+    expect(cleanedGemma?.sizes).toEqual(['workstation']);
+
+    const qwen4 = makeModel(
+      'lmstudio-community/Qwen4-35B-A3B-GGUF',
+      [makeFile('Qwen4-35B-A3B-Q4_K_M.gguf', 20_000_000_000)],
+      { parameterCount: 0.4465, sizes: ['small'] },
+    );
+    const cleanedQwen4 = catalogBuilder.sanitizeCatalogModel(qwen4);
+    expect(cleanedQwen4?.parameterCount).toBe(35);
+    expect(cleanedQwen4?.sizes).toEqual(['large']);
+
+    const gptOss = makeModel(
+      'ggml-org/gpt-oss-20b-GGUF',
+      [makeFile('gpt-oss-20b-MXFP4.gguf', 12_100_000_000)],
+      { parameterCount: 1.6e-8, sizes: ['small'] },
+    );
+    const cleanedGptOss = catalogBuilder.sanitizeCatalogModel(gptOss);
+    expect(cleanedGptOss?.parameterCount).toBe(20);
+    expect(cleanedGptOss?.sizes).toEqual(['workstation']);
+
+    // Genuine small models (< 10B) keep their real tiny parameterCount
+    const tiny = makeModel(
+      'Qwen/Qwen2-0.5B-Instruct-GGUF',
+      [makeFile('qwen2-0.5b-Q4_K_M.gguf', 400_000_000)],
+      { parameterCount: 0.494, sizes: ['small'] },
+    );
+    const cleanedTiny = catalogBuilder.sanitizeCatalogModel(tiny);
+    expect(cleanedTiny?.parameterCount).toBe(0.494);
+    expect(cleanedTiny?.sizes).toEqual(['small']);
   });
 
   test('preserves split-GGUF shards and computes total size across all parts', () => {

@@ -5,7 +5,8 @@ const { assertModelCatalog } = require('./packaging/assert-model-catalog.cjs');
 
 const DRAFT_HEAD_PATTERN = /(?:^|[-_./])(eagle3?|dspark|mtp|dflash\d*)(?:[-_./]|$)/i;
 const OBSOLETE_REPO_PATTERN =
-  /^thebloke\/|(?:^|[-_./])(llama[-_]?2|mistral[-_]?7b[-_]?v0\.1|phi[-_]?2|qwen1\.5)(?:[-_./]|$)/i;
+  /^(?:thebloke|strata-engine)\/|(?:^|[-_./])(llama[-_]?2|mistral[-_]?7b[-_]?v0\.1|phi[-_]?2|qwen1\.5)(?:[-_./]|$)/i;
+const NAME_PARAM_BILLIONS_PATTERN = /(?:^|[-_.\s/])(\d+(?:\.\d+)?)b(?=$|[-_.\s/])/gi;
 const MMPROJ_FILE_PATTERN = /(?:^|[/_.-])mmproj(?:[/_.-]|$)/i;
 const SHARD_FILE_PATTERN = /^(.*?)-?(\d{5})-of-(\d{5})\.gguf$/i;
 const QUANTIZATION_PATTERN =
@@ -52,6 +53,22 @@ function isSpeculativeDraftFile(filePath) {
 
 function isObsoleteCatalogRepo(repoId) {
   return OBSOLETE_REPO_PATTERN.test(String(repoId || ''));
+}
+
+function resolveSanitizedParameterCount(model) {
+  const raw = model.parameterCount;
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || raw >= 0.5) {
+    return raw;
+  }
+  const haystack = `${model.repoId || ''} ${model.name || ''}`;
+  let largest;
+  for (const match of haystack.matchAll(NAME_PARAM_BILLIONS_PATTERN)) {
+    const value = Number(match[1]);
+    if (Number.isFinite(value) && value >= 10 && value <= 2000) {
+      if (largest === undefined || value > largest) largest = value;
+    }
+  }
+  return largest ?? raw;
 }
 
 function isMmprojFile(filePath) {
@@ -212,9 +229,21 @@ function sanitizeCatalogModel(model) {
 
   const featuredPick = matchFeaturedPick(model.repoId);
   const minLlamaCppBuild = inferMinLlamaCppBuild(model);
+  const parameterCount = resolveSanitizedParameterCount(model);
+  const sizes =
+    parameterCount !== model.parameterCount &&
+    typeof parameterCount === 'number' &&
+    parameterCount >= 10 &&
+    (!Array.isArray(model.sizes) ||
+      model.sizes.length === 0 ||
+      (model.sizes.length === 1 && model.sizes[0] === 'small'))
+      ? [parameterCount <= 32 ? 'workstation' : 'large']
+      : model.sizes;
 
   return {
     ...model,
+    ...(parameterCount !== undefined ? { parameterCount } : {}),
+    ...(sizes ? { sizes } : {}),
     files,
     filePath: recommended.path,
     recommendedTag: recommended.quantization || model.recommendedTag || 'GGUF',
@@ -348,6 +377,7 @@ module.exports = {
   isMmprojFile,
   isObsoleteCatalogRepo,
   isSpeculativeDraftFile,
+  resolveSanitizedParameterCount,
   sanitizeCatalogModel,
   sanitizeCatalogModels,
   shardGroupKey,

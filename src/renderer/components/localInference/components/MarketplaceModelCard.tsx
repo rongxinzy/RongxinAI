@@ -107,6 +107,20 @@ export const MarketplaceModelCard = memo(function MarketplaceModelCard({
         getMarketplaceRecommendedQuantization(model.recommendedTag),
     },
     { label: i18nService.t('marketplaceFormatLabel'), value: MARKETPLACE_GGUF_FORMAT },
+    ...(effectiveModel.fit?.hybridRamOffload && effectiveModel.fit?.estimatedRamMiB
+      ? [
+          {
+            label: i18nService.t('marketplaceHybridMemoryLabel'),
+            value: i18nService
+              .t('marketplaceHybridMemoryValue')
+              .replace(
+                '{vram}',
+                formatBytes((effectiveModel.fit.estimatedVramMiB ?? 0) * 1024 * 1024),
+              )
+              .replace('{ram}', formatBytes(effectiveModel.fit.estimatedRamMiB * 1024 * 1024)),
+          },
+        ]
+      : []),
     ...(requiredBuild
       ? [
           {

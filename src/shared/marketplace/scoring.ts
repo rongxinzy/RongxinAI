@@ -12,11 +12,22 @@ import { LLAMACPP_AGENT_MIN_CONTEXT_WINDOW } from '../llamacpp/agentEligibility'
 import { LlamaCppKvCacheType } from '../llamacpp/kvCacheTypes';
 import { estimateLlamaCppModelMemory } from '../llamacpp/modelMemoryEstimate';
 
-const MARKETPLACE_SCORE_VERSION = '2026-12-14-v3';
+const MARKETPLACE_SCORE_VERSION = '2026-12-14-v4';
 const DRAFT_HEAD_FILE_PATTERN = /(?:^|[-_./])(eagle3?|dspark|mtp|dflash\d*)(?:[-_./]|$)/i;
 const OBSOLETE_PUBLISHER_PATTERN = /^thebloke\//i;
 const DUAL_GPU_SPLIT_OVERHEAD_FACTOR = 1.05;
 const SINGLE_GPU_HEADROOM_FACTOR = 0.92;
+const MIN_HYBRID_MOE_VRAM_MIB = 16 * 1024;
+const HYBRID_RAM_RESERVED_OS_MIB = 12 * 1024;
+const HYBRID_RAM_MAX_FRACTION = 0.75;
+const HYBRID_RAM_COMFORTABLE_FRACTION = 0.85;
+const SPARSE_MOE_ACTIVE_SUFFIX_PATTERN = /(?:^|[-_.\s])a(\d+(?:\.\d+)?)b(?=$|[-_.\s])/i;
+const SPARSE_MOE_ARCH_PATTERN = /moe|mixtral|deepseek2|gpt[-_]?oss/i;
+const SPARSE_MOE_TAG_PATTERN = /(?:^|[-_:/])moe(?:$|[-_:/])/i;
+const SPARSE_MOE_NAME_PATTERN =
+  /(?:^|[-_.\s/])(qwen[-_.]?4|minicpm[-_.]?5|gemma[-_.]?4[-_.]?26b[-_.]?a4b|glm[-_.]?4\.7[-_.]?flash|mixtral|qwen[-_.]?3[-_.]?coder[-_.]?30b[-_.]?a3b|gpt[-_.]?oss[-_.]?(?:20b|120b))(?=$|[-_.\s/])/i;
+const SPARSE_MOE_DEEPSEEK_PATTERN = /(?:^|[-_.\s/])deepseek[-_.]?(?:r1|v3)(?=$|[-_.\s/])/i;
+const DISTILL_PATTERN = /(?:^|[-_.\s/])distill(?:ed)?(?=$|[-_.\s/])/i;
 
 export type MarketplaceHardwareGpu = {
   index: number;
@@ -69,6 +80,68 @@ export function resolveModelMinLlamaCppBuild(
 
 export function isSpeculativeDraftModelFile(filePath: string): boolean {
   return DRAFT_HEAD_FILE_PATTERN.test(filePath);
+}
+
+export function isSparseMoeOrPleModel(
+  model: Pick<
+    MarketplaceModel,
+    'repoId' | 'name' | 'activeParams' | 'parameterCount' | 'tags' | 'runtime'
+  >,
+): boolean {
+  if (
+    typeof model.activeParams === 'number' &&
+    model.activeParams > 0 &&
+    typeof model.parameterCount === 'number' &&
+    model.parameterCount > 0
+  ) {
+    return model.activeParams < model.parameterCount * 0.5;
+  }
+  if (model.runtime?.architecture && SPARSE_MOE_ARCH_PATTERN.test(model.runtime.architecture)) {
+    return true;
+  }
+  if (model.tags?.some(tag => SPARSE_MOE_TAG_PATTERN.test(tag))) {
+    return true;
+  }
+  const haystack = `${model.repoId} ${model.name}`;
+  if (SPARSE_MOE_ACTIVE_SUFFIX_PATTERN.test(haystack) || SPARSE_MOE_NAME_PATTERN.test(haystack)) {
+    return true;
+  }
+  return SPARSE_MOE_DEEPSEEK_PATTERN.test(haystack) && !DISTILL_PATTERN.test(haystack);
+}
+
+export function computeSafeHybridSystemRamMiB(totalSystemMemoryMiB: number): number {
+  if (!Number.isFinite(totalSystemMemoryMiB) || totalSystemMemoryMiB <= 0) return 0;
+  return Math.max(
+    0,
+    Math.min(
+      Math.floor(totalSystemMemoryMiB * HYBRID_RAM_MAX_FRACTION),
+      totalSystemMemoryMiB - HYBRID_RAM_RESERVED_OS_MIB,
+    ),
+  );
+}
+
+function estimateSparseMoeActiveRatio(
+  model: Pick<MarketplaceModel, 'repoId' | 'name' | 'activeParams' | 'parameterCount'>,
+): number {
+  if (
+    typeof model.activeParams === 'number' &&
+    model.activeParams > 0 &&
+    typeof model.parameterCount === 'number' &&
+    model.parameterCount > 0
+  ) {
+    return Math.min(0.5, Math.max(0.12, model.activeParams / model.parameterCount));
+  }
+  const haystack = `${model.repoId} ${model.name}`;
+  const activeMatch = haystack.match(SPARSE_MOE_ACTIVE_SUFFIX_PATTERN);
+  const totalMatch = haystack.match(/(?:^|[-_.\s/])(\d+(?:\.\d+)?)b(?=$|[-_.\s/])/i);
+  if (activeMatch && totalMatch) {
+    const active = Number(activeMatch[1]);
+    const total = Number(totalMatch[1]);
+    if (Number.isFinite(active) && Number.isFinite(total) && active > 0 && total > active) {
+      return Math.min(0.5, Math.max(0.12, active / total));
+    }
+  }
+  return 0.18;
 }
 
 export function createMarketplaceHardwareProfile(
@@ -168,7 +241,7 @@ function modelRequiredMemory(
   model: MarketplaceModel,
   contextSize: number,
   variantFiles?: MarketplaceModelFile[],
-): { vramMiB?: number; systemMiB?: number } {
+): { vramMiB?: number; systemMiB?: number; fileMiB?: number } {
   const fileMiB = modelFileSizeMiB(model, variantFiles);
   if (!fileMiB) return {};
   const estimate = estimateLlamaCppModelMemory({
@@ -182,6 +255,7 @@ function modelRequiredMemory(
     ? {
         vramMiB: estimate.estimatedVramMiB,
         systemMiB: estimate.estimatedSystemMemoryMiB,
+        fileMiB,
       }
     : {};
 }
@@ -253,6 +327,66 @@ function fitModel(
   const availableVram = hardware.totalVramMiB;
   const availableSystem = hardware.systemMemoryMiB;
   const maxSingleGpuVram = getMaxSingleGpuVramMiB(hardware);
+
+  // Sparse MoE / PLE models can keep attention, KV cache, and hot experts in VRAM
+  // while offloading cold experts to system RAM. Dense models stay strictly VRAM-gated.
+  if (
+    required.vramMiB &&
+    required.vramMiB > availableVram &&
+    availableVram >= MIN_HYBRID_MOE_VRAM_MIB &&
+    isSparseMoeOrPleModel(model)
+  ) {
+    const safeSystemRamMiB = computeSafeHybridSystemRamMiB(availableSystem);
+    const usableVramMiB = Math.floor(availableVram * SINGLE_GPU_HEADROOM_FACTOR);
+    const fileMiB = required.fileMiB ?? required.vramMiB;
+    const kvAndOverheadMiB = Math.max(0, required.vramMiB - fileMiB);
+    const minActiveVramMiB = Math.ceil(
+      fileMiB * estimateSparseMoeActiveRatio(model) + kvAndOverheadMiB,
+    );
+    const requiredMiB = required.vramMiB;
+    if (
+      safeSystemRamMiB > 0 &&
+      minActiveVramMiB <= usableVramMiB &&
+      requiredMiB <= availableVram + safeSystemRamMiB
+    ) {
+      const estimatedVramMiB = Math.min(usableVramMiB, requiredMiB);
+      const estimatedRamMiB = Math.max(1, Math.ceil(requiredMiB - estimatedVramMiB));
+      const hybridStatus: MarketplaceFit['status'] =
+        requiredMiB <= availableVram + safeSystemRamMiB * HYBRID_RAM_COMFORTABLE_FRACTION
+          ? 'good'
+          : 'limited';
+      const hybridDualGpu = Boolean(
+        hardware.isDualGpu &&
+        maxSingleGpuVram > 0 &&
+        estimatedVramMiB > maxSingleGpuVram * SINGLE_GPU_HEADROOM_FACTOR,
+      );
+      const baseHybridReason =
+        hybridStatus === 'good'
+          ? '稀疏 MoE 架构支持显存+内存混跑，活跃权重与上下文常驻显存。'
+          : '稀疏 MoE 架构需显存+内存混跑且系统内存较紧，建议关闭其他高占用应用。';
+      const hybridReason = requiresRuntimeUpgrade
+        ? `需升级推理引擎至 b${requiredLlamaCppBuild}+；${baseHybridReason}`
+        : baseHybridReason;
+      const hybridRatio = (availableVram + safeSystemRamMiB) / requiredMiB;
+      const hybridScore =
+        hybridStatus === 'good' ? clamp(68 + Math.min(12, (hybridRatio - 1) * 20)) : 62;
+      return {
+        fit: {
+          status: hybridStatus,
+          hybridRamOffload: true,
+          estimatedVramMiB,
+          estimatedRamMiB,
+          estimatedSystemMemoryMiB: Math.max(estimatedRamMiB, required.systemMiB ?? 0),
+          recommendedContext: contextSize,
+          ...(hybridDualGpu ? { requiresDualGpuSplit: true } : {}),
+          ...runtimeMeta,
+          reason: hybridReason,
+        },
+        score: hybridScore,
+      };
+    }
+  }
+
   const requiresDualGpuSplit = Boolean(
     hardware.isDualGpu &&
     required.vramMiB &&
@@ -443,7 +577,9 @@ export function rankMarketplaceModelForCatalog(
   const vramGiB =
     context.hardware && context.hardware.gpuCount > 0 ? context.hardware.totalVramMiB / 1024 : 0;
   if (vramGiB > 0) {
-    if (scored.fit.status === 'excellent') rank += 220;
+    if (scored.fit.hybridRamOffload) {
+      rank += scored.fit.status === 'good' ? 80 : 55;
+    } else if (scored.fit.status === 'excellent') rank += 220;
     else if (scored.fit.status === 'good') rank += 185;
     else if (scored.fit.status === 'limited') rank += 90;
     else if (scored.fit.status === 'unknown') rank += 40;

@@ -314,6 +314,9 @@ export const enLocalInferenceService: Record<string, string> = {
   localInferenceTokenRemaining: 'Remaining',
   localInferenceMetricsSpeed: '{speed} tokens/s',
   localInferenceVram: 'VRAM',
+  localInferenceTelemetryVramUnit: 'VRAM',
+  localInferenceTelemetryRamUnit: 'RAM',
+  localInferenceTelemetrySystemMemory: 'System RAM',
   localInferenceLaunchTitle: 'Launch Model',
   localInferenceLaunchLifecycleTitle: 'Launch a desktop model instance',
   localInferenceLaunchLifecycleDescription:

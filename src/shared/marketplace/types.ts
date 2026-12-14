@@ -110,6 +110,8 @@ export type MarketplaceFit = {
   status: 'excellent' | 'good' | 'limited' | 'unsupported' | 'unknown';
   estimatedVramMiB?: number;
   estimatedSystemMemoryMiB?: number;
+  estimatedRamMiB?: number;
+  hybridRamOffload?: boolean;
   recommendedContext?: number;
   requiresDualGpuSplit?: boolean;
   requiresRuntimeUpgrade?: boolean;

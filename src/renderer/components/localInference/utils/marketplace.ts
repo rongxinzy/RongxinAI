@@ -335,21 +335,36 @@ export function selectBestMarketplaceVariantForHardware(
     }).fit,
     quality: quantizationQualityScore(variant.quantization),
   }));
-  const comfortable = scored.filter(
-    item => item.fit.status === 'excellent' || item.fit.status === 'good',
+  const comfortableInVram = scored.filter(
+    item =>
+      !item.fit.hybridRamOffload && (item.fit.status === 'excellent' || item.fit.status === 'good'),
   );
-  if (comfortable.length > 0) {
-    comfortable.sort(
+  if (comfortableInVram.length > 0) {
+    comfortableInVram.sort(
       (left, right) =>
         right.quality - left.quality ||
         (left.fit.status === 'excellent' ? -1 : 1) - (right.fit.status === 'excellent' ? -1 : 1),
     );
-    return comfortable[0].variant;
+    return comfortableInVram[0].variant;
   }
-  const limited = scored.filter(item => item.fit.status === 'limited');
-  if (limited.length > 0) {
-    limited.sort((left, right) => right.quality - left.quality);
-    return limited[0].variant;
+  const limitedInVram = scored.filter(
+    item => !item.fit.hybridRamOffload && item.fit.status === 'limited',
+  );
+  if (limitedInVram.length > 0) {
+    limitedInVram.sort((left, right) => right.quality - left.quality);
+    return limitedInVram[0].variant;
+  }
+  const hybridRunnable = scored.filter(
+    item =>
+      item.fit.hybridRamOffload && (item.fit.status === 'good' || item.fit.status === 'limited'),
+  );
+  if (hybridRunnable.length > 0) {
+    hybridRunnable.sort(
+      (left, right) =>
+        (left.fit.status === 'good' ? -1 : 1) - (right.fit.status === 'good' ? -1 : 1) ||
+        right.quality - left.quality,
+    );
+    return hybridRunnable[0].variant;
   }
   return variants[0];
 }

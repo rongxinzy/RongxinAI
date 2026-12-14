@@ -224,7 +224,20 @@ test('ranks hardware-appropriate flagships ahead of 0.5B models and filters fit 
     if (gptOss) {
       const recommendedFile = gptOss.files?.find(file => file.isRecommended);
       expect(recommendedFile?.path.toLowerCase()).not.toContain('eagle3');
+      // Upstream parameterCount quirk (1.6e-8) is repaired to 20 from repo name.
+      expect(gptOss.parameterCount).toBe(20);
     }
+
+    // Runtime sanitization repairs tiny upstream parameterCount (< 0.5) on >= 10B repos.
+    const gemma26B = catalog.find('unsloth/gemma-4-26B-A4B-it-GGUF');
+    expect(gemma26B?.parameterCount).toBe(26);
+    const lmstudioQwen4 = catalog.find('lmstudio-community/Qwen4-35B-A3B-GGUF');
+    expect(lmstudioQwen4?.parameterCount).toBe(35);
+
+    // Third-party strata-engine repos are excluded at runtime and never appear in featured/search.
+    expect(catalog.find('strata-engine/Qwen4-35B-A3B-Strata')).toBeNull();
+    const featured = catalog.search({ featuredOnly: true, limit: 20, hardware: dual4090M });
+    expect(featured.models.some(m => /^strata-engine\//i.test(m.repoId))).toBe(false);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

@@ -321,9 +321,48 @@ describe('MarketplaceModelCard', () => {
     );
     expect(screen.getByText(/双卡拆分/)).toBeInTheDocument();
 
-    // Switching to Q8_0 (42GB) recalculates fit to unsupported
+    // Switching sparse MoE Qwen4-35B-A3B to Q8_0 (42GB) on 32GB VRAM + 64GB RAM activates hybrid VRAM+RAM MoE offload
     await user.click(screen.getByRole('combobox', { name: '选择量化版本' }));
     await user.click(await screen.findByRole('option', { name: /Q8_0/ }));
+    expect(screen.getByText('适合运行')).toBeInTheDocument();
+    expect(container.querySelector('[data-marketplace-hybrid-moe-badge="true"]')).toHaveTextContent(
+      '显存+内存 MoE 混跑',
+    );
+    expect(container.querySelector('[data-marketplace-hybrid-ram-usage="true"]')).toHaveTextContent(
+      /\+\d+\.\d GB 内存/,
+    );
+  });
+
+  test('keeps oversized 70B dense models unsupported without hybrid MoE offload on dual 4090M + 64GB RAM', () => {
+    const dual4090M = {
+      totalVramMiB: 32768,
+      freeVramMiB: 31000,
+      gpuCount: 2,
+      gpuNames: ['NVIDIA GeForce RTX 4090 Laptop GPU', 'NVIDIA GeForce RTX 4090 Laptop GPU'],
+      systemMemoryMiB: 65536,
+      freeSystemMemoryMiB: 48000,
+      isDualGpu: true,
+    };
+    const dense70B = makeModel({
+      repoId: 'meta-llama/Llama-3.3-70B-Instruct-GGUF',
+      name: 'Llama-3.3-70B-Instruct',
+      parameterCount: 70,
+      fit: undefined,
+      filePath: 'llama-3.3-70b-Q4_K_M.gguf',
+      files: [
+        {
+          path: 'llama-3.3-70b-Q4_K_M.gguf',
+          quantization: 'Q4_K_M',
+          sizeBytes: 42 * 1024 ** 3,
+          isRecommended: true,
+          downloadUrl: 'https://example.com/llama70b.gguf',
+          sha256: 'd'.repeat(64),
+        },
+      ],
+    });
+
+    const { container } = renderCard(dense70B, { hardwareSummary: dual4090M });
     expect(screen.getByText('暂不适配')).toBeInTheDocument();
+    expect(container.querySelector('[data-marketplace-hybrid-moe-badge="true"]')).toBeNull();
   });
 });

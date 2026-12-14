@@ -379,3 +379,39 @@ test('auto-selects highest-quality quantization fitting dual RTX 4090M 32GB VRAM
   const picked = selectBestMarketplaceVariantForHardware(dummyModel, variants, dual4090M, 12977);
   expect(picked?.quantization).toBe('Q5_K_M');
 });
+
+test('selects best hybrid VRAM+RAM variant for large sparse MoE when no variant fits VRAM alone', () => {
+  const dual4090M = {
+    totalVramMiB: 32768,
+    freeVramMiB: 31000,
+    gpuCount: 2,
+    gpuNames: ['GeForce RTX 4090 Laptop GPU', 'GeForce RTX 4090 Laptop GPU'],
+    systemMemoryMiB: 65536,
+    freeSystemMemoryMiB: 48000,
+    isDualGpu: true,
+  };
+  const files = [
+    file('Qwen3-Next-80B-A3B-Q4_K_M.gguf', 48 * 1024 ** 3, { isRecommended: true }),
+    file('Qwen3-Next-80B-A3B-Q5_K_M.gguf', 58 * 1024 ** 3),
+    file('Qwen3-Next-80B-A3B-Q8_0.gguf', 85 * 1024 ** 3),
+  ];
+  const variants = groupMarketplaceVariants(files);
+  const moeModel = {
+    source: 'modelscope-gguf',
+    id: 'unsloth/Qwen3-Next-80B-A3B-GGUF',
+    repoId: 'unsloth/Qwen3-Next-80B-A3B-GGUF',
+    name: 'Qwen3-Next-80B-A3B',
+    description: '',
+    tags: ['chat', 'moe'],
+    sizes: ['80B'],
+    recommendedTag: 'Q4_K_M',
+    capability: MarketplaceCapability.Chat,
+    parameterCount: 80,
+    activeParams: 3,
+    installed: false,
+    files,
+  } satisfies MarketplaceModel;
+
+  const picked = selectBestMarketplaceVariantForHardware(moeModel, variants, dual4090M, 12977);
+  expect(picked?.quantization).toBe('Q5_K_M');
+});

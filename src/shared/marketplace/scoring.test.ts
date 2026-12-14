@@ -5,6 +5,7 @@ import { LLAMACPP_AGENT_MIN_CONTEXT_WINDOW } from '../llamacpp/agentEligibility'
 import {
   createMarketplaceHardwareProfile,
   formatMarketplaceHardwareSummaryParts,
+  isSparseMoeOrPleModel,
   parseLlamaCppBuildNumber,
   rankMarketplaceModelForCatalog,
   scoreMarketplaceModel,
@@ -358,5 +359,161 @@ describe('marketplace device scoring', () => {
       { hardware: profile },
     );
     expect(result.fit.status).toBe('unknown');
+  });
+
+  it('detects sparse MoE / PLE models while keeping dense and distilled models strictly VRAM-gated', () => {
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'org/Custom-80B-GGUF',
+        name: 'Custom-80B',
+        parameterCount: 80,
+        activeParams: 4,
+      }),
+    ).toBe(true);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'org/Dense-70B-GGUF',
+        name: 'Dense-70B',
+        parameterCount: 70,
+        activeParams: 70,
+      }),
+    ).toBe(false);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'unsloth/Qwen4-35B-A3B-GGUF',
+        name: 'Qwen4-35B-A3B',
+      }),
+    ).toBe(true);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'unsloth/gemma-4-26B-A4B-it-GGUF',
+        name: 'gemma-4-26B-A4B-it',
+      }),
+    ).toBe(true);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'unsloth/GLM-4.7-Flash-GGUF',
+        name: 'GLM-4.7-Flash',
+      }),
+    ).toBe(true);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'unsloth/DeepSeek-R1-Distill-Llama-70B-GGUF',
+        name: 'DeepSeek-R1-Distill-Llama-70B',
+      }),
+    ).toBe(false);
+    expect(
+      isSparseMoeOrPleModel({
+        ...model,
+        repoId: 'deepseek-ai/DeepSeek-R1-GGUF',
+        name: 'DeepSeek-R1',
+      }),
+    ).toBe(true);
+  });
+
+  it('scores AGC2F dual RTX 4090M (32GB VRAM + 64GB RAM) hybrid VRAM+RAM MoE vs dense VRAM gating', () => {
+    const agc2fProfile = createMarketplaceHardwareProfile(dual4090MSnapshot, memorySnapshot);
+    const lowRamProfile = createMarketplaceHardwareProfile(dual4090MSnapshot, {
+      ...memorySnapshot,
+      totalMemoryMiB: 16384,
+      freeMemoryMiB: 12000,
+    });
+
+    // 70B Dense (42 GiB) on 32 GB VRAM + 64 GB RAM -> MUST stay unsupported (no 2-4 tok/s trap)
+    const dense70B: MarketplaceModel = {
+      ...model,
+      id: 'meta-llama/Llama-3.3-70B-Instruct-GGUF',
+      repoId: 'meta-llama/Llama-3.3-70B-Instruct-GGUF',
+      name: 'Llama-3.3-70B-Instruct',
+      parameterCount: 70,
+      files: [
+        {
+          path: 'llama-3.3-70b-Q4_K_M.gguf',
+          sizeBytes: 42 * 1024 ** 3,
+          sha256: 'abc',
+          isRecommended: true,
+        },
+      ],
+    };
+    const denseFit = scoreMarketplaceModel(dense70B, { hardware: agc2fProfile }).fit;
+    expect(denseFit.status).toBe('unsupported');
+    expect(denseFit.hybridRamOffload).toBeFalsy();
+
+    // 80B-120B Sparse MoE (48 GiB, A3B/A4B) on 32 GB VRAM + 64 GB RAM -> runnable hybrid offload
+    const sparseMoe80B: MarketplaceModel = {
+      ...model,
+      id: 'unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF',
+      repoId: 'unsloth/Qwen3-Next-80B-A3B-Instruct-GGUF',
+      name: 'Qwen3-Next-80B-A3B-Instruct',
+      parameterCount: 80,
+      activeParams: 3,
+      tags: ['chat', 'moe'],
+      files: [
+        {
+          path: 'qwen3-next-80b-a3b-Q4_K_M.gguf',
+          sizeBytes: 48 * 1024 ** 3,
+          sha256: 'abc',
+          isRecommended: true,
+        },
+      ],
+    };
+    const hybridFit = scoreMarketplaceModel(sparseMoe80B, { hardware: agc2fProfile }).fit;
+    expect(['good', 'limited']).toContain(hybridFit.status);
+    expect(hybridFit.hybridRamOffload).toBe(true);
+    expect(hybridFit.estimatedVramMiB).toBeGreaterThan(0);
+    expect(hybridFit.estimatedVramMiB).toBeLessThanOrEqual(32768);
+    expect(hybridFit.estimatedRamMiB).toBeGreaterThan(0);
+
+    // Same 48 GiB Sparse MoE on 32 GB VRAM + 16 GB RAM -> unsupported (insufficient host RAM)
+    const lowRamFit = scoreMarketplaceModel(sparseMoe80B, { hardware: lowRamProfile }).fit;
+    expect(lowRamFit.status).toBe('unsupported');
+    expect(lowRamFit.hybridRamOffload).toBeFalsy();
+
+    // Qwen4-35B-A3B (24.7 GB Q4) on 32 GB VRAM + 64 GB RAM -> fits cleanly in VRAM without hybrid offload
+    const qwen4InVram: MarketplaceModel = {
+      ...model,
+      id: 'unsloth/Qwen4-35B-A3B-GGUF',
+      repoId: 'unsloth/Qwen4-35B-A3B-GGUF',
+      name: 'Qwen4-35B-A3B',
+      parameterCount: 35,
+      activeParams: 3,
+      minLlamaCppBuild: 12969,
+      files: [
+        {
+          path: 'Qwen4-35B-A3B-Q4_K_M.gguf',
+          sizeBytes: Math.round(24.7 * 1e9),
+          sha256: 'abc',
+          isRecommended: true,
+        },
+      ],
+    };
+    const qwen4Fit = scoreMarketplaceModel(qwen4InVram, {
+      hardware: agc2fProfile,
+      installedLlamaCppBuild: 12977,
+    }).fit;
+    expect(['excellent', 'good']).toContain(qwen4Fit.status);
+    expect(qwen4Fit.hybridRamOffload).toBeFalsy();
+
+    // Catalog ranking: 100%-in-VRAM > hybrid-runnable MoE > unsupported Dense
+    const rankInVram = rankMarketplaceModelForCatalog(qwen4InVram, {
+      hardware: agc2fProfile,
+      installedLlamaCppBuild: 12977,
+    });
+    const rankHybrid = rankMarketplaceModelForCatalog(sparseMoe80B, {
+      hardware: agc2fProfile,
+      installedLlamaCppBuild: 12977,
+    });
+    const rankUnsupported = rankMarketplaceModelForCatalog(dense70B, {
+      hardware: agc2fProfile,
+      installedLlamaCppBuild: 12977,
+    });
+    expect(rankInVram).toBeGreaterThan(rankHybrid);
+    expect(rankHybrid).toBeGreaterThan(rankUnsupported);
   });
 });
