@@ -30,6 +30,8 @@ export interface LocalGpuSnapshot {
   models: readonly LlamaCppRunningModelBinding[];
 }
 
+const HARMONY_MODEL_PATTERN = /(?:^|[/\-_])gpt-oss(?:$|[/\-_.])/i;
+
 function normalizePositiveInteger(value: number | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 }
@@ -70,7 +72,7 @@ export function buildLlamaCppRunningModelBinding(
   const supportsReasoning =
     reasoningCapability === ModelCapabilityStatus.Supported ||
     (reasoningCapability !== ModelCapabilityStatus.Unsupported &&
-      model.supportsThinkingToggle === true);
+      (model.supportsThinkingToggle === true || HARMONY_MODEL_PATTERN.test(modelName)));
 
   return {
     id: modelName,

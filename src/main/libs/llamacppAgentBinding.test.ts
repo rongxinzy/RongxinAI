@@ -165,3 +165,26 @@ test('buildLlamaCppRunningModelBinding propagates multimodal mmproj and thinking
   expect(overriddenOff?.input).toBeUndefined();
   expect(overriddenOff?.reasoningLevels).toBeUndefined();
 });
+
+test('buildLlamaCppRunningModelBinding exposes reasoning levels automatically for gpt-oss Harmony models', () => {
+  const gptOss = buildLlamaCppRunningModelBinding({
+    name: 'gpt-oss-20b-MXFP4',
+    runtime_context_length: 32768,
+  });
+  expect(gptOss?.reasoningLevels).toEqual([...LOCAL_GPU_REASONING_LEVELS]);
+
+  const gptOssDisabled = buildLlamaCppRunningModelBinding(
+    {
+      name: 'gpt-oss-20b-MXFP4',
+      runtime_context_length: 32768,
+    },
+    {
+      'gpt-oss-20b-MXFP4': {
+        capabilities: {
+          reasoning: ModelCapabilityStatus.Unsupported,
+        },
+      },
+    },
+  );
+  expect(gptOssDisabled?.reasoningLevels).toBeUndefined();
+});

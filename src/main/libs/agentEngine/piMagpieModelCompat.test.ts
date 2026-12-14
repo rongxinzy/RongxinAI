@@ -179,26 +179,28 @@ describe('resolveMagpieModelCompat', () => {
     });
   });
 
-  it('restores llama.cpp qwen-chat-template reasoning compat for local GPU models', () => {
-    expect(
-      resolveMagpieModelCompat(
-        model('zhiyuan-host-local-gpu/qwen4-35b', {
-          owned_by: 'zhiyuan-host-local-gpu',
-          reasoning: true,
-          supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
-        }),
-        'openai-completions',
-        provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', ['qwen4-35b']),
-      ),
-    ).toEqual({
-      sendSessionAffinityHeaders: true,
-      supportsStore: false,
-      supportsDeveloperRole: false,
-      supportsReasoningEffort: true,
-      maxTokensField: 'max_tokens',
-      thinkingFormat: 'qwen-chat-template',
-      requiresReasoningContentOnAssistantMessages: true,
-    });
+  it('restores llama.cpp qwen-chat-template reasoning compat for local Qwen3/Qwen3.5/Qwen4 models', () => {
+    for (const modelName of ['qwen4-35b', 'Qwen4-35B-A3B', 'Qwen3.5-35B-A3B', 'Qwen3-30B-A3B']) {
+      expect(
+        resolveMagpieModelCompat(
+          model(`zhiyuan-host-local-gpu/${modelName}`, {
+            owned_by: 'zhiyuan-host-local-gpu',
+            reasoning: true,
+            supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
+          }),
+          'openai-completions',
+          provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', [modelName]),
+        ),
+      ).toEqual({
+        sendSessionAffinityHeaders: true,
+        supportsStore: false,
+        supportsDeveloperRole: false,
+        supportsReasoningEffort: true,
+        maxTokensField: 'max_tokens',
+        thinkingFormat: 'qwen-chat-template',
+        requiresReasoningContentOnAssistantMessages: true,
+      });
+    }
 
     expect(
       resolveMagpieModelCompat(
@@ -216,6 +218,95 @@ describe('resolveMagpieModelCompat', () => {
       supportsReasoningEffort: false,
       maxTokensField: 'max_tokens',
     });
+  });
+
+  it('uses OpenAI reasoning_effort for local gpt-oss Harmony models instead of qwen-chat-template', () => {
+    expect(
+      resolveMagpieModelCompat(
+        model('zhiyuan-host-local-gpu/gpt-oss-20b', {
+          owned_by: 'zhiyuan-host-local-gpu',
+          reasoning: true,
+          supported_reasoning_levels: [
+            { effort: 'none' },
+            { effort: 'low' },
+            { effort: 'medium' },
+            { effort: 'high' },
+          ],
+        }),
+        'openai-completions',
+        provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', ['gpt-oss-20b']),
+      ),
+    ).toEqual({
+      sendSessionAffinityHeaders: true,
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: true,
+      maxTokensField: 'max_tokens',
+      thinkingFormat: 'openai',
+    });
+  });
+
+  it('uses chat-template with clear_thinking:false for local GLM-4.7-Flash without Zhipu cloud hijack', () => {
+    const localGlmProvider = provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', [
+      'GLM-4.7-Flash',
+    ]);
+    for (const id of ['zhiyuan-host-local-gpu/GLM-4.7-Flash', 'GLM-4.7-Flash']) {
+      const compat = resolveMagpieModelCompat(
+        model(id, {
+          owned_by: 'zhiyuan-host-local-gpu',
+          reasoning: true,
+          supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
+        }),
+        'openai-completions',
+        localGlmProvider,
+      );
+      expect(compat).toEqual({
+        sendSessionAffinityHeaders: true,
+        supportsStore: false,
+        supportsDeveloperRole: false,
+        supportsReasoningEffort: false,
+        maxTokensField: 'max_tokens',
+        thinkingFormat: 'chat-template',
+        chatTemplateKwargs: {
+          enable_thinking: { $var: 'thinking.enabled' },
+          clear_thinking: false,
+        },
+      });
+      expect(compat.requiresReasoningContentOnAssistantMessages).toBeUndefined();
+    }
+  });
+
+  it('uses clean chat-template without empty reasoning_content injection for local DeepSeek, Kimi, Gemma-4, and MiniCPM5', () => {
+    for (const modelName of [
+      'DeepSeek-R1',
+      'DeepSeek-R1-0528-Qwen3-8B',
+      'Kimi-VL-A3B-Thinking',
+      'kimi-k2.5',
+      'Gemma-4-26B-A4B',
+      'MiniCPM5-15B-A2.5B',
+    ]) {
+      const compat = resolveMagpieModelCompat(
+        model(`zhiyuan-host-local-gpu/${modelName}`, {
+          owned_by: 'zhiyuan-host-local-gpu',
+          reasoning: true,
+          supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
+        }),
+        'openai-completions',
+        provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', [modelName]),
+      );
+      expect(compat).toEqual({
+        sendSessionAffinityHeaders: true,
+        supportsStore: false,
+        supportsDeveloperRole: false,
+        supportsReasoningEffort: false,
+        maxTokensField: 'max_tokens',
+        thinkingFormat: 'chat-template',
+        chatTemplateKwargs: {
+          enable_thinking: { $var: 'thinking.enabled' },
+        },
+      });
+      expect(compat.requiresReasoningContentOnAssistantMessages).toBeUndefined();
+    }
   });
 });
 
