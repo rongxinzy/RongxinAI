@@ -120,7 +120,11 @@ describe('pack-velopack', () => {
     });
 
     expect(plan.channel).toBe('osx-arm64-lite-beta');
+    expect(plan.mainExe).toBe('ZhiYuan');
     expect(plan.args).toContain('[osx]');
+    expect(
+      plan.args.slice(plan.args.indexOf('--mainExe'), plan.args.indexOf('--mainExe') + 2),
+    ).toEqual(['--mainExe', 'ZhiYuan']);
     expect(plan.args).toContain('--signAppIdentity');
     expect(plan.args).toContain('--signInstallIdentity');
     expect(plan.args).toContain('--notaryProfile');

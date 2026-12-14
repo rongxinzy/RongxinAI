@@ -107,8 +107,9 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
     channel,
   ];
 
+  args.push('--mainExe', mainExe);
+
   if (options.platform === PackagingPlatform.Win32) {
-    args.push('--mainExe', mainExe);
     args.push('--runtime', `win-${options.arch}`);
     // Enterprise installs may run air-gapped; omit online VC++ bootstrapper for enterprise builds.
     if (!options.enterprise) {
