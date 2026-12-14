@@ -23,7 +23,7 @@ runs:
       with:
         cuda: '12.4.1'
         method: network
-        sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev"]'
+        sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "nvml_dev"]'
     - shell: bash
       if: steps.runtime.outputs.cache-hit != 'true'
       run: bash scripts/ensure-llamacpp-cuda-source.sh
