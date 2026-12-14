@@ -147,6 +147,7 @@ describe('registerLlamaCppModelHandlers', () => {
       displayName: 'Qwen/Qwen3-8B-GGUF',
       filePath: 'qwen3-8b-Q4_K_M.gguf',
       fileSizeBytes: 5_000_000_000,
+      mmprojSizeBytes: 500_000_000,
     });
 
     const initial = await invoke<LlamaCppModelInstallSnapshot>('getModelInstallSnapshot');
@@ -157,7 +158,7 @@ describe('registerLlamaCppModelHandlers', () => {
       displayName: 'Qwen/Qwen3-8B-GGUF',
       filePath: 'qwen3-8b-Q4_K_M.gguf',
       quantization: 'Q4_K_M',
-      sizeBytes: 5_000_000_000,
+      sizeBytes: 5_500_000_000,
       phase: 'starting',
     });
 

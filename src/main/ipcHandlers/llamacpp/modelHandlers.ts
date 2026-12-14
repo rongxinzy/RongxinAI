@@ -517,8 +517,12 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       (sum, file) => sum + (file.sizeBytes && file.sizeBytes > 0 ? file.sizeBytes : 0),
       0,
     );
+    const mmprojSizeBytes =
+      input.mmprojSizeBytes && input.mmprojSizeBytes > 0 ? input.mmprojSizeBytes : 0;
     const totalInputSizeBytes =
-      (input.fileSizeBytes && input.fileSizeBytes > 0 ? input.fileSizeBytes : 0) + extraSizeBytes;
+      (input.fileSizeBytes && input.fileSizeBytes > 0 ? input.fileSizeBytes : 0) +
+      extraSizeBytes +
+      mmprojSizeBytes;
     const startedAt = Date.now();
     const initialProgress: LlamaCppInstallProgress = {
       modelId,

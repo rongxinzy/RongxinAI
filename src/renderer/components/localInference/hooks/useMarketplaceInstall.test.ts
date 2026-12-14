@@ -243,4 +243,51 @@ describe('useMarketplaceInstall', () => {
     expect(result.current.pulling).toBe(true);
     expect(result.current.marketplaceDownloadPanelProgress?.percent).toBe(72);
   });
+
+  test('forwards mmprojSizeBytes for VLM catalog installs', async () => {
+    const installModel = vi.fn().mockResolvedValue({ success: true });
+    Object.defineProperty(window, 'electron', {
+      configurable: true,
+      value: { llamacpp: { installModel } },
+    });
+
+    const { result } = renderHook(() =>
+      useMarketplaceInstall({
+        showToast: vi.fn(),
+        refreshLocalModels: vi.fn().mockResolvedValue([]),
+        markMarketplaceInstalled: vi.fn(),
+      }),
+    );
+
+    await act(async () => {
+      await result.current.handleMarketplaceInstall({
+        ...sampleModel,
+        filePath: 'vlm-Q4_K_M.gguf',
+        mmprojFilePath: 'mmproj-F16.gguf',
+        files: [
+          {
+            path: 'vlm-Q4_K_M.gguf',
+            isRecommended: true,
+            sizeBytes: 4_000_000_000,
+            downloadUrl: 'https://example.invalid/vlm.gguf',
+            sha256: 'a'.repeat(64),
+          },
+          {
+            path: 'mmproj-F16.gguf',
+            sizeBytes: 800_000_000,
+            downloadUrl: 'https://example.invalid/mmproj.gguf',
+            sha256: 'b'.repeat(64),
+          },
+        ],
+      });
+    });
+
+    expect(installModel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        fileSizeBytes: 4_000_000_000,
+        mmprojFilePath: 'mmproj-F16.gguf',
+        mmprojSizeBytes: 800_000_000,
+      }),
+    );
+  });
 });

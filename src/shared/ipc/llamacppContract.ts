@@ -82,6 +82,7 @@ const InstallModelInputSchema = z
     downloadUrl: z.string().optional(),
     sha256: z.string().optional(),
     mmprojSha256: z.string().optional(),
+    mmprojSizeBytes: z.number().optional(),
     fileSizeBytes: z.number().optional(),
     extraFiles: z
       .array(
