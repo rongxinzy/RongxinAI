@@ -14,7 +14,6 @@ import {
   LlamaCppModelLoadFailureReason,
 } from './llamacppModelLoadErrors';
 import type { LlamaCppModel, LlamaCppServiceConfig } from '../../shared/llamacpp';
-import { LlamaCppOrchestrator } from '../../shared/llamacpp';
 import { LlamaCppRouterOrchestrator } from './llamacppRouterOrchestrator';
 import { buildLlamaCppRouterProcessArgs } from './llamacppRouterProcess';
 import { LlamaCppClient } from './llamacppClient';
@@ -156,7 +155,6 @@ describe('LlamaCppRouterOrchestrator', () => {
   function createOrchestrator(
     serviceConfig: Partial<LlamaCppServiceConfig> = {},
     resolveExecutable?: () => Promise<string | null>,
-    stopPreviousDaemon?: () => Promise<void>,
     onRouterExited?: () => void,
   ): LlamaCppRouterOrchestrator {
     return new LlamaCppRouterOrchestrator({
@@ -164,12 +162,10 @@ describe('LlamaCppRouterOrchestrator', () => {
       getStore: () => makeStore(),
       getServiceConfig: () => ({
         port: String(gatewayPort),
-        orchestrator: LlamaCppOrchestrator.Router,
         ...serviceConfig,
       }),
       getModelsDir: () => modelsDir,
       resolveExecutable,
-      stopPreviousDaemon,
       onRouterExited,
       spawnProcess: (command, args, options) => {
         spawnCalls.push({ command, args, options });
@@ -554,52 +550,6 @@ describe('LlamaCppRouterOrchestrator', () => {
     expect(resolveExecutable).toHaveBeenCalledOnce();
   });
 
-  test('foreground router starts share the pending daemon handoff and retry a failed stop', async () => {
-    const firstStop = Promise.withResolvers<void>();
-    const secondStop = Promise.withResolvers<void>();
-    const stopPreviousDaemon = vi
-      .fn(() => secondStop.promise)
-      .mockReturnValueOnce(firstStop.promise);
-    orchestrator = createOrchestrator({}, undefined, stopPreviousDaemon);
-    const background = orchestrator.finishDaemonHandoff().catch(error => error);
-    const initial = orchestrator.start();
-    expect(stopPreviousDaemon).toHaveBeenCalledOnce();
-    expect(spawnCalls).toEqual([]);
-
-    const failure = new Error('The previous daemon is still running.');
-    firstStop.reject(failure);
-    await expect(background).resolves.toBe(failure);
-    await expect(initial).resolves.toMatchObject({ status: 'stopped', error: failure.message });
-    expect(spawnCalls).toEqual([]);
-
-    const retry = orchestrator.start();
-    const concurrent = orchestrator.start();
-    expect(stopPreviousDaemon).toHaveBeenCalledTimes(2);
-    expect(spawnCalls).toEqual([]);
-    secondStop.resolve();
-    expect(await Promise.all([retry, concurrent])).toEqual([
-      expect.objectContaining({ status: 'running' }),
-      expect.objectContaining({ status: 'running' }),
-    ]);
-    expect(spawnCalls).toHaveLength(1);
-  });
-
-  test('quit joins the daemon handoff and prevents a waiting router launch', async () => {
-    const pending = Promise.withResolvers<void>();
-    orchestrator = createOrchestrator({}, undefined, () => pending.promise);
-    const starting = orchestrator.start();
-    const stopped = vi.fn();
-    const quitting = orchestrator.shutdownForQuit().then(stopped);
-    await Promise.resolve();
-    expect(stopped).not.toHaveBeenCalled();
-    pending.resolve();
-
-    await expect(starting).resolves.toMatchObject({ status: 'stopped' });
-    await quitting;
-    expect(stopped).toHaveBeenCalledOnce();
-    expect(spawnCalls).toEqual([]);
-  });
-
   test('quit cancels the GGUF scan of an admitted model load', async () => {
     await orchestrator.start();
     const scan = Promise.withResolvers<Array<{ name: string; path: string }>>();
@@ -793,30 +743,6 @@ describe('LlamaCppRouterOrchestrator', () => {
     expect(gatewayLeases).toEqual(['smol']);
   });
 
-  test('gateway acquireModel evicts an idle loaded model when modelsMax is reached', async () => {
-    const cappedOrchestrator = createOrchestrator({ modelsMax: '1' });
-    modelStates.set('qwen', 'loaded');
-    modelStates.set('smol', 'unloaded');
-    try {
-      await cappedOrchestrator.start();
-      const gatewayUrl = cappedOrchestrator.gatewayBaseUrl();
-
-      const response = await fetch(`${gatewayUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ model: 'smol', messages: [] }),
-      });
-
-      expect(response.ok).toBe(true);
-      expect(routerCalls.map(call => call.url)).toContain('/models/unload');
-      expect(routerCalls.map(call => call.url)).toContain('/models/load');
-      expect(modelStates.get('qwen')).toBe('unloaded');
-      expect(modelStates.get('smol')).toBe('loaded');
-    } finally {
-      await cappedOrchestrator.stopService().catch(() => undefined);
-    }
-  });
-
   test('the gateway stays loopback-only even when the config asks for LAN', async () => {
     const lanOrchestrator = createOrchestrator({
       gatewayAccessMode: 'lan',
@@ -860,7 +786,7 @@ describe('LlamaCppRouterOrchestrator', () => {
 
   test('unexpected router exit clears cached models, notifies callback, and gateway auto-restarts router', async () => {
     const onRouterExited = vi.fn();
-    orchestrator = createOrchestrator({}, undefined, undefined, onRouterExited);
+    orchestrator = createOrchestrator({}, undefined, onRouterExited);
     modelStates.set('smol', 'loaded');
     await orchestrator.start();
     const gatewayUrl = orchestrator.gatewayBaseUrl()!;

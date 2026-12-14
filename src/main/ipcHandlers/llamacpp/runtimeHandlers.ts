@@ -12,8 +12,8 @@ import { readCurrentBackendRef, syncCurrentBackend } from '../../libs/llamacppBa
 import { removeCurrentBackendLink } from '../../libs/llamacppBackendManager/paths';
 import { switchLlamaCppBackend } from '../../libs/llamacppBackendVersionSwitch';
 import type { LlamaCppManager } from '../../libs/llamacppManager';
-import type { LlamaCppModelOrchestrator } from '../../libs/llamacppModelOrchestrator';
 import type { LlamaCppModelResidencyManager } from '../../libs/llamacppModelResidencyManager';
+import type { LlamaCppRouterOrchestrator } from '../../libs/llamacppRouterOrchestrator';
 import type { createLlamaCppRuntimeInstallState } from '../../libs/llamacppRuntimeInstallState';
 import { getUserLlamaCppRuntimeRoot } from '../../libs/llamacppRuntimePaths';
 import type { LlamaCppServiceTransitionLock } from '../../libs/llamacppServiceTransitionLock';
@@ -35,7 +35,7 @@ export const LlamaCppServiceStatus = {
 
 export interface LlamaCppRuntimeHandlerContext {
   manager: LlamaCppManager;
-  daemon: LlamaCppModelOrchestrator;
+  router: LlamaCppRouterOrchestrator;
   residency: LlamaCppModelResidencyManager;
   serviceTransitionLock: LlamaCppServiceTransitionLock;
   runtimeInstallState: ReturnType<typeof createLlamaCppRuntimeInstallState>;
@@ -52,7 +52,7 @@ export interface LlamaCppRuntimeHandlerContext {
     previous: LlamaCppServiceConfig | undefined,
     next: LlamaCppServiceConfig,
   ) => Promise<void>;
-  stopRuntime: (requireIdle?: boolean) => Promise<void>;
+  stopRuntime: () => Promise<void>;
   hasModelWork: () => boolean;
   onLanAccessChanged?: () => void | Promise<void>;
   onLanAccessTokenRegenerated?: () => void | Promise<void>;
@@ -68,7 +68,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
 
   const readServiceStatus = async (): Promise<LlamaCppStatusSnapshot> => {
     return (
-      (await ctx.daemon.reconnect())?.status ?? {
+      (await ctx.router.reconnect())?.status ?? {
         status: LlamaCppServiceStatus.Stopped,
         managedByApp: true,
         checkedAt: new Date().toISOString(),
@@ -109,7 +109,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
       try {
         await ctx.suspendBindingReads(() =>
           switchLlamaCppBackend({
-            runtime: ctx.daemon,
+            runtime: ctx.router,
             busy: ctx.hasModelWork,
             activate: () => {
               signal.throwIfAborted();
@@ -139,7 +139,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
   const uninstallRuntime = (ref?: LlamaCppBackendRef) =>
     ctx.runServiceTransition(async () => {
       if (activeRuntimeInstall) throw new Error(LlamaCppBackendError.SwitchRequiresStoppedService);
-      await ctx.daemon.reconnect({ requireResponsive: true });
+      await ctx.router.reconnect({ requireResponsive: true });
       await ctx.stopRuntime();
       return ctx.manager.uninstallRuntime(ref);
     });
@@ -192,17 +192,17 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
     return await ctx.runServiceTransition(async () => {
       if (activeRuntimeInstall) throw new Error(LlamaCppBackendError.SwitchRequiresStoppedService);
       return ctx.manager.importRuntime(result.filePaths[0], async () => {
-        const current = await ctx.daemon.reconnect({ requireResponsive: true });
+        const current = await ctx.router.reconnect({ requireResponsive: true });
         if (current?.runningModels.length || current?.modelProcesses.length || ctx.hasModelWork()) {
           throw new Error(LlamaCppBackendError.SwitchRequiresStoppedService);
         }
-        if (current) await ctx.stopRuntime(true);
+        if (current) await ctx.stopRuntime();
       });
     });
   });
   ctx.registerImpl('start', () =>
     ctx.runServiceTransition(async () => {
-      const status = await ctx.daemon.start();
+      const status = await ctx.router.start();
       if (status.status === LlamaCppServiceStatus.Running) {
         const bindingRefresh = await ctx.refreshRunningModelBindings({
           preserveExistingWhenEmpty: true,
@@ -228,7 +228,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
       await ctx.runServiceTransition(async () => {
         const status = await ctx.suspendBindingReads(() => {
           ctx.residency.reset();
-          return ctx.daemon.restart(ctx.resolveServiceConfig());
+          return ctx.router.restart(ctx.resolveServiceConfig());
         });
         await ctx.refreshRunningModelBindings();
         return status;
@@ -244,7 +244,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
         await ctx.changeModelsDir(store, previous, sanitized);
       } else {
         store.set(LLAMACPP_SERVICE_CONFIG_KEY, sanitized);
-        await ctx.daemon.applyConfigIfRunning(sanitized);
+        await ctx.router.applyConfigIfRunning(sanitized);
       }
       if (isLlamaCppLanAccessEnabled(previous ?? {}) !== isLlamaCppLanAccessEnabled(sanitized)) {
         // The model gateway reads MAGPIE_ADDR only at process start.
@@ -254,10 +254,10 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
     }),
   );
   ctx.registerImpl('getGatewayLanToken', async () => ({
-    token: ctx.daemon.getLanToken(),
+    token: ctx.router.getLanToken(),
   }));
   ctx.registerImpl('regenerateGatewayLanToken', async () => {
-    const token = await ctx.daemon.regenerateLanToken();
+    const token = await ctx.router.regenerateLanToken();
     let lanAccessSynced = false;
     if (isLlamaCppLanAccessEnabled(getLlamaCppServiceConfig(ctx.getStore()))) {
       try {

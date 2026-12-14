@@ -4,7 +4,6 @@ import {
   buildLlamaCppServeEnv,
   buildLlamaCppServiceConfigFieldSupport,
   buildLlamaServerArgs,
-  buildLlamaServerModelArgs,
 } from './llamacppServe';
 
 const ROUTER_FORBIDDEN_MODEL_FLAGS = [
@@ -99,33 +98,6 @@ test('allows opting out of unified KV for statically partitioned slots', () => {
   expect(buildLlamaServerArgs({ kvUnified: false }, '/models', '/models-preset.ini')).toEqual(
     expect.arrayContaining(['--no-kv-unified']),
   );
-});
-
-test('maps single-model noMmap, mlock, and options.mmap to b12977 --load-mode', () => {
-  const withBoth = buildLlamaServerModelArgs({
-    config: { noMmap: true, mlock: true },
-    modelPath: '/models/a.gguf',
-    port: 18081,
-  });
-  expect(withBoth).toEqual(expect.arrayContaining(['--load-mode', 'mlock']));
-  expect(withBoth).not.toContain('--no-mmap');
-  expect(withBoth).not.toContain('--mlock');
-
-  const withMmapFalse = buildLlamaServerModelArgs({
-    config: {},
-    modelPath: '/models/a.gguf',
-    port: 18081,
-    options: { mmap: false },
-  });
-  expect(withMmapFalse).toEqual(expect.arrayContaining(['--load-mode', 'none']));
-
-  const withMmapTrue = buildLlamaServerModelArgs({
-    config: {},
-    modelPath: '/models/a.gguf',
-    port: 18081,
-    options: { mmap: true },
-  });
-  expect(withMmapTrue).toEqual(expect.arrayContaining(['--load-mode', 'mmap']));
 });
 
 test('buildLlamaCppServeEnv defaults CUDA_DEVICE_ORDER to PCI_BUS_ID without overwriting caller overrides', () => {

@@ -278,29 +278,6 @@ export default defineConfig(async ({ command }) => {
                 onstart() {},
               },
               {
-                // The local inference daemon is launched as an independent Node process.
-                entry: 'src/main/llamacppModelDaemonEntry.ts',
-                vite: {
-                  worker: {
-                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
-                    format: 'es',
-                  },
-                  build: {
-                    watch: null,
-                    sourcemap: electronSourceMap,
-                    outDir: 'dist-electron',
-                    minify: electronMinify,
-                    rolldownOptions: {
-                      external:
-                        command === 'serve'
-                          ? isElectronDevelopmentExternal
-                          : id => ELECTRON_MAIN_EXTERNALS.includes(id),
-                    },
-                  },
-                },
-                onstart() {},
-              },
-              {
                 // Pure artifact parsing and hashing run outside the main process.
                 entry: 'src/main/workbenchTask/artifactWorker.ts',
                 vite: {

@@ -1,5 +1,5 @@
 import type { NvidiaSmiSnapshot } from '../hardware';
-import { LlamaCppMemoryPolicy, LlamaCppOrchestrator } from './constants';
+import { LlamaCppMemoryPolicy } from './constants';
 import { LlamaCppKvCacheType } from './kvCacheTypes';
 import type { LlamaCppServiceConfig } from './types';
 
@@ -10,7 +10,6 @@ const LLAMACPP_CACHE_RAM_MID_HOST_MIB = 28 * 1024;
 export const DEFAULT_LLAMACPP_SERVICE_CONFIG: LlamaCppServiceConfig = {
   host: '127.0.0.1',
   port: '8080',
-  orchestrator: LlamaCppOrchestrator.Router,
   modelsMax: '3',
   keepRunningOnAppQuit: true,
   timeout: '600',

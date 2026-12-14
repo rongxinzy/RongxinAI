@@ -3,11 +3,7 @@ import { app, BrowserWindow } from 'electron';
 import fs from 'fs';
 
 import type { LlamaCppInstallProgress, LlamaCppServiceConfig } from '../../../shared/llamacpp';
-import {
-  LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID,
-  LlamaCppIpcChannel,
-  LlamaCppOrchestrator,
-} from '../../../shared/llamacpp';
+import { LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID, LlamaCppIpcChannel } from '../../../shared/llamacpp';
 import { llamacppContract } from '../../../shared/ipc/llamacppContract';
 import { t } from '../../i18n';
 import { handleIpcContract, handleIpcContractSubset } from '../../ipc/handleIpcContract';
@@ -16,8 +12,6 @@ import {
   type LocalGpuSnapshot,
 } from '../../libs/llamacppAgentBinding';
 import { LlamaCppManager } from '../../libs/llamacppManager';
-import { LlamaCppModelDaemonController } from '../../libs/llamacppModelDaemonController';
-import type { LlamaCppModelOrchestrator } from '../../libs/llamacppModelOrchestrator';
 import {
   LlamaCppModelResidencyManager,
   LlamaCppModelResidencyState,
@@ -80,7 +74,7 @@ export function registerLlamaCppIpcHandlers(
   const localModelMetaByName = new Map<string, LlamaCppLocalModelMeta>();
   const lastUsedAtByModel = new Map<string, number>();
   const hydrateLocalModelMeta = async (
-    runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
+    runningModels: Awaited<ReturnType<LlamaCppRouterOrchestrator['listRunningModels']>>,
   ): Promise<void> => {
     if (runningModels.length === 0 || typeof manager.listLocalModels !== 'function') return;
     const missingMeta = runningModels.some(model => {
@@ -98,7 +92,7 @@ export function registerLlamaCppIpcHandlers(
     }
   };
   const projectBindings = (
-    runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
+    runningModels: Awaited<ReturnType<LlamaCppRouterOrchestrator['listRunningModels']>>,
   ) =>
     buildLlamaCppRunningModelBindings(
       enrichRunningModelsWithLocalMeta(runningModels, localModelMetaByName),
@@ -106,7 +100,7 @@ export function registerLlamaCppIpcHandlers(
     );
   const updateRunningModelBindings = async (
     runningModels: Parameters<typeof projectBindings>[0],
-    baseUrl = daemon.gatewayBaseUrl(),
+    baseUrl = router.gatewayBaseUrl(),
   ): Promise<boolean> => {
     if (closing) return false;
     await options.onModelBindingsChanged?.(baseUrl, projectBindings(runningModels));
@@ -120,7 +114,7 @@ export function registerLlamaCppIpcHandlers(
       !closing && !bindingRefreshSuppressed && generation === bindingRefreshGeneration;
     if (!isCurrent()) return;
     try {
-      const snapshot = await daemon.reconnect();
+      const snapshot = await router.reconnect();
       if (isCurrent()) {
         return {
           runningModels: snapshot?.runningModels ?? [],
@@ -193,51 +187,33 @@ export function registerLlamaCppIpcHandlers(
       modelsDir: config.modelsDir?.trim() || manager.getModelsDir(),
     };
   };
-  const createDaemonOrchestrator = (): LlamaCppModelOrchestrator =>
-    new LlamaCppModelDaemonController({
-      userDataPath: app.getPath('userData'),
-      getStore: options.getStore,
-      getServiceConfig: resolveServiceConfig,
-    });
   let loadModelOnDemandImpl = async (_modelName: string): Promise<void> => {
     throw new Error(t('llamacppLoadModelServiceUnavailable'));
   };
-  const createRouterOrchestrator = (): LlamaCppRouterOrchestrator =>
-    new LlamaCppRouterOrchestrator({
-      userDataPath: app.getPath('userData'),
-      getStore: options.getStore,
-      getServiceConfig: resolveServiceConfig,
-      getModelsDir: () => manager.getModelsDir(),
-      stopPreviousDaemon: async () => {
-        const leftover = createDaemonOrchestrator();
-        if (await leftover.reconnect({ requireResponsive: true })) await leftover.stopService();
-      },
-      acquireModelLease: (modelName, load) => {
-        if (closing || serviceTransitionLock.isActive())
-          throw new Error(t('llamacppLoadModelServiceUnavailable'));
-        lastUsedAtByModel.set(modelName.trim(), Date.now());
-        return runWhileOpen(() => residency.acquire(modelName, load));
-      },
-      loadModelOnDemand: async modelName => {
-        await loadModelOnDemandImpl(modelName);
-      },
-      resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
-      onModelEvicted: modelName => residency.markUnloaded(modelName),
-      onRouterExited: () => {
-        if (closing) return;
-        residency.reset();
-        void refreshRunningModelBindings().catch(error => {
-          console.warn('[LlamaCpp] failed to refresh bindings after router exit:', error);
-        });
-      },
-    });
-  // The implementation is chosen once, at registration, from the config's
-  // `orchestrator` field (default router); a switch takes effect on the next
-  // app start. `daemon` keeps its name so call sites stay unchanged.
-  const useRouterOrchestrator = resolveServiceConfig().orchestrator !== LlamaCppOrchestrator.Daemon;
-  const routerOrchestrator = useRouterOrchestrator ? createRouterOrchestrator() : null;
-  const daemon: LlamaCppModelOrchestrator = routerOrchestrator ?? createDaemonOrchestrator();
-  const readRunningModels = async () => (await daemon.reconnect())?.runningModels ?? [];
+  const router = new LlamaCppRouterOrchestrator({
+    userDataPath: app.getPath('userData'),
+    getStore: options.getStore,
+    getServiceConfig: resolveServiceConfig,
+    getModelsDir: () => manager.getModelsDir(),
+    acquireModelLease: (modelName, load) => {
+      if (closing || serviceTransitionLock.isActive())
+        throw new Error(t('llamacppLoadModelServiceUnavailable'));
+      lastUsedAtByModel.set(modelName.trim(), Date.now());
+      return runWhileOpen(() => residency.acquire(modelName, load));
+    },
+    loadModelOnDemand: async modelName => {
+      await loadModelOnDemandImpl(modelName);
+    },
+    resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
+    onRouterExited: () => {
+      if (closing) return;
+      residency.reset();
+      void refreshRunningModelBindings().catch(error => {
+        console.warn('[LlamaCpp] failed to refresh bindings after router exit:', error);
+      });
+    },
+  });
+  const readRunningModels = async () => (await router.reconnect())?.runningModels ?? [];
   const residency = new LlamaCppModelResidencyManager({
     getPolicy: modelName =>
       closing ? undefined : getLlamaCppModelPreferences(options.getStore())[modelName]?.residency,
@@ -252,7 +228,7 @@ export function registerLlamaCppIpcHandlers(
     },
     unload: modelName =>
       runWhileOpen(async () => {
-        await daemon.stopModel(modelName);
+        await router.stopModel(modelName);
         const confirmation = await waitForLlamaCppModelUnloadConfirmation({
           modelName,
           listRunningModels: readRunningModels,
@@ -307,14 +283,14 @@ export function registerLlamaCppIpcHandlers(
     if (next.modelsDir) await fs.promises.mkdir(next.modelsDir, { recursive: true });
     try {
       await suspendBindingReads(async () => {
-        const runtime = await daemon.reconnect({ requireResponsive: true }).catch(error => {
+        const runtime = await router.reconnect({ requireResponsive: true }).catch(error => {
           throw new Error(t('llamacppLoadModelServiceUnavailable'), { cause: error });
         });
         store.set(LLAMACPP_SERVICE_CONFIG_KEY, next);
         if (runtime?.status.status !== LlamaCppServiceStatus.Running) return;
         residency.reset();
         try {
-          const status = await daemon.restart(resolveServiceConfig());
+          const status = await router.restart(resolveServiceConfig());
           if (status.status !== LlamaCppServiceStatus.Running) {
             throw new Error(status.error || t('llamacppServiceStartupUnknown'));
           }
@@ -337,8 +313,8 @@ export function registerLlamaCppIpcHandlers(
     sendProgress(progress);
   });
 
-  const stopRuntime = async (requireIdle = false) => {
-    await suspendBindingReads(() => daemon.stopService({ requireIdle }));
+  const stopRuntime = async () => {
+    await suspendBindingReads(() => router.stopService());
     residency.reset();
     await updateRunningModelBindings([], null);
   };
@@ -351,7 +327,7 @@ export function registerLlamaCppIpcHandlers(
 
   const runtimeControl = registerLlamaCppRuntimeHandlers({
     manager,
-    daemon,
+    router,
     residency,
     serviceTransitionLock,
     runtimeInstallState,
@@ -371,8 +347,7 @@ export function registerLlamaCppIpcHandlers(
 
   const modelControl = registerLlamaCppModelHandlers({
     manager,
-    daemon,
-    routerOrchestrator,
+    router,
     residency,
     serviceTransitionLock,
     localModelMetaByName,
@@ -390,11 +365,7 @@ export function registerLlamaCppIpcHandlers(
   loadModelOnDemandImpl = async modelName => {
     await modelControl.loadModelCore({ model: modelName });
   };
-  const initializeBindings = async () => {
-    await routerOrchestrator?.finishDaemonHandoff();
-    await refreshRunningModelBindings();
-  };
-  void runWhileOpen(initializeBindings).catch(error => {
+  void runWhileOpen(() => refreshRunningModelBindings()).catch(error => {
     console.error('[LlamaCpp] Failed to initialize local inference bindings:', error);
   });
 
@@ -425,7 +396,7 @@ export function registerLlamaCppIpcHandlers(
       const stopped = (async () => {
         try {
           await readyToStop;
-          return daemon.shutdownForQuit();
+          return router.shutdownForQuit();
         } finally {
           // The orchestrator reads its shutdown settings before returning its promise.
           issued.resolve();

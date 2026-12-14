@@ -5,7 +5,6 @@ import { addAbortListener } from 'node:events';
 import path from 'node:path';
 
 import {
-  getLlamaCppModelsMaxLimitViolation,
   type LlamaCppModel,
   type LlamaCppModelLaunchInput,
   type LlamaCppRunningModel,
@@ -13,10 +12,7 @@ import {
   type LlamaCppStatusSnapshot,
 } from '../../shared/llamacpp';
 import { LlamaCppClient } from './llamacppClient';
-import { evictIdleLlamaCppRouterModelsForLoad } from './llamacppRouterEviction';
 import { LlamaCppGatewayCredentialVault } from './llamacppGatewayCredentialVault';
-import type { LlamaCppModelDaemonStatus } from './llamacppModelDaemonProtocol';
-import type { LlamaCppModelOrchestrator } from './llamacppModelOrchestrator';
 import {
   createLlamaCppModelGateway,
   resolveLlamaCppGatewayPort,
@@ -34,7 +30,11 @@ import {
   upsertLlamaCppRouterModelPresetSection,
   writeLlamaCppRouterPresetGlobalSection,
 } from './llamacppRouterProcess';
-import type { LlamaCppRouterModelSlots, LlamaCppRouterModelSnapshot } from './llamacppRouterStatus';
+import type {
+  LlamaCppRouterModelSlots,
+  LlamaCppRouterModelSnapshot,
+  LlamaCppRouterStatus,
+} from './llamacppRouterStatus';
 import { LLAMACPP_ROUTER_SLOTS_BUSY_UNKNOWN } from './llamacppRouterStatus';
 import { findLlamaCppExecutable } from './llamacppRuntimePaths';
 import { unlinkWithRetry } from './win32FsRetry';
@@ -67,7 +67,6 @@ export type LlamaCppRouterOrchestratorOptions = {
   getStore: () => KeyValueStore;
   getServiceConfig: () => LlamaCppServiceConfig;
   getModelsDir: () => string;
-  stopPreviousDaemon?: () => Promise<void>;
   /** Spawns the router process; overridable in tests. */
   spawnProcess?: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
   /** Resolves the llama-server executable; overridable in tests. */
@@ -87,8 +86,6 @@ export type LlamaCppRouterOrchestratorOptions = {
    * spawning the router or refreshing its preset global section.
    */
   resolveServiceConfigDefaults?: (config: LlamaCppServiceConfig) => Promise<LlamaCppServiceConfig>;
-  /** Called when an idle model is evicted during on-demand gateway loading. */
-  onModelEvicted?: (modelName: string) => void;
   /** Called when a running router process exits unexpectedly. */
   onRouterExited?: () => void;
 };
@@ -102,7 +99,7 @@ export type LlamaCppRouterOrchestratorOptions = {
  * the bundled model gateway. All router HTTP goes through one LlamaCppClient
  * pointed at the router's loopback base URL.
  */
-export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
+export class LlamaCppRouterOrchestrator {
   private readonly credentials: LlamaCppGatewayCredentialVault;
   private readonly spawnProcess: (
     command: string,
@@ -118,7 +115,6 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
   private readonly gateway: LlamaCppModelGateway;
   private lastRunningModels: LlamaCppRunningModel[] = [];
   private starting: Promise<void> | null = null;
-  private previousDaemonStop?: Promise<void>;
   private stopping: Promise<void> | null = null;
   private routerStopping: Promise<void> | undefined;
   private readonly quitController = new AbortController();
@@ -137,9 +133,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     });
   }
 
-  async reconnect(options?: {
-    requireResponsive?: boolean;
-  }): Promise<LlamaCppModelDaemonStatus | null> {
+  async reconnect(options?: { requireResponsive?: boolean }): Promise<LlamaCppRouterStatus | null> {
     if (options?.requireResponsive && (this.starting || this.stopping)) {
       throw new Error('The local inference router is changing state.');
     }
@@ -226,7 +220,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     return this.lastRunningModels;
   }
 
-  async ensureModel(input: LlamaCppModelLaunchInput): Promise<LlamaCppModelDaemonStatus> {
+  async ensureModel(input: LlamaCppModelLaunchInput): Promise<LlamaCppRouterStatus> {
     const { signal } = this.quitController;
     const modelName = input.model.trim();
     if (!modelName) throw new Error('Model name is required.');
@@ -280,7 +274,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     return this.currentStatus();
   }
 
-  async stopModel(modelName: string): Promise<LlamaCppModelDaemonStatus> {
+  async stopModel(modelName: string): Promise<LlamaCppRouterStatus> {
     const normalizedModelName = modelName.trim();
     const router = this.router;
     if (!router || !normalizedModelName) return this.currentStatus();
@@ -309,7 +303,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     return this.currentStatus();
   }
 
-  async stopAll(): Promise<LlamaCppModelDaemonStatus> {
+  async stopAll(): Promise<LlamaCppRouterStatus> {
     await this.unloadRouterModels();
     return this.currentStatus();
   }
@@ -359,13 +353,13 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     if (this.router === router && !matches) this.lastRunningModels = [];
   }
 
-  async applyConfig(config: LlamaCppServiceConfig): Promise<LlamaCppModelDaemonStatus> {
+  async applyConfig(config: LlamaCppServiceConfig): Promise<LlamaCppRouterStatus> {
     await this.ensureStarted(config);
     await this.applyConfigWhileRunning(config);
     return this.currentStatus();
   }
 
-  async applyConfigIfRunning(config: LlamaCppServiceConfig): Promise<LlamaCppModelDaemonStatus> {
+  async applyConfigIfRunning(config: LlamaCppServiceConfig): Promise<LlamaCppRouterStatus> {
     if (this.stopping) await this.stopping;
     if (!this.routerProcess) return this.stoppedStatus();
     return await this.applyConfig(config);
@@ -396,22 +390,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
    */
   async shutdownForQuit(): Promise<void> {
     this.quitController.abort(new Error('The local inference router is shutting down.'));
-    const previousDaemonStop = this.previousDaemonStop;
-    try {
-      await this.stopService();
-    } finally {
-      await previousDaemonStop;
-    }
-  }
-
-  async finishDaemonHandoff(): Promise<void> {
-    this.quitController.signal.throwIfAborted();
-    this.previousDaemonStop ??= this.options.stopPreviousDaemon?.().catch(error => {
-      this.previousDaemonStop = undefined;
-      throw error;
-    });
-    await this.previousDaemonStop;
-    this.quitController.signal.throwIfAborted();
+    await this.stopService();
   }
 
   gatewayBaseUrl(): string | null {
@@ -450,10 +429,6 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
 
   private async startRouter(config?: LlamaCppServiceConfig): Promise<void> {
     const { signal } = this.quitController;
-    if (this.options.stopPreviousDaemon) {
-      await this.finishDaemonHandoff();
-      signal.throwIfAborted();
-    }
     const baseConfig = config ?? this.options.getServiceConfig();
     const serviceConfig = this.options.resolveServiceConfigDefaults
       ? await this.options.resolveServiceConfigDefaults(baseConfig)
@@ -562,9 +537,8 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
   /**
    * Applies a config change while the router keeps running: the preset's
    * global GPU section is refreshed so subsequent model loads pick up the new
-   * service-level options (the router command line itself is fixed at spawn,
-   * like daemon model processes reading config at their own spawn time), and
-   * the gateway listener restarts only when its port changed.
+   * service-level options (the router command line itself is fixed at spawn),
+   * and the gateway listener restarts only when its port changed.
    */
   private async applyConfigWhileRunning(config: LlamaCppServiceConfig): Promise<void> {
     const router = this.currentRouter();
@@ -605,45 +579,6 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       if (this.options.loadModelOnDemand) {
         await this.options.loadModelOnDemand(modelName);
         return;
-      }
-      const serviceConfig = this.options.getServiceConfig();
-      let runningModels = await this.fetchRunningModels(router);
-      this.assertCurrentRouter(router);
-      const runningNames = Array.from(
-        new Set(runningModels.map(m => (m.name || m.model || '').trim()).filter(Boolean)),
-      );
-      let limitViolation = getLlamaCppModelsMaxLimitViolation({
-        modelsMax: serviceConfig.modelsMax,
-        runningModelNames: runningNames,
-        targetModelName: modelName,
-      });
-      if (limitViolation) {
-        const evicted = await evictIdleLlamaCppRouterModelsForLoad({
-          limit: limitViolation.limit,
-          runningModelNames: runningNames,
-          targetModelName: modelName,
-          slotsBusy: async candidateName =>
-            await this.getModelSlots(candidateName).then(slots => slots.busy),
-          stopModel: async candidateName => {
-            await this.stopModel(candidateName);
-            this.options.onModelEvicted?.(candidateName);
-          },
-        });
-        if (evicted.length > 0) {
-          runningModels = await this.fetchRunningModels(router);
-          limitViolation = getLlamaCppModelsMaxLimitViolation({
-            modelsMax: serviceConfig.modelsMax,
-            runningModelNames: Array.from(
-              new Set(runningModels.map(m => (m.name || m.model || '').trim()).filter(Boolean)),
-            ),
-            targetModelName: modelName,
-          });
-        }
-      }
-      if (limitViolation) {
-        throw new Error(
-          `Loaded model limit reached (${limitViolation.limit}); unload an active model before loading ${modelName}.`,
-        );
       }
       await this.ensureModel({ model: modelName });
     };
@@ -769,7 +704,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     return new Error(`llama.cpp could not load model ${modelName}:\n${tail.join('\n')}`);
   }
 
-  private currentStatus(): LlamaCppModelDaemonStatus {
+  private currentStatus(): LlamaCppRouterStatus {
     if (!this.router) return this.stoppedStatus();
     return {
       status: { status: 'running', managedByApp: true, checkedAt: new Date().toISOString() },
@@ -783,7 +718,7 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     };
   }
 
-  private stoppedStatus(): LlamaCppModelDaemonStatus {
+  private stoppedStatus(): LlamaCppRouterStatus {
     this.lastRunningModels = [];
     return {
       status: { status: 'stopped', managedByApp: true, checkedAt: new Date().toISOString() },

@@ -1,12 +1,7 @@
 import { expect, test, vi } from 'vitest';
 
-import {
-  LlamaCppIpcChannel,
-  LlamaCppModelStatus,
-  LlamaCppOrchestrator,
-} from '../../../shared/llamacpp';
+import { LlamaCppIpcChannel, LlamaCppModelStatus } from '../../../shared/llamacpp';
 import type { LlamaCppManager } from '../../libs/llamacppManager';
-import { LlamaCppModelDaemonController } from '../../libs/llamacppModelDaemonController';
 import { LlamaCppModelResidencyState } from '../../libs/llamacppModelResidencyManager';
 import {
   LlamaCppRouterOrchestrator,
@@ -52,9 +47,6 @@ test('unexpected router exit resets residency, clears bindings, notifies rendere
 
   let routerAlive = true;
   let runningModels = [{ name: 'qwen-local', status: LlamaCppModelStatus.Loaded }];
-  const daemonReconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
-    .mockResolvedValue(null);
   const routerReconnect = vi
     .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockImplementation(async () =>
@@ -83,9 +75,7 @@ test('unexpected router exit resets residency, clears bindings, notifies rendere
       };
     });
 
-  const storeData = new Map<string, unknown>([
-    ['llamacpp_service_config', { orchestrator: LlamaCppOrchestrator.Router, port: '8080' }],
-  ]);
+  const storeData = new Map<string, unknown>([['llamacpp_service_config', { port: '8080' }]]);
   const store = {
     get: (key: string) => storeData.get(key),
     set: (key: string, value: unknown) => storeData.set(key, value),
@@ -145,7 +135,6 @@ test('unexpected router exit resets residency, clears bindings, notifies rendere
       runningModels: [expect.objectContaining({ name: 'qwen-local' })],
     });
   } finally {
-    daemonReconnect.mockRestore();
     routerReconnect.mockRestore();
     listRunning.mockRestore();
     ensureModel.mockRestore();
@@ -164,9 +153,6 @@ test('reconnect hydrates local GGUF thinking-toggle and mmproj metadata for alre
       runtime_context_length: 32_768,
     },
   ];
-  const daemonReconnect = vi
-    .spyOn(LlamaCppModelDaemonController.prototype, 'reconnect')
-    .mockResolvedValue(null);
   const routerReconnect = vi
     .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
     .mockResolvedValue({
@@ -176,9 +162,7 @@ test('reconnect hydrates local GGUF thinking-toggle and mmproj metadata for alre
       gatewayBaseUrl: 'http://127.0.0.1:8080/v1',
     });
 
-  const storeData = new Map<string, unknown>([
-    ['llamacpp_service_config', { orchestrator: LlamaCppOrchestrator.Router, port: '8080' }],
-  ]);
+  const storeData = new Map<string, unknown>([['llamacpp_service_config', { port: '8080' }]]);
   const store = {
     get: (key: string) => storeData.get(key),
     set: (key: string, value: unknown) => storeData.set(key, value),
@@ -224,7 +208,6 @@ test('reconnect hydrates local GGUF thinking-toggle and mmproj metadata for alre
     // Metadata stays cached after initial reconnect hydration.
     expect(listLocalModels).toHaveBeenCalledTimes(1);
   } finally {
-    daemonReconnect.mockRestore();
     routerReconnect.mockRestore();
   }
 });

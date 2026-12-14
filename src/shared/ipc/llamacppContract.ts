@@ -105,7 +105,6 @@ const ServiceConfigSchema = z
     listenHost: z.string().optional(),
     port: z.string().optional(),
     gatewayAccessMode: z.string().optional(),
-    orchestrator: z.string().optional(),
     modelsDir: z.string().optional(),
     runtimeVersion: z.string().optional(),
     cacheTypeK: z.string().optional(),

@@ -252,14 +252,6 @@ export class LlamaCppModelResidencyManager {
     this.scheduleExpiryTimer();
   }
 
-  beginManualUnload(modelName: string): void {
-    const record = this.getOrCreateRecord(modelName);
-    record.state = LlamaCppModelResidencyState.Unloading;
-    record.expiresAt = undefined;
-    this.emit(record);
-    this.scheduleExpiryTimer();
-  }
-
   reset(): void {
     this.generation += 1;
     this.dispose();

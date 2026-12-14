@@ -20,17 +20,15 @@ const createStore = () => {
   };
 };
 
-test('preserves the daemon control token when rotating the LAN token', () => {
+test('rotates the LAN token and persists the replacement', () => {
   const vault = new LlamaCppGatewayCredentialVault(createStore());
-  const controlToken = vault.ensureControlToken();
-  const previousLanToken = vault.getLanToken();
+  const previousLanToken = vault.ensureLanToken();
 
   const lanToken = vault.regenerateLanToken();
 
   expect(lanToken).not.toBe(previousLanToken);
   expect(lanToken.startsWith('sk-')).toBe(true);
   expect(vault.getLanToken()).toBe(lanToken);
-  expect(vault.ensureControlToken()).toBe(controlToken);
 });
 
 test('creates prefixed LAN tokens when no credentials exist', () => {
