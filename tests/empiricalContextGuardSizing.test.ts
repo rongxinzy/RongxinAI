@@ -162,6 +162,24 @@ describe('Empirical Verification Harness — Context Window Guard, Sizing & Auto
           expect(result).toBe('32768');
         },
       );
+
+      it('aggregates dual RTX 4090M (2×16GB = 32GB VRAM) into the 32768 context tier', () => {
+        const dual4090M: NvidiaSmiSnapshot = {
+          source: 'nvidia-smi',
+          available: true,
+          checkedAt: '2026-12-14T00:00:00.000Z',
+          gpus: [
+            { index: 0, name: 'NVIDIA GeForce RTX 4090 Laptop GPU', memoryTotalMiB: 16384 },
+            { index: 1, name: 'NVIDIA GeForce RTX 4090 Laptop GPU', memoryTotalMiB: 16384 },
+          ],
+        };
+        expect(
+          resolveAutomaticLlamaCppContextSize(dual4090M, {
+            platform: 'win32',
+            totalMemoryMiB: 16384,
+          }),
+        ).toBe('32768');
+      });
     });
 
     describe('With low VRAM Nvidia GPU (< 20GB, e.g. 8GB)', () => {

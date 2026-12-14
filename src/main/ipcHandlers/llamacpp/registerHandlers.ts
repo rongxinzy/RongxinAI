@@ -19,6 +19,7 @@ import {
   LlamaCppBackendError,
   LlamaCppIpcChannel,
   LlamaCppModelLaunchLogPhase,
+  LlamaCppModelResidencyMode,
   LlamaCppOrchestrator,
 } from '../../../shared/llamacpp';
 import { t } from '../../i18n';
@@ -51,23 +52,26 @@ import {
   type LocalGpuSnapshot,
 } from '../../libs/llamacppAgentBinding';
 import { LlamaCppServiceTransitionLock } from '../../libs/llamacppServiceTransitionLock';
+import { resolveLlamaCppHostServiceDefaults } from '../../libs/llamacppNvidiaEnvironment';
 import { getNvidiaSmiSnapshot } from '../../libs/nvidiaSmi';
 import { getSystemMemorySnapshot } from '../../libs/systemMemory';
 import type { SqliteStore } from '../../sqliteStore';
 import { registerLlamaCppModelLaunchLogIpcHandlers } from '../llamacppModelLaunchLogs';
 import {
   broadcastLlamaCppModelResidencyState,
+  enrichRunningModelsWithLocalMeta,
   getLlamaCppLoadedModelLimitViolation,
   hasRecoveredVram,
+  parsePositiveConfigInt,
   throwIfLlamaCppModelLoadCancelled,
   toUserFacingLlamaCppModelLoadError,
   waitForLlamaCppModelUnloadConfirmation,
   waitForLlamaCppStartupModelBindings,
+  type LlamaCppLocalModelMeta,
   type LlamaCppModelBindingRefreshResult,
 } from './helpers';
 import {
   applyStoredModelPreferencesToLaunchInput,
-  enforceLlamaCppParallelTwo,
   getLlamaCppModelPreferenceInputName,
   getLlamaCppModelPreferences,
   getLlamaCppServiceConfig,
@@ -120,11 +124,13 @@ export function registerLlamaCppIpcHandlers(
       win.webContents.send(channel, payload);
     });
   };
+  const localModelMetaByName = new Map<string, LlamaCppLocalModelMeta>();
+  const lastUsedAtByModel = new Map<string, number>();
   const projectBindings = (
     runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
   ) =>
     buildLlamaCppRunningModelBindings(
-      runningModels,
+      enrichRunningModelsWithLocalMeta(runningModels, localModelMetaByName),
       getLlamaCppModelPreferences(options.getStore()),
     );
   const updateRunningModelBindings = async (
@@ -228,8 +234,13 @@ export function registerLlamaCppIpcHandlers(
       acquireModelLease: (modelName, load) => {
         if (closing || serviceTransitionLock.isActive())
           throw new Error(t('llamacppLoadModelServiceUnavailable'));
+        lastUsedAtByModel.set(modelName.trim(), Date.now());
         return runWhileOpen(() => residency.acquire(modelName, load));
       },
+      loadModelOnDemand: async modelName => {
+        await loadModelCore({ model: modelName });
+      },
+      resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
     });
   // The implementation is chosen once, at registration, from the config's
   // `orchestrator` field (default router); a switch takes effect on the next
@@ -330,7 +341,6 @@ export function registerLlamaCppIpcHandlers(
     }
   };
 
-  enforceLlamaCppParallelTwo(options.getStore());
   const runtimeInstallState = createLlamaCppRuntimeInstallState();
   manager.on('install-progress', progress => {
     if (progress.modelId === LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID) {
@@ -657,7 +667,9 @@ export function registerLlamaCppIpcHandlers(
         const controller = new AbortController();
         activeModelLoad = { modelName, controller };
         const store = options.getStore();
-        const serviceConfig = getLlamaCppServiceConfig(store);
+        const serviceConfig = await resolveLlamaCppHostServiceDefaults(
+          getLlamaCppServiceConfig(store),
+        );
         const inputWithPreferences = applyStoredModelPreferencesToLaunchInput(store, input);
         try {
           launchLogger.info(LlamaCppModelLaunchLogPhase.CheckingService);
@@ -670,19 +682,23 @@ export function registerLlamaCppIpcHandlers(
             targetModelName: modelName,
           });
           if (loadLimitViolation && routerOrchestrator) {
-            // Router mode owns capacity: free room by evicting idle models
-            // (never one whose /slots is busy or unknown) instead of failing
-            // immediately like the daemon path does.
+            const preferences = getLlamaCppModelPreferences(store);
             const freedModels = await evictIdleLlamaCppRouterModelsForLoad({
               limit: loadLimitViolation.limit,
               runningModelNames: runningModels.map(model =>
                 (model.name || model.model || model.id || '').trim(),
               ),
               targetModelName: modelName,
+              lastUsedAt: candidateName => lastUsedAtByModel.get(candidateName),
+              isPinned: candidateName =>
+                residency.getSnapshot(candidateName)?.policy.mode ===
+                  LlamaCppModelResidencyMode.Forever ||
+                preferences[candidateName]?.residency?.mode === LlamaCppModelResidencyMode.Forever,
               slotsBusy: async candidateName =>
                 await routerOrchestrator.getModelSlots(candidateName).then(slots => slots.busy),
               stopModel: async candidateName => {
                 await daemon.stopModel(candidateName);
+                residency.markUnloaded(candidateName);
               },
             });
             if (freedModels.length > 0) {
@@ -707,6 +723,14 @@ export function registerLlamaCppIpcHandlers(
           }
 
           const localModels = await manager.listLocalModels(controller.signal);
+          for (const item of localModels) {
+            const key = (item.name || item.model || item.id || '').trim();
+            if (key)
+              localModelMetaByName.set(key, {
+                mmprojPath: item.mmprojPath,
+                supportsThinkingToggle: item.supportsThinkingToggle,
+              });
+          }
           throwIfLlamaCppModelLoadCancelled(controller.signal);
           const targetModel = localModels.find(
             model =>
@@ -734,6 +758,7 @@ export function registerLlamaCppIpcHandlers(
                 ...inputWithPreferences,
                 model: modelName,
                 modelPath: targetModel.path,
+                ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
               },
               runtimeBackend: serviceConfig.runtimeBackend,
               runtimeCapabilities,
@@ -742,6 +767,12 @@ export function registerLlamaCppIpcHandlers(
               memoryPolicy: serviceConfig.memoryPolicy,
               memoryBudgetPercent: serviceConfig.memoryBudgetPercent,
               modelSizeBytes: targetModel.size,
+              mmprojSizeBytes: targetModel.mmprojSizeBytes,
+              parallel:
+                serviceConfig.kvUnified === false
+                  ? parsePositiveConfigInt(serviceConfig.parallel)
+                  : undefined,
+              defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
               cacheTypeK: serviceConfig.cacheTypeK,
               cacheTypeV: serviceConfig.cacheTypeV,
               signal: controller.signal,
@@ -751,6 +782,7 @@ export function registerLlamaCppIpcHandlers(
                   ...launchInput,
                   model: modelName,
                   modelPath: targetModel.path,
+                  ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
                 });
                 return { success: true, runningModels: daemonStatus.runningModels };
               },
@@ -760,6 +792,7 @@ export function registerLlamaCppIpcHandlers(
               },
             });
             throwIfLlamaCppModelLoadCancelled(controller.signal);
+            lastUsedAtByModel.set(modelName, Date.now());
             const result: LlamaCppModelLaunchResult = {
               success: true,
               runningModels: pipelineResult.runningModels,

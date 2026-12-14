@@ -283,7 +283,7 @@ function validateTensorSplitField(
 ): LlamaCppStructuredServiceFieldError | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
-  if (splitMode !== 'tensor') {
+  if (splitMode !== 'layer' && splitMode !== 'row') {
     return { code: LlamaCppStructuredServiceFieldErrorCode.TensorSplitRequiresMode };
   }
   const parts = trimmed

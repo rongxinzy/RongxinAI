@@ -178,6 +178,45 @@ describe('resolveMagpieModelCompat', () => {
       sendSessionAffinityHeaders: true,
     });
   });
+
+  it('restores llama.cpp qwen-chat-template reasoning compat for local GPU models', () => {
+    expect(
+      resolveMagpieModelCompat(
+        model('zhiyuan-host-local-gpu/qwen4-35b', {
+          owned_by: 'zhiyuan-host-local-gpu',
+          reasoning: true,
+          supported_reasoning_levels: [{ effort: 'none' }, { effort: 'high' }],
+        }),
+        'openai-completions',
+        provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', ['qwen4-35b']),
+      ),
+    ).toEqual({
+      sendSessionAffinityHeaders: true,
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: true,
+      maxTokensField: 'max_tokens',
+      thinkingFormat: 'qwen-chat-template',
+      requiresReasoningContentOnAssistantMessages: true,
+    });
+
+    expect(
+      resolveMagpieModelCompat(
+        model('zhiyuan-host-local-gpu/plain-model', {
+          owned_by: 'zhiyuan-host-local-gpu',
+          reasoning: false,
+        }),
+        'openai-completions',
+        provider('zhiyuan-host-local-gpu', 'http://127.0.0.1:8080/v1', ['plain-model']),
+      ),
+    ).toEqual({
+      sendSessionAffinityHeaders: true,
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: false,
+      maxTokensField: 'max_tokens',
+    });
+  });
 });
 
 describe('resolveMagpieFallbackMaxTokens', () => {

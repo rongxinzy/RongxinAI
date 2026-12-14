@@ -14,7 +14,7 @@ test('llama.cpp service defaults are explicit and stable', () => {
     orchestrator: LlamaCppOrchestrator.Router,
     modelsMax: '3',
     keepRunningOnAppQuit: true,
-    timeout: '120',
+    timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
     cacheRam: '8192',
@@ -109,6 +109,7 @@ test('applyAutomaticLlamaCppServiceDefaults fills ctxSize only when unset', () =
     flashAttn: 'on',
     cacheTypeK: 'q8_0',
     cacheTypeV: 'q8_0',
+    jinja: 'on',
   });
 
   expect(
@@ -132,5 +133,32 @@ test('applyAutomaticLlamaCppServiceDefaults fills ctxSize only when unset', () =
     flashAttn: 'on',
     cacheTypeK: 'q8_0',
     cacheTypeV: 'q8_0',
+    jinja: 'on',
+  });
+
+  // Dual RTX 4090M (2×16GB = 32GB VRAM) gets 32768 context, Flash Attention, Q8_0 KV, and Jinja.
+  expect(
+    applyAutomaticLlamaCppServiceDefaults(
+      { host: '127.0.0.1' },
+      {
+        nvidiaSnapshot: {
+          source: 'nvidia-smi',
+          available: true,
+          checkedAt: '2026-12-14T00:00:00.000Z',
+          gpus: [
+            { index: 0, name: 'NVIDIA GeForce RTX 4090 Laptop GPU', memoryTotalMiB: 16_384 },
+            { index: 1, name: 'NVIDIA GeForce RTX 4090 Laptop GPU', memoryTotalMiB: 16_384 },
+          ],
+        },
+        platform: 'win32',
+      },
+    ),
+  ).toEqual({
+    host: '127.0.0.1',
+    ctxSize: '32768',
+    flashAttn: 'on',
+    cacheTypeK: 'q8_0',
+    cacheTypeV: 'q8_0',
+    jinja: 'on',
   });
 });

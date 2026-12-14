@@ -9,19 +9,21 @@ export type LlamaCppModelMemoryEstimate = {
 
 export type LlamaCppModelMemoryEstimateInput = {
   modelSizeBytes?: number;
+  mmprojBytes?: number;
   contextSize?: number;
+  parallel?: number;
   cacheTypeK?: string;
   cacheTypeV?: string;
   /** When set, overrides heuristic KV/token (e.g. from GGUF metadata). */
   kvBytesPerToken?: number;
-  /** Weight fraction likely resident on GPU when gpu-layers is auto (0–1). */
+  /** Weight fraction resident on GPU (0–1); defaults to 1.0 for full-GPU fit. */
   gpuWeightFraction?: number;
 };
 
 /**
  * Estimates GGUF memory requirements before the runtime reports actual usage.
- * Weights may split between VRAM and system memory; KV cache scales with context
- * length and cache quantization instead of a flat per-1K-token constant.
+ * Assumes full GPU weight residency by default (gpuWeightFraction = 1) so
+ * multi-GPU and fit checks do not silently under-provision VRAM.
  */
 export function estimateLlamaCppModelMemory(
   input: LlamaCppModelMemoryEstimateInput,
@@ -35,7 +37,18 @@ export function estimateLlamaCppModelMemory(
   }
 
   const modelSizeMiB = input.modelSizeBytes / LLAMACPP_MEMORY_ESTIMATE_MIB;
+  const mmprojMiB =
+    typeof input.mmprojBytes === 'number' &&
+    Number.isFinite(input.mmprojBytes) &&
+    input.mmprojBytes > 0
+      ? input.mmprojBytes / LLAMACPP_MEMORY_ESTIMATE_MIB
+      : 0;
+  const totalWeightMiB = modelSizeMiB + mmprojMiB;
   const contextTokens = Math.max(0, input.contextSize ?? 0);
+  const slots =
+    typeof input.parallel === 'number' && Number.isFinite(input.parallel) && input.parallel > 1
+      ? Math.trunc(input.parallel)
+      : 1;
   const kvBytesPerToken =
     input.kvBytesPerToken && input.kvBytesPerToken > 0
       ? input.kvBytesPerToken
@@ -44,15 +57,15 @@ export function estimateLlamaCppModelMemory(
           cacheTypeK: input.cacheTypeK,
           cacheTypeV: input.cacheTypeV,
         });
-  const kvCacheMiB = (contextTokens * kvBytesPerToken) / LLAMACPP_MEMORY_ESTIMATE_MIB;
-  const runtimeBufferMiB = Math.max(128, Math.round(modelSizeMiB * 0.03 + contextTokens / 512));
-  const gpuWeightFraction = clampFraction(input.gpuWeightFraction ?? 0.82);
+  const kvCacheMiB = (contextTokens * slots * kvBytesPerToken) / LLAMACPP_MEMORY_ESTIMATE_MIB;
+  const runtimeBufferMiB = Math.max(128, Math.round(totalWeightMiB * 0.03 + contextTokens / 512));
+  const gpuWeightFraction = clampFraction(input.gpuWeightFraction ?? 1);
 
   const estimatedVramMiB = Math.ceil(
-    modelSizeMiB * gpuWeightFraction + kvCacheMiB + runtimeBufferMiB,
+    totalWeightMiB * gpuWeightFraction + kvCacheMiB + runtimeBufferMiB,
   );
   const estimatedSystemMemoryMiB = Math.ceil(
-    modelSizeMiB * (1 - gpuWeightFraction * 0.65) + kvCacheMiB * 0.15 + runtimeBufferMiB * 1.2,
+    totalWeightMiB * (1 - gpuWeightFraction * 0.65) + kvCacheMiB * 0.15 + runtimeBufferMiB * 1.2,
   );
 
   return {
@@ -68,6 +81,6 @@ export function estimateRequiredLlamaCppModelVramMiB(
 }
 
 function clampFraction(value: number): number {
-  if (!Number.isFinite(value)) return 0.82;
+  if (!Number.isFinite(value)) return 1;
   return Math.max(0, Math.min(1, value));
 }

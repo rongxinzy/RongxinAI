@@ -44,6 +44,7 @@ const ModelLaunchInputSchema = z
   .object({
     model: z.string().min(1),
     modelPath: z.string().optional(),
+    mmprojPath: z.string().optional(),
     options: z
       .object({
         ctxSize: z.number().optional(),
@@ -54,7 +55,7 @@ const ModelLaunchInputSchema = z
         threads: z.number().optional(),
         device: z.string().optional(),
         mainGpu: z.number().optional(),
-        splitMode: z.enum(['none', 'layer', 'row', 'tensor']).optional(),
+        splitMode: z.enum(['none', 'layer', 'row']).optional(),
         tensorSplit: z.string().optional(),
         mmap: z.boolean().optional(),
         flashAttn: z.enum(['on', 'off', 'auto']).optional(),

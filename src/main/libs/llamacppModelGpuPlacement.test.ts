@@ -164,15 +164,100 @@ describe('llamacppModelGpuPlacement', () => {
     expect(result).toMatchObject({ success: true });
   });
 
-  test('keeps a CPU runtime launch input unchanged', async () => {
+  test('rejects CPU runtime under CUDA-only inference policy', async () => {
     const result = await planLlamaCppModelGpuPlacement({
       launchInput: modelLaunchInput(),
       runtimeBackend: LlamaCppRuntimeBackend.Cpu,
       modelSizeBytes: gib(7),
     });
 
-    expect(result).toMatchObject({ success: true, mode: LlamaCppModelGpuPlacementMode.Cpu });
-    expect(result.success && result.input).toEqual(modelLaunchInput({ model: 'qwen.gguf' }));
+    expect(result).toMatchObject({
+      success: false,
+      reason: LlamaCppModelLoadFailureReason.GpuNotFound,
+    });
+  });
+
+  test('dual RTX 4090M (2×16GB): aggregates both GPUs for 20GB model and for 13GB model + 32K KV', async () => {
+    const dual4090M = availableSnapshot([
+      { index: 0, memoryFreeMiB: 15_400 },
+      { index: 1, memoryFreeMiB: 15_600 },
+    ]);
+    const dualCaps = {
+      success: true,
+      deviceProbeSucceeded: true,
+      gpuDeviceCount: 2,
+      backendKinds: ['cuda'],
+      devices: [
+        { id: 'CUDA0', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+        { id: 'CUDA1', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+      ],
+    };
+
+    // 20 GiB MoE/dense model needs both 16GB cards
+    const large = await planLlamaCppModelGpuPlacement({
+      launchInput: modelLaunchInput({ options: { ctxSize: 32_768 } }),
+      runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+      runtimeCapabilities: dualCaps,
+      nvidiaSnapshot: dual4090M,
+      modelSizeBytes: gib(20),
+      cacheTypeK: 'q8_0',
+      cacheTypeV: 'q8_0',
+    });
+    expect(large.success && large.input.options?.device).toBe('CUDA1,CUDA0');
+    expect(large.success && large.input.options?.gpuLayers).toBe('auto');
+
+    // 13 GiB model + 32K Q8_0 KV (~3.8 GiB) > 15.6 GiB single card -> must use BOTH cards
+    const mediumWith32k = await planLlamaCppModelGpuPlacement({
+      launchInput: modelLaunchInput({ options: { ctxSize: 32_768 } }),
+      runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+      runtimeCapabilities: dualCaps,
+      nvidiaSnapshot: dual4090M,
+      modelSizeBytes: gib(13),
+      cacheTypeK: 'q8_0',
+      cacheTypeV: 'q8_0',
+    });
+    expect(mediumWith32k.success && mediumWith32k.input.options?.device).toBe('CUDA1,CUDA0');
+
+    // Small 6 GiB model + 32K Q8_0 KV fits comfortably on the single freer 16GB card
+    const small = await planLlamaCppModelGpuPlacement({
+      launchInput: modelLaunchInput({ options: { ctxSize: 32_768 } }),
+      runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+      runtimeCapabilities: dualCaps,
+      nvidiaSnapshot: dual4090M,
+      modelSizeBytes: gib(6),
+      cacheTypeK: 'q8_0',
+      cacheTypeV: 'q8_0',
+    });
+    expect(small.success && small.input.options?.device).toBe('CUDA1');
+  });
+
+  test('dual RTX 4090M hybrid laptop: filters non-CUDA iGPU/CPU devices before mapping nvidia-smi indexes', async () => {
+    const result = await planLlamaCppModelGpuPlacement({
+      launchInput: modelLaunchInput({ options: { ctxSize: 32_768 } }),
+      runtimeBackend: LlamaCppRuntimeBackend.Cuda,
+      runtimeCapabilities: {
+        success: true,
+        deviceProbeSucceeded: true,
+        gpuDeviceCount: 3,
+        backendKinds: ['vulkan', 'cuda'],
+        devices: [
+          { id: 'Vulkan0', name: 'Intel UHD Graphics', backend: 'vulkan' },
+          { id: 'CUDA0', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+          { id: 'CUDA1', name: 'NVIDIA GeForce RTX 4090 Laptop GPU', backend: 'cuda' },
+          { id: 'CPU', name: 'CPU', backend: 'cpu' },
+        ],
+      },
+      nvidiaSnapshot: availableSnapshot([
+        { index: 0, memoryFreeMiB: 15_500 },
+        { index: 1, memoryFreeMiB: 15_000 },
+      ]),
+      modelSizeBytes: gib(18),
+      cacheTypeK: 'q8_0',
+      cacheTypeV: 'q8_0',
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.success && result.input.options?.device).toBe('CUDA0,CUDA1');
   });
 
   test('does not alter explicit GPU placement', async () => {

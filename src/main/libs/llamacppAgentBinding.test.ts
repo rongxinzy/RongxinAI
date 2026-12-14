@@ -1,10 +1,12 @@
 import { expect, test } from 'vitest';
 
+import { ModelCapabilityStatus } from '../../shared/providers';
 import {
   assessLlamaCppAgentEligibility,
   buildLlamaCppRunningModelBinding,
   LLAMACPP_AGENT_MIN_CONTEXT_WINDOW,
   LlamaCppAgentEligibilityReason,
+  LOCAL_GPU_REASONING_LEVELS,
 } from './llamacppAgentBinding';
 
 test('buildLlamaCppRunningModelBinding uses runtime context length for Agent contextWindow', () => {
@@ -125,4 +127,41 @@ test('assessLlamaCppAgentEligibility rejects models whose trained window is belo
     trainedContextWindow: 8192,
     canIncreaseContextWindow: false,
   });
+});
+
+test('buildLlamaCppRunningModelBinding propagates multimodal mmproj and thinking capabilities', () => {
+  const visionAndThinking = buildLlamaCppRunningModelBinding({
+    name: 'qwen4-vl',
+    runtime_context_length: 32768,
+    mmprojPath: '/models/qwen4-vl/mmproj-F16.gguf',
+    supportsThinkingToggle: true,
+  });
+  expect(visionAndThinking?.input).toEqual(['text', 'image']);
+  expect(visionAndThinking?.reasoningLevels).toEqual([...LOCAL_GPU_REASONING_LEVELS]);
+
+  const fromArgs = buildLlamaCppRunningModelBinding({
+    name: 'minicpm-v',
+    runtime_context_length: 32768,
+    args: ['--model', '/models/minicpm-v.gguf', '--mmproj', '/models/mmproj.gguf'],
+  });
+  expect(fromArgs?.input).toEqual(['text', 'image']);
+
+  const overriddenOff = buildLlamaCppRunningModelBinding(
+    {
+      name: 'qwen4-vl',
+      runtime_context_length: 32768,
+      mmprojPath: '/models/qwen4-vl/mmproj-F16.gguf',
+      supportsThinkingToggle: true,
+    },
+    {
+      'qwen4-vl': {
+        capabilities: {
+          imageInput: ModelCapabilityStatus.Unsupported,
+          reasoning: ModelCapabilityStatus.Unsupported,
+        },
+      },
+    },
+  );
+  expect(overriddenOff?.input).toBeUndefined();
+  expect(overriddenOff?.reasoningLevels).toBeUndefined();
 });

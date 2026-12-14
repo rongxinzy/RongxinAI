@@ -11,7 +11,7 @@ export const DEFAULT_LLAMACPP_SERVICE_CONFIG: LlamaCppServiceConfig = {
   orchestrator: LlamaCppOrchestrator.Router,
   modelsMax: '3',
   keepRunningOnAppQuit: true,
-  timeout: '120',
+  timeout: '600',
   threadsHttp: '4',
   cacheReuse: '256',
   cacheRam: '8192',
@@ -78,5 +78,6 @@ export function applyAutomaticLlamaCppServiceDefaults(
     ...(hasNvidiaGpu && !config.flashAttn?.trim() ? { flashAttn: 'on' as const } : {}),
     ...(hasNvidiaGpu && !config.cacheTypeK?.trim() ? { cacheTypeK: LlamaCppKvCacheType.Q8_0 } : {}),
     ...(hasNvidiaGpu && !config.cacheTypeV?.trim() ? { cacheTypeV: LlamaCppKvCacheType.Q8_0 } : {}),
+    ...(hasNvidiaGpu && !config.jinja?.trim() ? { jinja: 'on' as const } : {}),
   };
 }

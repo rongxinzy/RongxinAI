@@ -1,10 +1,15 @@
 import { addAbortListener } from 'node:events';
 import http from 'node:http';
 
+import {
+  getLocalHttpIdleFetch,
+  PI_EMBEDDED_HTTP_IDLE_TIMEOUT_MS,
+} from './agentEngine/piHttpIdleTimeout';
+
 const GATEWAY_HOST = '127.0.0.1';
 const DEFAULT_GATEWAY_PORT = 8080;
 const GATEWAY_PATH_PREFIX = '/v1/';
-const MAX_REQUEST_BODY_BYTES = 10 * 1024 * 1024;
+const MAX_REQUEST_BODY_BYTES = 50 * 1024 * 1024;
 const LLAMA_CPP_EXCEEDED_PATTERN = /context size has been exceeded/i;
 const PI_LLAMA_CPP_OVERFLOW_PATTERN = /exceeds the available context size/i;
 const PI_LLAMA_CPP_OVERFLOW_HINT = 'exceeds the available context size';
@@ -93,6 +98,9 @@ export function createLlamaCppModelGateway(
               writeJsonError(response, 502, message);
             });
           });
+          nextServer.requestTimeout = PI_EMBEDDED_HTTP_IDLE_TIMEOUT_MS;
+          nextServer.headersTimeout = PI_EMBEDDED_HTTP_IDLE_TIMEOUT_MS;
+          nextServer.timeout = 0;
           nextServer.once('error', reject);
           nextServer.listen(port, GATEWAY_HOST, () => {
             const address = nextServer.address();
@@ -101,6 +109,9 @@ export function createLlamaCppModelGateway(
               reject(new Error('Local model gateway did not expose a TCP port.'));
               return;
             }
+            nextServer.on('error', error => {
+              console.warn('[LlamaCppGateway] local model gateway server error:', error);
+            });
             server = nextServer;
             boundPort = address.port;
             configuredPort = port;
@@ -167,7 +178,8 @@ async function forwardRequest(
   request.once('aborted', abort);
   response.once('close', abort);
   try {
-    const upstreamResponse = await fetch(`${upstreamBaseUrl}${request.url ?? ''}`, {
+    const localFetch = getLocalHttpIdleFetch();
+    const upstreamResponse = await localFetch(`${upstreamBaseUrl}${request.url ?? ''}`, {
       method: request.method,
       headers: copyRequestHeaders(request.headers),
       body: body.length > 0 ? new Uint8Array(body) : undefined,

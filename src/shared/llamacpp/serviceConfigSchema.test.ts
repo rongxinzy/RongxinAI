@@ -14,7 +14,7 @@ test('validateLlamaCppStructuredServiceConfig rejects Chinese values for structu
     device: '显卡0',
     gpuLayers: '自动',
     tensorSplit: '按张量拆分',
-    splitMode: 'tensor',
+    splitMode: 'layer',
   });
 
   expect(result.fieldErrors.mainGpu?.code).toBe('integer-range');
@@ -35,7 +35,7 @@ test('validateLlamaCppStructuredServiceConfig accepts valid structured values', 
     cacheRam: '8192',
     ctxSize: '4096',
     tensorSplit: '3,2',
-    splitMode: 'tensor',
+    splitMode: 'layer',
     mainGpu: '2',
     batchSize: '2048',
     ubatchSize: '512',
@@ -137,13 +137,27 @@ test('getLlamaCppGpuDetectionState distinguishes available, unavailable, failed,
   ).toBe(LlamaCppGpuDetectionState.Available);
 });
 
-test('validateLlamaCppStructuredServiceConfig requires tensor split mode for tensorSplit', () => {
-  const result = validateLlamaCppStructuredServiceConfig({
-    tensorSplit: '3,2',
-    splitMode: 'layer',
-  });
+test('validateLlamaCppStructuredServiceConfig requires layer or row split mode for tensorSplit', () => {
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '3,2',
+      splitMode: 'none',
+    }).fieldErrors.tensorSplit?.code,
+  ).toBe('tensor-split-requires-mode');
 
-  expect(result.fieldErrors.tensorSplit?.code).toBe('tensor-split-requires-mode');
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '1,1',
+      splitMode: 'layer',
+    }).fieldErrors.tensorSplit,
+  ).toBeUndefined();
+
+  expect(
+    validateLlamaCppStructuredServiceConfig({
+      tensorSplit: '1,1',
+      splitMode: 'row',
+    }).fieldErrors.tensorSplit,
+  ).toBeUndefined();
 });
 
 test('validateLlamaCppStructuredServiceConfig keeps field coverage aligned with the visible structured fields', () => {

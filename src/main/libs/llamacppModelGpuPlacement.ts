@@ -36,6 +36,8 @@ export type LlamaCppModelGpuPlacementInput = {
   memoryPolicy?: LlamaCppMemoryPolicy;
   memoryBudgetPercent?: number;
   modelSizeBytes?: number;
+  mmprojSizeBytes?: number;
+  parallel?: number;
   signal?: AbortSignal;
 };
 
@@ -86,18 +88,18 @@ export async function planLlamaCppModelGpuPlacement(
     if (nCpuMoeFailure) return nCpuMoeFailure;
   }
 
+  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
+    return {
+      success: false,
+      reason: LlamaCppModelLoadFailureReason.GpuNotFound,
+      detail: 'CPU-only inference is not supported; a CUDA-capable NVIDIA GPU is required.',
+    };
+  }
+
   if (hasExplicitGpuPlacement(input.launchInput)) {
     return {
       success: true,
       mode: LlamaCppModelGpuPlacementMode.Explicit,
-      input: input.launchInput,
-    };
-  }
-
-  if (!isGpuRuntime(input)) {
-    return {
-      success: true,
-      mode: LlamaCppModelGpuPlacementMode.Cpu,
       input: input.launchInput,
     };
   }
@@ -154,7 +156,9 @@ function validateManualMemoryBudget(
 function buildMemoryEstimateInput(input: LlamaCppModelGpuPlacementInput, kvBytesPerToken?: number) {
   return {
     modelSizeBytes: input.modelSizeBytes,
+    mmprojBytes: input.mmprojSizeBytes,
     contextSize: input.launchInput.options?.ctxSize,
+    parallel: input.parallel,
     cacheTypeK: input.cacheTypeK,
     cacheTypeV: input.cacheTypeV,
     ...(kvBytesPerToken ? { kvBytesPerToken } : {}),
@@ -172,10 +176,8 @@ function hasExplicitGpuPlacement(input: LlamaCppModelLaunchInput): boolean {
   );
 }
 
-function isGpuRuntime(input: LlamaCppModelGpuPlacementInput): boolean {
-  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cpu) return false;
-  if (input.runtimeBackend === LlamaCppRuntimeBackend.Cuda) return true;
-  return Boolean(input.runtimeCapabilities?.gpuDeviceCount);
+function isCudaRuntimeDevice(device: LlamaCppRuntimeCapabilities['devices'][number]): boolean {
+  return device.backend === 'cuda' || /^cuda\d+$/i.test(device.id);
 }
 
 function getGpuProbeFailure(
@@ -191,12 +193,13 @@ function getGpuProbeFailure(
 
   if (
     input.runtimeCapabilities?.deviceProbeSucceeded === true &&
-    input.runtimeCapabilities.gpuDeviceCount === 0
+    (input.runtimeCapabilities.gpuDeviceCount === 0 ||
+      !input.runtimeCapabilities.devices.some(isCudaRuntimeDevice))
   ) {
     return {
       success: false,
       reason: LlamaCppModelLoadFailureReason.GpuNotFound,
-      detail: 'The selected GPU runtime reported no available GPU devices.',
+      detail: 'No CUDA-capable GPU devices were reported by the llama.cpp runtime.',
     };
   }
 
@@ -282,7 +285,19 @@ function withLlamaCppAutoGpuLayers(
   selectedGpuIndexes: number[],
   runtimeDevices: LlamaCppRuntimeCapabilities['devices'],
 ): LlamaCppModelLaunchInput {
-  const device = resolveLlamaCppDeviceSelection(selectedGpuIndexes.join(','), runtimeDevices);
+  // Filter to CUDA devices before indexing by nvidia-smi index so hybrid iGPUs
+  // (e.g. Vulkan0) or CPU entries in `--list-devices` never shift CUDA indexes.
+  const cudaDevices = runtimeDevices.filter(isCudaRuntimeDevice);
+  const resolvedIds = selectedGpuIndexes
+    .map(index => {
+      const byExplicitId = cudaDevices.find(device => device.id.toUpperCase() === `CUDA${index}`);
+      return byExplicitId?.id ?? cudaDevices[index]?.id;
+    })
+    .filter((id): id is string => Boolean(id));
+  const device =
+    resolvedIds.length === selectedGpuIndexes.length && resolvedIds.length > 0
+      ? resolvedIds.join(',')
+      : resolveLlamaCppDeviceSelection(selectedGpuIndexes.join(','), cudaDevices);
   return {
     ...input,
     options: {

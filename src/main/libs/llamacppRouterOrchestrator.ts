@@ -21,8 +21,9 @@ import {
   resolveLlamaCppGatewayPort,
   type LlamaCppModelGateway,
 } from './llamacppModelGateway';
-import { stopOwnedProcess, terminateProcessTree } from './ownedProcessStop';
+import { terminateProcessTree } from './ownedProcessStop';
 import { scanLocalModelsAsync } from '../workbenchTask/artifactWorkerPool';
+import { collectModelDeleteFilePaths, findCompanionMmproj } from './llamacppModelCatalog';
 import { createLlamaCppServerSpawnOptions } from './llamacppProcessLifecycle';
 import { buildLlamaCppServeEnv } from './llamacppServe';
 import { LlamaCppRouterLogSplitter } from './llamacppRouterLogSplitter';
@@ -43,7 +44,7 @@ const LLAMACPP_ROUTER_UNLOAD_TIMEOUT_MS = 15_000;
 const LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS = 150;
 const LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS = 2_000;
 const LLAMACPP_ROUTER_LOG_TAIL_ERROR_LINES = 30;
-const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 120;
+const LLAMACPP_ROUTER_DEFAULT_TIMEOUT_SECONDS = 600;
 const LLAMACPP_ROUTER_STILL_STOPPING = 'The previous local inference router is still stopping.';
 
 type KeyValueStore = {
@@ -73,6 +74,16 @@ export type LlamaCppRouterOrchestratorOptions = {
    * counting: returns the lease release. Optional so tests can omit it.
    */
   acquireModelLease?: (modelName: string, load: () => Promise<void>) => Promise<() => void>;
+  /**
+   * Optional shared model-load pipeline (locks, preferences, GPU placement,
+   * eviction, OOM retry, bindings refresh) used for gateway on-demand loads.
+   */
+  loadModelOnDemand?: (modelName: string) => Promise<void>;
+  /**
+   * Optional hardware-aware defaults resolver applied to serviceConfig before
+   * spawning the router or refreshing its preset global section.
+   */
+  resolveServiceConfigDefaults?: (config: LlamaCppServiceConfig) => Promise<LlamaCppServiceConfig>;
 };
 
 /**
@@ -211,18 +222,22 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       this.lastRunningModels = await this.fetchRunningModels(router);
       return this.currentStatus();
     }
-    const modelPath =
-      input.modelPath?.trim() ||
-      known?.modelPath ||
-      (await this.findLocalModel(router.modelsDir, modelName, signal))?.path;
+    const localModel =
+      input.modelPath?.trim() || known?.modelPath
+        ? undefined
+        : await this.findLocalModel(router.modelsDir, modelName, signal);
+    const modelPath = input.modelPath?.trim() || known?.modelPath || localModel?.path;
     this.assertCurrentRouter(router);
     if (!modelPath) throw new Error(`Local model was not found: ${modelName}.`);
+    const mmprojPath =
+      input.mmprojPath?.trim() || localModel?.mmprojPath || findCompanionMmproj(modelPath)?.path;
 
-    if (input.options || input.modelPath || !known) {
+    if (input.options || input.modelPath || mmprojPath || !known) {
       upsertLlamaCppRouterModelPresetSection({
         presetPath: router.presetPath,
         modelName,
         modelPath,
+        mmprojPath,
         options: input.options,
       });
       // listModels performs GET /models?reload=1 so the router sees the section.
@@ -272,7 +287,15 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       );
       this.assertCurrentRouter(router);
     }
+    const associatedPaths = collectModelDeleteFilePaths(modelPath);
     await unlink(modelPath);
+    const primaryResolved = path.resolve(modelPath);
+    for (const siblingPath of associatedPaths) {
+      if (path.resolve(siblingPath) === primaryResolved) continue;
+      await unlink(siblingPath).catch(error => {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      });
+    }
   }
 
   private async unloadRouterModels(
@@ -394,7 +417,11 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
       await this.finishDaemonHandoff();
       signal.throwIfAborted();
     }
-    const serviceConfig = config ?? this.options.getServiceConfig();
+    const baseConfig = config ?? this.options.getServiceConfig();
+    const serviceConfig = this.options.resolveServiceConfigDefaults
+      ? await this.options.resolveServiceConfigDefaults(baseConfig)
+      : baseConfig;
+    signal.throwIfAborted();
     const modelsDir = path.resolve(serviceConfig.modelsDir?.trim() || this.options.getModelsDir());
     // Per-model INI sections contain absolute paths, so they belong to one library.
     const libraryKey = createHash('sha256').update(modelsDir).digest('hex');
@@ -431,8 +458,8 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     child.once('error', error => {
       spawnError = error;
     });
-    child.stdout?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk.toString()));
-    child.stderr?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk.toString()));
+    child.stdout?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk, 'stdout'));
+    child.stderr?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk, 'stderr'));
     child.once('exit', () => {
       splitter.flush();
       if (this.routerProcess === child) this.clearRuntimeState();
@@ -498,8 +525,15 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
   private async applyConfigWhileRunning(config: LlamaCppServiceConfig): Promise<void> {
     const router = this.currentRouter();
     this.assertCurrentRouter(router);
-    writeLlamaCppRouterPresetGlobalSection({ presetPath: router.presetPath, config });
-    await this.gateway.start(resolveLlamaCppGatewayPort(config.port));
+    const effectiveConfig = this.options.resolveServiceConfigDefaults
+      ? await this.options.resolveServiceConfigDefaults(config)
+      : config;
+    this.assertCurrentRouter(router);
+    writeLlamaCppRouterPresetGlobalSection({
+      presetPath: router.presetPath,
+      config: effectiveConfig,
+    });
+    await this.gateway.start(resolveLlamaCppGatewayPort(effectiveConfig.port));
   }
 
   private async acquireGatewayModel(
@@ -514,7 +548,11 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
     const baseUrl = `http://127.0.0.1:${this.routerPort}`;
     const load = async (): Promise<void> => {
       this.assertCurrentRouter(router);
-      await this.ensureModel({ model: modelName });
+      if (this.options.loadModelOnDemand) {
+        await this.options.loadModelOnDemand(modelName);
+      } else {
+        await this.ensureModel({ model: modelName });
+      }
     };
     if (this.options.acquireModelLease) {
       const release = await this.options.acquireModelLease(modelName, load);
@@ -557,8 +595,9 @@ export class LlamaCppRouterOrchestrator implements LlamaCppModelOrchestrator {
   }
 
   private stopRouterChild(child: ChildProcess): Promise<void> {
-    const stop = process.platform === 'win32' ? stopOwnedProcess : terminateProcessTree;
-    return (this.routerStopping ??= stop(child)
+    // Always terminate the full process tree (including win32 taskkill /T /F)
+    // so child llama-server model workers never survive as VRAM-locking zombies.
+    return (this.routerStopping ??= terminateProcessTree(child)
       .then(() => {
         if (this.routerProcess === child) this.clearRuntimeState();
       })

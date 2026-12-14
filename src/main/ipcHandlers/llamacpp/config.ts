@@ -2,7 +2,6 @@ import type { SqliteStore } from '../../sqliteStore';
 import {
   DEFAULT_LLAMACPP_SERVICE_CONFIG,
   getLlamaCppAcceleratorDevices,
-  getLlamaCppModelsMaxLimitViolation,
   LLAMACPP_GPU_LAYERS_MAX,
   LLAMACPP_STRUCTURED_INTEGER_RANGES,
   LlamaCppGatewayAccessMode,
@@ -37,7 +36,7 @@ const LLAMACPP_MODEL_PREFERENCE_CAPABILITY_KEYS = [
 
 const LLAMACPP_SANITIZED_NUMERIC_DEFAULTS = {
   modelsMax: DEFAULT_LLAMACPP_SERVICE_CONFIG.modelsMax ?? '0',
-  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '120',
+  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '600',
   threadsHttp: DEFAULT_LLAMACPP_SERVICE_CONFIG.threadsHttp ?? '4',
   cacheReuse: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheReuse ?? '256',
   cacheRam: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheRam ?? '8192',
@@ -604,7 +603,7 @@ function normalizeTensorSplit(
 ): string | undefined {
   const trimmed = value?.trim();
   if (!trimmed) return undefined;
-  if (options?.splitMode !== 'tensor') return undefined;
+  if (options?.splitMode !== 'layer' && options?.splitMode !== 'row') return undefined;
 
   const parts = trimmed
     .split(',')
@@ -637,7 +636,7 @@ function normalizeTensorSplit(
 }
 
 function isSplitMode(value: unknown): value is NonNullable<LlamaCppServiceConfig['splitMode']> {
-  return value === 'none' || value === 'layer' || value === 'row' || value === 'tensor';
+  return value === 'none' || value === 'layer' || value === 'row';
 }
 
 function isOnOffAuto(value: unknown): value is 'on' | 'off' | 'auto' {

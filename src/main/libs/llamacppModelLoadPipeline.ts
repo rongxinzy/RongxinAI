@@ -25,6 +25,9 @@ export type LlamaCppModelLoadPipelineInput = {
   memoryPolicy?: LlamaCppMemoryPolicy;
   memoryBudgetPercent?: number;
   modelSizeBytes?: number;
+  mmprojSizeBytes?: number;
+  parallel?: number;
+  defaultContextSize?: number;
   cacheTypeK?: string;
   cacheTypeV?: string;
   signal?: AbortSignal;
@@ -60,6 +63,7 @@ export async function loadLlamaCppModelThroughPipeline(
     },
     maxRetries: input.maxRetries,
     minContextSize: input.minContextSize,
+    fallbackContextSize: input.defaultContextSize,
     signal: input.signal,
     listRunningModels: input.listRunningModels,
     unloadModel: input.unloadModel,

@@ -20,6 +20,7 @@ export function buildLlamaCppPresetGlobalGpuSection(
   config: LlamaCppServiceConfig,
 ): Record<string, string> {
   const values: Record<string, string> = {};
+  if (config.ctxSize?.trim()) values['ctx-size'] = config.ctxSize.trim();
   if (config.gpuLayers?.trim()) values['n-gpu-layers'] = config.gpuLayers.trim();
   if (config.device?.trim()) values.device = config.device.trim();
   if (config.mainGpu?.trim()) values['main-gpu'] = config.mainGpu.trim();

@@ -1,9 +1,10 @@
-import { LlamaCppKvCacheType, resolveLlamaCppKvCacheBpvFactor } from './kvCacheTypes';
+import { LlamaCppKvCacheType, resolveLlamaCppKvTypeBpvFactor } from './kvCacheTypes';
 
 export type GgufKvCacheShape = {
   nLayer: number;
   nHeadKv: number;
   headDim: number;
+  valueHeadDim?: number;
   contextTrainFull?: number;
 };
 
@@ -11,14 +12,23 @@ export function estimateKvBytesPerTokenFromGgufShape(input: {
   shape: GgufKvCacheShape;
   cacheTypeK?: string;
   cacheTypeV?: string;
+  parallel?: number;
 }): number {
   const { nLayer, nHeadKv, headDim } = input.shape;
-  if (nLayer <= 0 || nHeadKv <= 0 || headDim <= 0) {
+  const valueHeadDim = input.shape.valueHeadDim ?? headDim;
+  if (nLayer <= 0 || nHeadKv <= 0 || headDim <= 0 || valueHeadDim <= 0) {
     return 0;
   }
-  const f16BytesPerToken = 2 * nLayer * nHeadKv * headDim;
-  const bpvFactor = resolveLlamaCppKvCacheBpvFactor(input.cacheTypeK, input.cacheTypeV);
-  return Math.max(16, Math.round(f16BytesPerToken * bpvFactor));
+  const slots =
+    typeof input.parallel === 'number' && Number.isFinite(input.parallel) && input.parallel > 1
+      ? Math.trunc(input.parallel)
+      : 1;
+  // Each token stores both K and V tensors at 2 bytes/element for F16 baseline (4 bytes combined for symmetric dims).
+  const keyBytes =
+    2 * nLayer * nHeadKv * headDim * resolveLlamaCppKvTypeBpvFactor(input.cacheTypeK);
+  const valueBytes =
+    2 * nLayer * nHeadKv * valueHeadDim * resolveLlamaCppKvTypeBpvFactor(input.cacheTypeV);
+  return Math.max(16, Math.round((keyBytes + valueBytes) * slots));
 }
 
 export function resolveGgufKvCacheShapeFromMetadata(
@@ -35,6 +45,7 @@ export function resolveGgufKvCacheShapeFromMetadata(
   const embeddingLength = readMetadataUInt(metadata, `${prefix}.embedding_length`);
   const nHead = readMetadataUInt(metadata, `${prefix}.attention.head_count`);
   const keyLength = readMetadataUInt(metadata, `${prefix}.attention.key_length`);
+  const valueLength = readMetadataUInt(metadata, `${prefix}.attention.value_length`);
   const headDim =
     keyLength ??
     (embeddingLength && nHead && nHead > 0 ? Math.round(embeddingLength / nHead) : undefined);
@@ -49,6 +60,7 @@ export function resolveGgufKvCacheShapeFromMetadata(
     nLayer,
     nHeadKv,
     headDim,
+    ...(valueLength && valueLength !== headDim ? { valueHeadDim: valueLength } : {}),
     ...(contextTrainFull ? { contextTrainFull } : {}),
   };
 }

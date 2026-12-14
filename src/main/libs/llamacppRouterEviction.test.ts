@@ -172,4 +172,29 @@ describe('evictIdleLlamaCppRouterModelsForLoad', () => {
     expect(evicted).toEqual(['a', 'b', 'c']);
     expect(stopped).toEqual(['a', 'b', 'c']);
   });
+
+  test('orders evictions by lastUsedAt (true LRU) and protects pinned Forever models', async () => {
+    const stopped: string[] = [];
+    const lastUsed = new Map([
+      ['recent', 300],
+      ['oldest', 100],
+      ['pinned-forever', 50],
+      ['middle', 200],
+    ]);
+    const evicted = await evictIdleLlamaCppRouterModelsForLoad({
+      limit: 3,
+      runningModelNames: ['recent', 'pinned-forever', 'middle', 'oldest'],
+      targetModelName: 'new-model',
+      lastUsedAt: name => lastUsed.get(name),
+      isPinned: name => name === 'pinned-forever',
+      slotsBusy: idle,
+      stopModel: async name => {
+        stopped.push(name);
+      },
+    });
+
+    // Limit 3 needs running count < 3 (from 4 -> 2), so 2 models evicted: oldest, then middle; pinned-forever untouched.
+    expect(evicted).toEqual(['oldest', 'middle']);
+    expect(stopped).toEqual(['oldest', 'middle']);
+  });
 });

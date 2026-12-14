@@ -1,3 +1,5 @@
+import { StringDecoder } from 'node:string_decoder';
+
 import { createLlamaCppModelRuntimeLogWriter } from './llamacppModelRuntimeLog';
 
 /**
@@ -6,12 +8,14 @@ import { createLlamaCppModelRuntimeLogWriter } from './llamacppModelRuntimeLog';
  */
 const CHILD_LINE_PATTERN = /^\[\s?(\d{1,5})\]\s?(.*)$/;
 /** Router spawn notice: `... load: spawning server instance with name=smol on port 49651`. */
-const SPAWN_LINE_PATTERN = /spawning server instance with name=(\S+) on port (\d+)/;
+const SPAWN_LINE_PATTERN = /spawning server instance with name=(.+?) on port (\d+)/;
 const SPAWN_ARGS_HEADER_PATTERN = /spawning server instance with args:/;
 /** Arg block lines look like `... load:   --host` (the value is indented past `load:`). */
 const SPAWN_ARGS_CONTINUATION_PATTERN = /\bload:\s{2,}\S/;
 
 export const DEFAULT_LLAMACPP_ROUTER_LOG_TAIL_LINES = 200;
+
+export type LlamaCppRouterLogStream = 'stdout' | 'stderr';
 
 export type LlamaCppRouterModelLogWriter = {
   filePath: string;
@@ -34,16 +38,19 @@ type ActiveSpawn = {
   tail: string[];
 };
 
+type StreamBufferState = {
+  decoder: StringDecoder;
+  partialLine: string;
+};
+
 /**
- * Splits llama-server router stdout into per-model launch logs. The router
+ * Splits llama-server router stdout/stderr into per-model launch logs. The router
  * prefixes every child line with the child's port and announces spawns with a
  * `spawning server instance with name=X on port P` line, so the port->model
  * mapping is rebuilt in arrival order; ports are reused over time and each new
- * spawn line supersedes the previous mapping. Each spawn opens a new log file
- * via createLlamaCppModelRuntimeLogWriter, so files land in
- * logs/llamacpp/model-launch/<model>_<ts>.txt exactly like the per-model daemon
- * path, and the in-memory tail of the most recent spawn feeds the load-error
- * classifier.
+ * spawn line supersedes the previous mapping. Each stream keeps its own
+ * StringDecoder and partial-line buffer so concurrent stdout/stderr chunks
+ * never interleave mid-line or split multi-byte UTF-8 sequences.
  */
 export class LlamaCppRouterLogSplitter {
   private readonly options: LlamaCppRouterLogSplitterOptions;
@@ -52,8 +59,11 @@ export class LlamaCppRouterLogSplitter {
   private readonly portToSpawn = new Map<number, ActiveSpawn>();
   private readonly modelToSpawn = new Map<string, ActiveSpawn>();
   private readonly pendingWrites = new Set<Promise<void>>();
+  private readonly streams: Record<LlamaCppRouterLogStream, StreamBufferState> = {
+    stdout: { decoder: new StringDecoder('utf8'), partialLine: '' },
+    stderr: { decoder: new StringDecoder('utf8'), partialLine: '' },
+  };
   private argsBlockSpawn: ActiveSpawn | null = null;
-  private partialLine = '';
 
   constructor(options: LlamaCppRouterLogSplitterOptions) {
     this.options = options;
@@ -64,23 +74,32 @@ export class LlamaCppRouterLogSplitter {
         createLlamaCppModelRuntimeLogWriter({ userDataPath: options.userDataPath, ...input }));
   }
 
-  /** Accepts router stdout/stderr chunks; chunks may split lines at any boundary. */
-  appendChunk(chunk: string): void {
-    if (!chunk) return;
-    this.partialLine += chunk;
-    const lines = this.partialLine.split(/\r?\n/);
-    this.partialLine = lines.pop() ?? '';
+  /** Accepts router stdout/stderr chunks; chunks may split lines or UTF-8 code points at any boundary. */
+  appendChunk(chunk: string | Buffer, stream: LlamaCppRouterLogStream = 'stdout'): void {
+    if (!chunk || chunk.length === 0) return;
+    const state = this.streams[stream];
+    const text = typeof chunk === 'string' ? chunk : state.decoder.write(chunk);
+    if (!text) return;
+    state.partialLine += text;
+    const lines = state.partialLine.split(/\r?\n/);
+    state.partialLine = lines.pop() ?? '';
     for (const line of lines) {
       this.processLine(line);
     }
   }
 
-  /** Processes a trailing partial line once the stream ends. */
+  /** Processes any trailing decoded bytes and partial lines once streams end. */
   flush(): void {
-    if (!this.partialLine) return;
-    const line = this.partialLine;
-    this.partialLine = '';
-    this.processLine(line);
+    for (const stream of ['stdout', 'stderr'] as const) {
+      const state = this.streams[stream];
+      const remainder = state.decoder.end();
+      const combined = state.partialLine + remainder;
+      state.partialLine = '';
+      if (!combined) continue;
+      for (const line of combined.split(/\r?\n/)) {
+        if (line) this.processLine(line);
+      }
+    }
   }
 
   /** Resolves when every queued file append has settled. */

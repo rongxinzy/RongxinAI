@@ -99,6 +99,7 @@ export function buildLlamaServerArgs(
 export function buildLlamaServerModelArgs(input: {
   config: LlamaCppServiceConfig;
   modelPath: string;
+  mmprojPath?: string;
   port: number;
   options?: LlamaCppModelLaunchInput['options'];
 }): string[] {
@@ -113,6 +114,10 @@ export function buildLlamaServerModelArgs(input: {
     '--no-ui',
     '--no-slots',
   ];
+  appendArg(args, '--mmproj', input.mmprojPath);
+  if (input.options?.nCpuMoe !== undefined) {
+    args.push('--n-cpu-moe', String(input.options.nCpuMoe));
+  }
   appendSharedLlamaServerArgs(args, config);
   return args;
 }
@@ -176,7 +181,9 @@ function applyModelLaunchOptions(
     ...(options.splitMode ? { splitMode: options.splitMode } : {}),
     ...(options.tensorSplit ? { tensorSplit: options.tensorSplit } : {}),
     ...(options.flashAttn ? { flashAttn: options.flashAttn } : {}),
-    ...(options.mmap === false ? { noMmap: true } : {}),
+    ...(options.parallel !== undefined ? { parallel: String(options.parallel) } : {}),
+    ...(typeof options.mmap === 'boolean' ? { noMmap: !options.mmap } : {}),
+    ...(options.reasoning ? { reasoning: options.reasoning } : {}),
     ...(options.reasoningFormat ? { reasoningFormat: options.reasoningFormat } : {}),
     ...(options.chatTemplate ? { chatTemplate: options.chatTemplate } : {}),
   };
@@ -222,7 +229,7 @@ export function filterLlamaCppServiceConfigByRuntimeCapabilities(
     delete next.cacheReuse;
     delete next.cacheRam;
   }
-  if (next.splitMode !== 'tensor') {
+  if (next.splitMode !== 'layer' && next.splitMode !== 'row') {
     delete next.tensorSplit;
   }
   if (runtimeCapabilities.deviceProbeSucceeded && runtimeCapabilities.gpuDeviceCount <= 1) {
@@ -402,7 +409,7 @@ function appendArg(args: string[], name: string, value: string | undefined): voi
 function inferLlamaCppDeviceBackend(id: string, name: string): string {
   const source = `${id} ${name}`.toLowerCase();
   if (source.includes('cuda')) return 'cuda';
-  if (source.includes('metal')) return 'metal';
+  if (source.includes('metal') || /^mtl\d*\b/.test(source)) return 'metal';
   if (source.includes('vulkan')) return 'vulkan';
   if (source.includes('opencl') || source.includes('adreno')) return 'opencl';
   if (source.includes('rocm') || source.includes('hip')) return 'rocm';

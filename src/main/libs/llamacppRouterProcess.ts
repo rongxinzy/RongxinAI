@@ -52,7 +52,12 @@ function writePresetSource(presetPath: string, source: string): void {
   fs.writeFileSync(presetPath, source, 'utf-8');
 }
 
-/** Keeps the preset's global `[*]` GPU defaults in sync with the service config. */
+const LLAMACPP_PRESET_MANAGED_GLOBAL_KEYS = [
+  ...LLAMACPP_PRESET_GLOBAL_GPU_KEYS,
+  'ctx-size',
+] as const;
+
+/** Keeps the preset's global `[*]` GPU and context defaults in sync with the service config. */
 export function writeLlamaCppRouterPresetGlobalSection(input: {
   presetPath: string;
   config: LlamaCppServiceConfig;
@@ -60,21 +65,23 @@ export function writeLlamaCppRouterPresetGlobalSection(input: {
   const next = replaceIniSectionKeys(
     readPresetSource(input.presetPath),
     '*',
-    LLAMACPP_PRESET_GLOBAL_GPU_KEYS,
+    LLAMACPP_PRESET_MANAGED_GLOBAL_KEYS,
     buildLlamaCppPresetGlobalGpuSection(input.config),
   );
   writePresetSource(input.presetPath, next);
 }
 
-/** Writes the per-model preset section (model path + launch options, GPU placement included). */
+/** Writes the per-model preset section (model path, optional mmproj, and launch options). */
 export function upsertLlamaCppRouterModelPresetSection(input: {
   presetPath: string;
   modelName: string;
   modelPath: string;
+  mmprojPath?: string;
   options?: LlamaCppModelLaunchInput['options'];
 }): void {
   const next = upsertIniSection(readPresetSource(input.presetPath), input.modelName.trim(), {
     model: input.modelPath,
+    ...(input.mmprojPath?.trim() ? { mmproj: input.mmprojPath.trim() } : {}),
     ...modelLaunchOptionsToPreset(input.options ?? {}),
   });
   writePresetSource(input.presetPath, next);

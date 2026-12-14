@@ -58,14 +58,27 @@ function readGgufMetadataMap(filePath: string): Map<string, unknown> | undefined
 }
 
 function ggufBlockCount(metadata: Map<string, unknown>): number | undefined {
+  const architecture = metadata.get('general.architecture');
+  const preferredKey =
+    typeof architecture === 'string' && architecture.trim()
+      ? `${architecture.trim()}.block_count`
+      : undefined;
+  if (preferredKey && metadata.has(preferredKey)) {
+    return parseNonNegativeSafeInt(metadata.get(preferredKey));
+  }
   for (const [key, value] of metadata.entries()) {
     if (!key.endsWith('.block_count')) continue;
-    const parsed = typeof value === 'bigint' ? Number(value) : value;
-    return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed >= 0
-      ? parsed
-      : undefined;
+    const parsed = parseNonNegativeSafeInt(value);
+    if (parsed !== undefined) return parsed;
   }
   return undefined;
+}
+
+function parseNonNegativeSafeInt(value: unknown): number | undefined {
+  const parsed = typeof value === 'bigint' ? Number(value) : value;
+  return typeof parsed === 'number' && Number.isSafeInteger(parsed) && parsed >= 0
+    ? parsed
+    : undefined;
 }
 
 export type GgufPlacementMetadata = { blockCount?: number; kvBytesPerToken?: number };

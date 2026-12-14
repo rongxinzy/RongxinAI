@@ -382,6 +382,7 @@ test('sanitizeLlamaCppServiceConfig keeps valid fields and falls back for malfor
     device: '0,1',
     mainGpu: '0',
     splitMode: 'layer',
+    tensorSplit: '3,2',
     reasoning: 'on',
     chatTemplate: 'chatml',
   });
@@ -399,7 +400,7 @@ test('getLlamaCppServiceConfig maps legacy listen-all host to listenHost while k
     orchestrator: LlamaCppOrchestrator.Router,
     modelsMax: '3',
     keepRunningOnAppQuit: true,
-    timeout: '120',
+    timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
     cacheRam: '8192',
@@ -478,7 +479,7 @@ test('sanitizeLlamaCppServiceConfig maps malformed structured numeric strings to
     }),
   ).toEqual({
     modelsMax: '3',
-    timeout: '120',
+    timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
     cacheRam: '8192',
@@ -512,7 +513,7 @@ test('sanitizeLlamaCppServiceConfig maps out-of-range numeric values to explicit
     }),
   ).toEqual({
     modelsMax: '3',
-    timeout: '120',
+    timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
     cacheRam: '8192',
@@ -527,60 +528,40 @@ test('sanitizeLlamaCppServiceConfig maps out-of-range numeric values to explicit
   });
 });
 
-test('sanitizeLlamaCppServiceConfig drops invalid tensor split values', () => {
-  expect(
-    sanitizeLlamaCppServiceConfig({
-      tensorSplit: '9999',
-    }),
-  ).toEqual({});
-
-  expect(
-    sanitizeLlamaCppServiceConfig({
-      splitMode: 'tensor',
-      tensorSplit: '按张量拆分',
-    }),
-  ).toEqual({
-    splitMode: 'tensor',
+test('sanitizeLlamaCppServiceConfig drops invalid tensor split values and accepts layer/row', () => {
+  expect(sanitizeLlamaCppServiceConfig({ tensorSplit: '9999' })).toEqual({});
+  expect(sanitizeLlamaCppServiceConfig({ splitMode: 'layer', tensorSplit: '按张量拆分' })).toEqual({
+    splitMode: 'layer',
   });
-
-  expect(
-    sanitizeLlamaCppServiceConfig({
-      splitMode: 'tensor',
-      tensorSplit: '3,2',
-    }),
-  ).toEqual({
-    splitMode: 'tensor',
+  expect(sanitizeLlamaCppServiceConfig({ splitMode: 'layer', tensorSplit: '3,2' })).toEqual({
+    splitMode: 'layer',
     tensorSplit: '3,2',
+  });
+  expect(sanitizeLlamaCppServiceConfig({ splitMode: 'row', tensorSplit: '1,1' })).toEqual({
+    splitMode: 'row',
+    tensorSplit: '1,1',
   });
 });
 
 test('sanitizeLlamaCppServiceConfig drops invalid structured device values', () => {
+  expect(sanitizeLlamaCppServiceConfig({ device: '显卡0' })).toEqual({});
+});
+
+test('sanitizeLlamaCppServiceConfig drops tensor split when split mode is none or invalid', () => {
+  expect(sanitizeLlamaCppServiceConfig({ splitMode: 'none', tensorSplit: '3,2' })).toEqual({
+    splitMode: 'none',
+  });
   expect(
     sanitizeLlamaCppServiceConfig({
-      device: '显卡0',
+      splitMode: 'tensor' as unknown as LlamaCppServiceConfig['splitMode'],
+      tensorSplit: '3,2',
     }),
   ).toEqual({});
 });
 
-test('sanitizeLlamaCppServiceConfig drops tensor split when split mode is not tensor', () => {
-  expect(
-    sanitizeLlamaCppServiceConfig({
-      splitMode: 'layer',
-      tensorSplit: '3,2',
-    }),
-  ).toEqual({
+test('sanitizeLlamaCppServiceConfig retains valid tensor split for layer mode when devices are unprobed', () => {
+  expect(sanitizeLlamaCppServiceConfig({ splitMode: 'layer', tensorSplit: '3,2,1' })).toEqual({
     splitMode: 'layer',
-  });
-});
-
-test('sanitizeLlamaCppServiceConfig drops tensor split when it exceeds available device count', () => {
-  expect(
-    sanitizeLlamaCppServiceConfig({
-      splitMode: 'tensor',
-      tensorSplit: '3,2,1',
-    }),
-  ).toEqual({
-    splitMode: 'tensor',
     tensorSplit: '3,2,1',
   });
 });
@@ -620,7 +601,7 @@ test('getLlamaCppServiceConfig keeps modelsAutoload unset when the user did not 
     orchestrator: LlamaCppOrchestrator.Router,
     modelsMax: '1',
     keepRunningOnAppQuit: true,
-    timeout: '120',
+    timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
     cacheRam: '8192',

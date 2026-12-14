@@ -33,29 +33,37 @@ export function normalizeLlamaCppKvCacheType(value: string | undefined): LlamaCp
   return LlamaCppKvCacheType.F16;
 }
 
+export function resolveLlamaCppKvTypeBpvFactor(cacheType: string | undefined): number {
+  return KV_TYPE_BPV_FACTOR[normalizeLlamaCppKvCacheType(cacheType)];
+}
+
 export function resolveLlamaCppKvCacheBpvFactor(
   cacheTypeK: string | undefined,
   cacheTypeV: string | undefined,
 ): number {
-  const k = normalizeLlamaCppKvCacheType(cacheTypeK);
-  const v = normalizeLlamaCppKvCacheType(cacheTypeV);
-  return (KV_TYPE_BPV_FACTOR[k] + KV_TYPE_BPV_FACTOR[v]) / 2;
+  return (
+    (resolveLlamaCppKvTypeBpvFactor(cacheTypeK) + resolveLlamaCppKvTypeBpvFactor(cacheTypeV)) / 2
+  );
 }
 
+const KIB = 1024;
+
 /**
- * Heuristic bytes/token for KV cache at f16/f16, scaled from GGUF size.
- * Calibrated so a ~4 GiB Q4 7–8B class model lands near 128 bytes/token.
+ * Heuristic bytes/token for KV cache at f16/f16, scaled sub-linearly from GGUF
+ * size (GQA models grow roughly with sqrt of parameter size).
+ * Calibrated so a ~4 GiB Q4 7–8B class model lands at 128 KiB/token (131,072 B/token).
  */
 export function estimateLlamaCppKvBytesPerToken(input: {
   modelSizeBytes: number;
   cacheTypeK?: string;
   cacheTypeV?: string;
 }): number {
-  const modelGiB = input.modelSizeBytes / 1024 ** 3;
-  const f16BytesPerToken = Math.max(
+  const modelGiB = Math.max(0, input.modelSizeBytes / 1024 ** 3);
+  const f16KiBPerToken = Math.max(
     48,
-    Math.min(512, Math.round(128 * Math.max(0.5, modelGiB / 4))),
+    Math.min(512, Math.round(128 * Math.max(0.5, Math.sqrt(modelGiB / 4)))),
   );
+  const f16BytesPerToken = f16KiBPerToken * KIB;
   return Math.max(
     16,
     Math.round(

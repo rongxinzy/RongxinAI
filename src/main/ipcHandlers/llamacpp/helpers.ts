@@ -20,6 +20,33 @@ const LLAMACPP_UNLOAD_CONFIRM_STABLE_MISSING_POLLS = 2;
 const LLAMACPP_STARTUP_BINDING_SYNC_ATTEMPTS = 30;
 const LLAMACPP_STARTUP_BINDING_SYNC_INTERVAL_MS = 1_000;
 
+export type LlamaCppLocalModelMeta = {
+  mmprojPath?: string;
+  supportsThinkingToggle?: boolean;
+};
+
+export function enrichRunningModelsWithLocalMeta(
+  runningModels: LlamaCppRunningModel[],
+  metaByName: ReadonlyMap<string, LlamaCppLocalModelMeta>,
+): LlamaCppRunningModel[] {
+  return runningModels.map(model => {
+    const key = (model.name || model.model || model.id || '').trim();
+    const cached = key ? metaByName.get(key) : undefined;
+    return cached
+      ? {
+          ...model,
+          mmprojPath: model.mmprojPath ?? cached.mmprojPath,
+          supportsThinkingToggle: model.supportsThinkingToggle ?? cached.supportsThinkingToggle,
+        }
+      : model;
+  });
+}
+
+export function parsePositiveConfigInt(value: string | undefined): number | undefined {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export function broadcastLlamaCppModelResidencyState(
   broadcast: (channel: string, payload: unknown) => void,
   snapshot: LlamaCppModelResidencySnapshot,
@@ -48,7 +75,7 @@ export async function waitForLlamaCppStartupModelBindings(input: {
 
 export const LLAMACPP_SANITIZED_NUMERIC_DEFAULTS = {
   modelsMax: DEFAULT_LLAMACPP_SERVICE_CONFIG.modelsMax ?? '0',
-  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '120',
+  timeout: DEFAULT_LLAMACPP_SERVICE_CONFIG.timeout ?? '600',
   threadsHttp: DEFAULT_LLAMACPP_SERVICE_CONFIG.threadsHttp ?? '4',
   cacheReuse: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheReuse ?? '256',
   cacheRam: DEFAULT_LLAMACPP_SERVICE_CONFIG.cacheRam ?? '8192',
