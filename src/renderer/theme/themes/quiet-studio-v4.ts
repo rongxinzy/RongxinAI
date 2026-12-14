@@ -426,23 +426,6 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         color: 'var(--zy-text-muted)',
       },
     }),
-    'scene-model-empty': recipe({
-      base: {
-        'border-width': '0px',
-        'border-style': 'solid',
-        'border-color': 'transparent',
-        'background-color': 'transparent',
-        padding: '1.5rem',
-      },
-    }),
-    'scene-model-empty-title': recipe({
-      base: {
-        'font-size': 'var(--zy-component-text-lg)',
-        'line-height': 'var(--zy-component-text-lg--line-height)',
-        'font-weight': 'var(--zy-component-font-weight-semibold)',
-        color: 'var(--zy-text-primary)',
-      },
-    }),
 
     // Page tabs: the shared underline is the only selected affordance.
     'tabs-line-trigger': recipe({

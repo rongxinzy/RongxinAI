@@ -478,32 +478,6 @@ export function classicConditionalControls() {
     'page-imsettings-button-variant-36': recipe({
       hover: { 'background-color': 'var(--zy-surface-raised)' },
     }),
-    'page-local-inference-view-button-variant-1': recipe({
-      hover: { 'background-color': 'var(--zy-background)' },
-    }),
-    'page-models-panel-card-variant-1': recipe({
-      base: {
-        'border-radius': 'var(--zy-style-radius-lg)',
-        'border-width': '1px',
-        'border-style': 'solid',
-        'border-color': 'color-mix(in oklab, var(--zy-border) 70%, transparent)',
-        'background-color': 'var(--card)',
-        padding: '0rem',
-        'box-shadow': 'var(--zy-style-shadow-sm)',
-        'transition-property': 'background-color,border-color',
-        'transition-duration': '200ms',
-      },
-    }),
-    'page-models-panel-card-variant-2': recipe({
-      hover: {
-        'border-color': 'var(--zy-border)',
-        'background-color': 'color-mix(in oklab, var(--muted) 20%, transparent)',
-      },
-    }),
-    'page-models-panel-card-variant-3': recipe({
-      base: { 'background-color': 'color-mix(in oklab, var(--muted) 30%, transparent)' },
-    }),
-    'page-models-panel-card-variant-4': recipe({ base: { opacity: '0.5' } }),
     // The tile is artwork with the caption underneath, so nothing overlays the image and the card is
     // no longer a fixed-aspect box. Hover is a text-tier step on the caption (DESIGN.md's sanctioned
     // hover form); selection stays an outline around the whole tile, and there is no pressed state:

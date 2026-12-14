@@ -1,11 +1,13 @@
 /**
  * Scenario-specific overrides for browser preview interaction tests and local walkthroughs.
  */
+import { createLocalInferenceScenarioOverrides } from './interactive';
 import {
   PreviewEdition as PreviewEditionConst,
   PreviewScenario,
   type PreviewEdition,
 } from './previewQuery';
+import type { BrowserMockRuntime } from './runtime';
 import type { DeepPartial } from './scenarioTypes';
 import { createSiteDemoOverrides } from './siteDemo';
 
@@ -20,6 +22,7 @@ export function editionWindowInjection(edition: PreviewEdition): void {
 
 export function createScenarioOverrides(
   scenario: PreviewScenario,
+  runtime: BrowserMockRuntime,
 ): DeepPartial<ElectronApi> | undefined {
   switch (scenario) {
     case PreviewScenario.Empty:
@@ -64,6 +67,8 @@ export function createScenarioOverrides(
       };
     case PreviewScenario.Site:
       return createSiteDemoOverrides();
+    case PreviewScenario.LocalInference:
+      return createLocalInferenceScenarioOverrides(runtime);
     default:
       return undefined;
   }

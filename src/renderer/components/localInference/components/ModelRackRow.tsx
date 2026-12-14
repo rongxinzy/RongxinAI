@@ -65,7 +65,7 @@ const modelProviderIconMap = {
 } satisfies Record<LocalModelProvider, ComponentType<{ className?: string }>>;
 
 export const MODEL_RACK_GRID_COLUMNS_CLASS =
-  'grid grid-cols-[minmax(160px,2fr)_80px_72px_minmax(152px,auto)] @3xl/models:grid-cols-[minmax(180px,2fr)_64px_84px_72px_64px_minmax(176px,auto)] items-center gap-3 px-4';
+  'grid grid-cols-[minmax(160px,2fr)_80px_72px_minmax(152px,auto)] @3xl/models:grid-cols-[minmax(180px,2fr)_80px_84px_72px_64px_minmax(176px,auto)] items-center gap-3 px-4';
 
 export type ModelRackRowProps = {
   model: LlamaCppModel;
@@ -203,7 +203,7 @@ export const ModelRackRow = memo(function ModelRackRow({
 
         <div
           role="cell"
-          className="hidden text-right font-mono text-xs tabular-nums text-muted-foreground @3xl/models:block"
+          className="hidden whitespace-nowrap text-right font-mono text-xs tabular-nums text-muted-foreground @3xl/models:block"
         >
           {parameterSize || '—'}
         </div>

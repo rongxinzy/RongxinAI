@@ -447,13 +447,16 @@ select::-ms-expand {
 /* Base UI select popup dimensions use runtime CSS variables. */
 [data-slot='select-content'] {
   width: var(--anchor-width) !important;
-  max-height: var(--available-height) !important;
   transform-origin: var(--transform-origin) !important;
+}
+
+[data-slot='select-content']:not([data-marketplace-model-select='true']) {
+  max-height: var(--available-height) !important;
 }
 
 /* Marketplace model selector: keep the five-row popup and scrollbar inside its rounded surface. */
 [data-slot='select-content'][data-marketplace-model-select='true'] {
-  max-height: 140px !important;
+  max-height: 140px;
   scrollbar-gutter: stable;
 }
 
@@ -474,43 +477,43 @@ select::-ms-expand {
 
 /* Local inference log viewer theme adapter */
 [data-local-inference-log-viewer] .react-lazylog {
-  background-color: var(--zy-surface) !important;
-  color: var(--zy-text-primary) !important;
-  font-family: var(--zy-style-font-mono) !important;
-  font-size: var(--zy-component-text-xs) !important;
+  background-color: var(--zy-surface);
+  color: var(--zy-text-primary);
+  font-family: var(--zy-style-font-mono);
+  font-size: var(--zy-component-text-xs);
 }
 
-[data-local-inference-log-viewer] .log-line {
+[data-local-inference-log-viewer] .react-lazylog .log-line {
   color: var(--zy-text-primary);
 }
 
-[data-local-inference-log-viewer] .log-line:hover {
+[data-local-inference-log-viewer] .react-lazylog .log-line:hover {
   background-color: var(--zy-surface-raised);
 }
 
-[data-local-inference-log-viewer] .log-gutter {
+[data-local-inference-log-viewer] .react-lazylog .log-gutter {
   border-right: 1px solid var(--zy-border-subtle);
-  background-color: var(--zy-surface) !important;
+  background-color: var(--zy-surface);
 }
 
-[data-local-inference-log-viewer] .log-number {
+[data-local-inference-log-viewer] .react-lazylog .log-number {
   width: 28px;
   min-width: 28px;
   margin: 0;
   padding: 0 4px 0 4px;
   text-align: center;
   border-right: 1px solid var(--zy-border-subtle);
-  color: var(--zy-text-muted) !important;
+  color: var(--zy-text-muted);
 }
 
-[data-local-inference-log-viewer] .log-content {
+[data-local-inference-log-viewer] .react-lazylog .log-content {
   margin-left: 4px;
   color: inherit;
 }
 
-[data-local-inference-log-viewer] .log-highlight {
-  background-color: var(--zy-primary-muted) !important;
-  color: var(--zy-text-primary) !important;
+[data-local-inference-log-viewer] .react-lazylog .log-highlight {
+  background-color: var(--zy-primary-muted);
+  color: var(--zy-text-primary);
 }
 
 /* Keep the local log title/actions in the same row as the log content. */

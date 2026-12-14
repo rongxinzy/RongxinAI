@@ -9,7 +9,7 @@ import type {
   LlamaCppRunningModel,
   LlamaCppStatusSnapshot,
 } from '../../../shared/llamacpp';
-import type { MarketplaceModel, MarketplaceSearchParams } from '../../../shared/marketplace';
+import type { MarketplaceSearchParams } from '../../../shared/marketplace';
 import {
   parseLlamaCppBuildNumber,
   toMarketplaceSearchHardware,
@@ -76,21 +76,6 @@ interface LocalInferenceViewProps {
   onOpenModelSettings?: () => void;
   updateBadge?: React.ReactNode;
 }
-
-type MarketplacePanelWithRuntimeProp = React.ComponentProps<typeof MarketplacePanel> & {
-  onOpenRuntimeSettings?: () => void;
-};
-const MarketplacePanelView =
-  MarketplacePanel as React.ComponentType<MarketplacePanelWithRuntimeProp>;
-
-type MarketplaceDownloadSidebarWithActions = React.ComponentProps<
-  typeof MarketplaceDownloadSidebar
-> & {
-  onRetry?: (model: MarketplaceModel) => void;
-  onLoadAndChat?: (model: MarketplaceModel) => void;
-};
-const MarketplaceDownloadSidebarView =
-  MarketplaceDownloadSidebar as React.ComponentType<MarketplaceDownloadSidebarWithActions>;
 
 let cachedStatus: LlamaCppStatusSnapshot | null = null;
 
@@ -598,7 +583,7 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
                 keepMounted
                 className={activeTab === 'marketplace' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}
               >
-                <MarketplacePanelView
+                <MarketplacePanel
                   loading={loading}
                   models={visibleMarketplaceModels}
                   hasSearched={marketplaceHasSearched}
@@ -624,15 +609,23 @@ const LocalInferenceView: React.FC<LocalInferenceViewProps> = ({
             </div>
           </div>
 
-          <MarketplaceDownloadSidebarView
+          <MarketplaceDownloadSidebar
             visible={marketplaceDownloadPanelVisible && marketplaceDownloadModel !== null}
             model={marketplaceDownloadModel}
             progress={marketplaceDownloadPanelProgress}
             onClose={() => setMarketplaceDownloadPanelVisible(false)}
             onCancel={modelId => void window.electron.llamacpp.cancelInstall(modelId)}
             onLoadModel={handleLoadInstalledMarketplaceModel}
-            onRetry={model => void handleMarketplaceInstall(model)}
-            onLoadAndChat={handleLoadAndChatMarketplaceModel}
+            onRetry={
+              marketplaceDownloadModel
+                ? () => void handleMarketplaceInstall(marketplaceDownloadModel)
+                : undefined
+            }
+            onLoadAndChat={
+              marketplaceDownloadModel
+                ? () => handleLoadAndChatMarketplaceModel(marketplaceDownloadModel)
+                : undefined
+            }
           />
         </div>
       </Tabs>

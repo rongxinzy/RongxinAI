@@ -26,7 +26,10 @@ function buildBrowserMockElectron(): Window['electron'] {
   const locale = readPreviewLocale();
   let electron: Window['electron'] = createGeneratedSurface(runtime);
   electron = applyOverrides<Window['electron']>(electron, createInteractiveOverrides(runtime));
-  electron = applyOverrides<Window['electron']>(electron, createScenarioOverrides(scenario));
+  electron = applyOverrides<Window['electron']>(
+    electron,
+    createScenarioOverrides(scenario, runtime),
+  );
   if (platform) {
     electron = applyOverrides<Window['electron']>(electron, { platform });
   }

@@ -420,70 +420,8 @@ export function classicPageControls() {
       base: { color: 'color-mix(in oklab, var(--zy-foreground) 70%, transparent)' },
       hover: { color: 'var(--zy-foreground)' },
     }),
-    'page-marketplace-download-sidebar-badge-1': recipe({
-      base: {
-        height: '1.5rem',
-        'border-radius': 'var(--zy-style-radius-md)',
-        'padding-inline': '0.5rem',
-        'padding-block': '0rem',
-        'font-size': 'var(--zy-component-text-xs)',
-        'font-weight': 'var(--zy-component-font-weight-normal)',
-      },
-    }),
-    'page-runtime-install-card-card-1': recipe({
-      base: {
-        gap: '0.5rem',
-        'border-color': 'color-mix(in oklab, var(--zy-primary) 20%, transparent)',
-        'background-color': 'color-mix(in oklab, var(--zy-primary) 3%, transparent)',
-      },
-    }),
-    'page-runtime-install-card-card-footer-1': recipe({
-      base: {
-        gap: '0.5rem',
-        'border-width': '0px',
-        'background-color': 'transparent',
-        padding: '0rem',
-        'padding-bottom': '0.5rem',
-      },
-    }),
     'page-marketplace-panel-select-trigger-1': recipe({
       base: { 'border-color': 'var(--zy-border-subtle)', 'background-color': 'var(--zy-surface)' },
-    }),
-    'page-models-panel-card-title-1': recipe({
-      base: {
-        'font-size': 'var(--zy-component-text-base)',
-        'font-weight': 'var(--zy-component-font-weight-semibold)',
-        'line-height': '1.5rem',
-        color: 'var(--zy-foreground)',
-      },
-    }),
-    'page-model-launch-log-window-badge-1': recipe({
-      base: {
-        'border-color': 'var(--zy-border)',
-        'background-color': 'var(--muted)',
-        color: 'var(--muted-foreground)',
-      },
-    }),
-    'page-model-launch-log-window-badge-2': recipe({
-      base: {
-        'border-color': 'color-mix(in srgb,var(--zy-success) 28%,transparent)',
-        'background-color': 'color-mix(in srgb,var(--zy-success) 12%,transparent)',
-        color: 'var(--zy-success)',
-      },
-    }),
-    'page-model-launch-log-window-badge-3': recipe({
-      base: {
-        'border-color': 'color-mix(in srgb,var(--zy-destructive) 28%,transparent)',
-        'background-color': 'color-mix(in srgb,var(--zy-destructive) 12%,transparent)',
-        color: 'var(--zy-destructive)',
-      },
-    }),
-    'page-model-launch-log-window-badge-4': recipe({
-      base: {
-        'border-color': 'color-mix(in srgb,var(--zy-primary) 28%,transparent)',
-        'background-color': 'var(--zy-primary-muted)',
-        color: 'var(--zy-primary)',
-      },
     }),
     'page-active-mcp-badge-dropdown-menu-item-1': recipe({
       focused: { 'background-color': 'transparent' },

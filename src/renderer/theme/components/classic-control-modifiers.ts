@@ -260,20 +260,12 @@ function classicControlSizing() {
     'control-sizing-16': recipe({ base: { 'padding-block': '0.625rem' } }),
     // src/renderer/components/im/IMSettings.tsx:1203, src/shared/components/ai-elements/attachments.tsx:381
     'control-sizing-17': recipe({ base: { padding: '0.5rem' } }),
-    // src/renderer/components/localInference/components/ModelStartedDialog.tsx:48
-    'control-sizing-18': recipe({ base: { 'padding-top': '0rem' } }),
-    // src/renderer/components/localInference/LocalInferenceView.tsx:683, src/renderer/components/localInference/components/LocalInferenceAccessSettingsDialog.tsx:67, src/renderer/components/localInference/components/LocalInferenceMemorySettingsDialog.tsx:62, src/renderer/components/localInference/components/ModelLibrarySettingsModal.tsx:44, src/renderer/components/mcp/McpServerFormModal.tsx:292, src/renderer/components/settings/memory/MemoryRecordList.tsx:545
+    // src/renderer/components/mcp/McpServerFormModal.tsx:304
     'control-sizing-19': recipe({ base: { 'padding-right': '2rem' } }),
-    // src/renderer/components/localInference/components/MarketplaceCardLayout.tsx:23, src/shared/components/ai-elements/prompt-input/controls.tsx:125
+    // src/shared/components/ai-elements/prompt-input/controls.tsx:125
     'control-sizing-20': recipe({ base: { 'min-height': '4rem' } }),
-    // src/renderer/components/localInference/components/MarketplaceModelDetails.tsx:68, src/renderer/components/localInference/panels/ModelsPanel.tsx:533
-    'control-sizing-21': recipe({ base: { padding: '1rem' } }),
-    // src/renderer/components/localInference/components/ModelContextSettingsModal.tsx:102
-    'control-sizing-22': recipe({ base: { height: '1.75rem' } }),
-    // src/renderer/components/localInference/panels/MarketplacePanel.tsx:221
+    // src/renderer/components/localInference/panels/MarketplacePanel.tsx:256
     'control-sizing-23': recipe({ base: { height: '2.25rem' } }),
-    // src/renderer/components/localInference/panels/ModelsPanel.tsx:398
-    'control-sizing-24': recipe({ base: { height: '2.25rem', 'padding-inline': '1rem' } }),
     // src/renderer/components/mcp/McpOfficialConnectDialog.tsx:77
     'control-sizing-25': recipe({
       base: { 'padding-inline': '1rem', 'padding-top': '1.5rem', 'padding-bottom': '1rem' },

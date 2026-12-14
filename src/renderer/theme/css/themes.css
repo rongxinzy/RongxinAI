@@ -1495,37 +1495,6 @@
   border-radius: inherit;
   background-color: transparent;
 }
-:where(:root, [data-theme]) :where(.theme-scene-access-switch) {
-  border-color: var(--border);
-}
-:where(:root, [data-theme]) :where(.theme-scene-access-switch[data-unchecked]) {
-  background-color: var(--muted);
-}
-:where(:root, [data-theme]) :where(.theme-scene-memory-choice) {
-  border-radius: var(--zy-style-radius-lg);
-  padding: 0.75rem;
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--border);
-}
-:where(:root, [data-theme]) :where(.theme-scene-market-loading) {
-  width: 2.5rem;
-  height: 2.5rem;
-  border-radius: var(--zy-style-radius-lg);
-}
-:where(:root, [data-theme]) :where(.theme-scene-model-empty) {
-  border-width: 0px;
-  border-style: solid;
-  border-color: transparent;
-  background-color: transparent;
-  padding: 1.5rem;
-}
-:where(:root, [data-theme]) :where(.theme-scene-model-empty-title) {
-  font-size: var(--zy-component-text-lg);
-  line-height: var(--zy-component-text-lg--line-height);
-  font-weight: var(--zy-component-font-weight-semibold);
-  color: var(--zy-text-primary);
-}
 :where(:root, [data-theme]) :where(.theme-scene-history) {
   border-radius: var(--zy-style-radius-lg);
   background-color: var(--card);
@@ -3031,56 +3000,9 @@
 :where(:root, [data-theme]) :where(.theme-page-common-button-1) {
   color: color-mix(in oklab, var(--zy-foreground) 70%, transparent);
 }
-:where(:root, [data-theme]) :where(.theme-page-marketplace-download-sidebar-badge-1) {
-  height: 1.5rem;
-  border-radius: var(--zy-style-radius-md);
-  padding-inline: 0.5rem;
-  padding-block: 0rem;
-  font-size: var(--zy-component-text-xs);
-  font-weight: var(--zy-component-font-weight-normal);
-  line-height: var(--zy-component-text-xs--line-height);
-}
-:where(:root, [data-theme]) :where(.theme-page-runtime-install-card-card-1) {
-  gap: 0.5rem;
-  border-color: color-mix(in oklab, var(--zy-primary) 20%, transparent);
-  background-color: color-mix(in oklab, var(--zy-primary) 3%, transparent);
-}
-:where(:root, [data-theme]) :where(.theme-page-runtime-install-card-card-footer-1) {
-  gap: 0.5rem;
-  border-width: 0px;
-  background-color: transparent;
-  padding: 0rem;
-  padding-bottom: 0.5rem;
-}
 :where(:root, [data-theme]) :where(.theme-page-marketplace-panel-select-trigger-1) {
   border-color: var(--zy-border-subtle);
   background-color: var(--zy-surface);
-}
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-title-1) {
-  font-size: var(--zy-component-text-base);
-  font-weight: var(--zy-component-font-weight-semibold);
-  line-height: 1.5rem;
-  color: var(--zy-foreground);
-}
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-1) {
-  border-color: var(--zy-border);
-  background-color: var(--muted);
-  color: var(--muted-foreground);
-}
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-2) {
-  border-color: color-mix(in srgb,var(--zy-success) 28%,transparent);
-  background-color: color-mix(in srgb,var(--zy-success) 12%,transparent);
-  color: var(--zy-success);
-}
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-3) {
-  border-color: color-mix(in srgb,var(--zy-destructive) 28%,transparent);
-  background-color: color-mix(in srgb,var(--zy-destructive) 12%,transparent);
-  color: var(--zy-destructive);
-}
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-4) {
-  border-color: color-mix(in srgb,var(--zy-primary) 28%,transparent);
-  background-color: var(--zy-primary-muted);
-  color: var(--zy-primary);
 }
 :where(:root, [data-theme]) :where(.theme-page-mcp-manager-button-1) {
   height: 2rem;
@@ -3721,23 +3643,6 @@
 }
 :where(:root, [data-theme]) :where(.theme-page-imsettings-button-variant-35) {
   background-color: color-mix(in oklab, var(--zy-primary) 10%, transparent);
-}
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-1) {
-  border-radius: var(--zy-style-radius-lg);
-  border-width: 1px;
-  border-style: solid;
-  border-color: color-mix(in oklab, var(--zy-border) 70%, transparent);
-  background-color: var(--card);
-  padding: 0rem;
-  box-shadow: var(--zy-style-shadow-sm);
-  transition-property: background-color,border-color;
-  transition-duration: 200ms;
-}
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-3) {
-  background-color: color-mix(in oklab, var(--muted) 30%, transparent);
-}
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-4) {
-  opacity: 0.5;
 }
 :where(:root, [data-theme]) :where(.theme-page-date-input-button-variant-1) {
   height: auto;
@@ -4562,27 +4467,14 @@
 :where(:root, [data-theme]) :where(.theme-control-sizing-17) {
   padding: 0.5rem;
 }
-:where(:root, [data-theme]) :where(.theme-control-sizing-18) {
-  padding-top: 0rem;
-}
 :where(:root, [data-theme]) :where(.theme-control-sizing-19) {
   padding-right: 2rem;
 }
 :where(:root, [data-theme]) :where(.theme-control-sizing-20) {
   min-height: 4rem;
 }
-:where(:root, [data-theme]) :where(.theme-control-sizing-21) {
-  padding: 1rem;
-}
-:where(:root, [data-theme]) :where(.theme-control-sizing-22) {
-  height: 1.75rem;
-}
 :where(:root, [data-theme]) :where(.theme-control-sizing-23) {
   height: 2.25rem;
-}
-:where(:root, [data-theme]) :where(.theme-control-sizing-24) {
-  height: 2.25rem;
-  padding-inline: 1rem;
 }
 :where(:root, [data-theme]) :where(.theme-control-sizing-25) {
   padding-inline: 1rem;
@@ -4920,22 +4812,6 @@
   border-color: var(--zy-state-banner-warning-border);
   color: var(--zy-state-banner-warning-text);
 }
-:where(:root, [data-theme]) :where(.theme-local-context-modal) {
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--zy-input-border);
-  background-color: var(--popover);
-  border-radius: var(--zy-style-radius-xl);
-  box-shadow: var(--zy-style-shadow-modal);
-}
-:where(:root, [data-theme]) :where(.theme-local-capability-modal) {
-  border-width: 1px;
-  border-style: solid;
-  border-color: var(--zy-input-border);
-  background-color: var(--popover);
-  border-radius: var(--zy-style-radius-xl);
-  box-shadow: var(--zy-style-shadow-modal);
-}
 :where(:root, [data-theme]) :where(.theme-skill-modal-backdrop) {
   background-color: color-mix(in oklab, var(--zy-component-palette-black) 60%, transparent);
 }
@@ -5052,53 +4928,6 @@
   transition-property: background-color, border-color, box-shadow, filter, translate;
   transition-duration: 200ms, 200ms, 200ms, 200ms, 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-}
-:where(:root, [data-theme]) :where([data-local-inference-launch-status]) {
-  height: 22px;
-  padding-block: 0px;
-  border-color: var(--zy-border);
-  background-color: var(--zy-surface-raised);
-  color: var(--zy-text-muted);
-  line-height: 1;
-}
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="starting"]) {
-  border-color: color-mix(in srgb, var(--zy-primary) 32%, transparent);
-  background-color: color-mix(in srgb, var(--zy-primary) 12%, var(--zy-background));
-  color: var(--zy-primary);
-}
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="succeeded"]) {
-  border-color: color-mix(in srgb, var(--zy-success) 32%, transparent);
-  background-color: color-mix(in srgb, var(--zy-success) 12%, var(--zy-background));
-  color: var(--zy-success);
-}
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="failed"]) {
-  border-color: color-mix(in srgb, var(--zy-destructive) 32%, transparent);
-  background-color: color-mix(in srgb, var(--zy-destructive) 12%, var(--zy-background));
-  color: var(--zy-destructive);
-}
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-launch-close-button="true"]) {
-  transition-property: background-color, color;
-  transition-duration: 200ms;
-  transition-timing-function: ease;
-}
-:where(:root, [data-theme]) :where([data-local-inference-launch-close-button="true"]:hover:not(:disabled) svg) {
-  color: inherit;
-}
-:where(:root, [data-theme]) :where([data-local-inference-secondary-action-button="true"]) {
-  color: var(--zy-text-secondary);
-}
-:where(:root, [data-theme]) :where([data-local-inference-secondary-action-button="true"] svg) {
-  color: inherit;
-}
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-unload-button="true"]) {
-  background-color: var(--zy-destructive);
-  border-color: var(--zy-destructive);
-  color: var(--zy-destructive-foreground);
-}
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-button="true"]) {
-  background-color: var(--zy-style-destructive-confirm);
-  border-color: var(--zy-style-destructive-confirm);
-  color: var(--zy-destructive-foreground);
 }
 :where(:root, [data-theme]) :where([data-todo-queue-trigger="true"]) {
   background-color: transparent;
@@ -6044,11 +5873,6 @@
 }
 }
 @media (hover: hover) {
-:where(:root, [data-theme]) :where(.theme-scene-memory-choice):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: color-mix(in oklab, var(--muted) 50%, transparent);
-}
-}
-@media (hover: hover) {
 :where(:root, [data-theme]) :where(.theme-scene-history-row):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   background-color: var(--muted);
 }
@@ -6658,17 +6482,6 @@
 }
 }
 @media (hover: hover) {
-:where(:root, [data-theme]) :where(.theme-page-local-inference-view-button-variant-1):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: var(--zy-background);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-2):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  border-color: var(--zy-border);
-  background-color: color-mix(in oklab, var(--muted) 20%, transparent);
-}
-}
-@media (hover: hover) {
 :where(:root, [data-theme]) :where(.theme-page-date-input-button-variant-4):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   border-color: color-mix(in oklab, var(--zy-primary) 50%, transparent);
 }
@@ -6908,43 +6721,6 @@
 @media (hover: hover) {
 :where(:root, [data-theme]) :where([data-slot="workspace-tree-row"] > [data-slot="button"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
   background-color: transparent;
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-launch-close-button="true"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: var(--zy-destructive);
-  color: var(--zy-destructive-foreground);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-local-inference-secondary-action-button="true"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  color: var(--zy-text-secondary);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-unload-button="true"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: color-mix(in srgb, var(--zy-destructive) 88%, black);
-  border-color: color-mix(in srgb, var(--zy-destructive) 88%, black);
-  color: var(--zy-destructive-foreground);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-button="true"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, black);
-  border-color: color-mix(in srgb, var(--zy-style-destructive-confirm) 88%, black);
-  color: var(--zy-destructive-foreground);
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-action-button="true"]):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  box-shadow: none;
-}
-}
-@media (hover: hover) {
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-action-button="true"]:not([data-local-inference-delete-confirm-button="true"])):where(:not(:disabled):not([aria-disabled="true"]):not([data-disabled=""]):not([data-disabled="true"]):hover) {
-  background-color: var(--accent);
-  border-color: transparent;
-  color: var(--zy-foreground);
 }
 }
 @media (hover: hover) {
@@ -7257,10 +7033,6 @@
   border-color: var(--primary);
   background-color: var(--primary);
   color: var(--primary-foreground);
-}
-:where(:root, [data-theme]) :where(.theme-scene-access-switch):where(:is([aria-checked="true"], [data-checked])) {
-  border-color: var(--primary);
-  background-color: var(--primary);
 }
 :where(:root, [data-theme]) :where(.theme-check):where(:is([aria-checked="true"], [data-checked])) {
   border-color: var(--primary);
@@ -8301,12 +8073,6 @@ to {
 :where(:root, [data-theme]) :where(.theme-scene-expert-empty-avatar),
 :where(:root, [data-theme]) :where(.theme-scene-expert-fallback),
 :where(:root, [data-theme]) :where(.theme-scene-expert-artwork),
-:where(:root, [data-theme]) :where(.theme-scene-access-switch),
-:where(:root, [data-theme]) :where(.theme-scene-access-switch[data-unchecked]),
-:where(:root, [data-theme]) :where(.theme-scene-memory-choice),
-:where(:root, [data-theme]) :where(.theme-scene-market-loading),
-:where(:root, [data-theme]) :where(.theme-scene-model-empty),
-:where(:root, [data-theme]) :where(.theme-scene-model-empty-title),
 :where(:root, [data-theme]) :where(.theme-scene-history),
 :where(:root, [data-theme]) :where(.theme-scene-history-head-start),
 :where(:root, [data-theme]) :where(.theme-scene-history-head-center),
@@ -8564,15 +8330,7 @@ to {
 :where(:root, [data-theme]) :where(.theme-page-tool-card-button-1),
 :where(:root, [data-theme]) :where(.theme-page-feishu-instance-settings-button-1),
 :where(:root, [data-theme]) :where(.theme-page-common-button-1),
-:where(:root, [data-theme]) :where(.theme-page-marketplace-download-sidebar-badge-1),
-:where(:root, [data-theme]) :where(.theme-page-runtime-install-card-card-1),
-:where(:root, [data-theme]) :where(.theme-page-runtime-install-card-card-footer-1),
 :where(:root, [data-theme]) :where(.theme-page-marketplace-panel-select-trigger-1),
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-title-1),
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-1),
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-2),
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-3),
-:where(:root, [data-theme]) :where(.theme-page-model-launch-log-window-badge-4),
 :where(:root, [data-theme]) :where(.theme-page-active-mcp-badge-dropdown-menu-item-1),
 :where(:root, [data-theme]) :where(.theme-page-mcp-manager-button-1),
 :where(:root, [data-theme]) :where(.theme-page-mcp-manager-button-2),
@@ -8690,11 +8448,6 @@ to {
 :where(:root, [data-theme]) :where(.theme-page-imsettings-button-variant-34),
 :where(:root, [data-theme]) :where(.theme-page-imsettings-button-variant-35),
 :where(:root, [data-theme]) :where(.theme-page-imsettings-button-variant-36),
-:where(:root, [data-theme]) :where(.theme-page-local-inference-view-button-variant-1),
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-1),
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-2),
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-3),
-:where(:root, [data-theme]) :where(.theme-page-models-panel-card-variant-4),
 :where(:root, [data-theme]) :where(.theme-page-date-input-button-variant-1),
 :where(:root, [data-theme]) :where(.theme-page-date-input-button-variant-2),
 :where(:root, [data-theme]) :where(.theme-page-date-input-button-variant-3),
@@ -8849,13 +8602,9 @@ to {
 :where(:root, [data-theme]) :where(.theme-control-sizing-15),
 :where(:root, [data-theme]) :where(.theme-control-sizing-16),
 :where(:root, [data-theme]) :where(.theme-control-sizing-17),
-:where(:root, [data-theme]) :where(.theme-control-sizing-18),
 :where(:root, [data-theme]) :where(.theme-control-sizing-19),
 :where(:root, [data-theme]) :where(.theme-control-sizing-20),
-:where(:root, [data-theme]) :where(.theme-control-sizing-21),
-:where(:root, [data-theme]) :where(.theme-control-sizing-22),
 :where(:root, [data-theme]) :where(.theme-control-sizing-23),
-:where(:root, [data-theme]) :where(.theme-control-sizing-24),
 :where(:root, [data-theme]) :where(.theme-control-sizing-25),
 :where(:root, [data-theme]) :where(.theme-control-sizing-26),
 :where(:root, [data-theme]) :where(.theme-control-sizing-27),
@@ -8928,8 +8677,6 @@ to {
 :where(:root, [data-theme]) :where(.theme-permission-danger-banner),
 :where(:root, [data-theme]) :where(.theme-permission-danger-banner-destructive),
 :where(:root, [data-theme]) :where(.theme-permission-danger-banner-warning),
-:where(:root, [data-theme]) :where(.theme-local-context-modal),
-:where(:root, [data-theme]) :where(.theme-local-capability-modal),
 :where(:root, [data-theme]) :where(.theme-skill-modal-backdrop),
 :where(:root, [data-theme]) :where(.theme-skill-security-modal),
 :where(:root, [data-theme]) :where(.theme-skill-import-modal),
@@ -8955,18 +8702,6 @@ to {
 :where(:root, [data-theme]) :where([data-slot="input-group-addon"] > kbd),
 :where(:root, [data-theme]) :where([data-slot="workspace-tree-row"] > [data-slot="button"]),
 :where(:root, [data-theme]) :where([data-local-inference-model-action-button="true"]),
-:where(:root, [data-theme]) :where([data-local-inference-launch-status]),
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="starting"]),
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="succeeded"]),
-:where(:root, [data-theme]) :where([data-local-inference-launch-status="failed"]),
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-launch-close-button="true"]),
-:where(:root, [data-theme]) :where([data-local-inference-launch-close-button="true"]:hover:not(:disabled) svg),
-:where(:root, [data-theme]) :where([data-local-inference-secondary-action-button="true"]),
-:where(:root, [data-theme]) :where([data-local-inference-secondary-action-button="true"] svg),
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-unload-button="true"]),
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-button="true"]),
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-action-button="true"]),
-:where(:root, [data-theme]) :where([data-slot="button"][data-local-inference-delete-confirm-action-button="true"]:not([data-local-inference-delete-confirm-button="true"])),
 :where(:root, [data-theme]) :where([data-todo-queue-trigger="true"]),
 :where(:root, [data-theme]) :where(:is(.theme-button-size-default,.theme-button-size-lg):has([data-icon="inline-start"])),
 :where(:root, [data-theme]) :where(:is(.theme-button-size-default,.theme-button-size-lg):has([data-icon="inline-end"])),
