@@ -3,10 +3,31 @@ import path from 'path';
 
 import type { LlamaCppModelLaunchInput, LlamaCppServiceConfig } from '../../../shared/llamacpp';
 
+export type LlamaCppLoadMode = 'mlock' | 'none' | 'mmap+mlock' | 'mmap';
+
 /**
- * GPU placement for the router preset's global `[*]` section. Keys mirror
- * modelLaunchOptionsToPreset so a per-model section overrides them one by one.
- * Unset values are omitted so stale entries are removed on upsert.
+ * Maps legacy noMmap/mlock/mmap flags to llama.cpp b12977 `--load-mode`.
+ */
+export function resolveLlamaCppLoadMode(input: {
+  noMmap?: boolean;
+  mlock?: boolean;
+  mmap?: boolean;
+}): LlamaCppLoadMode | undefined {
+  if (typeof input.mmap === 'boolean') {
+    if (!input.mmap) return input.mlock ? 'mlock' : 'none';
+    return input.mlock ? 'mmap+mlock' : 'mmap';
+  }
+  if (input.noMmap && input.mlock) return 'mlock';
+  if (input.noMmap) return 'none';
+  if (input.mlock) return 'mmap+mlock';
+  return undefined;
+}
+
+/**
+ * Model-inheritable defaults for the router preset's global `[*]` section.
+ * Keys mirror per-model sections so `[modelName]` entries override them one by one
+ * instead of being clobbered by router CLI args. Unset values are omitted so stale
+ * entries are removed on upsert.
  */
 export const LLAMACPP_PRESET_GLOBAL_GPU_KEYS = [
   'n-gpu-layers',
@@ -16,22 +37,68 @@ export const LLAMACPP_PRESET_GLOBAL_GPU_KEYS = [
   'tensor-split',
   'moe-cache-mib',
   'moe-cache-cpu-share',
+  'parallel',
+  'batch-size',
+  'ubatch-size',
+  'threads',
+  'threads-batch',
+  'flash-attn',
+  'cache-type-k',
+  'cache-type-v',
+  'jinja',
+  'reasoning',
+  'reasoning-format',
+  'reasoning-budget',
+  'reasoning-budget-message',
+  'chat-template',
+  'chat-template-file',
+  'skip-chat-parsing',
+  'prefill-assistant',
+  'load-mode',
 ] as const;
 
 export function buildLlamaCppPresetGlobalGpuSection(
   config: LlamaCppServiceConfig,
 ): Record<string, string> {
   const values: Record<string, string> = {};
-  if (config.ctxSize?.trim()) values['ctx-size'] = config.ctxSize.trim();
-  if (config.gpuLayers?.trim()) values['n-gpu-layers'] = config.gpuLayers.trim();
-  if (config.device?.trim()) values.device = config.device.trim();
-  if (config.mainGpu?.trim()) values['main-gpu'] = config.mainGpu.trim();
-  if (config.splitMode?.trim()) values['split-mode'] = config.splitMode.trim();
-  if (config.tensorSplit?.trim()) values['tensor-split'] = config.tensorSplit.trim();
-  if (config.moeCacheMib?.trim()) values['moe-cache-mib'] = config.moeCacheMib.trim();
-  if (config.moeCacheCpuShare?.trim()) {
-    values['moe-cache-cpu-share'] = config.moeCacheCpuShare.trim();
+  const setTrimmed = (key: string, value: string | undefined) => {
+    const trimmed = value?.trim();
+    if (trimmed) values[key] = trimmed;
+  };
+  setTrimmed('ctx-size', config.ctxSize);
+  setTrimmed('n-gpu-layers', config.gpuLayers);
+  setTrimmed('device', config.device);
+  setTrimmed('main-gpu', config.mainGpu);
+  setTrimmed('split-mode', config.splitMode);
+  setTrimmed('tensor-split', config.tensorSplit);
+  setTrimmed('moe-cache-mib', config.moeCacheMib);
+  setTrimmed('moe-cache-cpu-share', config.moeCacheCpuShare);
+  setTrimmed('parallel', config.parallel);
+  setTrimmed('batch-size', config.batchSize);
+  setTrimmed('ubatch-size', config.ubatchSize);
+  setTrimmed('threads', config.threads);
+  setTrimmed('threads-batch', config.threadsBatch);
+  setTrimmed('flash-attn', config.flashAttn);
+  setTrimmed('cache-type-k', config.cacheTypeK);
+  setTrimmed('cache-type-v', config.cacheTypeV);
+  if (config.jinja === 'on') values.jinja = 'true';
+  if (config.jinja === 'off') values.jinja = 'false';
+  setTrimmed('reasoning', config.reasoning);
+  if (config.reasoningFormat && config.reasoningFormat !== 'auto') {
+    setTrimmed('reasoning-format', config.reasoningFormat);
   }
+  setTrimmed('reasoning-budget', config.reasoningBudget);
+  setTrimmed('reasoning-budget-message', config.reasoningBudgetMessage);
+  setTrimmed('chat-template', config.chatTemplate);
+  setTrimmed('chat-template-file', config.chatTemplateFile);
+  if (typeof config.skipChatParsing === 'boolean') {
+    values['skip-chat-parsing'] = String(config.skipChatParsing);
+  }
+  if (typeof config.prefillAssistant === 'boolean') {
+    values['prefill-assistant'] = String(config.prefillAssistant);
+  }
+  const loadMode = resolveLlamaCppLoadMode({ noMmap: config.noMmap, mlock: config.mlock });
+  if (loadMode) values['load-mode'] = loadMode;
   return values;
 }
 
@@ -53,6 +120,7 @@ export function resolveImportedModelTargetPath(importDir: string, sourcePath: st
 export function modelLaunchOptionsToPreset(
   options: NonNullable<LlamaCppModelLaunchInput['options']>,
 ): Record<string, string | number | boolean> {
+  const loadMode = resolveLlamaCppLoadMode({ mmap: options.mmap });
   return {
     ...(options.ctxSize !== undefined ? { 'ctx-size': options.ctxSize } : {}),
     ...(options.batchSize !== undefined ? { 'batch-size': options.batchSize } : {}),
@@ -72,7 +140,7 @@ export function modelLaunchOptionsToPreset(
     ...(options.mainGpu !== undefined ? { 'main-gpu': options.mainGpu } : {}),
     ...(options.splitMode ? { 'split-mode': options.splitMode } : {}),
     ...(options.tensorSplit ? { 'tensor-split': options.tensorSplit } : {}),
-    ...(typeof options.mmap === 'boolean' ? { mmap: options.mmap } : {}),
+    ...(loadMode ? { 'load-mode': loadMode } : {}),
     ...(options.flashAttn ? { 'flash-attn': options.flashAttn } : {}),
     ...(options.parallel !== undefined ? { parallel: options.parallel } : {}),
     ...(options.reasoning ? { reasoning: options.reasoning } : {}),
@@ -83,16 +151,40 @@ export function modelLaunchOptionsToPreset(
   };
 }
 
+const INVALID_INI_SECTION_CHARS = /[\]\r\n:]/;
+const INVALID_INI_VALUE_CHARS = /[;#\r\n]/;
+
+function assertValidIniSection(section: string): void {
+  if (!section.trim() || INVALID_INI_SECTION_CHARS.test(section)) {
+    throw new Error(
+      `Invalid local inference preset INI section "${section}": must be non-empty and cannot contain ], :, CR, or LF.`,
+    );
+  }
+}
+
+function assertValidIniValue(key: string, value: string): void {
+  if (INVALID_INI_VALUE_CHARS.test(value)) {
+    throw new Error(
+      `Invalid local inference preset INI value for "${key}": cannot contain ;, #, CR, or LF.`,
+    );
+  }
+}
+
 export function upsertIniSection(
   source: string,
   section: string,
   values: Record<string, string | number | boolean>,
 ): string {
+  assertValidIniSection(section);
   const lines = source.split(/\r?\n/);
   const start = lines.findIndex(line => line.trim() === `[${section}]`);
   const rendered = [
     `[${section}]`,
-    ...Object.entries(values).map(([key, value]) => `${key} = ${value}`),
+    ...Object.entries(values).map(([key, value]) => {
+      const renderedValue = String(value);
+      assertValidIniValue(key, renderedValue);
+      return `${key} = ${renderedValue}`;
+    }),
     '',
   ];
   if (start === -1) {

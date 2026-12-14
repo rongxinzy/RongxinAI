@@ -32,6 +32,7 @@ import { getLlamaCppModelPreferences, getLlamaCppServiceConfig } from './config'
 import {
   broadcastLlamaCppModelResidencyState,
   enrichRunningModelsWithLocalMeta,
+  recordLocalModelMeta,
   waitForLlamaCppModelUnloadConfirmation,
   waitForLlamaCppStartupModelBindings,
   type LlamaCppLocalModelMeta,
@@ -78,6 +79,24 @@ export function registerLlamaCppIpcHandlers(
   };
   const localModelMetaByName = new Map<string, LlamaCppLocalModelMeta>();
   const lastUsedAtByModel = new Map<string, number>();
+  const hydrateLocalModelMeta = async (
+    runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
+  ): Promise<void> => {
+    if (runningModels.length === 0 || typeof manager.listLocalModels !== 'function') return;
+    const missingMeta = runningModels.some(model => {
+      const key = (model.name || model.model || model.id || '').trim();
+      return (
+        key.length > 0 &&
+        !localModelMetaByName.has(key) &&
+        (model.supportsThinkingToggle === undefined || model.mmprojPath === undefined)
+      );
+    });
+    if (!missingMeta) return;
+    const localModels = await manager.listLocalModels().catch((): null => null);
+    if (Array.isArray(localModels)) {
+      recordLocalModelMeta(localModels, localModelMetaByName);
+    }
+  };
   const projectBindings = (
     runningModels: Awaited<ReturnType<LlamaCppModelOrchestrator['listRunningModels']>>,
   ) =>
@@ -128,6 +147,10 @@ export function registerLlamaCppIpcHandlers(
       const { runningModels, baseUrl } = snapshot;
       if (input.preserveExistingWhenEmpty && runningModels.length === 0) {
         // Router health can precede automatic model loading; do not erase bindings during that gap.
+        return { changed: false, hasRunningModels: false };
+      }
+      await hydrateLocalModelMeta(runningModels);
+      if (closing || bindingRefreshSuppressed || refreshGeneration !== bindingRefreshGeneration) {
         return { changed: false, hasRunningModels: false };
       }
       for (const model of runningModels) {
@@ -200,6 +223,13 @@ export function registerLlamaCppIpcHandlers(
       },
       resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
       onModelEvicted: modelName => residency.markUnloaded(modelName),
+      onRouterExited: () => {
+        if (closing) return;
+        residency.reset();
+        void refreshRunningModelBindings().catch(error => {
+          console.warn('[LlamaCpp] failed to refresh bindings after router exit:', error);
+        });
+      },
     });
   // The implementation is chosen once, at registration, from the config's
   // `orchestrator` field (default router); a switch takes effect on the next
@@ -211,6 +241,15 @@ export function registerLlamaCppIpcHandlers(
   const residency = new LlamaCppModelResidencyManager({
     getPolicy: modelName =>
       closing ? undefined : getLlamaCppModelPreferences(options.getStore())[modelName]?.residency,
+    isModelActuallyLoaded: async modelName => {
+      if (closing) return false;
+      const running = await readRunningModels().catch((): null => null);
+      if (!running) return false;
+      return running.some(
+        (model: Awaited<ReturnType<typeof readRunningModels>>[number]) =>
+          (model.name || model.model || model.id || '').trim() === modelName,
+      );
+    },
     unload: modelName =>
       runWhileOpen(async () => {
         await daemon.stopModel(modelName);
@@ -368,6 +407,7 @@ export function registerLlamaCppIpcHandlers(
     readModelBindings: (): Promise<LocalGpuSnapshot> =>
       runWhileOpen(async () => {
         const running = await readCurrentBindingState();
+        if (running) await hydrateLocalModelMeta(running.runningModels);
         return {
           baseUrl: running?.baseUrl ?? null,
           models: running ? projectBindings(running.runningModels) : [],

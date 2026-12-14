@@ -20,7 +20,7 @@ export type LlamaCppGatewayModelLease = {
 };
 
 export type LlamaCppModelGatewayOptions = {
-  acquireModel: (modelName: string) => Promise<LlamaCppGatewayModelLease>;
+  acquireModel: (modelName: string, signal?: AbortSignal) => Promise<LlamaCppGatewayModelLease>;
   listModels: () => Array<{ id: string; owned_by?: string }>;
   shutdownSignal: AbortSignal;
 };
@@ -148,18 +148,41 @@ async function handleGatewayRequest(
     return;
   }
 
-  const body = await readRequestBody(request);
-  const modelName = getModelName(body);
-  if (!modelName) {
-    writeJsonError(response, 400, 'A local model name is required.');
-    return;
-  }
+  const controller = new AbortController();
+  const abort = () => {
+    if (!controller.signal.aborted) controller.abort();
+  };
+  const onResponseClose = () => {
+    if (!response.writableFinished) abort();
+  };
+  request.once('aborted', abort);
+  response.once('close', onResponseClose);
+  const isClientGone = () =>
+    controller.signal.aborted ||
+    (!request.complete && request.destroyed) ||
+    response.destroyed ||
+    response.closed ||
+    Boolean(request.socket?.destroyed);
 
-  const lease = await options.acquireModel(modelName);
   try {
-    await forwardRequest(request, response, lease.baseUrl, body);
+    const body = await readRequestBody(request);
+    if (isClientGone()) return;
+    const modelName = getModelName(body);
+    if (!modelName) {
+      writeJsonError(response, 400, 'A local model name is required.');
+      return;
+    }
+
+    const lease = await options.acquireModel(modelName, controller.signal);
+    try {
+      if (isClientGone()) return;
+      await forwardRequest(request, response, lease.baseUrl, body, controller.signal);
+    } finally {
+      lease.release();
+    }
   } finally {
-    lease.release();
+    request.removeListener('aborted', abort);
+    response.removeListener('close', onResponseClose);
   }
 }
 
@@ -167,97 +190,134 @@ function toOpenAiModel(model: { id: string; owned_by?: string }): Record<string,
   return { id: model.id, object: 'model', owned_by: model.owned_by ?? 'zhiyuan-agent' };
 }
 
+function writeWithBackpressure(
+  response: http.ServerResponse,
+  chunk: string | Buffer,
+  signal: AbortSignal,
+): Promise<boolean> {
+  if (response.writableEnded || response.destroyed || signal.aborted) {
+    return Promise.resolve(false);
+  }
+  if (response.write(chunk)) {
+    return Promise.resolve(true);
+  }
+  return new Promise<boolean>(resolve => {
+    const cleanup = () => {
+      response.removeListener('drain', onDrain);
+      response.removeListener('close', onStop);
+      response.removeListener('error', onStop);
+      signal.removeEventListener('abort', onStop);
+    };
+    const onDrain = () => {
+      cleanup();
+      resolve(!response.writableEnded && !response.destroyed && !signal.aborted);
+    };
+    const onStop = () => {
+      cleanup();
+      resolve(false);
+    };
+    response.once('drain', onDrain);
+    response.once('close', onStop);
+    response.once('error', onStop);
+    signal.addEventListener('abort', onStop, { once: true });
+  });
+}
+
 async function forwardRequest(
   request: http.IncomingMessage,
   response: http.ServerResponse,
   upstreamBaseUrl: string,
   body: Buffer,
+  signal: AbortSignal,
 ): Promise<void> {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  request.once('aborted', abort);
-  response.once('close', abort);
-  try {
-    const localFetch = getLocalHttpIdleFetch();
-    const upstreamResponse = await localFetch(`${upstreamBaseUrl}${request.url ?? ''}`, {
-      method: request.method,
-      headers: copyRequestHeaders(request.headers),
-      body: body.length > 0 ? new Uint8Array(body) : undefined,
-      signal: controller.signal,
-    });
-    if (!upstreamResponse.ok) {
-      const errorText = await upstreamResponse.text();
-      const normalized = normalizeLlamaCppOverflowBody(errorText);
-      const isLlamaOverflow = normalized !== errorText;
-      response.statusCode =
-        isLlamaOverflow && upstreamResponse.status >= 500 ? 400 : upstreamResponse.status;
-      upstreamResponse.headers.forEach((value, key) => {
-        const lower = key.toLowerCase();
-        if (
-          lower === 'transfer-encoding' ||
-          (isLlamaOverflow && (lower === 'content-length' || lower === 'content-encoding'))
-        ) {
-          return;
-        }
-        response.setHeader(key, value);
-      });
-      response.end(normalized);
-      return;
-    }
-    response.statusCode = upstreamResponse.status;
-    const isSse =
-      upstreamResponse.headers.get('content-type')?.includes('text/event-stream') ?? false;
+  const localFetch = getLocalHttpIdleFetch();
+  const upstreamResponse = await localFetch(`${upstreamBaseUrl}${request.url ?? ''}`, {
+    method: request.method,
+    headers: copyRequestHeaders(request.headers),
+    body: body.length > 0 ? new Uint8Array(body) : undefined,
+    signal,
+  });
+  if (!upstreamResponse.ok) {
+    const errorText = await upstreamResponse.text();
+    if (response.destroyed || response.writableEnded || signal.aborted) return;
+    const normalized = normalizeLlamaCppOverflowBody(errorText);
+    const isLlamaOverflow = normalized !== errorText;
+    response.statusCode =
+      isLlamaOverflow && upstreamResponse.status >= 500 ? 400 : upstreamResponse.status;
     upstreamResponse.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      if (lower === 'transfer-encoding' || (isSse && lower === 'content-length')) return;
+      if (
+        lower === 'transfer-encoding' ||
+        (isLlamaOverflow && (lower === 'content-length' || lower === 'content-encoding'))
+      ) {
+        return;
+      }
       response.setHeader(key, value);
     });
-    if (!upstreamResponse.body) {
-      response.end();
-      return;
+    response.end(normalized);
+    return;
+  }
+  if (response.destroyed || response.writableEnded || signal.aborted) {
+    await upstreamResponse.body?.cancel().catch((): undefined => undefined);
+    return;
+  }
+  response.statusCode = upstreamResponse.status;
+  const isSse =
+    upstreamResponse.headers.get('content-type')?.includes('text/event-stream') ?? false;
+  upstreamResponse.headers.forEach((value, key) => {
+    const lower = key.toLowerCase();
+    if (lower === 'transfer-encoding' || (isSse && lower === 'content-length')) return;
+    response.setHeader(key, value);
+  });
+  if (!upstreamResponse.body) {
+    response.end();
+    return;
+  }
+  const reader = upstreamResponse.body.getReader();
+  const decoder = isSse ? new TextDecoder() : null;
+  let sseBuffer = '';
+  const canWrite = () => !response.writableEnded && !response.destroyed && !signal.aborted;
+  const flushCompleteSseLines = async (chunkText: string): Promise<boolean> => {
+    sseBuffer += chunkText;
+    const lastNewline = sseBuffer.lastIndexOf('\n');
+    if (lastNewline < 0) return canWrite();
+    const complete = sseBuffer.slice(0, lastNewline + 1);
+    sseBuffer = sseBuffer.slice(lastNewline + 1);
+    const output = complete
+      .split(/(?<=\n)/u)
+      .map(normalizeLlamaCppSseLine)
+      .join('');
+    if (output && canWrite()) {
+      return await writeWithBackpressure(response, output, signal);
     }
-    const reader = upstreamResponse.body.getReader();
-    const decoder = isSse ? new TextDecoder() : null;
-    let sseBuffer = '';
-    const flushCompleteSseLines = (chunkText: string) => {
-      sseBuffer += chunkText;
-      const lastNewline = sseBuffer.lastIndexOf('\n');
-      if (lastNewline < 0) return;
-      const complete = sseBuffer.slice(0, lastNewline + 1);
-      sseBuffer = sseBuffer.slice(lastNewline + 1);
-      const output = complete
-        .split(/(?<=\n)/u)
-        .map(normalizeLlamaCppSseLine)
-        .join('');
-      if (output && !response.writableEnded) {
-        response.write(output);
-      }
-    };
-    while (!response.writableEnded) {
+    return canWrite();
+  };
+  try {
+    while (canWrite()) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (!canWrite()) break;
       if (decoder) {
         const text = decoder.decode(value, { stream: true });
-        if (text) {
-          flushCompleteSseLines(text);
-        }
-      } else {
-        response.write(Buffer.from(value));
+        if (text && !(await flushCompleteSseLines(text))) break;
+      } else if (!(await writeWithBackpressure(response, Buffer.from(value), signal))) {
+        break;
       }
     }
-    if (decoder && !response.writableEnded) {
+    if (decoder && canWrite()) {
       const trailing = decoder.decode();
       if (trailing) {
-        flushCompleteSseLines(trailing);
+        await flushCompleteSseLines(trailing);
       }
-      if (sseBuffer && !response.writableEnded) {
-        response.write(normalizeLlamaCppSseLine(sseBuffer));
+      if (sseBuffer && canWrite()) {
+        await writeWithBackpressure(response, normalizeLlamaCppSseLine(sseBuffer), signal);
       }
     }
-    response.end();
+    if (canWrite()) {
+      response.end();
+    }
   } finally {
-    request.removeListener('aborted', abort);
-    response.removeListener('close', abort);
+    await reader.cancel().catch((): undefined => undefined);
   }
 }
 

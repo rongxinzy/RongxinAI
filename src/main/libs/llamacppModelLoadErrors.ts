@@ -63,6 +63,9 @@ const vramInsufficientPatterns = [
   /(?:gpu|vram).*out of memory/i,
   /not enough.*(?:gpu memory|vram|video memory)/i,
   /failed to allocate.*(?:cuda|gpu|vram|device memory)/i,
+  /failed to allocate compute (?:pp |tg )?buffers/i,
+  /failed to allocate graph/i,
+  /failed to allocate output buffer/i,
   /(?:cuda|gpu|vram).*allocation.*failed/i,
 ];
 

@@ -3,8 +3,10 @@ import fs from 'fs';
 import path from 'path';
 
 import {
+  isLikelyCudaDriverMismatchError,
   LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID,
   type LlamaCppBackendListResult,
+  type LlamaCppBackendManifest,
   type LlamaCppBackendRef,
   type LlamaCppInstallModelInput,
   type LlamaCppInstallProgress,
@@ -31,6 +33,7 @@ import {
   installLlamaCppBackend,
   listLlamaCppBackends,
   recommendLlamaCppBackend,
+  toBackendRef,
   uninstallLlamaCppBackend,
 } from '../llamacppBackendManager';
 import {
@@ -57,6 +60,7 @@ import {
 } from '../llamacppModelInstallation';
 import { resolveLlamaCppModelsDir } from '../llamacppModelLibraryPath';
 import { getLlamaCppNvidiaSnapshot, hasAvailableNvidiaGpu } from '../llamacppNvidiaEnvironment';
+import { LlamaCppRuntimeTargetId } from '../llamacppRuntimeConstants';
 import { listLlamaCppRuntimeDevices } from '../llamacppRuntimeDeviceProbe';
 import {
   findExternalLlamaCppExecutable,
@@ -70,11 +74,29 @@ import {
   listLlamaCppRuntimeHelpFlags,
 } from '../llamacppServe';
 import type { MarketplaceService } from '../marketplaceService';
+import { renameSyncWithRetry, rmSyncWithRetry, rmWithRetry } from '../win32FsRetry';
 import { isPathInside } from '../../pathContainment';
 import { isGgufPath, removeEmptyParentDirs, resolveImportedModelTargetPath } from './fileUtils';
 
 const LLAMACPP_RUNTIME_PROGRESS_KEY = LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID;
 const LLAMACPP_BACKEND_LIST_CACHE_TTL_MS = 60_000;
+
+function resolveCuda12FallbackRef(
+  manifest: LlamaCppBackendManifest,
+  ref: LlamaCppBackendRef,
+): LlamaCppBackendRef | undefined {
+  const fallbackBackend =
+    ref.backend === LlamaCppRuntimeTargetId.WinX64Cuda13
+      ? LlamaCppRuntimeTargetId.WinX64Cuda12
+      : ref.backend === LlamaCppRuntimeTargetId.LinuxX64Cuda13
+        ? LlamaCppRuntimeTargetId.LinuxX64Cuda12
+        : undefined;
+  if (!fallbackBackend) return undefined;
+  const entry = manifest.backends.find(
+    item => item.version === ref.version && item.backend === fallbackBackend,
+  );
+  return entry ? toBackendRef(entry.version, entry.backend) : undefined;
+}
 
 type RequestOptions = { signal?: AbortSignal };
 type LlamaCppRuntimeInstallOptions = RequestOptions & {
@@ -114,6 +136,7 @@ export class LlamaCppManager extends EventEmitter {
       process.arch,
       config.runtimeVersion?.trim() ?? '',
       config.runtimeBackend ?? '',
+      config.runtimeCudaMajor ?? '',
     ].join(':');
   }
 
@@ -155,16 +178,17 @@ export class LlamaCppManager extends EventEmitter {
 
     const runtimeRoot = getUserLlamaCppRuntimeRoot();
     const nvidiaSnapshot = await getLlamaCppNvidiaSnapshot();
+    const hasNvidiaGpu = hasAvailableNvidiaGpu(nvidiaSnapshot);
     const manifest = await fetchLlamaCppBackendManifest();
-    let ref = recommendLlamaCppBackend({
+    const initialRef = recommendLlamaCppBackend({
       manifest,
       platform: process.platform,
       arch: process.arch,
-      hasNvidiaGpu: hasAvailableNvidiaGpu(nvidiaSnapshot),
+      hasNvidiaGpu,
       config,
       driverVersion: nvidiaSnapshot?.driverVersion,
     });
-    if (!ref) {
+    if (!initialRef) {
       const error = `Unsupported platform for llama.cpp runtime: ${process.platform}/${process.arch}.`;
       return {
         success: false,
@@ -172,93 +196,100 @@ export class LlamaCppManager extends EventEmitter {
         error,
       };
     }
-    this.emit('install-progress', {
-      phase: 'downloading',
-      modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-      modelName: ref.versionBackend,
-    } satisfies LlamaCppInstallProgress);
 
-    const result = await installLlamaCppBackend({
-      runtimeRoot,
-      ref,
-      platform: process.platform,
-      arch: process.arch,
-      hasNvidiaGpu: hasAvailableNvidiaGpu(nvidiaSnapshot),
-      manifest,
-      switchCurrent: false,
-      signal: options.signal,
-      onProgress: progress => {
-        this.emit('install-progress', {
-          ...progress,
-          modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-          modelName: ref.versionBackend,
-        } satisfies LlamaCppInstallProgress);
-      },
-    });
-
-    if (result.success && result.executablePath) {
-      if (backendRequiresDeviceValidation(ref)) {
-        const deviceResult = await this.listRuntimeDevices(ref);
-        if (!deviceResult.success) {
-          this.emit('install-progress', {
-            phase: 'failed',
-            modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-            modelName: ref.versionBackend,
-            error: deviceResult.error || 'Backend device validation failed.',
-          } satisfies LlamaCppInstallProgress);
-          return {
-            ...result,
-            success: false,
-            error: deviceResult.error || 'Backend device validation failed.',
-          };
-        }
-        const validationError = validateBackendDevices(ref, deviceResult.devices);
-        if (validationError) {
-          this.emit('install-progress', {
-            phase: 'failed',
-            modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-            modelName: ref.versionBackend,
-            error: validationError,
-          } satisfies LlamaCppInstallProgress);
-          return {
-            ...result,
-            success: false,
-            error: validationError,
-          };
-        }
-      }
-      try {
-        await this.activateInstalledBackend(ref, options);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        this.emit('install-progress', {
-          phase: options.signal?.aborted ? 'cancelled' : 'failed',
-          modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-          modelName: ref.versionBackend,
-          error: options.signal?.aborted ? undefined : message,
-        } satisfies LlamaCppInstallProgress);
-        return {
-          success: false,
-          cancelled: options.signal?.aborted || undefined,
-          plan: { kind: 'needs-manual', message },
-          error: message,
-        };
-      }
+    let currentRef = initialRef;
+    let attemptedCudaFallback = false;
+    while (true) {
+      const activeRef = currentRef;
       this.emit('install-progress', {
-        phase: 'done',
+        phase: 'downloading',
         modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-        modelName: ref.versionBackend,
-        percent: 100,
+        modelName: activeRef.versionBackend,
       } satisfies LlamaCppInstallProgress);
-    } else {
+
+      const result = await installLlamaCppBackend({
+        runtimeRoot,
+        ref: activeRef,
+        platform: process.platform,
+        arch: process.arch,
+        hasNvidiaGpu,
+        manifest,
+        switchCurrent: false,
+        signal: options.signal,
+        onProgress: progress => {
+          if (progress.phase === 'failed' || progress.phase === 'cancelled') return;
+          this.emit('install-progress', {
+            ...progress,
+            modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
+            modelName: activeRef.versionBackend,
+          } satisfies LlamaCppInstallProgress);
+        },
+      });
+
+      let validationError: string | undefined;
+      if (result.success && result.executablePath && backendRequiresDeviceValidation(activeRef)) {
+        const deviceResult = await this.listRuntimeDevices(activeRef);
+        validationError = deviceResult.success
+          ? validateBackendDevices(activeRef, deviceResult.devices)
+          : deviceResult.error || 'Backend device validation failed.';
+      }
+
+      const failureError = !result.success
+        ? result.cancelled
+          ? undefined
+          : 'error' in result
+            ? result.error
+            : undefined
+        : validationError;
+
+      if (failureError && !result.cancelled && !options.signal?.aborted && !attemptedCudaFallback) {
+        const fallbackRef = resolveCuda12FallbackRef(manifest, activeRef);
+        if (fallbackRef && isLikelyCudaDriverMismatchError(failureError)) {
+          console.warn(
+            `[LlamaCppManager] ${activeRef.versionBackend} failed CUDA validation, falling back to ${fallbackRef.versionBackend}:`,
+            failureError,
+          );
+          attemptedCudaFallback = true;
+          currentRef = fallbackRef;
+          continue;
+        }
+      }
+
+      if (result.success && result.executablePath && !validationError) {
+        try {
+          await this.activateInstalledBackend(activeRef, options);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          this.emit('install-progress', {
+            phase: options.signal?.aborted ? 'cancelled' : 'failed',
+            modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
+            modelName: activeRef.versionBackend,
+            error: options.signal?.aborted ? undefined : message,
+          } satisfies LlamaCppInstallProgress);
+          return {
+            success: false,
+            cancelled: options.signal?.aborted || undefined,
+            plan: { kind: 'needs-manual', message },
+            error: message,
+          };
+        }
+        this.emit('install-progress', {
+          phase: 'done',
+          modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
+          modelName: activeRef.versionBackend,
+          percent: 100,
+        } satisfies LlamaCppInstallProgress);
+        return result;
+      }
+
       this.emit('install-progress', {
         phase: result.cancelled ? 'cancelled' : 'failed',
         modelId: LLAMACPP_RUNTIME_PROGRESS_KEY,
-        modelName: ref.versionBackend,
-        error: result.cancelled ? undefined : 'error' in result ? result.error : undefined,
+        modelName: activeRef.versionBackend,
+        error: result.cancelled ? undefined : failureError,
       } satisfies LlamaCppInstallProgress);
+      return validationError ? { ...result, success: false, error: validationError } : result;
     }
-    return result;
   }
 
   private async activateInstalledBackend(
@@ -419,6 +450,7 @@ export class LlamaCppManager extends EventEmitter {
         arch: process.arch,
         hasNvidiaGpu: hasAvailableNvidiaGpu(nvidiaSnapshot),
         config: this.getServiceConfig(),
+        driverVersion: nvidiaSnapshot?.driverVersion,
       });
       const nextResult = { success: true as const, ...result };
       // Cache only a successful, short-lived snapshot; installed-state changes clear it.
@@ -680,7 +712,7 @@ export class LlamaCppManager extends EventEmitter {
     await deleteFile(modelName, target);
     for (const filePath of associatedFiles) {
       if (path.resolve(filePath) === target) continue;
-      await fs.promises.rm(filePath, { force: true }).catch(() => {});
+      await rmWithRetry(filePath, { force: true }).catch(() => {});
     }
     await removeEmptyParentDirs(parent, root);
     return { success: true, deleted: true, removedModelName: modelName };
@@ -742,13 +774,13 @@ export class LlamaCppManager extends EventEmitter {
       // Pick the name and publish in one turn so concurrent imports cannot choose the same path.
       for (const [index, source] of sources.entries()) {
         const targetPath = resolveImportedModelTargetPath(importDir, source);
-        fs.renameSync(path.join(stagingDir, String(index)), targetPath);
+        renameSyncWithRetry(path.join(stagingDir, String(index)), targetPath);
         importedPaths.add(targetPath);
       }
     } catch (error) {
       for (const targetPath of importedPaths) {
         try {
-          fs.rmSync(targetPath, { force: true });
+          rmSyncWithRetry(targetPath, { force: true });
           importedPaths.delete(targetPath);
         } catch (rollbackError) {
           console.warn('[LlamaCpp] failed to roll back a model import:', targetPath, rollbackError);
@@ -756,7 +788,7 @@ export class LlamaCppManager extends EventEmitter {
       }
       throw error;
     } finally {
-      await fs.promises.rm(stagingDir, { recursive: true, force: true }).catch(error => {
+      await rmWithRetry(stagingDir, { recursive: true, force: true }).catch(error => {
         console.warn('[LlamaCpp] failed to remove staged model imports:', error);
       });
     }

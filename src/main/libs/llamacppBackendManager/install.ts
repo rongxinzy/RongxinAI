@@ -12,8 +12,10 @@ import type {
   LlamaCppRuntimeUninstallResult,
 } from '../../../shared/llamacpp';
 import { allowEndUserLlamaCppRuntimeDownload } from '../inferenceEditionPolicy';
+import { backendRequiresDeviceValidation } from '../llamacppBackendValidation';
 import { resolveLlamaCppExecutableName } from '../llamacppRuntimeConstants';
 import { DownloadCancelledError, throwIfDownloadCancelled } from '../resumableDownload';
+import { renameWithRetry, rmWithRetry } from '../win32FsRetry';
 import {
   getLlamaCppBackendDir,
   getLlamaCppBackendExecutablePath,
@@ -119,7 +121,10 @@ export async function installLlamaCppBackend(input: {
   const tempDir = fs.mkdtempSync(path.join(input.runtimeRoot, '.installing-'));
   const stagedBackend = path.join(tempDir, 'backend');
   const stagedBin = getManagedBackendBinDir(stagedBackend);
+  const backupDir = path.join(tempDir, 'previous');
   let published = false;
+  let movedExistingToBackup = false;
+  let preserveBackup = false;
   const downloadDir = getLlamaCppBackendDownloadDir(input.runtimeRoot, input.ref);
   fs.mkdirSync(downloadDir, { recursive: true });
   const reportProgress = (progress: LlamaCppInstallProgress) => {
@@ -207,16 +212,58 @@ export async function installLlamaCppBackend(input: {
       cudaMajor: entry.cudaMajor,
       installedAt: new Date().toISOString(),
     });
+    if (backendRequiresDeviceValidation(input.ref)) {
+      const deviceError = await validateImportedBackendDevices({
+        executablePath: installedExecutablePath,
+        ref: input.ref,
+        platform: input.platform,
+      });
+      if (deviceError) throw new Error(deviceError);
+    }
     await fs.promises.mkdir(path.dirname(backendDir), { recursive: true });
     throwIfDownloadCancelled(input.signal);
-    await fs.promises.rm(backendDir, { recursive: true, force: true });
-    await fs.promises.rename(stagedBackend, backendDir);
-    published = true;
-    throwIfDownloadCancelled(input.signal);
-    if (input.switchCurrent !== false) syncCurrentBackend(input.runtimeRoot, input.ref);
+    const previous =
+      input.switchCurrent !== false ? readCurrentBackendRef(input.runtimeRoot) : undefined;
+    if (fs.existsSync(backendDir)) {
+      await renameWithRetry(backendDir, backupDir);
+      movedExistingToBackup = true;
+    }
+    try {
+      await renameWithRetry(stagedBackend, backendDir);
+      published = true;
+      throwIfDownloadCancelled(input.signal);
+      if (input.switchCurrent !== false) syncCurrentBackend(input.runtimeRoot, input.ref);
+    } catch (publishError) {
+      if (published) {
+        await rmWithRetry(backendDir, { recursive: true, force: true }).catch(() => {});
+        published = false;
+      }
+      if (movedExistingToBackup && fs.existsSync(backupDir)) {
+        try {
+          await renameWithRetry(backupDir, backendDir);
+          movedExistingToBackup = false;
+        } catch (restoreError) {
+          preserveBackup = fs.existsSync(backupDir);
+          console.error('[LlamaCpp] failed to restore previous backend directory:', restoreError);
+        }
+      }
+      if (input.switchCurrent !== false && !preserveBackup) {
+        try {
+          restorePreviousBackend(input.runtimeRoot, previous);
+        } catch (restoreCurrentError) {
+          console.error(
+            '[LlamaCpp] failed to restore previous current backend link:',
+            restoreCurrentError,
+          );
+        }
+      }
+      throw publishError;
+    }
     // Retain partial archives for a failed or cancelled resumable download, but
-    // do not keep completed archives after the backend is installed.
-    await fs.promises.rm(downloadDir, { recursive: true, force: true });
+    // do not let best-effort cache cleanup roll back a published backend.
+    await rmWithRetry(downloadDir, { recursive: true, force: true }).catch(cleanupError => {
+      console.warn('[LlamaCpp] could not clean up backend download cache:', cleanupError);
+    });
     // The manager validates GPU devices after this function returns. Keep the
     // install in the verification phase until that validation succeeds.
     reportProgress({ phase: 'detecting', message: 'verifying' });
@@ -234,7 +281,7 @@ export async function installLlamaCppBackend(input: {
       },
     };
   } catch (error) {
-    if (published) await fs.promises.rm(backendDir, { recursive: true, force: true });
+    if (published) await rmWithRetry(backendDir, { recursive: true, force: true }).catch(() => {});
     if (error instanceof DownloadCancelledError || input.signal?.aborted) {
       reportProgress({ phase: 'cancelled' });
       return { ...failedInstall('Download cancelled.'), cancelled: true };
@@ -245,7 +292,11 @@ export async function installLlamaCppBackend(input: {
     });
     return failedInstall(error instanceof Error ? error.message : String(error));
   } finally {
-    await fs.promises.rm(tempDir, { recursive: true, force: true });
+    if (!preserveBackup) {
+      await rmWithRetry(tempDir, { recursive: true, force: true }).catch(error => {
+        console.warn('[LlamaCpp] could not clean up backend staging directory:', error);
+      });
+    }
   }
 }
 
@@ -260,9 +311,9 @@ export async function uninstallLlamaCppBackend(input: {
     removeCurrentBackendLink(input.runtimeRoot);
   }
   const deleted = fs.existsSync(targetDir);
-  await fs.promises.rm(targetDir, { recursive: true, force: true });
+  await rmWithRetry(targetDir, { recursive: true, force: true });
   if (ref)
-    await fs.promises.rm(getLlamaCppBackendDownloadDir(input.runtimeRoot, ref), {
+    await rmWithRetry(getLlamaCppBackendDownloadDir(input.runtimeRoot, ref), {
       recursive: true,
       force: true,
     });
@@ -334,7 +385,7 @@ export async function importLlamaCppBackendArchive(input: {
   } catch (error) {
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
-    fs.rmSync(tempDir, { recursive: true, force: true });
+    await rmWithRetry(tempDir, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -489,7 +540,7 @@ async function installImportedBackend(input: {
       installedAt: new Date().toISOString(),
     });
     const deviceError = await validateImportedBackendDevices({
-      runtimeRoot: stage,
+      executablePath: stagedExecutable,
       ref,
       platform,
     });
@@ -498,14 +549,14 @@ async function installImportedBackend(input: {
     await input.beforeReplace?.();
     const previous = readCurrentBackendRef(runtimeRoot);
     await fs.promises.mkdir(path.dirname(backendDir), { recursive: true });
-    if (fs.existsSync(backendDir)) await fs.promises.rename(backendDir, backup);
+    if (fs.existsSync(backendDir)) await renameWithRetry(backendDir, backup);
     try {
-      await fs.promises.rename(stagedBackend, backendDir);
+      await renameWithRetry(stagedBackend, backendDir);
       syncCurrentBackend(runtimeRoot, ref);
     } catch (error) {
       try {
-        await fs.promises.rm(backendDir, { recursive: true, force: true });
-        if (fs.existsSync(backup)) await fs.promises.rename(backup, backendDir);
+        await rmWithRetry(backendDir, { recursive: true, force: true });
+        if (fs.existsSync(backup)) await renameWithRetry(backup, backendDir);
         restorePreviousBackend(runtimeRoot, previous);
       } catch (restoreError) {
         preserveBackup = fs.existsSync(backup);
@@ -523,7 +574,7 @@ async function installImportedBackend(input: {
     return { success: false, error: error instanceof Error ? error.message : String(error) };
   } finally {
     if (!preserveBackup) {
-      await fs.promises.rm(stage, { recursive: true, force: true }).catch(error => {
+      await rmWithRetry(stage, { recursive: true, force: true }).catch(error => {
         console.warn(
           '[LlamaCpp] could not clean up the imported backend staging directory:',
           error,

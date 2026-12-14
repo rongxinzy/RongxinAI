@@ -3,6 +3,68 @@ import type { MagpieModel, MagpieProviderSummary } from '../../../shared/magpie/
 
 type MagpieNativeApi = 'openai-responses' | 'anthropic-messages' | 'openai-completions';
 
+const LOCAL_HARMONY_PATTERN = /(?:^|[/\-_])gpt-oss(?:$|[/\-_.])/;
+const LOCAL_GLM_PATTERN = /(?:^|[/\-_])glm(?:$|[/\-_.0-9])/;
+const LOCAL_DEEPSEEK_PATTERN = /(?:^|[/\-_])deepseek(?:$|[/\-_.])/;
+const LOCAL_QWEN_THINKING_PATTERN = /(?:^|[/\-_])qwen(?:3(?:\.\d+)?|4)(?:$|[/\-_.])/;
+
+function resolveLocalGpuModelCompat(
+  selected: MagpieModel,
+  modelSuffix: string,
+): Record<string, unknown> {
+  const base = {
+    sendSessionAffinityHeaders: true,
+    supportsStore: false,
+    supportsDeveloperRole: false,
+    maxTokensField: 'max_tokens',
+  };
+
+  if (selected.reasoning !== true) {
+    return {
+      ...base,
+      supportsReasoningEffort: false,
+    };
+  }
+
+  if (LOCAL_HARMONY_PATTERN.test(modelSuffix)) {
+    return {
+      ...base,
+      supportsReasoningEffort: true,
+      thinkingFormat: 'openai',
+    };
+  }
+
+  if (LOCAL_GLM_PATTERN.test(modelSuffix)) {
+    return {
+      ...base,
+      supportsReasoningEffort: false,
+      thinkingFormat: 'chat-template',
+      chatTemplateKwargs: {
+        enable_thinking: { $var: 'thinking.enabled' },
+        clear_thinking: false,
+      },
+    };
+  }
+
+  if (!LOCAL_DEEPSEEK_PATTERN.test(modelSuffix) && LOCAL_QWEN_THINKING_PATTERN.test(modelSuffix)) {
+    return {
+      ...base,
+      supportsReasoningEffort: (selected.supported_reasoning_levels?.length ?? 0) > 0,
+      thinkingFormat: 'qwen-chat-template',
+      requiresReasoningContentOnAssistantMessages: true,
+    };
+  }
+
+  return {
+    ...base,
+    supportsReasoningEffort: false,
+    thinkingFormat: 'chat-template',
+    chatTemplateKwargs: {
+      enable_thinking: { $var: 'thinking.enabled' },
+    },
+  };
+}
+
 /**
  * Restore upstream vendor compatibility hints on loopback Magpie models.
  *
@@ -28,6 +90,16 @@ export function resolveMagpieModelCompat(
   const slashIndex = modelId.indexOf('/');
   const modelPrefix = slashIndex >= 0 ? modelId.slice(0, slashIndex) : '';
   const modelSuffix = slashIndex >= 0 ? modelId.slice(slashIndex + 1) : modelId;
+
+  // Match local GPU models before cloud vendor name heuristics so local
+  // GLM/DeepSeek/Kimi/Grok models are never hijacked by cloud API formats.
+  const isLocalGpu =
+    ownedBy === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
+    providerId === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
+    modelPrefix === LOCAL_GPU_MAGPIE_PROVIDER_ID;
+  if (isLocalGpu) {
+    return resolveLocalGpuModelCompat(selected, modelSuffix);
+  }
 
   const isOpenRouter =
     providerId.includes('openrouter') ||
@@ -171,26 +243,6 @@ export function resolveMagpieModelCompat(
       supportsStore: true,
       supportsDeveloperRole: true,
       maxTokensField: 'max_completion_tokens',
-    };
-  }
-
-  const isLocalGpu =
-    ownedBy === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
-    providerId === LOCAL_GPU_MAGPIE_PROVIDER_ID ||
-    modelPrefix === LOCAL_GPU_MAGPIE_PROVIDER_ID;
-  if (isLocalGpu) {
-    return {
-      sendSessionAffinityHeaders: true,
-      supportsStore: false,
-      supportsDeveloperRole: false,
-      supportsReasoningEffort: (selected.supported_reasoning_levels?.length ?? 0) > 0,
-      maxTokensField: 'max_tokens',
-      ...(selected.reasoning === true
-        ? {
-            thinkingFormat: 'qwen-chat-template',
-            requiresReasoningContentOnAssistantMessages: true,
-          }
-        : {}),
     };
   }
 

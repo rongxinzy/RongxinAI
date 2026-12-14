@@ -325,3 +325,102 @@ test('buffers and normalizes SSE structured error frames split across network ch
     await gateway.stop();
   }
 });
+
+test('client abort during cold-load acquireModel releases lease and never calls upstream', async () => {
+  const upstreamHits = vi.fn();
+  const upstream = http.createServer((_request, response) => {
+    upstreamHits();
+    response.end('ok');
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const address = upstream.address();
+  if (!address || typeof address === 'string') throw new Error('Missing upstream port');
+
+  const acquireEntered = Promise.withResolvers<void>();
+  const finishAcquire = Promise.withResolvers<void>();
+  const release = vi.fn();
+  let capturedSignal: AbortSignal | undefined;
+  const gateway = createLlamaCppModelGateway({
+    acquireModel: async (_modelName, signal) => {
+      capturedSignal = signal;
+      acquireEntered.resolve();
+      await finishAcquire.promise;
+      return { baseUrl: `http://127.0.0.1:${address.port}`, release };
+    },
+    listModels: () => [{ id: 'cold-model' }],
+    shutdownSignal: new AbortController().signal,
+  });
+  const clientAbort = new AbortController();
+  try {
+    await gateway.start(0);
+    const requestPromise = fetch(`${gateway.baseUrl()}/chat/completions`, {
+      method: 'POST',
+      body: JSON.stringify({ model: 'cold-model' }),
+      signal: clientAbort.signal,
+    }).catch(error => error);
+
+    await acquireEntered.promise;
+    expect(capturedSignal?.aborted).toBe(false);
+    clientAbort.abort();
+    await vi.waitFor(() => expect(capturedSignal?.aborted).toBe(true));
+
+    // Even when acquireModel ignores the signal and resolves a lease later,
+    // gateway must bail out before calling upstream and release the lease.
+    finishAcquire.resolve();
+    await requestPromise;
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    expect(upstreamHits).not.toHaveBeenCalled();
+  } finally {
+    finishAcquire.resolve();
+    upstream.closeAllConnections();
+    upstream.close();
+    await gateway.stop();
+  }
+});
+
+test('client disconnect mid-stream aborts upstream and releases model lease', async () => {
+  const upstreamClosed = Promise.withResolvers<void>();
+  const upstream = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.write('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n');
+    const timer = setInterval(() => {
+      if (!response.destroyed) response.write('data: {"choices":[{"delta":{"content":"x"}}]}\n\n');
+    }, 20);
+    response.once('close', () => {
+      clearInterval(timer);
+      upstreamClosed.resolve();
+    });
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const address = upstream.address();
+  if (!address || typeof address === 'string') throw new Error('Missing upstream port');
+
+  const release = vi.fn();
+  const gateway = createLlamaCppModelGateway({
+    acquireModel: async () => ({ baseUrl: `http://127.0.0.1:${address.port}`, release }),
+    listModels: () => [{ id: 'stream-model' }],
+    shutdownSignal: new AbortController().signal,
+  });
+  const clientAbort = new AbortController();
+  try {
+    await gateway.start(0);
+    const response = await fetch(`${gateway.baseUrl()}/chat/completions`, {
+      method: 'POST',
+      body: JSON.stringify({ model: 'stream-model', stream: true }),
+      signal: clientAbort.signal,
+    });
+    const reader = response.body!.getReader();
+    await reader.read();
+    clientAbort.abort();
+    await reader.cancel().catch(() => undefined);
+
+    await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1));
+    await upstreamClosed.promise;
+  } finally {
+    upstream.closeAllConnections();
+    upstream.close();
+    await gateway.stop();
+  }
+});

@@ -29,7 +29,8 @@ const GgufValueType = {
 
 /**
  * Reads GGUF metadata only. Models whose chat template declares
- * `enable_thinking` can expose a safe on/off control in the chat UI.
+ * `enable_thinking`, `clear_thinking`, or `reasoning_effort` can expose
+ * reasoning controls in the chat UI.
  */
 function readGgufMetadataMap(filePath: string): Map<string, unknown> | undefined {
   let descriptor: number | undefined;
@@ -109,20 +110,54 @@ export function readGgufPlacementMetadata(
   };
 }
 
-export function ggufSupportsThinkingToggle(filePath: string): boolean {
+export const GgufReasoningProtocol = {
+  None: 'none',
+  EnableThinking: 'enable_thinking',
+  ReasoningEffort: 'reasoning_effort',
+  ClearThinking: 'clear_thinking',
+} as const;
+export type GgufReasoningProtocol =
+  (typeof GgufReasoningProtocol)[keyof typeof GgufReasoningProtocol];
+
+const CLEAR_THINKING_PATTERN = /\bclear_thinking\b/;
+const ENABLE_THINKING_PATTERN = /\benable_thinking\b/;
+const REASONING_EFFORT_PATTERN = /\breasoning_effort\b/;
+
+export function readGgufReasoningProtocol(filePath: string): GgufReasoningProtocol {
   const metadata = readGgufMetadataMap(filePath);
-  if (!metadata) return false;
+  if (!metadata) return GgufReasoningProtocol.None;
+  const templates: string[] = [];
   for (const [key, value] of metadata.entries()) {
-    if (key.startsWith('tokenizer.chat_template') && containsThinkingToggle(value)) {
-      return true;
+    if (key.startsWith('tokenizer.chat_template')) {
+      collectTemplateStrings(value, templates);
     }
   }
-  return false;
+  if (templates.some(template => CLEAR_THINKING_PATTERN.test(template))) {
+    return GgufReasoningProtocol.ClearThinking;
+  }
+  if (templates.some(template => ENABLE_THINKING_PATTERN.test(template))) {
+    return GgufReasoningProtocol.EnableThinking;
+  }
+  if (templates.some(template => REASONING_EFFORT_PATTERN.test(template))) {
+    return GgufReasoningProtocol.ReasoningEffort;
+  }
+  return GgufReasoningProtocol.None;
 }
 
-function containsThinkingToggle(value: unknown): boolean {
-  if (typeof value === 'string') return value.includes('enable_thinking');
-  return Array.isArray(value) && value.some(containsThinkingToggle);
+export function ggufSupportsThinkingToggle(filePath: string): boolean {
+  return readGgufReasoningProtocol(filePath) !== GgufReasoningProtocol.None;
+}
+
+function collectTemplateStrings(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectTemplateStrings(item, out);
+    }
+  }
 }
 
 class GgufReader {

@@ -3,7 +3,12 @@ import os from 'os';
 import path from 'path';
 import { expect, test } from 'vitest';
 
-import { ggufSupportsThinkingToggle, readGgufPlacementMetadata } from './ggufMetadata';
+import {
+  GgufReasoningProtocol,
+  ggufSupportsThinkingToggle,
+  readGgufPlacementMetadata,
+  readGgufReasoningProtocol,
+} from './ggufMetadata';
 
 const GgufValueType = {
   String: 8,
@@ -15,14 +20,35 @@ test('recognizes enable_thinking from a GGUF chat template', () => {
     'tokenizer.chat_template': '{% if enable_thinking %}<think>{% endif %}',
   });
 
+  expect(readGgufReasoningProtocol(filePath)).toBe(GgufReasoningProtocol.EnableThinking);
   expect(ggufSupportsThinkingToggle(filePath)).toBe(true);
 });
 
-test('does not enable the toggle for templates without enable_thinking', () => {
+test('recognizes reasoning_effort from a Harmony / gpt-oss GGUF chat template', () => {
+  const filePath = writeGgufMetadata({
+    'tokenizer.chat_template': 'Reasoning: {{ reasoning_effort }}',
+  });
+
+  expect(readGgufReasoningProtocol(filePath)).toBe(GgufReasoningProtocol.ReasoningEffort);
+  expect(ggufSupportsThinkingToggle(filePath)).toBe(true);
+});
+
+test('recognizes clear_thinking from a GLM-4.7 GGUF chat template', () => {
+  const filePath = writeGgufMetadata({
+    'tokenizer.chat_template':
+      '{%- if enable_thinking is defined and enable_thinking %}{%- if clear_thinking is defined %}{% endif %}{% endif %}',
+  });
+
+  expect(readGgufReasoningProtocol(filePath)).toBe(GgufReasoningProtocol.ClearThinking);
+  expect(ggufSupportsThinkingToggle(filePath)).toBe(true);
+});
+
+test('does not enable the toggle for templates without reasoning directives', () => {
   const filePath = writeGgufMetadata({
     'tokenizer.chat_template': '{{ messages }}',
   });
 
+  expect(readGgufReasoningProtocol(filePath)).toBe(GgufReasoningProtocol.None);
   expect(ggufSupportsThinkingToggle(filePath)).toBe(false);
 });
 
@@ -33,6 +59,7 @@ test('returns false for invalid GGUF files', () => {
   );
   fs.writeFileSync(filePath, 'not a gguf');
 
+  expect(readGgufReasoningProtocol(filePath)).toBe(GgufReasoningProtocol.None);
   expect(ggufSupportsThinkingToggle(filePath)).toBe(false);
 });
 

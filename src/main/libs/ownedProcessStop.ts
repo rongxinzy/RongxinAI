@@ -1,4 +1,5 @@
 import { execFile, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { settleWithin } from './startupGate';
 
@@ -9,7 +10,7 @@ type OwnedProcess = Pick<
 
 const OWNED_PROCESS_STOP_GRACE_MS = 1_000;
 const OWNED_PROCESS_FORCE_STOP_GRACE_MS = 1_000;
-const WINDOWS_TREE_STOP_TIMEOUT_MS = 1_000;
+export const WINDOWS_TREE_STOP_TIMEOUT_MS = 5_000;
 export const OWNED_PROCESS_STOP_TIMEOUT_MS =
   OWNED_PROCESS_STOP_GRACE_MS + OWNED_PROCESS_FORCE_STOP_GRACE_MS;
 
@@ -68,10 +69,14 @@ interface ProcessTreeTerminationOptions {
   terminateWindowsTree?: (pid: number) => Promise<void>;
 }
 
+export function resolveWindowsTaskkillPath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+}
+
 const terminateWindowsTree = async (pid: number): Promise<void> => {
   await new Promise<void>((resolve, reject) => {
     execFile(
-      'taskkill.exe',
+      resolveWindowsTaskkillPath(),
       ['/PID', String(pid), '/T', '/F'],
       { windowsHide: true, timeout: WINDOWS_TREE_STOP_TIMEOUT_MS },
       error => (error ? reject(error) : resolve()),

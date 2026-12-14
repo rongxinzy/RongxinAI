@@ -119,3 +119,67 @@ test('notifyPiHttpSystemResume aborts in-flight HTTP and active SSE streams and 
   expect(notifyPiHttpSystemResume()).toBe(0);
   expect(listener).toHaveBeenCalledTimes(1);
 });
+
+test('completed, cancelled, and errored SSE streams clean up resumeController and caller listeners without leaking', async () => {
+  const localFetch = createLocalHttpIdleFetch();
+
+  // 1. Normal completion via consuming the SSE stream to EOF.
+  const completedCaller = new AbortController();
+  const removeCompletedListener = vi.spyOn(completedCaller.signal, 'removeEventListener');
+  hoisted.mockUndiciFetch.mockImplementationOnce(
+    async () =>
+      new Response('data: chunk-1\n\ndata: [DONE]\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      }),
+  );
+  const completedResp = await localFetch('http://127.0.0.1:8080/v1/chat/completions', {
+    method: 'POST',
+    signal: completedCaller.signal,
+  });
+  expect(await completedResp.text()).toBe('data: chunk-1\n\ndata: [DONE]\n\n');
+  expect(notifyPiHttpSystemResume()).toBe(0);
+  expect(removeCompletedListener).toHaveBeenCalledWith('abort', expect.any(Function));
+
+  // 2. Early consumer cancel via reader.cancel().
+  const cancelledCaller = new AbortController();
+  const removeCancelledListener = vi.spyOn(cancelledCaller.signal, 'removeEventListener');
+  hoisted.mockUndiciFetch.mockImplementationOnce(
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('data: first\n\n'));
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+  );
+  const cancelledResp = await localFetch('http://127.0.0.1:8080/v1/chat/completions', {
+    method: 'POST',
+    signal: cancelledCaller.signal,
+  });
+  const reader = cancelledResp.body!.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: first\n\n');
+  await reader.cancel('done early');
+  expect(notifyPiHttpSystemResume()).toBe(0);
+  expect(removeCancelledListener).toHaveBeenCalledWith('abort', expect.any(Function));
+
+  // 3. Upstream stream error mid-SSE.
+  hoisted.mockUndiciFetch.mockImplementationOnce(
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            controller.error(new Error('upstream reset'));
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } },
+      ),
+  );
+  const erroredResp = await localFetch('http://127.0.0.1:8080/v1/chat/completions', {
+    method: 'POST',
+  });
+  await expect(erroredResp.text()).rejects.toThrow('upstream reset');
+  expect(notifyPiHttpSystemResume()).toBe(0);
+});

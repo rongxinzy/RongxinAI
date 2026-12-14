@@ -14,26 +14,57 @@ test('parseNvidiaDriverMajor reads the leading version segment', () => {
   expect(parseNvidiaDriverMajor('')).toBeUndefined();
 });
 
-test('resolvePreferredLlamaCppRuntimeCudaMajor prefers configured major and driver capability', () => {
+test('resolvePreferredLlamaCppRuntimeCudaMajor defaults safely to CUDA 12 below CUDA 13.5 driver threshold', () => {
   expect(
     resolvePreferredLlamaCppRuntimeCudaMajor({
       configured: LlamaCppRuntimeCudaMajor.Cuda12,
-      driverVersion: '590.00.00',
+      driverVersion: `${LLAMACPP_CUDA13_MIN_DRIVER_MAJOR + 10}.00.00`,
     }),
   ).toBe(LlamaCppRuntimeCudaMajor.Cuda12);
   expect(
     resolvePreferredLlamaCppRuntimeCudaMajor({
-      driverVersion: `${LLAMACPP_CUDA13_MIN_DRIVER_MAJOR}.12.00`,
+      configured: LlamaCppRuntimeCudaMajor.Cuda13,
+      driverVersion: '580.42.01',
     }),
   ).toBe(LlamaCppRuntimeCudaMajor.Cuda13);
   expect(resolvePreferredLlamaCppRuntimeCudaMajor({ driverVersion: '550.54.15' })).toBe(
     LlamaCppRuntimeCudaMajor.Cuda12,
   );
+  expect(resolvePreferredLlamaCppRuntimeCudaMajor({ driverVersion: '580.42.01' })).toBe(
+    LlamaCppRuntimeCudaMajor.Cuda12,
+  );
+  expect(resolvePreferredLlamaCppRuntimeCudaMajor({ driverVersion: '595.10.00' })).toBe(
+    LlamaCppRuntimeCudaMajor.Cuda12,
+  );
+  expect(
+    resolvePreferredLlamaCppRuntimeCudaMajor({
+      driverVersion: `${LLAMACPP_CUDA13_MIN_DRIVER_MAJOR}.12.00`,
+    }),
+  ).toBe(LlamaCppRuntimeCudaMajor.Cuda13);
 });
 
-test('isLikelyCudaDriverMismatchError detects common CUDA driver/runtime failures', () => {
+test('isLikelyCudaDriverMismatchError detects driver/device failures without matching download errors', () => {
   expect(
     isLikelyCudaDriverMismatchError('CUDA driver version is insufficient for CUDA runtime'),
   ).toBe(true);
+  expect(
+    isLikelyCudaDriverMismatchError('The selected CUDA backend did not detect any CUDA devices.'),
+  ).toBe(true);
+  expect(
+    isLikelyCudaDriverMismatchError(
+      'The selected backend requires cuda, but only cpu devices were detected.',
+    ),
+  ).toBe(true);
+  expect(isLikelyCudaDriverMismatchError('Failed to detect devices: exit status 0xc0000139')).toBe(
+    true,
+  );
   expect(isLikelyCudaDriverMismatchError('model file not found')).toBe(false);
+  expect(
+    isLikelyCudaDriverMismatchError(
+      'Download failed: HTTP 500 (https://rongxinai.krli.org/llamacpp/b12977/cudart-llama-bin-win-cuda-13.5-x64.zip)',
+    ),
+  ).toBe(false);
+  expect(
+    isLikelyCudaDriverMismatchError('SHA256 mismatch for cudart-llama-bin-win-cuda-13.5-x64.zip.'),
+  ).toBe(false);
 });

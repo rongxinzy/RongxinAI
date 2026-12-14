@@ -10,11 +10,21 @@ import { ZipFile } from 'yazl';
 import type { LlamaCppInstallProgress } from '../../shared/llamacpp';
 
 vi.mock('./llamacppRuntimeDeviceProbe', () => ({
-  listLlamaCppRuntimeDevices: vi.fn(async (input: { executablePath: string }) => ({
-    success: true,
-    executablePath: input.executablePath,
-    devices: [{ id: 'CPU', name: 'CPU', backend: 'cpu' }],
-  })),
+  listLlamaCppRuntimeDevices: vi.fn(async (input: { executablePath: string }) => {
+    if (!fs.existsSync(input.executablePath)) {
+      return {
+        success: false,
+        executablePath: input.executablePath,
+        devices: [],
+        error: `ENOENT: ${input.executablePath}`,
+      };
+    }
+    return {
+      success: true,
+      executablePath: input.executablePath,
+      devices: [{ id: 'CPU', name: 'CPU', backend: 'cpu' }],
+    };
+  }),
 }));
 
 vi.mock('./fileHasher', async importOriginal => {
@@ -202,19 +212,30 @@ async function createArchiveServer(input: {
 }
 
 describe('llamacpp backend manager', () => {
-  test('recommends CUDA 13 for Windows x64 with NVIDIA driver >= 580', () => {
+  test('defaults to CUDA 12 on driver 580-59x and recommends CUDA 13 only at >= 600', () => {
     const manifest = buildFallbackManifest('b12977');
 
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'x64',
-      hasNvidiaGpu: true,
-      config: {},
-      driverVersion: '580.42.01',
-    });
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'win32',
+        arch: 'x64',
+        hasNvidiaGpu: true,
+        config: {},
+        driverVersion: '580.42.01',
+      })?.versionBackend,
+    ).toBe('b12977/win-x64-cuda-12');
 
-    expect(ref?.versionBackend).toBe('b12977/win-x64-cuda-13');
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'win32',
+        arch: 'x64',
+        hasNvidiaGpu: true,
+        config: {},
+        driverVersion: '600.12.00',
+      })?.versionBackend,
+    ).toBe('b12977/win-x64-cuda-13');
   });
 
   test('returns undefined when no NVIDIA GPU is present (CPU/Vulkan retired)', () => {
@@ -239,7 +260,7 @@ describe('llamacpp backend manager', () => {
     ).toBeUndefined();
   });
 
-  test('recommends CUDA 13 before CUDA 12 for Windows x64 with NVIDIA driver >= 580', () => {
+  test('recommends CUDA 13 before CUDA 12 when explicitly configured or driver >= 600', () => {
     const manifest = {
       schemaVersion: 1 as const,
       defaultVersion: 'b12977',
@@ -265,16 +286,27 @@ describe('llamacpp backend manager', () => {
       ],
     };
 
-    const ref = recommendLlamaCppBackend({
-      manifest,
-      platform: 'win32',
-      arch: 'x64',
-      hasNvidiaGpu: true,
-      config: {},
-      driverVersion: '580.42.01',
-    });
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'win32',
+        arch: 'x64',
+        hasNvidiaGpu: true,
+        config: { runtimeCudaMajor: '13' },
+        driverVersion: '580.42.01',
+      })?.versionBackend,
+    ).toBe('b12977/win-x64-cuda-13');
 
-    expect(ref?.versionBackend).toBe('b12977/win-x64-cuda-13');
+    expect(
+      recommendLlamaCppBackend({
+        manifest,
+        platform: 'win32',
+        arch: 'x64',
+        hasNvidiaGpu: true,
+        config: {},
+        driverVersion: '600.00.00',
+      })?.versionBackend,
+    ).toBe('b12977/win-x64-cuda-13');
   });
 
   test('recommends Linux x64 CUDA 12 when NVIDIA driver < 580', () => {

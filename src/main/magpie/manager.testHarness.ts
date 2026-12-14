@@ -42,13 +42,14 @@ export async function setup(
     }),
   });
   const spawn = vi.fn(() => child);
-  const callerKeys: Array<{ id: string; name: string; secret?: string }> = [];
+  const callerKeys: Array<{ id: string; name: string; secret?: string; models?: string[] }> = [];
+  const projectCallerKeys = () => callerKeys.map(({ secret: _secret, ...rest }) => rest);
   const fetcher = vi.fn(async (url: string, _init?: RequestInit) => {
     if (url.endsWith('/api/hello'))
       return Response.json({ name: 'magpie', version: MAGPIE_VERSION });
     if (url.endsWith('/api/caller-keys'))
       return Response.json({
-        keys: callerKeys.map(({ secret: _secret, ...rest }) => rest),
+        keys: projectCallerKeys(),
       });
     if (url.endsWith('/api/caller-keys/copy-key')) {
       const body = JSON.parse(String(_init?.body ?? '{}')) as { key?: string };
@@ -62,16 +63,25 @@ export async function setup(
       };
       callerKeys.push({
         id: `lan-${callerKeys.length + 1}`,
-        name: body.name,
+        name: body.name ?? '',
         secret: body.secret,
       });
-      return Response.json({ keys: [] });
+      return Response.json({ keys: projectCallerKeys() });
+    }
+    if (url.endsWith('/api/caller-keys/models-key')) {
+      const body = JSON.parse(String(_init?.body ?? '{}')) as {
+        key?: string;
+        models?: string[];
+      };
+      const key = callerKeys.find(entry => entry.id === body.key);
+      if (key) key.models = Array.isArray(body.models) ? body.models.map(String) : [];
+      return Response.json({ keys: projectCallerKeys() });
     }
     if (url.endsWith('/api/caller-keys/remove-key')) {
       const body = JSON.parse(String(_init?.body ?? '{}')) as { key?: string };
       const index = callerKeys.findIndex(entry => entry.id === body.key);
       if (index >= 0) callerKeys.splice(index, 1);
-      return Response.json({ keys: [] });
+      return Response.json({ keys: projectCallerKeys() });
     }
     if (url.endsWith('/api/state') && (options?.failAgentsTimes ?? 0) > 0) {
       options!.failAgentsTimes! -= 1;

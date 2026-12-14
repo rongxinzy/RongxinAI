@@ -44,6 +44,8 @@ type TimerApi = {
 type LlamaCppModelResidencyManagerOptions = {
   unload: (modelName: string) => Promise<void>;
   getPolicy: (modelName: string) => LlamaCppModelResidencyPolicy | undefined;
+  /** Optional live check so stale Ready/InUse records reload if the router or worker crashed. */
+  isModelActuallyLoaded?: (modelName: string) => Promise<boolean> | boolean;
   timer?: TimerApi;
   onStateChanged?: (snapshot: LlamaCppModelResidencySnapshot) => void;
 };
@@ -114,7 +116,20 @@ export class LlamaCppModelResidencyManager {
       record.state === LlamaCppModelResidencyState.Ready ||
       record.state === LlamaCppModelResidencyState.InUse
     ) {
-      return;
+      if (!this.options.isModelActuallyLoaded) return;
+      const actuallyLoaded = await this.options.isModelActuallyLoaded(record.modelName);
+      this.assertGeneration(generation);
+      if (this.unavailable.has(record.modelName))
+        throw new Error('The local model is being deleted.');
+      if (actuallyLoaded) return;
+      if (
+        !record.loading &&
+        (record.state === LlamaCppModelResidencyState.Ready ||
+          record.state === LlamaCppModelResidencyState.InUse)
+      ) {
+        record.state = LlamaCppModelResidencyState.Unloaded;
+        record.expiresAt = undefined;
+      }
     }
     if (!record.loading) {
       record.state = LlamaCppModelResidencyState.Loading;

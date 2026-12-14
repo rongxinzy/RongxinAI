@@ -219,32 +219,9 @@ test('buildLlamaServerArgs maps llama.cpp server and router options from service
     '4096',
     '--ctx-checkpoints',
     '16',
-    '--checkpoint-every-n-tokens',
+    '--checkpoint-min-step',
     '4096',
     '--no-cache-prompt',
-    '--parallel',
-    '2',
-    '--batch-size',
-    '512',
-    '--ubatch-size',
-    '128',
-    '--threads',
-    '8',
-    '--threads-batch',
-    '4',
-    '--flash-attn',
-    'auto',
-    '--jinja',
-    '--reasoning',
-    'off',
-    '--reasoning-format',
-    'none',
-    '--reasoning-budget',
-    '0',
-    '--chat-template',
-    'chatml',
-    '--no-mmap',
-    '--mlock',
   ]);
 });
 
@@ -569,6 +546,7 @@ test('buildLlamaCppServeEnv prepends the resolved runtime bin directory to PATH 
       'win32',
     ),
   ).toEqual({
+    CUDA_DEVICE_ORDER: 'PCI_BUS_ID',
     PATH: 'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin;C:\\Windows\\System32',
   });
 });
@@ -583,6 +561,7 @@ test('buildLlamaCppServeEnv does not duplicate PATH entries on Windows', () => {
       'win32',
     ),
   ).toEqual({
+    CUDA_DEVICE_ORDER: 'PCI_BUS_ID',
     PATH: 'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin;C:\\Windows\\System32',
   });
 });

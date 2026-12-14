@@ -16,6 +16,7 @@ import type {
 } from '../../../shared/llamacpp';
 import { LlamaCppBackendError } from '../../../shared/llamacpp';
 import { sha256FileStream } from '../fileHasher';
+import { validateBackendDevices } from '../llamacppBackendValidation';
 import { listLlamaCppRuntimeDevices } from '../llamacppRuntimeDeviceProbe';
 import {
   LlamaCppRuntimeTargetId,
@@ -27,7 +28,8 @@ import {
   throwIfDownloadCancelled,
 } from '../resumableDownload';
 import { DEFAULT_RELEASE_BASE_URL } from '../llamacppFallbackManifest';
-import { getLlamaCppCurrentExecutablePath, toBackendRef } from './paths';
+import { renameWithRetry, rmWithRetry } from '../win32FsRetry';
+import { toBackendRef } from './paths';
 
 export const BUILD_INFO_FILE = 'runtime-build-info.json';
 export const LLAMACPP_BACKEND_MANIFEST_FETCH_TIMEOUT_MS = 2_000;
@@ -177,12 +179,6 @@ export function validateBackendForMachine(
   if (entry.accelerator === 'cuda' && !hasNvidiaGpu) {
     return LlamaCppBackendError.CudaRequiresNvidiaGpu;
   }
-  if (entry.accelerator === 'vulkan') {
-    return 'Vulkan backend will validate device availability after installation.';
-  }
-  if (entry.backend === 'win-x64-hip') {
-    return 'HIP backend requires a Windows x64 machine with AMD HIP/ROCm support. ZhiYuanAgent will validate device availability after installation.';
-  }
   if (entry.backend === 'win-arm64-opencl-adreno') {
     if (normalizePlatform(platform) !== 'win32' || normalizeArch(arch) !== 'arm64') {
       return 'OpenCL Adreno backend only supports Windows ARM64 devices.';
@@ -239,32 +235,21 @@ export function inferBackendAccelerator(
 }
 
 export async function validateImportedBackendDevices(input: {
-  runtimeRoot: string;
+  executablePath: string;
   ref: LlamaCppBackendRef;
   platform: NodeJS.Platform;
 }): Promise<string | undefined> {
-  const executablePath = getLlamaCppCurrentExecutablePath(input.runtimeRoot, input.platform);
+  if (!fs.existsSync(input.executablePath)) {
+    return `Failed to detect devices: local inference runtime executable does not exist: ${input.executablePath}`;
+  }
   const devicesResult = await listLlamaCppRuntimeDevices({
-    executablePath,
+    executablePath: input.executablePath,
     platform: input.platform,
   });
   if (!devicesResult.success) {
     return `Failed to detect devices: ${devicesResult.error || 'unknown error'}`;
   }
-  const detectedBackends = new Set(devicesResult.devices.map(device => device.backend));
-  const requiredBackend = backendRequiresDeviceValidation(input.ref.backend);
-  if (requiredBackend && !detectedBackends.has(requiredBackend)) {
-    const detected = Array.from(detectedBackends).filter(Boolean).join(', ') || 'none';
-    return `The selected backend requires ${requiredBackend}, but only ${detected} devices were detected.`;
-  }
-  return undefined;
-}
-
-export function backendRequiresDeviceValidation(backend: string): string | undefined {
-  if (backend.includes('cuda')) return 'cuda';
-  if (backend.includes('vulkan')) return 'vulkan';
-  if (backend.includes('hip') || backend.includes('rocm')) return 'rocm';
-  return undefined;
+  return validateBackendDevices(input.ref, devicesResult.devices);
 }
 
 export async function downloadArchive(
@@ -326,9 +311,9 @@ export async function downloadArchive(
       );
       if (archive.sha256) await verifySha256(stagedPath, archive.sha256, signal, outputPath);
       throwIfDownloadCancelled(signal);
-      await fs.promises.rename(stagedPath, outputPath);
+      await renameWithRetry(stagedPath, outputPath);
     } finally {
-      await fs.promises.rm(stagedPath, { force: true });
+      await rmWithRetry(stagedPath, { force: true });
     }
   } else {
     await downloadFile(
@@ -412,7 +397,7 @@ export async function copyLocalFileWithProgress(
   throwIfDownloadCancelled(signal);
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const tempPath = `${outputPath}.download`;
-  fs.rmSync(tempPath, { force: true });
+  await rmWithRetry(tempPath, { force: true });
 
   const total = fs.statSync(sourcePath).size;
   let completed = 0;
@@ -444,7 +429,7 @@ export async function copyLocalFileWithProgress(
     reader.pipe(writer);
   });
 
-  fs.renameSync(tempPath, outputPath);
+  await renameWithRetry(tempPath, outputPath);
   throwIfDownloadCancelled(signal);
   onProgress?.(completed, total, undefined);
 }
@@ -464,7 +449,7 @@ async function verifySha256(
   if (actual.toLowerCase() !== expected.toLowerCase()) {
     // A completed but corrupt cache entry cannot be resumed safely. Removing it
     // lets the next retry start clean instead of failing forever on the same file.
-    await fs.promises.rm(filePath, { force: true });
+    await rmWithRetry(filePath, { force: true });
     throw new Error(`SHA256 mismatch for ${path.basename(archivePath)}.`);
   }
 }
@@ -706,7 +691,7 @@ export function inferDirectoryBackendId(
   if (normalizedPlatform !== 'win32') return undefined;
   if (normalizedArch === 'arm64') return LlamaCppRuntimeTargetId.WinArm64;
   if (hasCuda13RuntimeMarkers(sourceDir) || hasCuda13RuntimeMarkers(executableDir)) {
-    return 'win-x64-cuda-13';
+    return LlamaCppRuntimeTargetId.WinX64Cuda13;
   }
   if (hasCuda12RuntimeMarkers(sourceDir) || hasCuda12RuntimeMarkers(executableDir)) {
     return LlamaCppRuntimeTargetId.WinX64Cuda12;
@@ -723,7 +708,10 @@ export function inferDirectoryBackendId(
 }
 
 export function hasAnyCudaRuntimeMarkers(rootDir: string): boolean {
-  return hasMarker(rootDir, /(?:ggml-cuda|cudart64_|cublas64_|cublasLt64_|cuda_runtime)/i);
+  return hasMarker(
+    rootDir,
+    /(?:ggml-cuda|cudart64_|cublas64_|cublasLt64_|cuda_runtime|(?:nvcuda|nvml)\.dll$)/i,
+  );
 }
 
 export function hasCuda12RuntimeMarkers(rootDir: string): boolean {
@@ -760,7 +748,7 @@ export function hasMarker(rootDir: string, pattern: RegExp): boolean {
         continue;
       }
       if (!entry.isFile()) continue;
-      if (pattern.test(entry.name) || /(?:nvcuda|nvml)\.dll$/i.test(entry.name)) {
+      if (pattern.test(entry.name)) {
         return true;
       }
     }

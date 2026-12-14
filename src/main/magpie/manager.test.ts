@@ -15,10 +15,9 @@ import {
   resolveMagpieBinaryForLaunch,
 } from './integrity';
 import { MagpieManager } from './manager';
-
-import { MAGPIE_LAN_KEY_NAME } from './lanAccess';
-
+import { MAGPIE_LAN_ALLOWED_MODELS, MAGPIE_LAN_KEY_NAME } from './lanAccess';
 import { installJobRunnerFixture, setup, temporary } from './manager.testHarness';
+const LAN_MODELS = [...MAGPIE_LAN_ALLOWED_MODELS];
 describe('Magpie owned lifecycle', () => {
   it('limits the graceful quit request before falling back to the owned process', async () => {
     const { root, manager, fetcher, child } = await setup();
@@ -269,7 +268,7 @@ describe('Magpie owned lifecycle', () => {
       expect(env.MAGPIE_ADDR).toMatch(/^0\.0\.0\.0:\d+$/);
       await vi.waitFor(() =>
         expect(callerKeys).toEqual([
-          { id: 'lan-1', name: MAGPIE_LAN_KEY_NAME, secret: 'sk-lan-token' },
+          { id: 'lan-1', name: MAGPIE_LAN_KEY_NAME, secret: 'sk-lan-token', models: LAN_MODELS },
         ]),
       );
     } finally {
@@ -370,7 +369,7 @@ describe('Magpie owned lifecycle', () => {
       lanToken = 'sk-lan-second';
       await manager.onLanAccessTokenRegenerated();
       expect(callerKeys).toEqual([
-        { id: 'lan-2', name: MAGPIE_LAN_KEY_NAME, secret: 'sk-lan-second' },
+        { id: 'lan-2', name: MAGPIE_LAN_KEY_NAME, secret: 'sk-lan-second', models: LAN_MODELS },
       ]);
     } finally {
       await manager.shutdown();

@@ -157,6 +157,7 @@ describe('LlamaCppRouterOrchestrator', () => {
     serviceConfig: Partial<LlamaCppServiceConfig> = {},
     resolveExecutable?: () => Promise<string | null>,
     stopPreviousDaemon?: () => Promise<void>,
+    onRouterExited?: () => void,
   ): LlamaCppRouterOrchestrator {
     return new LlamaCppRouterOrchestrator({
       userDataPath,
@@ -169,6 +170,7 @@ describe('LlamaCppRouterOrchestrator', () => {
       getModelsDir: () => modelsDir,
       resolveExecutable,
       stopPreviousDaemon,
+      onRouterExited,
       spawnProcess: (command, args, options) => {
         spawnCalls.push({ command, args, options });
         // The orchestrator reserved the port in the spawn args; serve the fake
@@ -831,6 +833,64 @@ describe('LlamaCppRouterOrchestrator', () => {
     } finally {
       await lanOrchestrator.stopService().catch(() => undefined);
     }
+  });
+
+  test('200-line log tail preserves CUDA VMM OOM line before a 45-line stack trace', async () => {
+    modelStates.set('oom-model', 'failed');
+    loadHandler = model => {
+      modelStates.set(model, 'failed');
+    };
+    const stackLines = Array.from(
+      { length: 45 },
+      (_, i) => `[35022]   #${i} 0x00007ff stack frame`,
+    );
+    fakeChild.stdoutLines = [
+      'load: spawning server instance with name=oom-model on port 35022',
+      `[35022] ${CUDA_OOM_LOG_LINE}`,
+      ...stackLines,
+    ];
+    const error = await orchestrator
+      .ensureModel({ model: 'oom-model', modelPath: '/tmp/oom.gguf' })
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(classifyLlamaCppModelLoadError(error)).toBe(
+      LlamaCppModelLoadFailureReason.VramInsufficient,
+    );
+  });
+
+  test('unexpected router exit clears cached models, notifies callback, and gateway auto-restarts router', async () => {
+    const onRouterExited = vi.fn();
+    orchestrator = createOrchestrator({}, undefined, undefined, onRouterExited);
+    modelStates.set('smol', 'loaded');
+    await orchestrator.start();
+    const gatewayUrl = orchestrator.gatewayBaseUrl()!;
+    expect(orchestrator.getCachedRunningModels().map(m => m.name)).toEqual(['smol']);
+
+    fakeChild.kill('SIGKILL');
+    await vi.waitFor(() => expect(onRouterExited).toHaveBeenCalledOnce());
+    expect(orchestrator.getCachedRunningModels()).toEqual([]);
+
+    await closeRouterServer();
+    fakeChild = new FakeChildProcess();
+    modelStates.set('smol', 'unloaded');
+    const response = await fetch(`${gatewayUrl}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'smol', messages: [] }),
+    });
+    expect(response.ok).toBe(true);
+    expect(spawnCalls).toHaveLength(2);
+    expect(modelStates.get('smol')).toBe('loaded');
+  });
+
+  test('stopModel waits until the router reports the worker exited', async () => {
+    modelStates.set('slow-unload', 'loaded');
+    unloadHandler = () => {
+      setTimeout(() => modelStates.set('slow-unload', 'unloaded'), 120);
+    };
+    await orchestrator.start();
+    await orchestrator.stopModel('slow-unload');
+    expect(modelStates.get('slow-unload')).toBe('unloaded');
   });
 });
 

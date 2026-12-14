@@ -61,20 +61,63 @@ export function notifyPiHttpSystemResume(): number {
   return controllers.length;
 }
 
+function wrapTrackedSseResponse(response: Response, onDone: () => void): Response {
+  const upstreamBody = response.body;
+  if (!upstreamBody) {
+    onDone();
+    return response;
+  }
+  const reader = upstreamBody.getReader();
+  const trackedBody = new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        try {
+          const { done, value } = await reader.read();
+          if (done) {
+            onDone();
+            controller.close();
+            return;
+          }
+          controller.enqueue(value);
+        } catch (error) {
+          onDone();
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        onDone();
+        await reader.cancel(reason).catch((): undefined => undefined);
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return new Response(trackedBody, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}
+
 function createResumeGuardedFetch(dispatcher: Agent): typeof fetch {
   return async (input, init) => {
     const resumeController = new AbortController();
     activeResumeAbortControllers.add(resumeController);
 
     const callerSignal = init?.signal ?? undefined;
-    const onCallerAbort = () => {
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       activeResumeAbortControllers.delete(resumeController);
+      callerSignal?.removeEventListener('abort', cleanup);
+      resumeController.signal.removeEventListener('abort', cleanup);
     };
+    resumeController.signal.addEventListener('abort', cleanup, { once: true });
     if (callerSignal) {
       if (callerSignal.aborted) {
-        activeResumeAbortControllers.delete(resumeController);
+        cleanup();
       } else {
-        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+        callerSignal.addEventListener('abort', cleanup, { once: true });
       }
     }
 
@@ -93,13 +136,18 @@ function createResumeGuardedFetch(dispatcher: Agent): typeof fetch {
         } as Parameters<typeof undiciFetch>[1],
       )) as unknown as Response;
       const contentType = response?.headers?.get?.('content-type') ?? '';
-      keepTrackedForSse =
-        contentType.toLowerCase().includes('text/event-stream') && !signal.aborted;
+      const isSseWithBody =
+        contentType.toLowerCase().includes('text/event-stream') &&
+        !signal.aborted &&
+        Boolean(response?.body);
+      if (isSseWithBody) {
+        keepTrackedForSse = true;
+        return wrapTrackedSseResponse(response, cleanup);
+      }
       return response;
     } finally {
       if (!keepTrackedForSse) {
-        activeResumeAbortControllers.delete(resumeController);
-        callerSignal?.removeEventListener('abort', onCallerAbort);
+        cleanup();
       }
     }
   };

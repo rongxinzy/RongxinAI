@@ -25,6 +25,23 @@ export type LlamaCppLocalModelMeta = {
   supportsThinkingToggle?: boolean;
 };
 
+export function recordLocalModelMeta(
+  localModels: ReadonlyArray<
+    Pick<LlamaCppRunningModel, 'name' | 'model' | 'id' | 'mmprojPath' | 'supportsThinkingToggle'>
+  >,
+  metaByName: Map<string, LlamaCppLocalModelMeta>,
+): void {
+  for (const item of localModels) {
+    const key = (item.name || item.model || item.id || '').trim();
+    if (key) {
+      metaByName.set(key, {
+        mmprojPath: item.mmprojPath,
+        supportsThinkingToggle: item.supportsThinkingToggle,
+      });
+    }
+  }
+}
+
 export function enrichRunningModelsWithLocalMeta(
   runningModels: LlamaCppRunningModel[],
   metaByName: ReadonlyMap<string, LlamaCppLocalModelMeta>,
