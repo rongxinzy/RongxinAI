@@ -2,7 +2,13 @@
 export const zhLocalInferenceService: Record<string, string> = {
   localInferenceBackendSwitchRequiresStoppedService: '请先停止本地推理服务，再切换版本。',
   localInferenceBackendInUse: '正在使用',
-  localInferenceCudaRequiresNvidiaGpu: 'CUDA 版本需要 NVIDIA 显卡，请切换到 CPU 版本。',
+  localInferenceCudaRequiresNvidiaGpu:
+    '本地推理需要 NVIDIA CUDA 显卡，当前设备未检测到兼容的 NVIDIA 显卡。',
+  localInferenceCudaGpuRequired: '需要 NVIDIA CUDA 显卡',
+  localInferenceRuntimeCudaDownloadHint:
+    '检测到 NVIDIA CUDA 显卡时，可在此在线下载并安装 CUDA 推理运行环境。',
+  localInferenceRuntimeCudaUnavailableHint:
+    '本地推理仅支持 NVIDIA CUDA 显卡；当前设备未检测到兼容的 NVIDIA 显卡，无法运行本地推理。',
   localInferenceRuntimeSettings: '运行环境',
   localInferenceRuntimeReadyWithBackend: '当前版本：{backend}',
   localInferenceRuntimeNoSelectedVersion: '当前未选择版本',
@@ -118,9 +124,9 @@ export const zhLocalInferenceService: Record<string, string> = {
   localInferenceServiceConfigJinjaHint:
     '是否启用 Jinja chat template。工具调用和复杂模板通常需要开启。',
   localInferenceServiceConfigSplitModeHint:
-    '多 GPU 时可选择 layer/tensor/row 分配策略；留空使用默认值。',
+    '多 GPU 时可选择 layer / row 分配策略；留空使用默认值。',
   localInferenceServiceConfigTensorSplitHint:
-    '多 GPU 张量拆分比例，例如 3,2；通常只在拆分模式为按张量拆分时使用。',
+    '多 GPU 张量拆分比例，例如 1,1 或 3,2；在按层或按行拆分模式下生效。',
   localInferenceServiceConfigMainGpuHint: '指定主 GPU 序号；多 GPU 或显存策略调优时使用。',
   localInferenceServiceConfigGpuUnavailableHint:
     '当前本地推理运行时未探测到可配置 GPU，仅检测到 CPU 或未返回加速设备。',
@@ -148,8 +154,9 @@ export const zhLocalInferenceService: Record<string, string> = {
   localInferenceServiceConfigFieldErrorTensorSplitFormat:
     '请输入逗号分隔的正数比例，例如 3,2 或 1,1,0.5。',
   localInferenceServiceConfigFieldErrorTensorSplitRequiresMode:
-    '仅当拆分模式为“按张量拆分”时才可填写张量拆分。',
-  localInferenceServiceConfigTensorSplitDisabledHint: '仅当拆分模式为“按张量拆分”时才需要设置。',
+    '仅当拆分模式为“按层拆分”或“按行拆分”时才可填写张量拆分。',
+  localInferenceServiceConfigTensorSplitDisabledHint:
+    '仅当拆分模式为“按层拆分”或“按行拆分”时才需要设置。',
   localInferenceServiceConfigMainGpuDisabledHint: '当前拆分模式下不需要设置主 GPU。',
   localInferenceServiceConfigPromptCacheDependentHint:
     '仅当 Prompt 缓存开启或使用默认值时才会生效。',

@@ -3,7 +3,7 @@ import { InferenceEdition, isLocalInferenceEnabledForEdition } from '../../share
 export function shouldShowLocalInferenceNavigation(
   isChatMode: boolean,
   managedModelsOnly: boolean,
-  inferenceEdition: InferenceEdition = InferenceEdition.Cpu,
+  inferenceEdition: InferenceEdition = InferenceEdition.Lite,
 ): boolean {
   if (!isLocalInferenceEnabledForEdition(inferenceEdition)) return false;
   return !isChatMode && !managedModelsOnly;

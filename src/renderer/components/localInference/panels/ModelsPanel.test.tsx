@@ -112,4 +112,64 @@ describe('ModelsPanel Hardware Console & Rack', () => {
     );
     expect(onOpenInspector).toHaveBeenCalledWith(sampleModels[1]);
   });
+
+  test('displays 2x dual RTX 4090M telemetry and wires Import Local GGUF action', async () => {
+    const user = userEvent.setup();
+    const onImportModelFiles = vi.fn();
+
+    const { container } = render(
+      <ModelsPanel
+        loading={false}
+        loadingModelName={null}
+        cancellingModelLoad={false}
+        unloadingModelName={null}
+        localModels={sampleModels}
+        runningModels={[]}
+        modelPreferences={{}}
+        status={runningStatus}
+        hardwareSummaryReady
+        hardwareSummary={{
+          totalVramMiB: 32768,
+          freeVramMiB: 31000,
+          gpuCount: 2,
+          gpuNames: ['NVIDIA GeForce RTX 4090 Laptop GPU', 'NVIDIA GeForce RTX 4090 Laptop GPU'],
+          gpus: [
+            {
+              index: 0,
+              name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+              totalVramMiB: 16384,
+              freeVramMiB: 15200,
+            },
+            {
+              index: 1,
+              name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+              totalVramMiB: 16384,
+              freeVramMiB: 15800,
+            },
+          ],
+          systemMemoryMiB: 65536,
+          freeSystemMemoryMiB: 48000,
+          isDualGpu: true,
+        }}
+        onLoadModel={vi.fn()}
+        onCancelModelLoad={vi.fn()}
+        onUnload={vi.fn()}
+        onDelete={vi.fn()}
+        onImportModelFiles={onImportModelFiles}
+      />,
+    );
+
+    const telemetryStrip = container.querySelector(
+      '[data-local-inference-telemetry-strip="true"]',
+    ) as HTMLElement;
+    expect(
+      within(telemetryStrip).getByText('2× GeForce RTX 4090 Laptop GPU · 32 GB'),
+    ).toBeInTheDocument();
+    expect(within(telemetryStrip).getByText(/GPU 0:/)).toBeInTheDocument();
+    expect(within(telemetryStrip).getByText(/GPU 1:/)).toBeInTheDocument();
+
+    const importButton = within(container).getByRole('button', { name: /导入本地 GGUF/ });
+    await user.click(importButton);
+    expect(onImportModelFiles).toHaveBeenCalledOnce();
+  });
 });

@@ -128,8 +128,26 @@ export async function installModelOnce(input: {
 
   const installedThisAttempt = new Set<string>();
   const modelName = request.displayName ?? modelId;
+  const completedBytesByFile = files.map(() => 0);
+  const totalBytesByFile = files.map(file =>
+    file.sizeBytes && file.sizeBytes > 0 ? file.sizeBytes : undefined,
+  );
+  const computeAggregateProgress = () => {
+    const completed = completedBytesByFile.reduce((sum, bytes) => sum + bytes, 0);
+    const knownTotals = totalBytesByFile.reduce<number>((sum, bytes, index) => {
+      if (bytes && bytes > 0) return sum + bytes;
+      return sum + completedBytesByFile[index];
+    }, 0);
+    const hasAnyTotal = totalBytesByFile.some(bytes => bytes !== undefined && bytes > 0);
+    const total = hasAnyTotal ? Math.max(knownTotals, completed) : undefined;
+    const percent =
+      total && total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : undefined;
+    return { completed, total, percent };
+  };
+
   try {
-    for (const file of files) {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
       const destination = resolveModelScopeTargetPath(safeModelDir, file.path);
       const urls = resolveGgufModelDownloadUrls({
         modelId,
@@ -138,27 +156,58 @@ export async function installModelOnce(input: {
         downloadUrl: file.downloadUrl,
       });
       await fs.promises.mkdir(path.dirname(destination), { recursive: true });
-      onProgress?.({ phase: 'downloading', modelId, modelName, targetPath: destination });
+      const before = computeAggregateProgress();
+      onProgress?.({
+        phase: 'downloading',
+        modelId,
+        modelName,
+        ...(before.total
+          ? { completed: before.completed, total: before.total, percent: before.percent }
+          : {}),
+        targetPath: destination,
+      });
       const downloaded = await downloadLocalModelFile(
         urls,
         destination,
         (completed, total, speed) => {
+          completedBytesByFile[index] = completed;
+          if (total && total > 0) totalBytesByFile[index] = total;
+          const aggregate = computeAggregateProgress();
           onProgress?.({
             phase: 'downloading-progress',
             modelId,
             modelName,
-            completed,
-            total,
+            completed: aggregate.completed,
+            total: aggregate.total,
             speed,
-            percent: total ? Math.round((completed / total) * 100) : undefined,
+            percent: aggregate.percent,
             targetPath: destination,
           });
         },
         options.signal,
         file.sha256,
         file.sizeBytes,
+        () => {
+          const aggregate = computeAggregateProgress();
+          onProgress?.({
+            phase: 'detecting',
+            modelId,
+            modelName,
+            completed: aggregate.completed,
+            total: aggregate.total,
+            percent: aggregate.percent,
+            targetPath: destination,
+          });
+        },
       );
-      if (downloaded) installedThisAttempt.add(destination);
+      if (downloaded) {
+        installedThisAttempt.add(destination);
+      }
+      const verifiedStat = await fs.promises.stat(destination).catch((): null => null);
+      if (verifiedStat?.size) {
+        completedBytesByFile[index] = verifiedStat.size;
+        totalBytesByFile[index] = verifiedStat.size;
+      }
     }
   } catch (error) {
     await cleanupInstallArtifacts(installedThisAttempt, modelsDir);

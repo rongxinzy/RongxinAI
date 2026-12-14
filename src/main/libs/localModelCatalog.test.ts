@@ -176,3 +176,56 @@ test('a staged update stays unpublished if its asynchronous disk sync fails', as
     rmSync(data, { recursive: true, force: true });
   }
 });
+
+test('ranks hardware-appropriate flagships ahead of 0.5B models and filters fit before pagination', async () => {
+  const data = mkdtempSync(path.join(os.tmpdir(), 'zhiyuan-catalog-rank-'));
+  try {
+    const catalog = new LocalModelCatalog(bundled, data);
+    const dual4090M = {
+      totalVramMiB: 32768,
+      gpuCount: 2,
+      systemMemoryMiB: 65536,
+      isDualGpu: true,
+    };
+
+    const page1 = catalog.search({ limit: 12, hardware: dual4090M });
+    expect(page1.models.length).toBe(12);
+    // Default browse must not open with 0.5B-1B toy models on a 32GB workstation.
+    const tinyInTop5 = page1.models
+      .slice(0, 5)
+      .filter(m => m.parameterCount !== undefined && m.parameterCount <= 1);
+    expect(tinyInTop5).toHaveLength(0);
+
+    // Pre-pagination fit filtering returns accurate totalCount and full pages.
+    const recommendedPage = catalog.search({
+      limit: 10,
+      fit: 'recommended',
+      hardware: dual4090M,
+    });
+    expect(recommendedPage.models.length).toBe(10);
+    expect(recommendedPage.totalCount).toBeLessThan(page1.totalCount);
+    expect(
+      recommendedPage.models.every(m =>
+        ['excellent', 'good', 'limited'].includes(m.fit?.status ?? ''),
+      ),
+    ).toBe(true);
+
+    // CUDA-only policy: 0 GPU host has zero recommended models.
+    const noGpu = catalog.search({
+      limit: 10,
+      fit: 'recommended',
+      hardware: { totalVramMiB: 0, gpuCount: 0, systemMemoryMiB: 65536, isDualGpu: false },
+    });
+    expect(noGpu.models).toHaveLength(0);
+    expect(noGpu.totalCount).toBe(0);
+
+    // Speculative draft heads must not be recommended (e.g. gpt-oss-20b eagle3).
+    const gptOss = catalog.find('ggml-org/gpt-oss-20b-GGUF');
+    if (gptOss) {
+      const recommendedFile = gptOss.files?.find(file => file.isRecommended);
+      expect(recommendedFile?.path.toLowerCase()).not.toContain('eagle3');
+    }
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});

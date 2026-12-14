@@ -10,6 +10,7 @@ import {
 } from '@shared/components/ui/select';
 import { cn } from '@shared/lib/utils';
 import {
+  AlertTriangle,
   BadgeCheck,
   Ban,
   Check,
@@ -179,6 +180,18 @@ export function MarketplaceModelCardView({
                 {publisher}
               </Badge>
             ) : null}
+            {model.fit?.requiresRuntimeUpgrade && model.fit?.requiredLlamaCppBuild ? (
+              <Badge
+                variant="outline"
+                className="shrink-0 gap-1 text-xs font-normal text-warning"
+                data-marketplace-runtime-warning="true"
+              >
+                <AlertTriangle className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                {i18nService
+                  .t('marketplaceRuntimeUpgradeRequired')
+                  .replace('{build}', String(model.fit.requiredLlamaCppBuild))}
+              </Badge>
+            ) : null}
           </div>
           <p
             className="mt-0.5 truncate text-xs text-muted-foreground"
@@ -237,7 +250,16 @@ export function MarketplaceModelCardView({
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className={cn('inline-flex min-w-0 items-center gap-1 truncate', tone)}>
             <FitIcon className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            <span className="truncate">{marketplaceFitLabel(model.fit?.status)}</span>
+            <span className="truncate">
+              {model.fit?.gpuRequired
+                ? i18nService.t('marketplaceCudaGpuRequired')
+                : marketplaceFitLabel(model.fit?.status)}
+            </span>
+            {model.fit?.requiresDualGpuSplit ? (
+              <span className="shrink-0 text-muted-foreground">
+                · {i18nService.t('marketplaceDualGpuSplitBadge')}
+              </span>
+            ) : null}
           </div>
           {estimatedMemoryMiB && estimatedMemoryMiB > 0 ? (
             <span className="shrink-0 font-mono tabular-nums text-muted-foreground">

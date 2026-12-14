@@ -2,7 +2,7 @@ import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import { Progress } from '@shared/components/ui/progress';
 import { cn } from '@shared/lib/utils';
-import { BadgeCheck, Check, Download, ShieldCheck, X } from 'lucide-react';
+import { BadgeCheck, Check, Download, Play, ShieldCheck, X } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
 
 import type { LlamaCppInstallProgress } from '../../../../shared/llamacpp';
@@ -51,12 +51,14 @@ export function MarketplaceDownloadSidebar({
   progress,
   onClose,
   onCancel,
+  onLoadModel,
 }: {
   visible: boolean;
   model: MarketplaceModel | null;
   progress?: LlamaCppInstallProgress;
   onClose: () => void;
   onCancel: (modelId: string) => void;
+  onLoadModel?: (model: MarketplaceModel) => void;
 }) {
   const sidebarRef = useRef<HTMLElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -164,6 +166,7 @@ export function MarketplaceDownloadSidebar({
           progress={progress}
           onClose={onClose}
           onCancel={onCancel}
+          onLoadModel={onLoadModel}
         />
       ) : null}
     </aside>
@@ -175,11 +178,13 @@ function MarketplaceDownloadSidebarContent({
   progress,
   onClose,
   onCancel,
+  onLoadModel,
 }: {
   model: MarketplaceModel;
   progress?: LlamaCppInstallProgress;
   onClose: () => void;
   onCancel: (modelId: string) => void;
+  onLoadModel?: (model: MarketplaceModel) => void;
 }) {
   const displayName = getMarketplaceDisplayName(model.repoId);
   const variants = groupMarketplaceVariants(model.files);
@@ -291,6 +296,13 @@ function MarketplaceDownloadSidebarContent({
               <Button type="button" variant="destructive" onClick={() => onCancel(model.repoId)}>
                 <X data-icon="inline-start" />
                 {i18nService.t('marketplaceCancelInstall')}
+              </Button>
+            </div>
+          ) : isComplete && onLoadModel ? (
+            <div className="mt-3 flex justify-end pl-12">
+              <Button type="button" size="sm" onClick={() => onLoadModel(model)}>
+                <Play data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                {i18nService.t('marketplaceDownloadLoadModel')}
               </Button>
             </div>
           ) : null}

@@ -157,4 +157,77 @@ describe('split-GGUF install metadata', () => {
     expect(isSameInstallRequest(same, { ...same })).toBe(true);
     expect(isSameInstallRequest(same, different)).toBe(false);
   });
+
+  test('emits verifying (detecting) phase and aggregates progress bytes across shards and mmproj', async () => {
+    const modelsDir = mkdtempSync(path.join(tmpdir(), 'model-install-aggregate-'));
+    const primary = 'model-00001-of-00002.gguf';
+    const shard = 'model-00002-of-00002.gguf';
+    const projector = 'mmproj-f16.gguf';
+    const payloadA = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 1, 2, 3, 4]);
+    const payloadB = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 5, 6, 7, 8]);
+    const payloadMm = Buffer.from([0x47, 0x47, 0x55, 0x46, 3, 0, 0, 0, 9, 10]);
+    const shaA = createHash('sha256').update(payloadA).digest('hex');
+    const shaB = createHash('sha256').update(payloadB).digest('hex');
+    const shaMm = createHash('sha256').update(payloadMm).digest('hex');
+    const byUrl: Record<string, Buffer> = {
+      [`https://example.com/${primary}`]: payloadA,
+      [`https://example.com/${shard}`]: payloadB,
+      [`https://example.com/${projector}`]: payloadMm,
+    };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const buf = byUrl[String(input)];
+      return new Response(Uint8Array.from(buf), {
+        headers: { 'content-length': String(buf.length) },
+      });
+    });
+    const events: Array<{ phase: string; completed?: number; total?: number; percent?: number }> =
+      [];
+    try {
+      await installModelOnce({
+        request: {
+          modelId: 'org/vision-model',
+          filePath: primary,
+          downloadUrl: `https://example.com/${primary}`,
+          sha256: shaA,
+          fileSizeBytes: payloadA.length,
+          extraFiles: [
+            {
+              path: shard,
+              downloadUrl: `https://example.com/${shard}`,
+              sha256: shaB,
+              sizeBytes: payloadB.length,
+            },
+          ],
+          mmprojFilePath: projector,
+          mmprojDownloadUrl: `https://example.com/${projector}`,
+          mmprojSha256: shaMm,
+        },
+        modelsDir,
+        safeModelDir: modelsDir,
+        onProgress: progress => {
+          events.push({
+            phase: progress.phase,
+            completed: progress.completed,
+            total: progress.total,
+            percent: progress.percent,
+          });
+        },
+      });
+
+      expect(events.some(event => event.phase === 'detecting')).toBe(true);
+      const progressEvents = events.filter(event => event.phase === 'downloading-progress');
+      const completedSeries = progressEvents.map(event => event.completed ?? 0);
+      // Aggregated completed bytes should be monotonically non-decreasing across shards + mmproj.
+      for (let i = 1; i < completedSeries.length; i += 1) {
+        expect(completedSeries[i]).toBeGreaterThanOrEqual(completedSeries[i - 1]);
+      }
+      expect(completedSeries.at(-1)).toBe(payloadA.length + payloadB.length + payloadMm.length);
+      expect(progressEvents.at(-1)?.total).toBe(
+        payloadA.length + payloadB.length + payloadMm.length,
+      );
+    } finally {
+      fetch.mockRestore();
+      rmSync(modelsDir, { recursive: true, force: true });
+    }
+  });
 });

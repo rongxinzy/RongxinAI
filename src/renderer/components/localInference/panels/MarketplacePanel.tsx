@@ -46,6 +46,7 @@ export function MarketplacePanel({
   initialQuery = '',
   installedModelPathMap,
   hardwareSummary,
+  installedRuntimeBuild,
   activeDownloadModelId,
   onQueryChange,
   onSearch,
@@ -68,6 +69,7 @@ export function MarketplacePanel({
   onSearch: (params?: MarketplaceSearchParams) => void;
   hardwareSummary?: MarketplaceHardwareProfile;
   hardwareSummaryReady: boolean;
+  installedRuntimeBuild?: number;
   onInstall: (model: MarketplaceModel) => Promise<void>;
   activeDownloadModelId?: string;
   onOpenDownloadPanel: () => void;
@@ -100,9 +102,11 @@ export function MarketplacePanel({
   const visibleModels = showAllModels ? models : installableModels;
   const hardwareSummaryParts = formatMarketplaceHardwareSummaryParts(hardwareSummary);
   const hardwareGpuValue =
-    hardwareSummaryParts.gpuCount > 0
-      ? `${hardwareSummaryParts.gpuCount} · ${hardwareSummaryParts.totalVramGiB}GB${hardwareSummaryParts.gpuNames.length > 0 ? ` ${hardwareSummaryParts.gpuNames.join(' / ')}` : ''}`
-      : i18nService.t('marketplaceHardwareNotDetected');
+    hardwareSummaryParts.gpuCount >= 2
+      ? `${hardwareSummaryParts.gpuCount}× ${hardwareSummaryParts.gpuNames.join(' / ') || 'GPU'} · ${hardwareSummaryParts.totalVramGiB}GB`
+      : hardwareSummaryParts.gpuCount > 0
+        ? `${hardwareSummaryParts.gpuCount} · ${hardwareSummaryParts.totalVramGiB}GB${hardwareSummaryParts.gpuNames.length > 0 ? ` ${hardwareSummaryParts.gpuNames.join(' / ')}` : ''}`
+        : i18nService.t('marketplaceHardwareNotDetected');
   const hardwareMemoryValue =
     hardwareSummaryParts.systemMemoryGiB !== null
       ? `${hardwareSummaryParts.systemMemoryGiB}GB`
@@ -390,6 +394,7 @@ export function MarketplacePanel({
                     loading={loading}
                     isInstalled={isInstalled}
                     hardwareSummary={hardwareSummary}
+                    installedRuntimeBuild={installedRuntimeBuild}
                     isDownloadActive={model.repoId === activeDownloadModelId}
                     onInstall={onInstall}
                     onOpenDownload={onOpenDownloadPanel}

@@ -23,6 +23,7 @@ import {
   Box,
   Clock3,
   Ellipsis,
+  FilePlus2,
   PanelRightOpen,
   ScrollText,
   Trash2,
@@ -126,6 +127,7 @@ type ModelsPanelProps = {
   onOpenLibrarySettings?: () => void;
   onOpenMemorySettings?: () => void;
   onOpenRuntimeSettings?: () => void;
+  onImportModelFiles?: () => void;
   renderLoadButton?: (
     model: LlamaCppModel,
     props: { disabled: boolean; onClick: () => void },
@@ -186,6 +188,7 @@ export function ModelsPanel({
   onOpenLibrarySettings,
   onOpenMemorySettings,
   onOpenRuntimeSettings,
+  onImportModelFiles,
   renderLoadButton,
   showRegisteredModelsTitle = true,
   logPanelVisible = false,
@@ -437,7 +440,7 @@ export function ModelsPanel({
           </section>
 
           <section className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+            <div className="flex items-center justify-between gap-3 text-xs font-semibold text-muted-foreground">
               {showRegisteredModelsTitle ? (
                 <h2 className="text-xs font-semibold text-muted-foreground">
                   {i18nService.t('localInferenceRegisteredModels')}{' '}
@@ -449,6 +452,18 @@ export function ModelsPanel({
                   <span className="font-mono tabular-nums">({rackEntries.length})</span>
                 </span>
               )}
+              {onImportModelFiles ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={loading}
+                  onClick={onImportModelFiles}
+                >
+                  <FilePlus2 data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                  {i18nService.t('localInferenceImportModels')}
+                </Button>
+              ) : null}
             </div>
 
             <div
@@ -531,17 +546,32 @@ export function ModelsPanel({
               {i18nService.t('localInferenceLocalModelsEmptyDescription')}
             </EmptyDescription>
           </EmptyHeader>
-          {onOpenMarketplace ? (
+          {onOpenMarketplace || onImportModelFiles ? (
             <EmptyContent>
-              <Button
-                type="button"
-                variant="outline"
-                className="min-w-28"
-                onClick={onOpenMarketplace}
-              >
-                {i18nService.t('localInferenceLocalModelsEmptyAction')}
-                <ArrowRight data-icon="inline-end" className="size-4" strokeWidth={1.75} />
-              </Button>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {onImportModelFiles ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={loading}
+                    onClick={onImportModelFiles}
+                  >
+                    <FilePlus2 data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                    {i18nService.t('localInferenceImportModels')}
+                  </Button>
+                ) : null}
+                {onOpenMarketplace ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-w-28"
+                    onClick={onOpenMarketplace}
+                  >
+                    {i18nService.t('localInferenceLocalModelsEmptyAction')}
+                    <ArrowRight data-icon="inline-end" className="size-4" strokeWidth={1.75} />
+                  </Button>
+                ) : null}
+              </div>
             </EmptyContent>
           ) : null}
         </Empty>

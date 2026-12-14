@@ -101,6 +101,12 @@ export const enMarketplace: Record<string, string> = {
   marketplaceDownloadCompleted: 'Verification complete',
   marketplaceSelectQuantization: 'Select quantization',
   marketplaceVariantParts: ' parts',
+  marketplaceRuntimeUpgradeRequired: 'Requires runtime b{build}+',
+  marketplaceMinRuntimeVersionLabel: 'Min runtime build',
+  marketplaceDualGpuSplitBadge: '2× GPU split',
+  marketplaceCudaGpuRequired: 'NVIDIA GPU required',
+  marketplaceDownloadLoadModel: 'Load model',
+  marketplaceHardwarePerGpuFree: 'free',
   managedMemoryTitle: 'Memory',
   managedMemoryDescription:
     'ZhiYuan remembers your preferences and project conventions so every conversation feels natural.',

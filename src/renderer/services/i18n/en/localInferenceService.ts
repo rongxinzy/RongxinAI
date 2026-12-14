@@ -134,9 +134,9 @@ export const enLocalInferenceService: Record<string, string> = {
   localInferenceServiceConfigJinjaHint:
     'Enable Jinja chat templates. Tool calls and complex templates usually need it.',
   localInferenceServiceConfigSplitModeHint:
-    'Multi-GPU split strategy. Leave empty for the default.',
+    'Multi-GPU split strategy (layer or row). Leave empty for the default.',
   localInferenceServiceConfigTensorSplitHint:
-    'Tensor split ratio across GPUs, for example 3,2. Usually used with tensor split mode.',
+    'Tensor split ratio across GPUs, for example 1,1 or 3,2. Applies in layer or row split mode.',
   localInferenceServiceConfigMainGpuHint:
     'Main GPU index for multi-GPU or memory-placement tuning.',
   localInferenceServiceConfigGpuUnavailableHint:
@@ -165,9 +165,9 @@ export const enLocalInferenceService: Record<string, string> = {
   localInferenceServiceConfigFieldErrorTensorSplitFormat:
     'Enter comma-separated positive numbers such as 3,2 or 1,1,0.5.',
   localInferenceServiceConfigFieldErrorTensorSplitRequiresMode:
-    'Tensor split is available only when split mode is tensor.',
+    'Tensor split is available only when split mode is layer or row.',
   localInferenceServiceConfigTensorSplitDisabledHint:
-    'Available only when split mode is set to tensor.',
+    'Available only when split mode is set to layer or row.',
   localInferenceServiceConfigMainGpuDisabledHint:
     'The current split mode does not use a main GPU setting.',
   localInferenceServiceConfigPromptCacheDependentHint:
@@ -243,7 +243,12 @@ export const enLocalInferenceService: Record<string, string> = {
   localInferenceRuntimeMissing:
     'Failed to install local inference. Check the network and try again.',
   localInferenceCudaRequiresNvidiaGpu:
-    'The CUDA version requires an NVIDIA GPU. Please select the CPU version.',
+    'Local inference requires an NVIDIA CUDA GPU. No compatible NVIDIA GPU was detected on this device.',
+  localInferenceCudaGpuRequired: 'NVIDIA CUDA GPU required',
+  localInferenceRuntimeCudaDownloadHint:
+    'Download and install the CUDA local inference runtime online on devices with an NVIDIA GPU.',
+  localInferenceRuntimeCudaUnavailableHint:
+    'Local inference requires an NVIDIA CUDA GPU, which was not detected on this device.',
   localInferenceServiceNeedsBackendInstall:
     'Install a backend in local inference Config before starting the service.',
   localInferenceServiceNeedsBackendSwitch:

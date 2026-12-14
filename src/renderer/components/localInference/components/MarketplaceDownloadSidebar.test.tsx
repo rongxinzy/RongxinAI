@@ -92,4 +92,25 @@ describe('MarketplaceDownloadSidebar', () => {
     expect(screen.getByText('已安装')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '取消安装' })).not.toBeInTheDocument();
   });
+
+  test('renders a post-install Load CTA when download completes and onLoadModel is provided', async () => {
+    const user = userEvent.setup();
+    const onLoadModel = vi.fn();
+    const model = makeModel();
+
+    render(
+      <MarketplaceDownloadSidebar
+        visible
+        model={model}
+        progress={{ phase: 'done', percent: 100 }}
+        onClose={vi.fn()}
+        onCancel={vi.fn()}
+        onLoadModel={onLoadModel}
+      />,
+    );
+
+    const loadButton = screen.getByRole('button', { name: '加载模型' });
+    await user.click(loadButton);
+    expect(onLoadModel).toHaveBeenCalledWith(model);
+  });
 });

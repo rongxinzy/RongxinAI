@@ -252,4 +252,78 @@ describe('MarketplaceModelCard', () => {
     expect(fitBar).toBeInTheDocument();
     expect(fitBar?.firstElementChild).toHaveStyle({ width: '50%' });
   });
+
+  test('auto-selects highest-quality fitting quant and dynamically recalculates fit on switch', async () => {
+    const user = userEvent.setup();
+    const dual4090M = {
+      totalVramMiB: 32768,
+      freeVramMiB: 31000,
+      gpuCount: 2,
+      gpuNames: ['NVIDIA GeForce RTX 4090 Laptop GPU', 'NVIDIA GeForce RTX 4090 Laptop GPU'],
+      gpus: [
+        {
+          index: 0,
+          name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+          totalVramMiB: 16384,
+          freeVramMiB: 15500,
+        },
+        {
+          index: 1,
+          name: 'NVIDIA GeForce RTX 4090 Laptop GPU',
+          totalVramMiB: 16384,
+          freeVramMiB: 15500,
+        },
+      ],
+      systemMemoryMiB: 65536,
+      freeSystemMemoryMiB: 48000,
+      isDualGpu: true,
+    };
+    const multiQuant = makeModel({
+      repoId: 'unsloth/Qwen4-35B-A3B-GGUF',
+      name: 'Qwen4-35B-A3B',
+      minLlamaCppBuild: 12969,
+      filePath: 'qwen4-Q4_K_M.gguf',
+      files: [
+        {
+          path: 'qwen4-Q4_K_M.gguf',
+          quantization: 'Q4_K_M',
+          sizeBytes: 19 * 1024 ** 3,
+          isRecommended: true,
+          downloadUrl: 'https://example.com/q4.gguf',
+          sha256: 'a'.repeat(64),
+        },
+        {
+          path: 'qwen4-Q5_K_M.gguf',
+          quantization: 'Q5_K_M',
+          sizeBytes: 23 * 1024 ** 3,
+          downloadUrl: 'https://example.com/q5.gguf',
+          sha256: 'b'.repeat(64),
+        },
+        {
+          path: 'qwen4-Q8_0.gguf',
+          quantization: 'Q8_0',
+          sizeBytes: 42 * 1024 ** 3,
+          downloadUrl: 'https://example.com/q8.gguf',
+          sha256: 'c'.repeat(64),
+        },
+      ],
+    });
+
+    const { container } = renderCard(multiQuant, {
+      hardwareSummary: dual4090M,
+      installedRuntimeBuild: 9244,
+    });
+
+    // Auto-selects Q5_K_M (highest quality fitting 32GB VRAM) and shows runtime upgrade warning for b9244 < b12969
+    expect(screen.getByRole('combobox', { name: '选择量化版本' })).toHaveTextContent('Q5_K_M');
+    expect(container.querySelector('[data-marketplace-runtime-warning="true"]')).toHaveTextContent(
+      'b12969',
+    );
+    expect(screen.getByText(/双卡拆分/)).toBeInTheDocument();
+
+    // Switching to Q8_0 (42GB) recalculates fit to unsupported
+    await user.click(screen.getByRole('combobox', { name: '选择量化版本' }));
+    await user.click(await screen.findByRole('option', { name: /Q8_0/ }));
+    expect(screen.getByText('暂不适配')).toBeInTheDocument();
+  });
 });
