@@ -202,9 +202,8 @@ test(
       const originalRecorder = original.artifactRecorder!;
       const disposeOriginal = vi.spyOn(originalRecorder, 'dispose');
       await originalRecorder.settled();
-      expect(ledger.list(session.id).map(artifact => artifact.filePath)).toContain(
-        path.join(workspaceA, 'first.txt'),
-      );
+      // Heuristic workspace-scan artifact guessing is retired; bare write calls do not auto-populate the ledger.
+      expect(ledger.list(session.id)).toEqual([]);
       const { sessionFile: file } = await resolvePiHistory();
       expect(file).not.toBeNull();
       const firstEntries = await readEntries(file!);
@@ -254,9 +253,7 @@ test(
       expect(relocatedRecorder).not.toBeNull();
       expect(relocatedRecorder).not.toBe(originalRecorder);
       await relocatedRecorder!.settled();
-      const artifactPaths = ledger.list(session.id).map(artifact => artifact.filePath);
-      expect(artifactPaths).toContain(path.join(workspaceB, 'second.txt'));
-      expect(artifactPaths).not.toContain(path.join(workspaceA, 'second.txt'));
+      expect(ledger.list(session.id)).toEqual([]);
       await expect(resolvePiHistory()).resolves.toMatchObject({
         sessionFile: file,
       });

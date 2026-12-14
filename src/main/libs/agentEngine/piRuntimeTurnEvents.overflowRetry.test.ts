@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CoworkErrorKind } from '../../../common/coworkError';
+import { CoworkErrorKind, makeCoworkError } from '../../../common/coworkError';
+import { ProviderName } from '../../../shared/providers';
 
 import { PiRuntimeTurnEvents, type PiRuntimeTurnHost } from './piRuntimeTurnEvents';
 import type { ActivePiSession } from './piRuntimeSessionState';
@@ -219,5 +220,58 @@ describe('PiRuntimeTurnEvents - context overflow auto_retry handling', () => {
     expect(activeSession.pendingError).toBeNull();
     expect(activeSession.turnFailed).toBe(false);
     expect(activeSession.piSession!.abort).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    CoworkErrorKind.NetworkError,
+    CoworkErrorKind.GatewayDisconnected,
+    CoworkErrorKind.GatewayDraining,
+    CoworkErrorKind.StreamInterrupted,
+  ])('triggers magpie.recoverIfNeeded() on auto_retry_start for %s', kind => {
+    const recoverIfNeeded = vi.fn(async () => undefined);
+    mockHost.getModelService = () => ({ recoverIfNeeded }) as never;
+    activeSession.harnessModelProfile = {
+      ...activeSession.harnessModelProfile!,
+      provider: ProviderName.Magpie,
+    };
+    activeSession.pendingError = {
+      message: `simulated ${kind}`,
+      classified: makeCoworkError(kind, `simulated ${kind}`),
+    };
+
+    turnEvents.handlePiEvent(
+      'test-session',
+      activeSession as ActivePiSession,
+      {
+        type: 'auto_retry_start',
+        attempt: 1,
+      } as never,
+    );
+
+    expect(recoverIfNeeded).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trigger magpie.recoverIfNeeded() for non-transport errors', () => {
+    const recoverIfNeeded = vi.fn(async () => undefined);
+    mockHost.getModelService = () => ({ recoverIfNeeded }) as never;
+    activeSession.harnessModelProfile = {
+      ...activeSession.harnessModelProfile!,
+      provider: ProviderName.Magpie,
+    };
+    activeSession.pendingError = {
+      message: 'rate limited',
+      classified: makeCoworkError(CoworkErrorKind.RateLimited, 'rate limited'),
+    };
+
+    turnEvents.handlePiEvent(
+      'test-session',
+      activeSession as ActivePiSession,
+      {
+        type: 'auto_retry_start',
+        attempt: 1,
+      } as never,
+    );
+
+    expect(recoverIfNeeded).not.toHaveBeenCalled();
   });
 });

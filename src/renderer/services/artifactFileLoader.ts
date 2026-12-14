@@ -7,8 +7,8 @@ export type LoadedArtifactFile = {
   filePath: string;
 };
 
-const MAX_CACHE_ENTRIES = 8;
-const MAX_CACHE_BYTES = 64 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 6;
+const MAX_CACHE_BYTES = 16 * 1024 * 1024;
 const ARTIFACT_FILE_RETRY_DELAYS_MS = [100, 200, 400, 800] as const;
 
 type CachedDataUrl = {

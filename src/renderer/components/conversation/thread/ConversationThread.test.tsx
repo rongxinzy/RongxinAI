@@ -1,14 +1,47 @@
 // @vitest-environment jsdom
 
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { CoworkToolActivityPhase } from '../../../../shared/cowork/toolActivity';
 import { coworkLiveTextStore } from '../../../services/liveTextStore';
 import { i18nService } from '../../../services/i18n';
+import type { CoworkMessage } from '../../../types/cowork';
 import { projectSessionToTurns } from '../model/projectTurns';
 import { ConversationThread } from './ConversationThread';
+
+const LONG_PROMPT =
+  'Summarize the key findings from the workspace and explain the remaining questions.';
+
+function renderTurnNavigator() {
+  const messages = Array.from({ length: 6 }, (_, index) => [
+    {
+      id: `u${index}`,
+      type: 'user' as const,
+      content: index === 0 ? LONG_PROMPT : `Prompt ${index + 1}`,
+      timestamp: 1000 + index * 2,
+    },
+    {
+      id: `a${index}`,
+      type: 'assistant' as const,
+      content: `Reply ${index + 1}`,
+      timestamp: 1001 + index * 2,
+    },
+  ]).flat();
+  const { turns } = projectSessionToTurns({
+    messages,
+    toolActivities: [],
+    artifacts: [],
+    previewableTypes: new Set(),
+    isStreaming: true,
+  });
+  const scrollRef = React.createRef<HTMLDivElement>();
+  render(<ConversationThread turns={turns} skills={[]} scrollContainerRef={scrollRef} />);
+  const nav = screen.getByRole('navigation', { name: i18nService.t('coworkConversationTurns') });
+  return { nav, scroller: scrollRef.current! };
+}
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
@@ -101,42 +134,115 @@ describe('ConversationThread', () => {
     expect(orderedNodes[0].classList.contains('theme-fold-reasoning')).toBe(true);
     expect(orderedNodes[1].getAttribute('data-tool-name')).toBe('bash');
     expect(orderedNodes[2].classList.contains('theme-message-body')).toBe(true);
+    expect(container.querySelector('.theme-thinking-indicator')).toBeNull();
+    expect(container.querySelector('.theme-chat-tool-icon')).toBeNull();
   });
 
   test('renders TurnNavigator rail once conversation reaches 6 turns', () => {
-    const messages = Array.from({ length: 6 }, (_, index) => [
+    const { nav } = renderTurnNavigator();
+    expect(within(nav).getAllByRole('button')).toHaveLength(6);
+  });
+
+  test('opens a preview with the turn prompt when hovering its button', async () => {
+    const { nav } = renderTurnNavigator();
+    const button = within(nav).getAllByRole('button')[0];
+    expect(button).not.toHaveAttribute('title');
+    await userEvent.setup().hover(button);
+    const preview = await screen.findByText(`${LONG_PROMPT.slice(0, 80)}…`, { selector: 'p' });
+    expect(preview.closest('[data-slot="hover-card-content"]')).toBeVisible();
+  });
+
+  test('highlights the turn at the reading position and the last turn at the bottom', () => {
+    const { nav, scroller } = renderTurnNavigator();
+    Object.defineProperty(scroller, 'scrollHeight', { value: 3600 });
+    const buttons = within(nav).getAllByRole('button');
+
+    fireEvent.scroll(scroller, { target: { scrollTop: 620 } });
+    expect(buttons[1]).toHaveAttribute('aria-current', 'step');
+    expect(buttons[5]).not.toHaveAttribute('aria-current');
+    expect(buttons[5]).toHaveAttribute('data-turn-state', 'streaming');
+
+    fireEvent.scroll(scroller, { target: { scrollTop: 2960 } });
+    expect(buttons[4]).toHaveAttribute('aria-current', 'step');
+
+    fireEvent.scroll(scroller, { target: { scrollTop: 3000 } });
+    expect(buttons[5]).toHaveAttribute('aria-current', 'step');
+    expect(buttons[4]).not.toHaveAttribute('aria-current');
+  });
+
+  test('keeps the settled process and its nested activity group open after history is prepended', () => {
+    const thought: CoworkMessage = {
+      id: 'settled-thought',
+      type: 'assistant',
+      content: 'Review the second file.',
+      timestamp: 3,
+      metadata: { isThinking: true, isFinal: true },
+    };
+    const latest: CoworkMessage[] = [
+      thought,
       {
-        id: `u${index}`,
-        type: 'user' as const,
-        content: `Prompt ${index + 1}`,
-        timestamp: 1000 + index * 2,
+        id: 'settled-read',
+        type: 'tool_use',
+        content: '',
+        timestamp: 4,
+        metadata: { toolName: 'read', toolUseId: 'settled-read' },
       },
       {
-        id: `a${index}`,
-        type: 'assistant' as const,
-        content: `Reply ${index + 1}`,
-        timestamp: 1001 + index * 2,
+        id: 'settled-result',
+        type: 'tool_result',
+        content: 'Read complete.',
+        timestamp: 5,
+        metadata: { toolUseId: 'settled-read' },
       },
-    ]).flat();
-
-    const { turns } = projectSessionToTurns({
-      messages,
-      toolActivities: [],
-      artifacts: [],
-      previewableTypes: new Set(),
-      isStreaming: false,
-    });
-
-    const scrollRef = React.createRef<HTMLDivElement | null>();
-    const { container } = render(
-      <ConversationThread turns={turns} skills={[]} scrollContainerRef={scrollRef} />,
+      {
+        id: 'settled-answer',
+        type: 'assistant',
+        content: 'Analysis complete.',
+        timestamp: 6,
+        metadata: { isFinalAnswer: true },
+      },
+    ];
+    const earlier: CoworkMessage[] = [
+      { id: 'settled-user', type: 'user', content: 'Review both files.', timestamp: 1 },
+      {
+        ...thought,
+        id: 'settled-earlier-thought',
+        content: 'Review the first file.',
+        timestamp: 2,
+      },
+    ];
+    const scrollRef = React.createRef<HTMLDivElement>();
+    const thread = (messages: CoworkMessage[], messagesOffset: number) => (
+      <ConversationThread
+        sessionId="settled-history"
+        messagesOffset={messagesOffset}
+        turns={
+          projectSessionToTurns({
+            messages,
+            toolActivities: [],
+            artifacts: [],
+            previewableTypes: new Set(),
+            isStreaming: false,
+          }).turns
+        }
+        skills={[]}
+        scrollContainerRef={scrollRef}
+      />
     );
+    const { container, rerender } = render(thread(latest, earlier.length));
+    const summary = 'button[data-conversation-anchor="settled:orphan:settled-thought"]';
+    const group = 'button[data-conversation-anchor="group:reasoning:settled-thought"]';
 
-    const nav = container.querySelector(
-      `nav[aria-label="${i18nService.t('coworkConversationTurns')}"]`,
-    );
-    expect(nav).not.toBeNull();
-    expect(nav?.querySelectorAll('button')).toHaveLength(6);
+    fireEvent.click(container.querySelector(summary)!);
+    fireEvent.click(container.querySelector(group)!);
+    rerender(thread([...earlier, ...latest], 0));
+
+    expect(container.querySelector('[data-turn-id="settled-user"]')).not.toBeNull();
+    expect(container.querySelector(summary)?.getAttribute('aria-expanded')).toBe('true');
+    expect(container.querySelector(group)?.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      container.querySelector('[data-conversation-anchor="tool:settled-read"]'),
+    ).not.toBeNull();
   });
 
   test('streams live thinking deltas visibly while isStreaming is true before thinking completes', async () => {
@@ -166,6 +272,9 @@ describe('ConversationThread', () => {
     expect(panel).not.toBeNull();
     expect(panel?.hasAttribute('data-open')).toBe(true);
     expect(panel?.textContent).toContain('Step 1:');
+    expect(container.querySelector('.theme-thinking-indicator')).toBeNull();
+    expect(panel?.querySelector('.theme-conversation-scroll-fade-top')).not.toBeNull();
+    expect(panel?.querySelector('.theme-conversation-scroll-fade-bottom')).not.toBeNull();
 
     await act(async () => {
       coworkLiveTextStore.applyChunk('th-live', { type: 'reasoning-start', id: 'r1' });

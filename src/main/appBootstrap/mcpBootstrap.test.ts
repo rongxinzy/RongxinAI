@@ -16,7 +16,6 @@ vi.mock('./mcpOAuthHeaders', () => ({
 
 const onConfigurationChanged = vi.fn();
 const loadBootstrap = () => import('./mcpBootstrap');
-const loadManager = () => import('../libs/mcpServerManager');
 
 beforeEach(() => {
   vi.resetModules();
@@ -25,14 +24,7 @@ beforeEach(() => {
 
 test('publishes saved configuration to Pi without connecting to MCP servers', async () => {
   const bootstrap = await loadBootstrap();
-  const { McpServerManager } = await loadManager();
-  const reconcile = vi.spyOn(McpServerManager.prototype, 'reconcileServers');
-  try {
-    await expect(bootstrap.refreshMcpBridge(onConfigurationChanged)).resolves.toEqual({ tools: 0 });
-    expect(onConfigurationChanged).toHaveBeenCalledOnce();
-    expect(reconcile).not.toHaveBeenCalled();
-    expect(refreshMcpOAuthHeaders).not.toHaveBeenCalled();
-  } finally {
-    reconcile.mockRestore();
-  }
+  await expect(bootstrap.refreshMcpBridge(onConfigurationChanged)).resolves.toEqual({ tools: 0 });
+  expect(onConfigurationChanged).toHaveBeenCalledOnce();
+  expect(refreshMcpOAuthHeaders).not.toHaveBeenCalled();
 });

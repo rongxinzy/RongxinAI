@@ -5,7 +5,7 @@ const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const extractZip = require('extract-zip');
+const { safeExtractZip } = require('./safe-extract-zip.cjs');
 const tar = require('tar');
 
 function resolveHostTargetId() {
@@ -194,7 +194,7 @@ async function extractZipArchive(archivePath, destination) {
   if (trySystemTar()) return;
   if (await tryExpandArchive()) return;
   // Last resort: the npm package (may truncate on Windows, see above).
-  await extractZip(archivePath, { dir: destination });
+  await safeExtractZip(archivePath, { dir: destination });
 }
 
 function readBuildInfo(buildInfoPath) {

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
+import { TooltipTrigger } from '@shared/components/ui/tooltip';
 import { cn } from '@shared/lib/utils';
 
 import { getSessionTitleMarqueeMetrics } from './sessionTitleMarqueeMetrics';
@@ -7,6 +8,7 @@ import type { SessionTitleMarqueeMetrics } from './sessionTitleMarqueeMetrics';
 
 interface SessionTitleMarqueeProps {
   title: string;
+  triggerId: string;
 }
 
 const prefersReducedMotion = (): boolean =>
@@ -16,7 +18,7 @@ const prefersReducedMotion = (): boolean =>
 
 const HOVER_MARQUEE_DELAY_MS = 550;
 
-const OverflowingSessionTitle: React.FC<SessionTitleMarqueeProps> = ({ title }) => {
+const OverflowingSessionTitle: React.FC<SessionTitleMarqueeProps> = ({ title, triggerId }) => {
   const viewportRef = useRef<HTMLSpanElement>(null);
   const movingTextRef = useRef<HTMLSpanElement>(null);
   const isHoveredRef = useRef(false);
@@ -84,40 +86,42 @@ const OverflowingSessionTitle: React.FC<SessionTitleMarqueeProps> = ({ title }) 
   const isAnimating = metrics !== null;
 
   return (
-    <span
-      ref={viewportRef}
-      className="relative min-w-0 flex-1 overflow-hidden"
-      title={title}
-      onPointerDown={() => {
-        stopMarquee();
-      }}
-      onPointerEnter={() => {
-        isHoveredRef.current = true;
-        scheduleMarquee();
-      }}
-      onPointerLeave={() => {
-        isHoveredRef.current = false;
-        stopMarquee();
-      }}
-    >
-      <span className={cn('block truncate', isAnimating ? 'opacity-0' : 'opacity-100')}>
-        {title}
-      </span>
-      <span
-        ref={movingTextRef}
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-y-0 left-0 flex w-max items-center whitespace-nowrap',
-          isAnimating ? 'opacity-100 transition-transform ease-linear' : 'opacity-0',
-        )}
-        style={{
-          transform: `translateX(-${metrics?.distancePx ?? 0}px)`,
-          transitionDuration: `${metrics?.durationMs ?? 0}ms`,
-        }}
-      >
-        {title}
-      </span>
-    </span>
+    <TooltipTrigger
+      id={triggerId}
+      render={
+        <span
+          ref={viewportRef}
+          className="relative min-w-0 flex-1 overflow-hidden"
+          onPointerDown={stopMarquee}
+          onPointerEnter={() => {
+            isHoveredRef.current = true;
+            scheduleMarquee();
+          }}
+          onPointerLeave={() => {
+            isHoveredRef.current = false;
+            stopMarquee();
+          }}
+        >
+          <span className={cn('block truncate', isAnimating ? 'opacity-0' : 'opacity-100')}>
+            {title}
+          </span>
+          <span
+            ref={movingTextRef}
+            aria-hidden="true"
+            className={cn(
+              'pointer-events-none absolute inset-y-0 left-0 flex w-max items-center whitespace-nowrap',
+              isAnimating ? 'opacity-100 transition-transform ease-linear' : 'opacity-0',
+            )}
+            style={{
+              transform: `translateX(-${metrics?.distancePx ?? 0}px)`,
+              transitionDuration: `${metrics?.durationMs ?? 0}ms`,
+            }}
+          >
+            {title}
+          </span>
+        </span>
+      }
+    />
   );
 };
 

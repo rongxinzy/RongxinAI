@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 
 import { session } from 'electron';
-import extractZip from 'extract-zip';
+import { safeExtractZip } from './safeExtractZip';
 
 import { getFeishuCliBinDirectory } from './feishuConnectorPaths';
 
@@ -91,7 +91,7 @@ async function extractArchive(
   destination: string,
 ): Promise<void> {
   if (target.startsWith('win32-')) {
-    await extractZip(archivePath, { dir: destination });
+    await safeExtractZip(archivePath, { dir: destination });
     return;
   }
   await new Promise<void>((resolve, reject) => {

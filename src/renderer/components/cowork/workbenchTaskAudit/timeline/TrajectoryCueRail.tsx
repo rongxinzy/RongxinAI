@@ -83,7 +83,9 @@ export function TrajectoryCueRail({
                       'shrink-0 text-xs',
                       act.run.status === WorkbenchExecutionStatus.Failed
                         ? 'text-destructive'
-                        : 'text-muted-foreground',
+                        : act.run.status === WorkbenchExecutionStatus.Interrupted
+                          ? 'text-warning'
+                          : 'text-muted-foreground',
                     )}
                   >
                     {statusLabel(act.run.status)}

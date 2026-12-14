@@ -6,7 +6,7 @@ import type {
   AepTransport,
   CurrentIdentity,
   ServiceMetadata,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 import { describe, expect, test, vi } from 'vitest';
 
 import { createZhiyuanAepClient, createZhiyuanPasswordSession } from './factory.js';

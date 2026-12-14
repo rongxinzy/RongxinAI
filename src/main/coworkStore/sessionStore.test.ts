@@ -3,6 +3,7 @@
  * Moved from src/main/coworkStore.test.ts (issue #1069); drives the public
  * CoworkStore facade so the split modules stay contract-compatible.
  */
+import path from 'node:path';
 import { beforeEach, expect, test, vi } from 'vitest';
 
 vi.mock('electron', () => ({
@@ -487,6 +488,6 @@ test('listRecentCwds returns unique normalized directories newest first', () => 
   const recent = store.listRecentCwds(2);
 
   // '/tmp/recent-a' and '/tmp/recent-a/' normalize to one entry.
-  expect(recent).toEqual([first.cwd, third.cwd]);
+  expect(recent).toEqual([path.resolve(first.cwd), path.resolve(third.cwd)]);
   expect(store.listRecentCwds(0)).toEqual([]);
 });

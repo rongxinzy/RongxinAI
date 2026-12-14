@@ -13,8 +13,6 @@
   "skillIds": [
     "docx",
     "pdf",
-    "process-doc",
-    "copy-editor",
     "xlsx"
   ],
   "mcpIds": [

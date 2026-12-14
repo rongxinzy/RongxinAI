@@ -2,7 +2,7 @@
 
 import { CodeBlock } from '@shared/components/ai-elements/code-block';
 import { ToolState } from '@shared/components/ai-elements/constants';
-import { Badge } from '@shared/components/ui/badge';
+import { Shimmer } from '@shared/components/ai-elements/shimmer';
 import {
   Collapsible,
   CollapsibleContent,
@@ -10,14 +10,7 @@ import {
 } from '@shared/components/ui/collapsible';
 import { cn } from '@shared/lib/utils';
 import type { DynamicToolUIPart, ToolUIPart } from 'ai';
-import {
-  CheckCircleIcon,
-  ChevronDownIcon,
-  ClockIcon,
-  Loader2Icon,
-  WrenchIcon,
-  XCircleIcon,
-} from 'lucide-react';
+import { ChevronDownIcon } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { isValidElement } from 'react';
 
@@ -60,30 +53,15 @@ const statusLabelKeys: Record<ToolPart['state'], string> = {
   [ToolState.OutputError]: 'codingAgentToolFailed',
 };
 
-const statusIcons: Record<ToolPart['state'], ReactNode> = {
-  [ToolState.ApprovalRequested]: <ClockIcon />,
-  [ToolState.ApprovalResponded]: <CheckCircleIcon />,
-  [ToolState.InputAvailable]: <Loader2Icon className="animate-spin motion-reduce:animate-none" />,
-  [ToolState.InputStreaming]: <Loader2Icon className="animate-spin motion-reduce:animate-none" />,
-  [ToolState.OutputAvailable]: <CheckCircleIcon />,
-  [ToolState.OutputDenied]: <XCircleIcon />,
-  [ToolState.OutputError]: <XCircleIcon />,
-};
-
-const getStatusBadge = (status: ToolPart['state'], customLabel?: string) => {
+const getStatusMeta = (status: ToolPart['state'], customLabel?: string) => {
+  if (status === ToolState.OutputAvailable && customLabel === undefined) {
+    return null;
+  }
   const label = customLabel ?? i18nService.t(statusLabelKeys[status]);
-  const iconOnly = status === ToolState.OutputAvailable && customLabel === undefined;
   return (
-    <Badge
-      className="theme-chat-tool-status"
-      variant="secondary"
-      data-tool-state={status}
-      aria-label={iconOnly ? label : undefined}
-      title={iconOnly ? label : undefined}
-    >
-      {statusIcons[status]}
-      {iconOnly ? null : label}
-    </Badge>
+    <span className="theme-chat-tool-status shrink-0 tabular-nums" data-tool-state={status}>
+      {label}
+    </span>
   );
 };
 
@@ -123,7 +101,9 @@ export const ToolHeader = ({
   ...props
 }: ToolHeaderProps) => {
   const derivedName = type === 'dynamic-tool' ? toolName : type.split('-').slice(1).join('-');
-  const statusBadge = getStatusBadge(state, statusLabel);
+  const displayTitle = title ?? derivedName;
+  const isRunning = state === ToolState.InputAvailable || state === ToolState.InputStreaming;
+  const statusMeta = getStatusMeta(state, statusLabel);
 
   return (
     <CollapsibleTrigger
@@ -134,19 +114,29 @@ export const ToolHeader = ({
       {...props}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="theme-chat-tool-icon flex shrink-0 items-center justify-center">
-          {icon ?? <WrenchIcon className="theme-chat-tool-icon" />}
+        {icon ? (
+          <span className="theme-chat-tool-icon flex shrink-0 items-center justify-center">
+            {icon}
+          </span>
+        ) : null}
+        <span className="theme-chat-tool-title shrink-0 truncate">
+          {isRunning ? (
+            <Shimmer as="span" duration={2.6}>
+              {displayTitle}
+            </Shimmer>
+          ) : (
+            displayTitle
+          )}
         </span>
-        <span className="theme-chat-tool-title shrink-0 truncate">{title ?? derivedName}</span>
         {summary && (
           <span className="theme-chat-tool-summary min-w-0 flex-1 truncate" title={summary}>
             {summary}
           </span>
         )}
-        {!statusAtEnd && statusBadge}
+        {!statusAtEnd && statusMeta}
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {statusAtEnd && statusBadge}
+        {statusAtEnd && statusMeta}
         <ChevronDownIcon className="theme-chat-tool-chevron" />
       </div>
     </CollapsibleTrigger>

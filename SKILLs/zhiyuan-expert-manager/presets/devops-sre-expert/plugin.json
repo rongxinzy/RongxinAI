@@ -10,12 +10,7 @@
   "agents": [
     "./agents/devops-sre-expert.md"
   ],
-  "skillIds": [
-    "git-repo-audit",
-    "log-diagnostic",
-    "code-safety-audit",
-    "smart-commit-gen"
-  ],
+  "skillIds": [],
   "mcpIds": [
     "github",
     "gitlab",

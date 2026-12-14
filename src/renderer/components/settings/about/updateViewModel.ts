@@ -37,6 +37,8 @@ export interface UpdateViewModel {
   isBusy: boolean;
   retryAction: UpdateRetryAction | null;
   hasVisibleLastInstallResult: boolean;
+  canDownloadStandalone: boolean;
+  errorMessage: string | null;
 }
 
 export function validLatestVersion(info: AppUpdateInfo | null | undefined): string | null {
@@ -100,6 +102,8 @@ export function resolveUpdateViewModel(update: AppUpdateRuntimeState): UpdateVie
       (lastResult.outcome === AppUpdateInstallOutcome.Succeeded &&
         Boolean(lastResult.targetVersion?.trim()))),
   );
+  const canDownloadStandalone = mode === UpdateViewMode.Error;
+  const errorMessage = mode === UpdateViewMode.Error ? update.errorMessage?.trim() || null : null;
 
   return {
     mode,
@@ -112,5 +116,7 @@ export function resolveUpdateViewModel(update: AppUpdateRuntimeState): UpdateVie
       mode === UpdateViewMode.Installing,
     retryAction: resolveRetryAction(update, mode, latestVersion),
     hasVisibleLastInstallResult,
+    canDownloadStandalone,
+    errorMessage,
   };
 }

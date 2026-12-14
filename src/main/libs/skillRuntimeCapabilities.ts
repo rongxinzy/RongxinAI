@@ -139,7 +139,7 @@ function probe(
 async function skillPythonCapabilities(): Promise<Record<string, SkillRuntimeCapability>> {
   const root = resolveOptional(() => getSkillsRoot());
   const result: Record<string, SkillRuntimeCapability> = {};
-  const skillIds = ['xlsx', 'pdf', 'programming-tutor'];
+  const skillIds = ['xlsx', 'pdf'];
   if (!root) {
     const capabilities = await Promise.all(skillIds.map(() => probe(null, ['--version'])));
     skillIds.forEach((skillId, index) => {

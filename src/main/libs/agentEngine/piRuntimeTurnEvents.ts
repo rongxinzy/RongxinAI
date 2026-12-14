@@ -19,7 +19,9 @@ import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import { handlePiCompactionEvent } from './piCompactionEvents';
 import { PiAssistantEventType } from './piStreamConstants';
 import {
+  formatPiInvalidFinalResponseDiagnostic,
   invalidatesPiFinalResponse,
+  isPiEmptyStopResponse,
   isPiFinalResponse,
   isPiThinkingOnlyResponse,
 } from './piFinalResponse';
@@ -79,6 +81,13 @@ export interface PiRuntimeTurnHost {
     artifacts: readonly CoworkPersistedArtifact[],
   ): Promise<void>;
 }
+
+const MAGPIE_RECOVERY_ERROR_KINDS = new Set<CoworkErrorKind>([
+  CoworkErrorKind.NetworkError,
+  CoworkErrorKind.GatewayDisconnected,
+  CoworkErrorKind.GatewayDraining,
+  CoworkErrorKind.StreamInterrupted,
+]);
 
 export class PiRuntimeTurnEvents {
   constructor(private readonly host: PiRuntimeTurnHost) {}
@@ -427,7 +436,7 @@ export class PiRuntimeTurnEvents {
             // attempt — flushPendingError surfaces the error exactly once when
             // the run settles (auto_retry_end / agent_settled).
             const classified = classifyCoworkError(errMsg);
-            active.pendingError = { message: errMsg, classified };
+            active.pendingError ??= { message: errMsg, classified };
             active.turnFailed = true;
             active.retryStreamReusePending = false;
             this.host.transcript.closeIdlePlaceholders(sessionId, active, {
@@ -671,10 +680,12 @@ export class PiRuntimeTurnEvents {
         if (active.assistantMessageId || active.thinkingMessageId) {
           active.retryStreamReusePending = true;
         }
-        // If a loopback Magpie request hit ECONNREFUSED (e.g. after system sleep),
-        // kick recovery now so Pi's retry backoff can connect to the restarted gateway.
+        // If a loopback Magpie request hit a transport/gateway interruption
+        // (e.g. after system sleep, gateway restart, or dropped stream), kick
+        // recovery now so Pi's retry backoff can connect to the healthy gateway.
         if (
-          active.pendingError?.classified.kind === CoworkErrorKind.NetworkError &&
+          active.pendingError !== null &&
+          MAGPIE_RECOVERY_ERROR_KINDS.has(active.pendingError.classified.kind) &&
           active.harnessModelProfile?.provider === ProviderName.Magpie
         ) {
           void this.host
@@ -758,16 +769,23 @@ export class PiRuntimeTurnEvents {
       !active.pendingError &&
       !active.errorSurfaced
     ) {
+      const assistantMessage = active.lastAssistantMessage;
+      console.warn(
+        `[PiRuntime] Assistant turn settled without a usable final reply (${formatPiInvalidFinalResponseDiagnostic(sessionId, assistantMessage, active.harnessModelProfile?.model)})`,
+      );
+      const emptyStop = isPiEmptyStopResponse(assistantMessage);
       const message =
-        active.lastAssistantMessage.stopReason === PiAssistantStopReason.Length
+        assistantMessage.stopReason === PiAssistantStopReason.Length
           ? t('coworkOutputTruncated')
-          : active.lastAssistantMessage.stopReason === PiAssistantStopReason.Stop &&
-              isPiThinkingOnlyResponse(active.lastAssistantMessage)
-            ? t('taskThinkingOnly')
+          : emptyStop
+            ? isPiThinkingOnlyResponse(assistantMessage)
+              ? t('taskThinkingOnly')
+              : t('coworkErrorEmptyResponse')
             : t('modelPoolStreamInterrupted');
+      const kind = emptyStop ? CoworkErrorKind.EmptyResponse : CoworkErrorKind.StreamInterrupted;
       active.pendingError = {
         message,
-        classified: makeCoworkError(CoworkErrorKind.StreamInterrupted, message),
+        classified: makeCoworkError(kind, message),
       };
     }
     // Run settled with a deferred or surfaced failure: never complete it.

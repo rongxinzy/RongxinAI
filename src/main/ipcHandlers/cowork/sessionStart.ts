@@ -40,6 +40,7 @@ export interface CoworkSessionIpcDeps {
   getCoworkImageRoot: () => string;
   getAgentManager: () => AgentManager;
   getCoworkStore: () => CoworkStore;
+  getIMStore?: () => Pick<import('../../im/imStore').IMStore, 'getSessionMappingByCoworkSessionId'>;
   getPiRuntimeAdapter: () => PiRuntimeAdapter;
   getWorkbenchTaskService: () => WorkbenchTaskService;
   resolveSessionWorkingDirectory: (options: { cwd?: string }) => string;

@@ -174,3 +174,27 @@ test('a late decode cannot replace a newer poster or restore a hidden poster', a
   expect(controller.sample(0).poster).toBeUndefined();
   expect(images.every(image => !image.src)).toBe(true);
 });
+
+test('non-xiaoyuan characters enter doze sleep, hold their doze poster, and wake on idle', async () => {
+  const { controller } = fixture();
+  const play = vi.mocked(controller.player.play);
+  const stop = vi.mocked(controller.player.stop);
+  controller.update({ characterId: DesktopPetBuiltinId.Maixiao });
+  play.mockClear();
+  stop.mockClear();
+
+  controller.update({ state: DesktopPetState.Sleeping });
+  expect(play.mock.lastCall?.[0].id).toBe(DesktopPetMotion.Doze);
+
+  videoCallbacks.get(controller.player)!.ended();
+  const dozeStill = images.find(image =>
+    image.src.includes(`/${DesktopPetMotion.Doze}-poster.png`),
+  )!;
+  dozeStill.pending.pop()?.resolve();
+  await Promise.resolve();
+  expect(controller.sample(0).poster).toBe(dozeStill);
+  expect(stop).toHaveBeenCalledOnce();
+
+  controller.update({ state: DesktopPetState.Idle });
+  expect(play.mock.lastCall?.[0].id).toBe(DesktopPetMotion.Wake);
+});

@@ -1,4 +1,4 @@
-import type { AepClient, EntitlementTokenResponse } from '@aep/sdk-node';
+import type { AepClient, EntitlementTokenResponse } from '@rxzy/aep-sdk-node';
 
 import type { ZhiyuanPasswordSession } from '../session/password-session.js';
 import { type LicenseSnapshot, LicenseStatus } from './types.js';

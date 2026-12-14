@@ -387,9 +387,14 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       attributeFilter: ['class', 'data-theme', 'style'],
     });
 
+    let windowHidden = false;
+    const isOccluded = () => document.hidden || windowHidden;
+
     const tick = (t: number) => {
+      rafId = 0;
+      if (isOccluded() || paused) return;
       rafId = window.requestAnimationFrame(tick);
-      if (document.hidden || !width || !height) return;
+      if (!width || !height) return;
 
       // Re-sync composer vertical position periodically so async layout settles (e.g. lazy session
       // transcript or footer stats) never leave the snowbank offset inside the composer.
@@ -508,20 +513,43 @@ export const WinterAtmosphereLayer: React.FC<WinterAtmosphereLayerProps> = ({
       setWinterFrostLevel(currentFrost);
     };
 
+    const syncAnimationVisibility = () => {
+      if (isOccluded()) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!paused && !rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', syncAnimationVisibility);
+    const unsubscribeWindowState =
+      typeof window.electron?.window?.onStateChanged === 'function'
+        ? window.electron.window.onStateChanged(nextState => {
+            windowHidden = Boolean(nextState.isMinimized) || nextState.isVisible === false;
+            syncAnimationVisibility();
+          })
+        : null;
+
     if (paused) {
       renderStaticDrift();
-    } else {
+    } else if (!isOccluded()) {
       rafId = window.requestAnimationFrame(tick);
     }
 
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', syncAnimationVisibility);
+      unsubscribeWindowState?.();
       ro.disconnect();
       mo.disconnect();
       parent.removeEventListener('scroll', onScroll);
       parent.removeEventListener('keydown', onComposerKeyDown, true);
       parent.removeEventListener('paste', onComposerPaste, true);
       ctx.clearRect(0, 0, width, height);
+      canvas.width = 0;
+      canvas.height = 0;
       setWinterFrostLevel(0);
     };
   }, [enabled, isHome, paused]);

@@ -5,7 +5,12 @@ export const JobResult = {
   Cancelled: 'cancelled',
 } as const;
 
-export const BaselineJob = { Lint: 'lint', Typecheck: 'typecheck', Test: 'test' } as const;
+export const BaselineJob = {
+  Lint: 'lint',
+  Typecheck: 'typecheck',
+  Build: 'build',
+  Test: 'test',
+} as const;
 
 export const PreflightJob = {
   Source: 'source',
@@ -18,4 +23,4 @@ export const PreflightJob = {
 } as const;
 
 export const PackagingJob = { Windows: 'windows-install' } as const;
-export const TestShardCount = 2;
+export const TestShardCount = 4;

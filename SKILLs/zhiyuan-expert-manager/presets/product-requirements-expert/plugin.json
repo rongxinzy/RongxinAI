@@ -11,9 +11,6 @@
     "./agents/product-requirements-expert.md"
   ],
   "skillIds": [
-    "campaign-planner",
-    "process-doc",
-    "meeting-recap",
     "web-search"
   ],
   "mcpIds": [

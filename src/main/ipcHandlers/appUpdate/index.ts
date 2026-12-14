@@ -3,12 +3,12 @@ import { shell } from 'electron';
 
 import { AppUpdateStatus } from '../../../shared/appUpdate/constants';
 import { appSystemContract } from '../../../shared/ipc/appSystemContract';
-import type { AppUpdateCoordinator } from '../../libs/appUpdateCoordinator';
+import type { AppUpdateCoordinatorPort } from '../../updater/velopackUpdater';
 import { handleIpcContractSubset } from '../../ipc/handleIpcContract';
 import { t } from '../../i18n';
 
 export interface AppUpdateIpcDeps {
-  getAppUpdateCoordinator: () => AppUpdateCoordinator;
+  getAppUpdateCoordinator: () => AppUpdateCoordinatorPort;
   hasRunningSessions: () => boolean;
 }
 

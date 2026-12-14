@@ -241,4 +241,43 @@ describe('StreamingMarkdownResponse rendering stability', () => {
     // Earlier completed paragraph containing `report.ts` must stay memoized across streaming frames.
     expect(inlineCodeSpy).toHaveBeenCalledTimes(1);
   });
+
+  test('renders Mermaid blocks via Streamdown Mermaid plugin instead of CodeBlock and loads KaTeX for math', async () => {
+    class FakeIntersectionObserver {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    const markdown = 'Formula:\n\n$$E = mc^2$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n';
+    const { container, unmount } = render(
+      <RichMessageResponse mode="static" isAnimating={false}>
+        {markdown}
+      </RichMessageResponse>,
+    );
+    try {
+      await vi.waitFor(
+        () => {
+          expect(container.querySelector('.katex')).not.toBeNull();
+          // AiPre must pass mermaid fences through to Streamdown's Mermaid wrapper instead of CodeBlock.
+          expect(container.querySelector('[data-slot="code-block"]')).toBeNull();
+          expect(
+            container.querySelector(
+              '[data-streamdown="mermaid-block"], [data-streamdown="mermaid"]',
+            ),
+          ).not.toBeNull();
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      unmount();
+      vi.unstubAllGlobals();
+    }
+  });
 });

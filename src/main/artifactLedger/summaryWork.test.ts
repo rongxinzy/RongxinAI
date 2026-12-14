@@ -4,7 +4,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 
-import { CoworkArtifactRole } from '../../shared/cowork/artifacts';
 import { ArtifactLedger } from './artifactLedger';
 import { ArtifactRecorder } from './artifactRecorder';
 import { initializeArtifactLedgerSchema } from './schema';
@@ -30,15 +29,7 @@ async function createRecorder() {
     await fs.rm(root, { recursive: true, force: true });
   });
   recorder.onRunStart('run-1');
-  await recorder.flushDiffs();
   return { root, ledger, recorder };
-}
-
-async function writeFile(root: string, relativePath: string, content: string) {
-  const target = path.join(root, relativePath);
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  await fs.writeFile(target, content);
-  return target;
 }
 
 const internalStatePaths = [
@@ -48,11 +39,10 @@ const internalStatePaths = [
 ];
 
 test.each(internalStatePaths)(
-  'state scans preserve checkpoint coverage and ledger evidence: %s',
+  'internal workflow state writes preserve checkpoint coverage: %s',
   async statePath => {
     const { root, ledger, recorder } = await createRecorder();
     for (const version of [1, 2, 3]) {
-      await writeFile(root, 'report.md', `version ${version}`);
       recorder.onToolEnd({
         toolCallId: `write-${version}`,
         toolName: 'write',
@@ -60,62 +50,39 @@ test.each(internalStatePaths)(
         isError: false,
         resultMessageId: `message-${version}`,
       });
-      await recorder.flushDiffs();
     }
     const coveredVersion = recorder.recordedWorkVersion();
     expect(coveredVersion).toBe(3);
-    const target = await writeFile(root, statePath, '{"completed":false}');
+
     recorder.onToolEnd({
-      toolCallId: 'state-create',
-      toolName: 'workflow_state',
+      toolCallId: 'state-write',
+      toolName: 'write',
+      args: { file_path: path.join(root, statePath) },
       isError: false,
-      resultMessageId: 'state-created',
+      resultMessageId: 'state-written',
     });
-    await recorder.flushDiffs();
     expect(recorder.recordedWorkVersion()).toBe(coveredVersion);
-    expect(ledger.list('session-1')).toHaveLength(2);
+    expect(ledger.list('session-1')).toHaveLength(0);
 
-    await fs.writeFile(target, '{"completed":true}');
-    const changedAt = new Date(Date.now() + 5_000);
-    await fs.utimes(target, changedAt, changedAt);
-    recorder.onRunSettled('final-answer');
-    await recorder.settled();
-    expect(recorder.recordedWorkVersion()).toBe(coveredVersion);
-
-    await fs.writeFile(path.join(root, 'report.md'), 'substantive correction');
-    await fs.utimes(path.join(root, 'report.md'), changedAt, changedAt);
-    recorder.onRunSettled('corrected-answer');
-    await recorder.settled();
+    recorder.recordDeclaredWork(path.join(root, 'report.md'));
     expect(recorder.recordedWorkVersion()).toBeGreaterThan(coveredVersion);
   },
 );
 
-test('state-only scans do not create a summary obligation', async () => {
-  const { root, ledger, recorder } = await createRecorder();
-  await writeFile(root, internalStatePaths[0], '{}');
-  recorder.onRunSettled('final-answer');
-  await recorder.settled();
-  expect(ledger.list('session-1')).toHaveLength(1);
-  expect(recorder.hasRecordedFiles()).toBe(false);
-  expect(recorder.recordedWorkVersion()).toBe(0);
-});
-
 test.each(['write', 'edit'])(
-  'state-only %s keeps evidence without changing summary work',
+  'state-only %s does not create a summary obligation',
   async toolName => {
     const { root, ledger, recorder } = await createRecorder();
-    const target = await writeFile(root, internalStatePaths[0], '{}');
+    const target = path.join(root, internalStatePaths[0]);
     recorder.onToolEnd({
       toolCallId: 'state-tool',
       toolName,
       args: { file_path: target },
-      result: { details: { filePath: target, role: CoworkArtifactRole.Intermediate } },
       isError: false,
       resultMessageId: 'state-message',
     });
-    recorder.onRunSettled('final-answer');
-    await recorder.settled();
-    expect(ledger.list('session-1')).toHaveLength(1);
+    await recorder.onRunSettled('final-answer');
+    expect(ledger.list('session-1')).toHaveLength(0);
     expect(recorder.hasRecordedFiles()).toBe(false);
     expect(recorder.recordedWorkVersion()).toBe(0);
   },
@@ -129,9 +96,14 @@ test.each([
   '.zhiyuan/shortcut-workflows/session-1/exports/state.json',
 ])('ordinary output remains summary work: %s', async relativePath => {
   const { root, recorder } = await createRecorder();
-  await writeFile(root, relativePath, 'user output');
-  recorder.onRunSettled('final-answer');
-  await recorder.settled();
+  recorder.onToolEnd({
+    toolCallId: 'write-output',
+    toolName: 'write',
+    args: { file_path: path.join(root, relativePath) },
+    isError: false,
+    resultMessageId: 'msg-output',
+  });
+  await recorder.onRunSettled('final-answer');
   expect(recorder.hasRecordedFiles()).toBe(true);
   expect(recorder.recordedWorkVersion()).toBe(1);
   recorder.onRunStart('run-2');

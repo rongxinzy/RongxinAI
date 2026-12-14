@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 import { Shimmer } from '@shared/components/ai-elements/shimmer';
-import { Spinner } from '@shared/components/ui/spinner';
 
 import { i18nService } from '../../../services/i18n';
 
@@ -83,15 +82,8 @@ export const WorkingIndicator: React.FC<WorkingIndicatorProps> = ({
       role="status"
       aria-live="polite"
     >
-      {showElapsedImmediately ? (
-        <Spinner
-          aria-hidden="true"
-          role="presentation"
-          className="theme-conversation-icon shrink-0 motion-reduce:animate-none"
-        />
-      ) : null}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Shimmer duration={1.8} className="theme-conversation-status">
+        <Shimmer duration={2.6} className="theme-conversation-status">
           {resolvedStatus}
         </Shimmer>
         {detailLabel ? (

@@ -1,15 +1,21 @@
 name: Checkpoint Windows package
-description: Seal exact public acceptance inputs before another edition changes the build output
+description: Seal exact public Velopack acceptance inputs before another edition changes the build output
+
 inputs:
   edition:
     required: true
-    description: Windows edition
+    description: Windows edition (lite or cuda)
+  channel:
+    required: false
+    default: beta
+    description: Release channel (beta or stable)
   version:
     required: true
     description: Release version
   certificate-thumbprint:
     required: true
     description: Public signer identity
+
 runs:
   using: composite
   steps:
@@ -27,18 +33,23 @@ runs:
         if ($thumbprint -notmatch '^[A-F0-9]{40}$') { throw 'Invalid public certificate thumbprint' }
         $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint"
         if ($certificate.Thumbprint -ne $thumbprint) { throw 'Signing certificate identity mismatch' }
+        New-Item -ItemType Directory -Path release -Force | Out-Null
         Export-Certificate -Cert $certificate -FilePath release/signing-certificate.cer -Type CERT | Out-Null
     - name: Seal exact acceptance inputs
       shell: bash
       env:
         APP_BUILD_VERSION: ${{ inputs.version }}
         EDITION: ${{ inputs.edition }}
+        CHANNEL: ${{ inputs.channel }}
       run: |
         set -euo pipefail
+        velopack_dir="release/velopack/win-x64-${EDITION}-${CHANNEL}"
+        stage_dir="release/app-stage-win32-x64-${EDITION}"
         node scripts/ci/build-checkpoint.mjs create "checkpoint-win32-x64-${EDITION}" "win32-x64-${EDITION}" \
-          package.json release build-tar/windows-components resources/skill-python \
-          scripts/installer-shell/out/ZhiYuanUninstall.exe \
-          scripts/installer-shell/out/ZhiYuanUninstall.exe.manifest.json
+          package.json \
+          release/signing-certificate.cer \
+          "$velopack_dir" \
+          "${stage_dir}/resources/app-manifest.json"
     - name: Measure checkpoint and remaining disk
       shell: pwsh
       run: |

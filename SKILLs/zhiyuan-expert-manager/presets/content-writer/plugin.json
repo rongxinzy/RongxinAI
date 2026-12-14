@@ -62,21 +62,7 @@
   ],
   "skillIds": [
     "web-search",
-    "deep-research",
-    "copywriting",
-    "copy-editor",
-    "ad-copywriter",
-    "ad-creative",
-    "marketing-writer",
-    "campaign-planner",
-    "customer-reply-craft",
-    "churn-prevention",
-    "ecom-copy-assistant",
-    "humanizer-zh",
-    "content-research-writer",
-    "meeting-recap",
-    "process-doc",
-    "xindaya-translator"
+    "deep-research"
   ],
   "mcpIds": [
     "fetch",

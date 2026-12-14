@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { McpServerRecord } from '../../mcpStore';
-import { buildPiLoadedMcpConfig, buildPiMcpTransportFactory } from './piMcpExtensionBridge';
+import {
+  buildPiLoadedMcpConfig,
+  buildPiMcpTransportFactory,
+  DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS,
+} from './piMcpExtensionBridge';
 
 const sdkMocks = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -184,8 +188,19 @@ describe('buildPiLoadedMcpConfig', () => {
       url: 'https://example.com/sse',
       exposure: 'deferred',
       description: 'Blender MCP',
+      timeout: DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS,
     });
     expect(config.errors).toEqual(['MCP server "blender": stored credentials could not be read']);
+  });
+
+  it('applies default 60s per-request timeout when omitted and allows per-server override', () => {
+    const config = buildPiLoadedMcpConfig([
+      record({ id: 'srv-default', name: 'default-srv', timeout: undefined }),
+      record({ id: 'srv-custom', name: 'custom-srv', timeout: 120 }),
+    ]);
+
+    expect(config.servers[0]?.config.timeout).toBe(DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS);
+    expect(config.servers[1]?.config.timeout).toBe(120);
   });
 });
 

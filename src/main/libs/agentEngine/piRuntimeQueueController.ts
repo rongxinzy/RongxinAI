@@ -97,9 +97,10 @@ export class PiRuntimeQueueController {
     if (!queued) return;
     inputs?.delete(message);
     if ('steerText' in queued) {
-      persistPiUserMessage(this.host, sessionId, queued.steerText, {
+      const rowId = persistPiUserMessage(this.host, sessionId, queued.steerText, {
         queueDelivery: CoworkQueueDelivery.Steer,
       });
+      if (rowId) active.piUserMessageIds?.set(message, rowId);
       active.summaryCheckpointGoal = queued.steerText;
       return;
     }
@@ -115,10 +116,11 @@ export class PiRuntimeQueueController {
     this.emitQueueUpdated(sessionId);
     active.summaryCheckpointGoal = item.text;
     this.host.recovery.reportOmittedImages(sessionId, queued.images);
-    persistPiUserMessage(this.host, sessionId, item.text, {
+    const rowId = persistPiUserMessage(this.host, sessionId, item.text, {
       ...item,
       queueDelivery: CoworkQueueDelivery.FollowUp,
     });
+    if (rowId) active.piUserMessageIds?.set(message, rowId);
     this.pendingMessageQueue.finishDelivery(item.id);
   }
 

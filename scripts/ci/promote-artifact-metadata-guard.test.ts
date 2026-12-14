@@ -2,27 +2,23 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 
-import { listReleaseCandidateBundles } from '../release/release-candidate-layout.mjs';
+import { DEFAULT_COMMUNITY_CHANNEL_BASES } from '../packaging/velopack-feed';
 
 const promoteWorkflow = readFileSync(
   path.join(process.cwd(), '.github/workflows/promote.yml'),
   'utf8',
 );
 
-test('promote loads all generation build metadata dynamically', () => {
+test('promote promotes all Velopack community channels through packaging:publish', () => {
   expect(promoteWorkflow).not.toMatch(/for index in 1 2 3 4/);
   expect(promoteWorkflow).not.toMatch(/update-artifacts-1\.json/);
-  expect(promoteWorkflow).toContain('fetch-generation-build-metadata.sh');
+  expect(promoteWorkflow).toContain('packaging:publish -- promote');
   expect(promoteWorkflow).not.toMatch(/ZHIYUAN_RELEASE_PLATFORMS/);
-  expect(promoteWorkflow).not.toContain('print-electron-updater-verify-specs.mjs');
-});
-
-test('fetch-generation-build-metadata expects one metadata file per release bundle', () => {
-  const script = readFileSync(
-    path.join(process.cwd(), 'scripts/release/fetch-generation-build-metadata.sh'),
-    'utf8',
-  );
-  expect(script).toContain('list-objects-v2');
-  expect(script).toContain('listReleaseCandidateBundles');
-  expect(listReleaseCandidateBundles().length).toBe(4);
+  expect(promoteWorkflow).not.toContain('prepare-updater-runtime');
+  expect(DEFAULT_COMMUNITY_CHANNEL_BASES).toEqual([
+    'win-x64-lite',
+    'win-x64-cuda',
+    'osx-arm64-cpu',
+    'osx-x64-cpu',
+  ]);
 });

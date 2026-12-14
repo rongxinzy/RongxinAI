@@ -216,6 +216,7 @@ export async function continuePiRuntimeSession(
   active.onSettled = options.onSettled;
   const submissionToken = Symbol();
   active.submissionToken = submissionToken;
+  active.pendingPiUserMessageId = undefined;
   const isCurrentTurn = () => isCurrentSession() && active.submissionToken === submissionToken;
   active.turnFailed = false;
   active.errorSurfaced = false;
@@ -340,7 +341,7 @@ export async function continuePiRuntimeSession(
         : undefined;
       if (!isCurrentTurn()) return;
       assertCoworkSubmissionContent({ prompt, imageAttachments });
-      persistPiUserMessage(host, sessionId, prompt, {
+      active.pendingPiUserMessageId = persistPiUserMessage(host, sessionId, prompt, {
         skillIds: options.attachedSkillIds,
         imageAttachments,
         fileAttachments: options.fileAttachments,

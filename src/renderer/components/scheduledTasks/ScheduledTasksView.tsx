@@ -199,9 +199,10 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
             onClick={handleCreateByChat}
             className="gap-1.5"
             aria-label={i18nService.t('scheduledTasksCreateByChat')}
+            title={i18nService.t('scheduledTasksCreateByChat')}
           >
             <MessageCirclePlus className="size-4" strokeWidth={1.75} />
-            <span className="hidden xl:inline">{i18nService.t('scheduledTasksCreateByChat')}</span>
+            <span className="hidden sm:inline">{i18nService.t('scheduledTasksCreateByChat')}</span>
           </Button>
         }
       />
@@ -291,8 +292,6 @@ const ScheduledTasksView: React.FC<ScheduledTasksViewProps> = ({
           onSelectTask={setSelectedTaskId}
           onRequestDelete={handleRequestDelete}
           onRequestEdit={handleRequestEdit}
-          onCreateTask={() => openCreateModal(undefined)}
-          onCreateByChat={handleCreateByChat}
           onSelectTemplate={values => openCreateModal(values)}
           nowMs={nowMs}
         />

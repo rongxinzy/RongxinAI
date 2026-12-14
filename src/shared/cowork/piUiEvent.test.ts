@@ -79,6 +79,19 @@ test('message_removed validates session and message id', () => {
   expect(isPiUiEvent({ ...event, sessionId: '' })).toBe(false);
 });
 
+test('resync_done validates session and resync id', () => {
+  const sequencer = new PiUiEventSequencer(() => 'event-resync');
+  const event = sequencer.next({
+    type: PiUiEventType.ResyncDone,
+    sessionId: 'session-a',
+    resyncId: 'resync-1',
+  });
+  expect(isPiUiEvent(event)).toBe(true);
+  expect(isPiUiEvent({ ...event, resyncId: '' })).toBe(false);
+  expect(isPiUiEvent({ ...event, sessionId: '' })).toBe(false);
+  expect(isPiUiEvent({ ...event, sessionId: null })).toBe(false);
+});
+
 test('event validation rejects unversioned or incomplete payloads', () => {
   const sequencer = new PiUiEventSequencer(() => 'event-1');
   const event = sequencer.next({
@@ -155,4 +168,20 @@ test('first delivery above sequence one requests recovery for a late subscriber'
     tracker.accept(sequencer.next({ type: PiUiEventType.QueueUpdated, sessionId: 'A', items: [] })),
   ).toBe(true);
   expect(tracker.consumeGap('A')).toBe(1);
+});
+
+test('message validation accepts null metadata from persisted or recorded payloads', () => {
+  const sequencer = new PiUiEventSequencer(() => 'event-null-meta');
+  const event = sequencer.next({
+    type: PiUiEventType.Message,
+    sessionId: 'session-a',
+    message: {
+      id: 'message-1',
+      type: 'user',
+      content: 'Hi',
+      timestamp: 1,
+      metadata: null as unknown as Record<string, unknown>,
+    },
+  });
+  expect(isPiUiEvent(event)).toBe(true);
 });

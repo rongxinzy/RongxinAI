@@ -1,4 +1,4 @@
-import type { AepSessionState } from '@aep/sdk-node';
+import type { AepSessionState } from '@rxzy/aep-sdk-node';
 import { describe, expect, test, vi } from 'vitest';
 
 import {

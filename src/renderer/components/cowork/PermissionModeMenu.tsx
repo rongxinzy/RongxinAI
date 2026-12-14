@@ -5,6 +5,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@shared/components/ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import React from 'react';
 
@@ -25,6 +26,11 @@ const PERMISSION_MODE_LABEL_KEYS = {
   [CoworkPermissionMode.AllowAll]: 'permissionModeAllowAll',
 } as const;
 
+const PERMISSION_MODE_DESCRIPTION_KEYS = {
+  [CoworkPermissionMode.Ask]: 'permissionModeAskDescription',
+  [CoworkPermissionMode.AllowAll]: 'permissionModeAllowAllDescription',
+} as const;
+
 /**
  * Work-mode permission selector: 自动 vs 全部允许 (i18n permissionMode*).
  * Persisted via cowork config.
@@ -36,21 +42,33 @@ const PermissionModeMenu: React.FC<PermissionModeMenuProps> = ({
   compact = false,
 }) => {
   const TriggerIcon = value === CoworkPermissionMode.Ask ? ShieldCheck : ShieldAlert;
+  const label = i18nService.t(PERMISSION_MODE_LABEL_KEYS[value]);
+  const description = i18nService.t(PERMISSION_MODE_DESCRIPTION_KEYS[value]);
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        nativeButton={true}
-        disabled={disabled}
-        render={
-          <PromptSelectorButton
-            disabled={disabled}
-            compact={compact}
-            label={i18nService.t(PERMISSION_MODE_LABEL_KEYS[value])}
-            icon={<TriggerIcon className="size-4" />}
-          />
-        }
-      />
+      <Tooltip>
+        <TooltipTrigger
+          delay={300}
+          render={
+            <DropdownMenuTrigger
+              nativeButton={true}
+              disabled={disabled}
+              render={
+                <PromptSelectorButton
+                  disabled={disabled}
+                  compact={compact}
+                  label={label}
+                  aria-description={description}
+                  className="shrink-0"
+                  icon={<TriggerIcon className="size-4" />}
+                />
+              }
+            />
+          }
+        />
+        <TooltipContent side="top">{description}</TooltipContent>
+      </Tooltip>
       <DropdownMenuContent
         side="bottom"
         align="start"

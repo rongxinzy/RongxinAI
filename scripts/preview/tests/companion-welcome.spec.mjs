@@ -86,7 +86,7 @@ for (const theme of ['light', 'dark']) {
     );
     await expect
       .poll(() => screen.evaluate(el => getComputedStyle(el).backgroundColor))
-      .toBe(theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(19, 19, 22)');
+      .toBe(theme === 'dark' ? 'rgb(255, 255, 255)' : 'rgb(7, 7, 8)');
     await expect(art).toHaveAttribute('data-welcome-identity', 'preserved');
     await page.evaluate(() => window.releaseWelcome());
     await expect(screen).toBeHidden();
@@ -100,7 +100,7 @@ test('reduced motion disables the entrance and a missing image cannot block the 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await holdBootstrap(page, 'dark', 'en');
-  await page.route('**/companions-welcome.png*', route =>
+  await page.route('**/companions-welcome.webp*', route =>
     route.request().resourceType() === 'image' ? route.abort() : route.continue(),
   );
   await page.goto('/?previewScenario=empty');

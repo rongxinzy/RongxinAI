@@ -13,8 +13,7 @@
   "skillIds": [
     "deep-research",
     "deli-autoresearch",
-    "web-search",
-    "content-research-writer"
+    "web-search"
   ],
   "mcpIds": [
     "tavily",

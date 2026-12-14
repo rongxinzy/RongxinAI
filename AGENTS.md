@@ -92,7 +92,7 @@ bun run test:full                # 发版前完整测试（含真实 Electron AB
 bun run compile:electron         # 仅主进程编译
 bun run theme:generate           # 改 token/recipe/生成器后必跑
 bun run rebuild:electron-native  # 原生模块（better-sqlite3/node-pty）变更后必跑
-bun run dist:mac|dist:win|dist:linux
+bun run dist:mac|dist:win
 ```
 
 - **浏览器预览模式**：改渲染器 UI 优先用 `bun run web:preview` 调试（仅 DEV 且无 preload 时加载 `src/renderer/browserMock/`，生产构建不含 mock）。改动 `Window['electron']`（`src/renderer/types/electron.d.ts`）或 preload 契约后，必跑 `bun run web:preview:codegen` 并提交 `src/renderer/browserMock/generated/`；校验命令：`web:preview:codegen:check`、`web:preview:contract`、`web:preview:check`（首次需 `bunx playwright install chromium`，支持 URL 参数 `previewScenario` / `previewEdition` / `previewSkipBoot`）。
@@ -157,7 +157,7 @@ bun run dist:mac|dist:win|dist:linux
 
 ### 事实来源与优先级
 
-- 视觉规范唯一来源：[DESIGN.md](DESIGN.md)（v4.0 Quiet Studio，具体数值只在那里维护）；主界面参考实现与 CSS 标杆：[docs/design/reference/index.html](docs/design/reference/index.html)（不被 renderer 引用，与 DESIGN.md 冲突时以 DESIGN.md 为准）；1280×800 基准截图：[浅色](docs/theme-previews/main-interface-2026-10-22-light.png) / [深色](docs/theme-previews/main-interface-2026-10-22-dark.png)（`bun run preview:doc-screenshots` 再生）。弹窗密度验收对照 [EditProjectDialog.tsx](src/renderer/components/agentSidebar/EditProjectDialog.tsx) 与 DESIGN.md「密度与舒展度」。
+- 视觉规范唯一来源：[DESIGN.md](DESIGN.md)（v6.0 Quiet Winter，具体数值只在那里维护）；主界面参考实现与 CSS 标杆：[docs/design/reference/index.html](docs/design/reference/index.html)（不被 renderer 引用，与 DESIGN.md 冲突时以 DESIGN.md 为准）；1280×800 基准截图：[浅色](docs/theme-previews/main-interface-2026-10-22-light.png) / [深色](docs/theme-previews/main-interface-2026-10-22-dark.png)（`bun run preview:doc-screenshots` 再生）。弹窗密度验收对照 [EditProjectDialog.tsx](src/renderer/components/agentSidebar/EditProjectDialog.tsx) 与 DESIGN.md「密度与舒展度」。
 - **优先级**：AGENTS.md / DESIGN.md > 参考实现 > 项目 UI skills（`frontend-ui-change-strategy`、`rongxinai-ui-adapter`）> `design-taste-frontend`（仅 landing/营销/品牌页）> `high-end-visual-design`（仅明确需要高级视觉/复杂动效时）> 组件库默认、历史代码、个人审美。规范冲突时明确指出，不得自选较宽松一方。
 - **硬红线**：
   - 改 UI 前必读 DESIGN.md 相关章节、参考实现与受影响组件/recipe；「原来就是这么写的」不是理由。
@@ -211,6 +211,6 @@ bun run dist:mac|dist:win|dist:linux
 - 评审 PR 用 `gh pr view` / `gh pr diff` / `gh api`，不 checkout 他人分支；报缺陷前对照 HEAD 验证根因，不确定按「疑似」上报。
 - **维护本文件**：只保留跨模块红线与指向专项文档（`DESIGN.md`、`docs/`、`DEVOPS.md`、`README.md`）的指针，不抄正文、不把单次 bugfix 实现细节追加进 `AGENTS.md`（细节放专项单测或模块文档）；删改路径或脚本时顺手 grep 更新引用，写命令/门禁说明前先核对 `package.json` 与 `.github/workflows/`。
 - **提交与 PR**：Conventional Commits（全英文 `type(scope): summary`，小写祈使 ≤72 字符无句号，body 写 why，破坏性加 `!` + `BREAKING CHANGE:`，每个 issue 写 `closes #N`，无 emoji/客套话）。PR 三段说明、bug fix 要素、review 与合并规则遵循 [DEVOPS.md](DEVOPS.md)；本仓补充：说明适用的 Electron 行为变化（IPC/存储/窗口），UI 变更记录适用的设计依据、验收结果、获准偏离及未验证项和原因，有未通过的设计项或缺必要验收时不得建议合并。
-- **CI 与发布**：日常必需检查仅 `ci-gate`（lint、typecheck、两片单测），重检查统一在发布前手动 `release-preflight.yml`，发版与分支保护细节见 [DEVOPS.md](DEVOPS.md) 与 [RELEASING.md](RELEASING.md)。
+- **CI 与发布**：日常必需检查仅 `ci-gate`（lint、typecheck、build、四片单测），重检查统一在发布前手动 `release-preflight.yml`，发版与分支保护细节见 [DEVOPS.md](DEVOPS.md) 与 [RELEASING.md](RELEASING.md)。
 - **项目管理**：使用 [知远数字员工平台](https://github.com/orgs/rongxinzy/projects/2)（团队 `opensource`），需求/缺陷/PR 统一入 Project 并互链，不另建台账。
 - **沟通**：回答简洁直接；提问先答再动手；回应评审先明示同意/不同意再说明改动；解释非平凡设计按「问题 → 例子 → 方案 → 为何必须」。

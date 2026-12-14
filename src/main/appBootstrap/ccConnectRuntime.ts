@@ -346,11 +346,16 @@ export async function setupCcConnectWeixin(
   }
 }
 
+const MAX_CONSECUTIVE_RESTART_ATTEMPTS = 10;
+
 /** Reconcile one cc-connect process for all enabled channel accounts. */
 const reconcileCcConnectChannelSidecarsNow = async (): Promise<void> => {
   if (channelShutdown.signal.aborted) return;
   const accounts = loadCcConnectChannelAccounts();
   const signature = JSON.stringify(accounts);
+  if (signature !== channelRuntime.configSignature) {
+    channelRuntime.restartAttempts = 0;
+  }
   if (signature === channelRuntime.configSignature && channelRuntime.sidecarManager?.running)
     return;
   channelRuntime.stopping = true;
@@ -380,8 +385,14 @@ export const reconcileCcConnectChannelSidecars = (): Promise<void> => {
 const scheduleCcConnectRuntimeRestart = (): void => {
   if (channelShutdown.signal.aborted || channelRuntime.restartTimer || !channelRuntime.bridge)
     return;
-  const delayMs = Math.min(30_000, 1_000 * 2 ** channelRuntime.restartAttempts);
-  channelRuntime.restartAttempts = Math.min(channelRuntime.restartAttempts + 1, 5);
+  if (channelRuntime.restartAttempts >= MAX_CONSECUTIVE_RESTART_ATTEMPTS) {
+    console.error(
+      `[ChannelRuntime] Reached maximum consecutive restart attempts (${MAX_CONSECUTIVE_RESTART_ATTEMPTS}); pausing automatic restarts until configuration changes.`,
+    );
+    return;
+  }
+  const delayMs = Math.min(30_000, 1_000 * 2 ** Math.min(channelRuntime.restartAttempts, 5));
+  channelRuntime.restartAttempts += 1;
   channelRuntime.restartTimer = setTimeout(() => {
     channelRuntime.restartTimer = null;
     void reconcileCcConnectChannelSidecars().catch(error => {
@@ -389,6 +400,7 @@ const scheduleCcConnectRuntimeRestart = (): void => {
       scheduleCcConnectRuntimeRestart();
     });
   }, delayMs);
+  channelRuntime.restartTimer.unref();
 };
 
 export function hasIMGatewayManager(): boolean {

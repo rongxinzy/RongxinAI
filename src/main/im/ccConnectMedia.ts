@@ -28,6 +28,15 @@ export async function persistCcConnectMedia(input: {
   ];
   if (entries.length === 0) return [];
 
+  // Fail fast before decoding full buffers to prevent >100 MiB allocation spikes.
+  let estimatedTotalBytes = 0;
+  for (const { item } of entries) {
+    estimatedTotalBytes += Math.floor((item.Data.length * 3) / 4);
+    if (estimatedTotalBytes > MAX_MEDIA_BYTES + 1024 * 1024) {
+      throw new Error('Channel media exceeds the 100 MiB bridge limit');
+    }
+  }
+
   const decoded = entries.map(({ type, item }, index) => ({
     type,
     data: decodeBase64(item.Data),

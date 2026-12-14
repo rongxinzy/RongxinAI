@@ -15,15 +15,12 @@ import {
 } from './runtimeServices';
 import { AppQuitOrigin, getAppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import { destroyTray } from '../trayManager';
-import { disposeDesktopPet } from '../desktopPet/controller';
-import { drainDesktopPetSensors } from '../desktopPet/windows/observer';
-import { disposeCompanionWindow } from '../companion/window';
+import { disposeCompanionHost } from '../companion/companionHost';
 import { disposeZhiyuanEnterpriseExtension } from '../enterpriseExtension/host';
 import { shutdownPythonRuntime } from '../pythonRuntime/host';
 import { settleWithin } from '../libs/startupGate';
 import { OWNED_PROCESS_STOP_TIMEOUT_MS } from '../libs/ownedProcessStop';
 import { drainCcConnectIngress, stopCcConnectProcesses } from './ccConnectRuntime';
-import { interruptCompanionChat } from './companionTasks';
 import { shutdownMcpBridge } from './mcpBootstrap';
 import { shutdownMcpOAuthRefreshes } from './mcpOAuthHeaders';
 import { drainSessionDirectoryRemovals } from '../removeSessionDirectory';
@@ -105,6 +102,7 @@ const runAppCleanup = async (
   let magpieAdmission: Promise<boolean> | undefined;
   let inferenceShutdown: ReturnType<LocalInferenceRuntime['stop']>;
   let backupShutdown: ReturnType<typeof shutdownSqliteBackup>;
+  let companionShutdown: ReturnType<typeof disposeCompanionHost> | undefined;
   let sessionShutdown: ReturnType<typeof shutdownSessionRuntime>;
   // Start admission stops in order, then drain the returned promises concurrently.
   const steps: CleanupStep[] = [
@@ -128,9 +126,12 @@ const runAppCleanup = async (
     { name: 'mcpOAuthRefreshes', independentOfStore: true, run: shutdownMcpOAuthRefreshes },
     { name: 'mcpBridge', independentOfStore: true, run: shutdownMcpBridge },
     { name: 'tray', independentOfStore: true, run: destroyTray },
-    { name: 'desktopPet', run: disposeDesktopPet },
-    { name: 'desktopPetSensors', independentOfStore: true, run: drainDesktopPetSensors },
-    { name: 'companionRequests', run: disposeCompanionWindow },
+    { name: 'companion', run: () => (companionShutdown = disposeCompanionHost()).drained },
+    {
+      name: 'companionSensors',
+      independentOfStore: true,
+      run: () => companionShutdown?.sensorsDrained,
+    },
     {
       name: 'skillWatcher',
       independentOfStore: true,
@@ -171,17 +172,6 @@ const runAppCleanup = async (
         } finally {
           await modelTransportsReadyToStop;
           await magpie.shutdown();
-        }
-      },
-    },
-    {
-      name: 'companionChat',
-      run: () => {
-        try {
-          interruptCompanionChat();
-        } catch (error) {
-          // Interrupt closes admission before attempting the synchronous status write.
-          console.warn('[AppLifecycle] Failed to persist companion chat interruptions:', error);
         }
       },
     },

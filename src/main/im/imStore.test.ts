@@ -137,6 +137,25 @@ class FakeDb {
   }
 }
 
+test.each(['dingtalk', 'feishu', 'telegram', 'qq', 'discord', 'wecom'] as const)(
+  'IMStore skips %s instances without a valid ID',
+  platform => {
+    const db = new FakeDb();
+    const store = new IMStore(db as unknown as ConstructorParameters<typeof IMStore>[0]);
+    const insert = db.prepare('INSERT INTO im_config (key, value, updated_at) VALUES (?, ?, ?)');
+    const instance = { instanceId: 'bot-1', instanceName: 'Bot', workspaceId: 'ws-1' };
+    const missingId = JSON.stringify({ instanceName: 'Old bot' });
+    insert.run(`${platform}:bot-1`, JSON.stringify(instance), 0);
+    insert.run(`${platform}:undefined`, missingId, 0);
+    insert.run(`${platform}:`, JSON.stringify({ ...instance, instanceId: '' }), 0);
+    insert.run(`${platform}: `, JSON.stringify({ ...instance, instanceId: ' ' }), 0);
+
+    expect(store.getConfig()[platform].instances).toMatchObject([instance]);
+    expect(db.getValue(`${platform}:undefined`)).toBe(missingId);
+    expect(db.writeCount).toBe(4);
+  },
+);
+
 test('IMStore persists cc-connect native session routes separately by account', () => {
   const db = new FakeDb();
   const store = new IMStore(db as unknown as ConstructorParameters<typeof IMStore>[0]);

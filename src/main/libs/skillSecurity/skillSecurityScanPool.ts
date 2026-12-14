@@ -25,7 +25,14 @@ type Job = {
   signal?: AbortSignal;
   onAbort: () => void;
 };
-type Slot = { worker: Worker; job?: Job; startedAt?: number; timer?: NodeJS.Timeout };
+type Slot = {
+  worker: Worker;
+  job?: Job;
+  startedAt?: number;
+  timer?: NodeJS.Timeout;
+  idleTimer?: NodeJS.Timeout;
+};
+const SCAN_WORKER_IDLE_TTL_MS = 60_000;
 
 const RISK_LEVELS = new Set(['safe', 'low', 'medium', 'high', 'critical']);
 
@@ -163,6 +170,8 @@ export class SkillSecurityScanPool {
         this.slots.push(slot);
       }
       if (!slot) return;
+      clearTimeout(slot.idleTimer);
+      slot.idleTimer = undefined;
       const job = this.queue.shift()!;
       slot.job = job;
       slot.startedAt = performance.now();
@@ -192,12 +201,25 @@ export class SkillSecurityScanPool {
   ): void {
     const job = slot.job;
     clearTimeout(slot.timer);
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = undefined;
     slot.job = undefined;
     if (terminate) {
       const index = this.slots.indexOf(slot);
       if (index >= 0) this.slots.splice(index, 1);
       void slot.worker.terminate();
-    } else slot.worker.unref();
+    } else {
+      slot.worker.unref();
+      if (this.queue.length === 0) {
+        slot.idleTimer = setTimeout(() => {
+          if (slot.job) return;
+          const index = this.slots.indexOf(slot);
+          if (index >= 0) this.slots.splice(index, 1);
+          void slot.worker.terminate();
+        }, SCAN_WORKER_IDLE_TTL_MS);
+        slot.idleTimer.unref();
+      }
+    }
     if (job) {
       job.signal?.removeEventListener('abort', job.onAbort);
       if (error) job.reject(error);

@@ -3,6 +3,8 @@ import { Agent, fetch as undiciFetch, setGlobalDispatcher } from 'undici';
 import {
   applyPiEmbeddedHttpIdleTimeout,
   createLocalHttpIdleFetch,
+  notifyPiHttpSystemResume,
+  onPiHttpSystemResume,
   PI_DEFAULT_HTTP_IDLE_TIMEOUT_MS,
   PI_EMBEDDED_HTTP_IDLE_TIMEOUT_MS,
 } from './piHttpIdleTimeout';
@@ -73,4 +75,47 @@ test('isLoopbackBaseUrl distinguishes local loopback endpoints from remote cloud
   expect(isLoopbackBaseUrl('https://api.openai.com/v1')).toBe(false);
   expect(isLoopbackBaseUrl(undefined)).toBe(false);
   expect(isLoopbackBaseUrl('not-a-url')).toBe(false);
+});
+
+test('notifyPiHttpSystemResume aborts in-flight HTTP and active SSE streams and notifies listeners', async () => {
+  const capturedSignals: Array<AbortSignal | undefined> = [];
+  hoisted.mockUndiciFetch.mockImplementationOnce(
+    (_input: unknown, init?: { signal?: AbortSignal }) => {
+      capturedSignals.push(init?.signal);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      });
+    },
+  );
+  hoisted.mockUndiciFetch.mockImplementationOnce(
+    async (_input: unknown, init?: { signal?: AbortSignal }) => {
+      capturedSignals.push(init?.signal);
+      return new Response('data: chunk\n\n', {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  );
+
+  const listener = vi.fn();
+  const unsubscribe = onPiHttpSystemResume(listener);
+  const localFetch = createLocalHttpIdleFetch();
+
+  const pendingReq = localFetch('http://127.0.0.1:8080/v1/chat/completions', { method: 'POST' });
+  await localFetch('http://127.0.0.1:8080/v1/chat/completions', { method: 'POST' });
+
+  expect(capturedSignals).toHaveLength(2);
+  expect(capturedSignals[0]?.aborted).toBe(false);
+  expect(capturedSignals[1]?.aborted).toBe(false);
+
+  const abortedCount = notifyPiHttpSystemResume();
+  expect(abortedCount).toBe(2);
+  expect(capturedSignals[0]?.aborted).toBe(true);
+  expect(capturedSignals[1]?.aborted).toBe(true);
+  expect(listener).toHaveBeenCalledTimes(1);
+  await expect(pendingReq).rejects.toThrow('Connection interrupted by system resume');
+
+  unsubscribe();
+  expect(notifyPiHttpSystemResume()).toBe(0);
+  expect(listener).toHaveBeenCalledTimes(1);
 });

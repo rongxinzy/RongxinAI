@@ -315,6 +315,7 @@ export type RuntimeNoticeIpc = (typeof RuntimeNoticeIpc)[keyof typeof RuntimeNot
 /** Event-time artifact upserts (main → renderer) and ledger list reads. */
 export const ArtifactIpc = {
   Upsert: 'artifact:upsert',
+  Stage: 'artifact:stage',
   List: 'artifact:list',
 } as const;
 export type ArtifactIpc = (typeof ArtifactIpc)[keyof typeof ArtifactIpc];

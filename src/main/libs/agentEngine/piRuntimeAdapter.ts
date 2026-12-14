@@ -35,18 +35,21 @@ import type { ScheduledTaskService } from '../../../scheduledTask/scheduledTaskS
 import type { ScheduledTaskDelivery } from '../../../scheduledTask/types';
 import { CoworkInterruptionCause } from '../../../shared/cowork/interruption';
 import { CoworkSessionMode } from '../../../shared/cowork/constants';
+import { assertCoworkSubmissionContent } from '../../../shared/cowork/submissionContent';
 import type { CoworkPersistedArtifact } from '../../../shared/cowork/artifacts';
 import { WorkbenchApprovalMode } from '../../../shared/workbenchTask';
 import type { ArtifactLedger } from '../../artifactLedger/artifactLedger';
 import type { ConversationHistoryService } from '../../conversationHistory/service';
 import { persistCoworkImageAttachments } from '../../coworkImageAttachments';
 import type { CoworkStore } from '../../coworkStore';
+import type { CoworkMessageReplacement } from '../../coworkStore/messageStore';
 import { MemoryInjectionDedup } from '../../memory/memoryInjectionDedup';
 import type { ProjectMemoryService } from '../../memory/projectMemoryService';
 import type { SessionMemoryCompletion } from '../../memory/sessionMemoryExtractor';
 import { readPresetMembersAsync } from '../../workbenchTask/artifactWorkerPool';
 import { observeWorkbench } from '../../workbenchTask/observe';
 import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
+import { t } from '../../i18n';
 import { getSkillsRoot } from '../coworkUtil';
 import { resolveBundledOcrHelper } from '../ocrHelper';
 import {
@@ -56,7 +59,6 @@ import {
 } from './piToolPermissionGate';
 import { PiAssistantTranscript } from './piAssistantTranscript';
 import type { PiAskUserQuestionResponse } from './piAskUserQuestion';
-import type { PiCodingElicitationResponse } from './piCodingElicitation';
 import { PiCadViewerService } from './piCadViewerTool';
 import type { PiMcpServerSource } from './piMcpExtensionBridge';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
@@ -76,6 +78,7 @@ import { PiRuntimeTurnRecovery } from './piRuntimeTurnRecovery';
 import { recordCheckpointFallback } from '../../memory/sessionCheckpointService';
 import { HarnessActivationType } from '../../../shared/harness/constants';
 import { invalidatePiSessionDir } from './piSessionStore';
+import { preparePiMessageEdit, type PiMessageEditOptions } from './piSessionRollback';
 import type { MagpieModelService } from '../../magpie/modelService';
 import type { ActivePiSession, InitializingPiSession } from './piRuntimeSessionState';
 import {
@@ -121,6 +124,8 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   private mcpConfigGeneration = 0;
   private shuttingDown = false;
   private readonly nativeSessionStops = new Map<string, Promise<void>>();
+  private readonly messageEdits = new Map<string, AbortController>();
+  private readonly turnSubmissions = new Map<string, number>();
 
   readonly transcript = new PiAssistantTranscript({
     getMessageStore: sessionId => this.getStore(sessionId)?.messages ?? null,
@@ -134,27 +139,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       this.emit('messageRemoved', sessionId, messageId);
     },
     getActiveSession: sessionId => this.activeSessions.get(sessionId),
-    hasStreamingTextSubscribers: sessionId => this.hasStreamingTextSubscribers(sessionId),
   });
-
-  /**
-   * Resolvers declaring which coding lane sessions consume non-final full-text
-   * `messageUpdate` events. Final messageUpdate events are never gated.
-   */
-  private readonly streamingTextInterestResolvers: Array<(sessionId: string) => boolean> = [];
-
-  registerStreamingTextInterestResolver(resolver: (sessionId: string) => boolean): () => void {
-    this.streamingTextInterestResolvers.push(resolver);
-    return () => {
-      const index = this.streamingTextInterestResolvers.indexOf(resolver);
-      if (index >= 0) this.streamingTextInterestResolvers.splice(index, 1);
-    };
-  }
-
-  hasStreamingTextSubscribers(sessionId: string): boolean {
-    if (isPiCompanionChatSession(sessionId)) return false;
-    return this.streamingTextInterestResolvers.some(resolver => resolver(sessionId));
-  }
 
   readonly getScheduledTaskDeliveryForSession: PiRuntimeDependencies['getScheduledTaskDeliveryForSession'];
 
@@ -199,19 +184,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       removeAbortListener?: () => void;
     }
   >();
-  readonly pendingCodingElicitations = new Map<
-    string,
-    {
-      sessionId: string;
-      requestedAt?: number;
-      resolve: (response: PiCodingElicitationResponse) => void;
-      removeAbortListener?: () => void;
-    }
-  >();
 
   readonly initializingSessions = new Map<string, InitializingPiSession>();
   readonly memoryInjectionDedup = new MemoryInjectionDedup();
   private readonly permissionGate = new PiToolPermissionGate(this);
+  private idleEvictionTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly recovery = new PiRuntimeTurnRecovery({
     getModelService: () => this.modelService,
@@ -222,7 +199,6 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
       this.emit(event as 'started', ...(args as [string]));
     },
     pendingAskUserQuestions: this.pendingAskUserQuestions,
-    pendingCodingElicitations: this.pendingCodingElicitations,
   });
 
   constructor(deps: PiRuntimeDependencies = {}) {
@@ -239,6 +215,12 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     this.mcpServerSource = deps.mcpServerSource ?? null;
     this.artifactLedgerService = deps.artifactLedger ?? null;
     this.workbenchTaskService = deps.workbenchTaskService ?? null;
+    this.idleEvictionTimer = setInterval(() => {
+      if (!this.shuttingDown && this.activeSessions.size > 0) {
+        this.evictIdleSessions();
+      }
+    }, 5 * 60_000);
+    this.idleEvictionTimer.unref();
   }
 
   async authorizeToolCall(input: PiToolAuthorizationInput): Promise<PiToolAuthorizationResult> {
@@ -353,10 +335,13 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     prompt: string,
     options: PiStartOptions = {},
   ): Promise<void> {
+    if (this.messageEdits.has(sessionId)) throw new Error(t('modelPoolSessionBusy'));
     if (isPiCompanionChatSession(sessionId)) {
       throw new Error('Invalid Companion chat session.');
     }
-    return this.launchSession(sessionId, prompt, options);
+    return this.trackTurnSubmission(sessionId, () =>
+      this.launchSession(sessionId, prompt, options),
+    );
   }
 
   /** Creates or recreates the native session for a turn already admitted by the adapter. */
@@ -371,6 +356,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     options: PiContinueOptions = {},
   ): Promise<void> {
     if (this.shuttingDown) throw new Error('The application is shutting down.');
+    if (this.messageEdits.has(sessionId)) throw new Error(t('modelPoolSessionBusy'));
     const companionChat = isPiCompanionChatSession(sessionId);
     if (companionChat !== (options.companionChat === true)) {
       throw new Error('Invalid Companion chat session.');
@@ -383,7 +369,86 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
         onSettled: options.onSettled,
       });
     }
-    return continuePiRuntimeSession(this, sessionId, prompt, options);
+    return this.trackTurnSubmission(sessionId, () =>
+      continuePiRuntimeSession(this, sessionId, prompt, options),
+    );
+  }
+
+  private async trackTurnSubmission<T>(sessionId: string, submit: () => Promise<T>): Promise<T> {
+    this.turnSubmissions.set(sessionId, (this.turnSubmissions.get(sessionId) ?? 0) + 1);
+    try {
+      return await submit();
+    } finally {
+      const remaining = (this.turnSubmissions.get(sessionId) ?? 1) - 1;
+      if (remaining) this.turnSubmissions.set(sessionId, remaining);
+      else this.turnSubmissions.delete(sessionId);
+    }
+  }
+
+  async replaceSessionMessage(
+    sessionId: string,
+    messageId: string,
+    prompt: string,
+    options: PiContinueOptions,
+    editOptions: PiMessageEditOptions,
+  ): Promise<CoworkMessageReplacement> {
+    assertCoworkSubmissionContent({ prompt, imageAttachments: options.imageAttachments });
+    if (
+      this.shuttingDown ||
+      this.messageEdits.has(sessionId) ||
+      this.turnSubmissions.has(sessionId) ||
+      isPiCompanionChatSession(sessionId)
+    ) {
+      throw new Error('The session is unavailable for message editing.');
+    }
+    const controller = new AbortController();
+    this.messageEdits.set(sessionId, controller);
+    let historyKey: string | undefined;
+    let committed = false;
+    const release = () => {
+      if (this.messageEdits.get(sessionId) === controller) this.messageEdits.delete(sessionId);
+    };
+    try {
+      const edit = await preparePiMessageEdit(
+        this,
+        sessionId,
+        messageId,
+        controller.signal,
+        editOptions,
+      );
+      historyKey = edit.historyKey;
+      const receipt = Promise.withResolvers<CoworkMessageReplacement>();
+      void continuePiRuntimeSession(this, sessionId, prompt, {
+        ...options,
+        messageEdit: {
+          ...edit,
+          onCommitted: result => {
+            committed = true;
+            release();
+            receipt.resolve(result);
+          },
+        },
+      }).then(
+        () => {
+          if (!committed) receipt.reject(new Error('The edited message was not submitted.'));
+        },
+        error => receipt.reject(error),
+      );
+      return await receipt.promise;
+    } finally {
+      try {
+        if (historyKey && !committed) {
+          await this.waitForNativeSessionStop(sessionId)?.catch(() => {});
+          await this.invalidatePiSessionDir(sessionId, historyKey);
+        }
+      } finally {
+        release();
+      }
+    }
+  }
+
+  isMessageEditPending(sessionId: string): boolean {
+    return this.messageEdits.has(sessionId);
   }
 
   /** A new run may mutate the workspace or dispose the recorder of the settled run. */
@@ -437,8 +502,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   async patchSession(sessionId: string, patch: PiSessionPatch): Promise<void> {
+    if (this.messageEdits.has(sessionId)) throw new Error(t('modelPoolSessionBusy'));
     if (isPiCompanionChatSession(sessionId)) return;
-    return patchPiRuntimeSession(this, sessionId, patch);
+    return this.trackTurnSubmission(sessionId, () => patchPiRuntimeSession(this, sessionId, patch));
   }
 
   disposeSessionForRecreation(sessionId: string, active: ActivePiSession): void {
@@ -447,6 +513,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   stopSession(sessionId: string, options?: Pick<PiContinueOptions, 'companionChat'>): void {
     if (isPiCompanionChatSession(sessionId) !== (options?.companionChat === true)) return;
+    const edit = this.messageEdits.get(sessionId);
+    if (edit) {
+      edit.abort();
+      return;
+    }
     this.stopActiveSession(
       sessionId,
       'The user stopped this run.',
@@ -481,6 +552,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   stopAllSessions(): void {
+    for (const edit of this.messageEdits.values()) edit.abort();
+    if (this.idleEvictionTimer) {
+      clearInterval(this.idleEvictionTimer);
+      this.idleEvictionTimer = null;
+    }
     try {
       stopAllPiRuntimeSessions(this);
     } finally {
@@ -492,6 +568,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   shutdown(): { drained: Promise<void>; viewerStopped: Promise<void> } {
     this.shuttingDown = true;
+    for (const edit of this.messageEdits.values()) edit.abort();
+    if (this.idleEvictionTimer) {
+      clearInterval(this.idleEvictionTimer);
+      this.idleEvictionTimer = null;
+    }
     const finalCaptures = [...this.activeSessions.values()].flatMap(active => {
       const recorder = active.artifactRecorder;
       const capture = recorder?.pendingFinalCapture;
@@ -617,29 +698,15 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     );
   }
 
-  respondToCodingElicitation(requestId: string, answer: string): boolean {
-    const normalized = answer.trim();
-    if (!normalized) return false;
-    const pending = this.pendingCodingElicitations.get(requestId);
-    if (!pending) return false;
-    this.recovery.finishCodingElicitation(requestId, { cancelled: false, answer: normalized });
-    return true;
-  }
-
-  cancelCodingElicitation(requestId: string, reason: string): boolean {
-    if (!this.pendingCodingElicitations.has(requestId)) return false;
-    this.recovery.finishCodingElicitation(requestId, { cancelled: true, reason });
-    return true;
-  }
-
   /** Compacts an idle Pi session without turning the action into model input. */
   async compactSession(sessionId: string): Promise<{ cancelled: boolean }> {
+    if (this.messageEdits.has(sessionId)) throw new Error(t('modelPoolSessionBusy'));
     const active = this.activeSessions.get(sessionId);
     if (!active || active.aborted || isPiCompanionChatSession(sessionId))
       throw new Error('The local coding session is not active.');
     if (active.isRunning) throw new Error('The local coding session is still running.');
     if (!active.piSession.compact) throw new Error('Context compaction is unavailable.');
-    const result = await active.piSession.compact();
+    const result = await this.trackTurnSubmission(sessionId, () => active.piSession.compact!());
     return { cancelled: result.cancelled === true };
   }
 
@@ -649,6 +716,8 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     sessionId: string,
     action: () => Promise<void>,
   ): { success: boolean; error?: string } {
+    if (this.messageEdits.has(sessionId))
+      return { success: false, error: t('modelPoolSessionBusy') };
     return this.queue.enqueueControlAction(sessionId, action);
   }
 
@@ -663,6 +732,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     fileAttachments?: PiContinueOptions['fileAttachments'],
     skillIds?: string[],
   ) {
+    if (this.messageEdits.has(sessionId)) {
+      return Promise.resolve({ success: false as const, error: t('modelPoolSessionBusy') });
+    }
     return this.queue.enqueuePendingMessage(
       sessionId,
       text,
@@ -673,6 +745,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   }
 
   steerInput(sessionId: string, text: string) {
+    if (this.messageEdits.has(sessionId)) {
+      return Promise.resolve({ success: false as const, error: t('modelPoolSessionBusy') });
+    }
     return this.queue.steerInput(sessionId, text);
   }
 
@@ -692,6 +767,7 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   async onSessionDeleted(sessionId: string, piHistoryKey?: string | null): Promise<void> {
     if (isPiCompanionChatSession(sessionId)) return;
+    this.messageEdits.get(sessionId)?.abort();
     await onPiSessionDeleted(this, sessionId, piHistoryKey);
   }
 

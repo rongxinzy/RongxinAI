@@ -257,7 +257,11 @@ test('image preparation uses actual bytes, bounds pixels before decoding and sta
     ticks++;
   }, 1);
   try {
-    const prepared = await pool.prepareImages([source]);
+    const pending = pool.prepareImages([source]);
+    for (let attempt = 0; attempt < 100 && ticks === 0; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    const prepared = await pending;
     expect(prepared).toEqual([
       { id: source.id, name: source.name, mimeType: 'image/png', data: png.toString('base64') },
     ]);

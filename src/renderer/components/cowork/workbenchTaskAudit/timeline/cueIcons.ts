@@ -1,6 +1,7 @@
 import {
   Activity,
   BookOpen,
+  CircleAlert,
   CircleCheck,
   CircleOff,
   FileText,
@@ -33,6 +34,7 @@ const eventIcons: Partial<Record<WorkbenchRunEventType, LucideIcon>> = {
   [WorkbenchRunEventType.ToolEffectFinished]: Wrench,
   [WorkbenchRunEventType.RunSettled]: CircleCheck,
   [WorkbenchRunEventType.RunCancelled]: CircleOff,
+  [WorkbenchRunEventType.RunInterrupted]: CircleAlert,
   [WorkbenchRunEventType.RunFailed]: XCircle,
   [WorkbenchRunEventType.HarnessProfiled]: Gauge,
   [WorkbenchRunEventType.HarnessActivation]: Gauge,

@@ -11,7 +11,7 @@ import {
 import { applyCoreSchema } from './coreSchema';
 import { initializeScheduledTaskSchema } from '../scheduledTask/schema';
 import { initializeActivitySchema } from './activity/schema';
-import { initializeCompanionSchema } from './companion/schema';
+import { initializeCompanionSchema } from './companion/database';
 import { initializeIMSchema } from './im/schema';
 import { initializeWorkbenchTaskSchema } from './workbenchTask/schema';
 

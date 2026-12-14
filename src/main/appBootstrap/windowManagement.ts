@@ -40,6 +40,8 @@ export const emitWindowState = () => {
     isMaximized: lifecycleRuntime.mainWindow.isMaximized(),
     isFullscreen: lifecycleRuntime.mainWindow.isFullScreen(),
     isFocused: lifecycleRuntime.mainWindow.isFocused(),
+    isMinimized: lifecycleRuntime.mainWindow.isMinimized(),
+    isVisible: lifecycleRuntime.mainWindow.isVisible(),
   });
 };
 

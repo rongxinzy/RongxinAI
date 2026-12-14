@@ -67,7 +67,10 @@ export function generateAllThemesCSS(themes: ThemeDefinition[]): string {
     .map((theme, index) => {
       const lines = lowDprTokenLines(theme);
       if (!lines) return '';
-      const selector = index === 0 ? `:root, ${tokenSelector(theme)}` : tokenSelector(theme);
+      const selector =
+        index === 0
+          ? `:root:not([data-theme]):not([data-theme-preview]), ${tokenSelector(theme)}`
+          : tokenSelector(theme);
       return `  ${selector} {\n${lines}\n  }`;
     })
     .filter(Boolean);

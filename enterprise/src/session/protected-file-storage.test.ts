@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { type AepTokens, ProtectedRefreshTokenStore } from '@aep/sdk-node';
+import { type AepTokens, ProtectedRefreshTokenStore } from '@rxzy/aep-sdk-node';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import {

@@ -56,10 +56,7 @@ import type { PiStartOptions } from './piRuntimeTypes';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
 import { ToolActivityTracker } from './toolActivity';
 
-/** Commit the user transcript before publishing it to live consumers. */
-export function persistPiUserMessage(
-  host: Pick<PiRuntimeAdapterHost, 'getStore' | 'emit'>,
-  sessionId: string,
+export function buildPiUserMessage(
   text: string,
   {
     skillIds,
@@ -71,12 +68,10 @@ export function persistPiUserMessage(
     experts?: CoworkMessageExpertIdentity[];
     queueDelivery?: CoworkQueueDelivery;
   },
-): void {
-  const message: CoworkMessage = {
-    id: randomUUID(),
+): Omit<CoworkMessage, 'id' | 'timestamp'> {
+  return {
     type: CoworkMessageType.User,
     content: text,
-    timestamp: Date.now(),
     metadata:
       skillIds?.length ||
       imageAttachments?.length ||
@@ -92,8 +87,22 @@ export function persistPiUserMessage(
           }
         : undefined,
   };
+}
+
+/** Commit the user transcript before publishing it to live consumers. */
+export function persistPiUserMessage(
+  host: Pick<PiRuntimeAdapterHost, 'getStore' | 'emit'>,
+  sessionId: string,
+  text: string,
+  metadata: Parameters<typeof buildPiUserMessage>[1],
+): string | undefined {
+  const message = buildPiUserMessage(text, metadata);
   const store = host.getStore(sessionId);
-  host.emit('message', sessionId, store ? store.messages.addMessage(sessionId, message) : message);
+  const saved = store
+    ? store.messages.addMessage(sessionId, message)
+    : { ...message, id: randomUUID(), timestamp: Date.now() };
+  host.emit('message', sessionId, saved);
+  return saved?.id;
 }
 
 type PiQueueOptions = Parameters<AgentSession['steer']>[2] & {
@@ -182,6 +191,7 @@ export interface PiEvent {
     model?: string;
     usage?: PiUsage;
     stopReason?: string;
+    rawStopReason?: string;
     errorMessage?: string;
   };
   // message_update carries the fine-grained streaming delta here.
@@ -204,6 +214,9 @@ export interface PiEvent {
 
 export interface ActivePiSession {
   eventProjection?: PiEventProjection<PiEvent>;
+  /** Maps native message object identity to the Cowork row created by its delivery. */
+  piUserMessageIds?: WeakMap<object, string>;
+  pendingPiUserMessageId?: string;
   sessionId: string;
   piSession: PiSession;
   abortController: AbortController;
@@ -697,7 +710,6 @@ export const STREAM_CHECKPOINT_MIN_INTERVAL_MS = 3_000;
  * consumers only. It never reaches renderer IPC (piUiForwarder drops
  * non-final messageUpdate), so it is not a second UI throttle.
  */
-export const MESSAGE_UPDATE_THROTTLE_MS = 200;
 
 export const normalizeSkillIds = (skillIds: string[] | undefined): string[] | undefined =>
   skillIds === undefined

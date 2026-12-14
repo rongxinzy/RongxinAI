@@ -26,9 +26,8 @@ const forbiddenPublicAssets = ['public/popo.png', 'public/love.png', 'public/han
 const buildRoots = ['scripts', 'resources'];
 const magpieBuildAction = '.github/actions/prepare-magpie-runtime/action.yml';
 const workflowFiles = [
-  '.github/workflows/linux-install-pr.yml',
   '.github/workflows/release.yml',
-  '.github/workflows/windows-installer-pr.yml',
+  '.github/workflows/greenfield-packaging-pr.yml',
   magpieBuildAction,
 ];
 
@@ -147,7 +146,10 @@ for (const dependencyGroup of ['dependencies', 'devDependencies', 'optionalDepen
   }
 }
 
-checkFile('electron-builder.json', [forbiddenRuntimePattern, forbiddenStoragePattern]);
+checkFile('scripts/packaging/product-identity.ts', [
+  forbiddenRuntimePattern,
+  forbiddenStoragePattern,
+]);
 checkFile('vite.config.ts', [forbiddenRuntimePattern, forbiddenStoragePattern]);
 
 for (const workflowFile of workflowFiles) {

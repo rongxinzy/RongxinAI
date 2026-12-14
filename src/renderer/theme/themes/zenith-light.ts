@@ -3,10 +3,11 @@ import type { ThemeAppearance } from './types';
 import { quietStudioLightLowDprTokens, quietStudioLightTokens } from './quiet-studio-v4';
 
 /**
- * Zenith Light - Quiet Winter v5.1 (Alabaster & Pure Monochrome)
+ * Zenith Light - Quiet Winter v6.0 (Alabaster & Pure Monochrome)
  *
- * Pure achromatic paper-and-ink palette with zero chrome tinting, crisp hairline
- * borders, and soft ice-blue reserved exclusively for winter snow and frost.
+ * Pure achromatic paper-and-ink palette with zero chrome tinting, Monochrome
+ * Ink primary CTA, crisp hairline borders, and soft ice-blue reserved
+ * exclusively for winter snow and frost.
  */
 export const zenithLight: ThemeAppearance = {
   meta: {
@@ -22,21 +23,7 @@ export const zenithLight: ThemeAppearance = {
     opacity: 0,
   },
   tokens: {
-    // ── Typography Scale (Desktop-optimized: light and dense) ──
-    'component-text-xs': '11px',
-    'component-text-xs--line-height': '16px',
-    'component-text-sm': '12px',
-    'component-text-sm--line-height': '18px',
-    'component-text-base': '13px',
-    'component-text-base--line-height': '20px',
-    'component-text-lg': '15px',
-    'component-text-lg--line-height': '22px',
-    'component-text-xl': '17px',
-    'component-text-xl--line-height': '24px',
-    'component-text-2xl': '20px',
-    'component-text-2xl--line-height': '28px',
-    'component-text-3xl': '24px',
-    'component-text-3xl--line-height': '32px',
+    // ── Extended Display Scale (contract slots above v6 six-step UI scale) ──
     'component-text-4xl': '28px',
     'component-text-4xl--line-height': '36px',
     'component-text-5xl': '32px',
@@ -49,9 +36,6 @@ export const zenithLight: ThemeAppearance = {
     'component-text-8xl--line-height': '56px',
     'component-text-9xl': '56px',
     'component-text-9xl--line-height': '64px',
-    'style-text-xxl': '18px',
-    'style-text-xxl--line-height': '26px',
-    'style-body-leading': '1.5',
 
     // ── Font Weights ──
     'component-font-weight-normal': '400',
@@ -59,32 +43,8 @@ export const zenithLight: ThemeAppearance = {
     'component-font-weight-semibold': '600',
     'component-font-weight-bold': '700',
 
-    // ── Font Stacks ──
-    'style-font-sans':
-      "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
-    'style-font-mono':
-      "'SF Mono', 'Fira Code', 'JetBrains Mono', Menlo, Monaco, Consolas, monospace",
-    'style-font-heading':
-      "'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif",
-
-    // ── Border Radius (Larger, modern) ──
-    radius: '12px',
-    // Appearance-conditioned component values (work package N) — light
-    'state-destructive-tint-percent': '10%',
-    'state-destructive-border': 'var(--destructive)',
-    'state-destructive-focus-ring': '20%',
-    'state-destructive-hover-tint-percent': '20%',
-    'state-primary-border-tint-percent': '30%',
-    'state-primary-fill-tint-percent': '5%',
-    'state-input-tint-percent': '50%',
-    'state-input-disabled-tint-percent': '50%',
-    'state-input-solid': 'var(--zy-surface)',
-    'state-input-hover': 'var(--muted)',
-    'state-muted-hover': 'var(--muted)',
+    // ── Appearance-conditioned state tokens ──
     'state-avatar-blend': 'darken',
-    'state-input-border': 'var(--border)',
-    'state-tab-selected-border': 'var(--input)',
-    'state-input-field': 'transparent',
     'state-banner-destructive-bg': 'color-mix(in oklab, var(--zy-destructive) 8%, transparent)',
     'state-banner-destructive-border':
       'color-mix(in oklab, var(--zy-destructive) 25%, transparent)',
@@ -94,43 +54,8 @@ export const zenithLight: ThemeAppearance = {
     'state-banner-warning-border': 'color-mix(in oklab, var(--zy-warning) 30%, transparent)',
     'state-banner-warning-text':
       'color-mix(in oklab, var(--zy-warning) 60%, var(--zy-component-palette-black))',
-    'style-radius-sm': '8px',
-    'state-login-hover-tint':
-      'color-mix(in oklab, var(--zy-component-palette-black) 3%, transparent)',
-    'state-muted-tab-text': 'color-mix(in oklab, var(--foreground) 60%, transparent)',
-    'state-page-pill-bg': 'transparent',
-    'state-page-pill-hover': 'var(--muted)',
-    'state-session-tint': 'color-mix(in oklab, var(--zy-component-palette-black) 4%, transparent)',
-    'style-radius-md': '12px',
-    'style-radius-lg': '16px',
-    'style-radius-xl': '20px',
-    'style-radius-2xl': '24px',
-    'style-radius-3xl': '32px',
-    'semantic-radius': '12px',
-    'semantic-radius-sm': '8px',
-    'semantic-radius-md': '12px',
-    'semantic-radius-lg': '16px',
-    'semantic-radius-xl': '20px',
 
-    // ── Shadows (Multi-layer with colored glow) ──
-    'style-shadow-xs': '0 1px 2px rgba(0, 0, 0, 0.04)',
-    'style-shadow-sm': '0 2px 4px rgba(0, 0, 0, 0.06), 0 0 12px rgba(59, 130, 246, 0.04)',
-    'style-shadow-md': '0 4px 12px rgba(0, 0, 0, 0.08), 0 0 20px rgba(59, 130, 246, 0.08)',
-    'style-shadow-lg': '0 8px 24px rgba(0, 0, 0, 0.10), 0 0 32px rgba(59, 130, 246, 0.12)',
-    'style-shadow-xl': '0 12px 40px rgba(0, 0, 0, 0.12), 0 0 48px rgba(59, 130, 246, 0.18)',
-    'style-shadow-2xl': '0 24px 80px rgba(0, 0, 0, 0.15), 0 0 64px rgba(59, 130, 246, 0.12)',
-    'style-shadow-subtle': '0 1px 3px rgba(0, 0, 0, 0.06)',
-    'style-shadow-card': '0 4px 12px rgba(0, 0, 0, 0.08), 0 0 20px rgba(59, 130, 246, 0.08)',
-    'style-shadow-elevated': '0 8px 24px rgba(0, 0, 0, 0.10), 0 0 32px rgba(59, 130, 246, 0.12)',
-    'style-shadow-modal': '0 24px 80px rgba(0, 0, 0, 0.15), 0 0 64px rgba(59, 130, 246, 0.12)',
-    'style-shadow-popover': '0 12px 40px rgba(0, 0, 0, 0.12), 0 0 48px rgba(59, 130, 246, 0.18)',
-    'style-shadow-glow-accent': '0 0 32px rgba(59, 130, 246, 0.3)',
-    'style-shadow-inset': 'inset 0 2px 4px rgba(0, 0, 0, 0.06)',
-
-    // ── Animation Easing ──
-    'style-ease-smooth': 'cubic-bezier(0.16, 1, 0.3, 1)',
-
-    // ── Switch Control (Compact) ──
+    // ── Switch Control Geometry ──
     'style-switch-width': '36px',
     'style-switch-height': '20px',
     'style-switch-thumb-size': '16px',
@@ -142,132 +67,25 @@ export const zenithLight: ThemeAppearance = {
     'style-switch-press-extend': '2px',
     'style-switch-press-shrink': '1px',
     'style-switch-motion-ms': '150',
-    'style-switch-thumb': '#ffffff',
-    'style-work-chat-thumb-radius': '8px',
-    'style-work-chat-thumb': 'rgba(255, 255, 255, 0.95)',
-    'style-work-chat-track': 'rgba(59, 130, 246, 0.08)',
 
-    // ── Brand Colors (Gradient primary) ──
-    primary: '#3B82F6',
-    'primary-foreground': '#FFFFFF',
-    'primary-hover': '#2563EB',
-    'primary-muted': 'rgba(59, 130, 246, 0.1)',
-    'primary-strong': '#3B82F6',
-    'switch-thumb-foreground': '#3B82F6',
-    'switch-track-checked': '#3B82F6',
-    'switch-track-checked-hover': '#2563EB',
-
-    // ── Surfaces (Glassmorphic) ──
-    background: '#FAFBFD',
-    foreground: '#0A1628',
-    surface: 'rgba(255, 255, 255, 0.85)',
-    'surface-foreground': '#0A1628',
-    'surface-raised': 'rgba(255, 255, 255, 0.95)',
-    'surface-tertiary': 'rgba(248, 250, 252, 0.9)',
-    'surface-overlay': 'rgba(255, 255, 255, 0.98)',
-
-    // ── Accent ──
-    accent: 'rgba(59, 130, 246, 0.08)',
-    'accent-foreground': '#3B82F6',
-
-    // ── Chat Bubbles ──
-    'chat-user': 'rgba(59, 130, 246, 0.08)',
-    'chat-user-foreground': '#0A1628',
-    'chat-bot': 'rgba(255, 255, 255, 0.85)',
-    'chat-bot-foreground': '#0A1628',
-
-    // ── Model Tags ──
-    'model-tag-neutral-background': 'rgba(226, 232, 240, 0.5)',
-    'model-tag-neutral-foreground': '#475569',
-    'model-tag-neutral-border': 'rgba(203, 213, 225, 0.6)',
+    // ── Model & Skill Tag Accents ──
     'model-tag-violet-background': 'rgba(139, 92, 246, 0.1)',
     'model-tag-violet-foreground': '#7C3AED',
     'model-tag-violet-border': 'rgba(139, 92, 246, 0.3)',
     'model-tag-green-background': 'rgba(16, 185, 129, 0.1)',
     'model-tag-green-foreground': '#059669',
     'model-tag-green-border': 'rgba(16, 185, 129, 0.3)',
-
-    // ── Skill Colors ──
     'skill-blue-background': 'rgba(59, 130, 246, 0.08)',
     'skill-blue-foreground': '#3B82F6',
 
-    // ── Text Hierarchy ──
-    'text-primary': '#0A1628',
-    'text-muted-foreground': '#4A5568',
-    'text-muted': '#A0AEC0',
-
-    // ── Borders ──
-    border: 'rgba(0, 0, 0, 0.06)',
-    'border-subtle': 'rgba(0, 0, 0, 0.03)',
-    'input-border': 'rgba(0, 0, 0, 0.08)',
-
-    // ── Scrollbar ──
-    'scroll-thumb': 'rgba(0, 0, 0, 0.15)',
-    'scroll-thumb-hover': 'rgba(0, 0, 0, 0.25)',
-
-    // ── Gradients ──
+    // ── Gradients & Charts ──
     'gradient-1': 'rgba(59, 130, 246, 0.05)',
     'gradient-2': 'rgba(139, 92, 246, 0.05)',
-
-    // ── Status Colors ──
-    destructive: '#EF4444',
-    'destructive-foreground': '#FFFFFF',
-    'style-destructive-confirm': '#DC2626',
-    success: '#10B981',
-    warning: '#F59E0B',
-
-    // ── Gray Scale (11 steps) ──
-    'gray-1': '#FFFFFF',
-    'gray-2': '#F8FAFC',
-    'gray-3': '#F1F5F9',
-    'gray-4': '#E2E8F0',
-    'gray-5': '#CBD5E1',
-    'gray-6': '#94A3B8',
-    'gray-7': '#64748B',
-    'gray-8': '#475569',
-    'gray-9': '#334155',
-    'gray-10': '#1E293B',
-    'gray-11': '#0F172A',
-
-    // ── Focus Ring ──
-    ring: '#3B82F6',
-
-    // ── Semantic Aliases ──
-    'semantic-background': '#FAFBFD',
-    'semantic-foreground': '#0A1628',
-    'semantic-card': 'rgba(255, 255, 255, 0.85)',
-    'semantic-card-foreground': '#0A1628',
-    'semantic-popover': 'rgba(255, 255, 255, 0.98)',
-    'semantic-popover-foreground': '#0A1628',
-    'semantic-primary': '#3B82F6',
-    'semantic-primary-foreground': '#FFFFFF',
-    'semantic-secondary': 'rgba(241, 245, 249, 0.9)',
-    'semantic-secondary-foreground': '#0A1628',
-    'semantic-muted': 'rgba(241, 245, 249, 0.9)',
-    'semantic-muted-foreground': '#4A5568',
-    'semantic-accent': 'rgba(59, 130, 246, 0.08)',
-    'semantic-accent-foreground': '#3B82F6',
-    'semantic-destructive': '#EF4444',
-    'semantic-border': 'rgba(0, 0, 0, 0.06)',
-    'semantic-input': 'rgba(0, 0, 0, 0.08)',
-    'semantic-ring': '#3B82F6',
-
-    // ── Charts ──
     'semantic-chart-1': '#3B82F6',
     'semantic-chart-2': '#8B5CF6',
     'semantic-chart-3': '#10B981',
     'semantic-chart-4': '#F59E0B',
     'semantic-chart-5': '#EF4444',
-
-    // ── Sidebar ──
-    'semantic-sidebar': 'rgba(255, 255, 255, 0.85)',
-    'semantic-sidebar-foreground': '#0A1628',
-    'semantic-sidebar-primary': '#3B82F6',
-    'semantic-sidebar-primary-foreground': '#FFFFFF',
-    'semantic-sidebar-accent': 'rgba(59, 130, 246, 0.08)',
-    'semantic-sidebar-accent-foreground': '#3B82F6',
-    'semantic-sidebar-border': 'rgba(0, 0, 0, 0.06)',
-    'semantic-sidebar-ring': '#3B82F6',
 
     // ── Component Palettes ──
     'component-palette-white': '#FFFFFF',
@@ -319,9 +137,6 @@ export const zenithLight: ThemeAppearance = {
     'component-palette-zinc-950': '#09090B',
 
     // ── Editor Colors ──
-    'component-editor-background': 'rgba(255, 255, 255, 0.95)',
-    'component-editor-foreground': '#0A1628',
-    'component-editor-gutter': 'rgba(248, 250, 252, 0.8)',
     'component-editor-selection': 'rgba(59, 130, 246, 0.15)',
     'component-editor-active-line': 'rgba(59, 130, 246, 0.05)',
     'component-editor-deleted': 'rgba(239, 68, 68, 0.1)',
@@ -366,8 +181,6 @@ export const zenithLight: ThemeAppearance = {
     'syntax-codemirror-18': '#FB923C',
 
     // ── Syntax Highlighting (Shiki) ──
-    'syntax-shiki-foreground': '#0A1628',
-    'syntax-shiki-background': 'rgba(255, 255, 255, 0.95)',
     'syntax-shiki-token-comment': '#64748B',
     'syntax-shiki-token-keyword': '#8B5CF6',
     'syntax-shiki-token-string': '#10B981',
@@ -394,7 +207,7 @@ export const zenithLight: ThemeAppearance = {
     'syntax-shiki-ansi-white': '#E2E8F0',
     'syntax-shiki-ansi-bright-white': '#F8FAFC',
 
-    // ── v4.0 Quiet Studio overrides ──
+    // ── v6.0 Quiet Winter core tokens ──
     ...quietStudioLightTokens,
   },
   lowDprTokens: quietStudioLightLowDprTokens,

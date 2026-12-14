@@ -22,35 +22,10 @@ test('release builds platforms independently and publishes one complete generati
   expect(releaseWorkflow).not.toContain('publish-linux:');
   expect(releaseWorkflow).toContain('fail-fast: false');
   expect(releaseWorkflow).toContain('build-windows-release.yml');
-  expect(releaseWorkflow).toContain('collect-github-release-assets.mjs');
-  expect(releaseWorkflow).toContain('upload-release-candidate.mjs');
+  expect(releaseWorkflow).toContain('packaging:publish -- publish');
+  expect(releaseWorkflow).toContain('packaging:publish -- collect-github-assets');
   expect(releaseWorkflow).not.toContain('kylin-v11-x64-rpm');
   expect(RELEASE_PLATFORM_STAGES).toEqual(['win32', 'darwin']);
-});
-
-test('Kylin package builds on a native Kylin V11 x64 runner with Chinese defaults', () => {
-  const packageWorkflow = readFileSync(
-    path.join(process.cwd(), '.github/workflows/package-kylin-v11.yml'),
-    'utf8',
-  );
-  const workflow = readFileSync(
-    path.join(process.cwd(), '.github/workflows/build-kylin-release.yml'),
-    'utf8',
-  );
-  expect(packageWorkflow).toContain('workflow_dispatch:');
-  expect(packageWorkflow).toContain('uses: ./.github/workflows/build-kylin-release.yml');
-  expect(workflow).toContain('workflow_call:');
-  expect(workflow).not.toContain('workflow_dispatch:');
-  expect(workflow).toContain('runs-on: ${{ fromJSON(inputs.runner-labels) }}');
-  expect(workflow).toContain('${ID:-}" == "kylin"');
-  expect(workflow).toContain('ZHIYUAN_DEFAULT_LOCALE: zh-CN');
-  expect(workflow).toContain('ZHIYUAN_GO_PROXY: https://goproxy.cn,direct');
-  expect(workflow).toMatch(
-    /prepare-magpie-runtime\s+with:\s+target: linux-x64\s+build-attempts: '3'/,
-  );
-  expect(workflow).toContain('bun run dist:kylin:x64');
-  expect(workflow).toContain('rpm -qip');
-  expect(workflow).toContain('name: kylin-v11-x64-rpm');
 });
 
 test('build inference editions skips Windows matrix when release is staged', () => {

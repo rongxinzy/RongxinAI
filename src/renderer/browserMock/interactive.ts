@@ -578,7 +578,17 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
         });
       },
       getRuntimeSnapshots: () => Promise.resolve([]),
-      requestStreamResync: () => Promise.resolve(true),
+      requestStreamResync: (sessionId: string, resyncId?: string) => {
+        if (streamReplayController) {
+          return Promise.resolve(false);
+        }
+        emitUi({
+          type: PiUiEventType.ResyncDone,
+          sessionId,
+          resyncId: resyncId ?? `mock-resync-${Date.now()}`,
+        });
+        return Promise.resolve(true);
+      },
       listPendingMessages: () => Promise.resolve({ success: true, items: [] }),
       startSession: (options: StartOptions) => {
         liveCount += 1;
@@ -618,18 +628,52 @@ export function createInteractiveOverrides(runtime: BrowserMockRuntime): DeepPar
       continueSession: (options: ContinueOptions) => {
         const entry = sessions.get(options.sessionId);
         if (!entry) return Promise.resolve({ success: false, error: 'Session not found' });
+        const target = options.replaceMessageId
+          ? entry.session.messages.findIndex(
+              message => message.id === options.replaceMessageId && message.type === 'user',
+            )
+          : -1;
+        if (
+          options.replaceMessageId &&
+          (target < 0 ||
+            entry.session.status === CoworkSessionStatus.Running ||
+            entry.session.remoteManaged)
+        ) {
+          return Promise.resolve({ success: false });
+        }
         const now = Date.now();
-        const user = { id: `msg-user-${now}`, content: options.prompt };
+        const user = {
+          id: `msg-user-${now}`,
+          content: options.prompt,
+          type: 'user' as const,
+          timestamp: now,
+        };
+        const prefix =
+          target < 0 ? entry.session.messages : entry.session.messages.slice(0, target);
+        const removedMessageIds =
+          target < 0 ? [] : entry.session.messages.slice(target).map(message => message.id);
         const session = {
           ...entry.session,
-          messages: [...entry.session.messages, { ...user, type: 'user' as const, timestamp: now }],
+          messages: [...prefix, user],
           status: CoworkSessionStatus.Running,
           updatedAt: now,
         };
         session.totalMessages = session.messages.length;
         entry.session = session;
         streamAssistant(options.sessionId, user);
-        return Promise.resolve({ success: true, session });
+        return Promise.resolve({
+          success: true,
+          session,
+          ...(target >= 0
+            ? {
+                replacement: {
+                  removedMessageIds,
+                  message: user,
+                  totalMessages: session.totalMessages,
+                },
+              }
+            : {}),
+        });
       },
       stopSession: (sessionId: string) => {
         const entry = sessions.get(sessionId);

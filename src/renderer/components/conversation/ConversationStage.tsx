@@ -1,12 +1,12 @@
 import { cn } from '@shared/lib/utils';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import { agentService } from '../../services/agent';
 import { coworkService } from '../../services/cowork';
 import { i18nService } from '../../services/i18n';
 import { quickActionService } from '../../services/quickAction';
-import { showAppErrorToast } from '../../services/toastNotification';
+import { showAppErrorToast, showAppToast } from '../../services/toastNotification';
 import { workspaceService } from '../../services/workspace';
 import type { RootState } from '../../store';
 import {
@@ -15,9 +15,14 @@ import {
   selectDisplayedSessionId,
   selectIsStreaming,
   selectLoadingSessionId,
+  selectRemoteManaged,
 } from '../../store/selectors/coworkSelectors';
 import { selectWorkMode } from '../../store/selectors/workModeSelectors';
-import { clearCurrentSession } from '../../store/slices/coworkSlice';
+import {
+  clearCurrentSession,
+  setDraftAttachments,
+  setDraftPrompt,
+} from '../../store/slices/coworkSlice';
 import {
   ArtifactLayoutMode,
   selectIsSessionArtifactPanelOpen,
@@ -26,7 +31,11 @@ import {
 } from '../../store/slices/artifactSlice';
 import { clearSelection, selectAction, setActions } from '../../store/slices/quickActionSlice';
 import { clearActiveSkills, setActiveSkillIds } from '../../store/slices/skillSlice';
-import type { CoworkPermissionRequest, CoworkPermissionResult } from '../../types/cowork';
+import type {
+  CoworkMessage,
+  CoworkPermissionRequest,
+  CoworkPermissionResult,
+} from '../../types/cowork';
 import { homeGreetingKey } from '../../utils/homeGreeting';
 import { isScratchWorkspacePath } from '../../utils/path';
 import { resolveSessionDisplayTitle } from '../../utils/sessionTitle';
@@ -35,6 +44,7 @@ import { CoworkConversationLoadingSkeleton } from '../cowork/CoworkSessionLoadin
 import { useAgentSelectedModel } from '../cowork/agentModelSelection';
 import { CoworkRunStatus } from '../cowork/components/CoworkRunStatus';
 import { useCoworkSessionActions } from '../cowork/hooks/useCoworkSessionActions';
+import { PromptDraftKey } from '../cowork/promptInput/constants';
 import type { CoworkPromptInputProps, CoworkPromptInputRef } from '../cowork/promptInput/types';
 import { useUnmanagedWorkingDirectory } from '../cowork/useUnmanagedWorkingDirectory';
 import { PromptPanel, QuickActionBar } from '../quick-actions';
@@ -104,6 +114,7 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
   onRespondToInlinePermission,
 }) => {
   const dispatch = useDispatch();
+  const store = useStore<RootState>();
   const [isInitialized, setIsInitialized] = useState(false);
   const [seasonNoteIndex, setSeasonNoteIndex] = useState(() =>
     Math.floor(Math.random() * WINTER_SEASON_NOTE_KEYS.length),
@@ -142,6 +153,17 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
   const loadingSessionId = useSelector(selectLoadingSessionId);
   const workMode = useSelector(selectWorkMode);
   const isStreaming = useSelector(selectIsStreaming);
+  const remoteManaged = useSelector(selectRemoteManaged);
+  const [editing, setEditing] = useState<{
+    sessionId: string;
+    messageId: string;
+    previousSkillIds: string[];
+  } | null>(null);
+  const [submittingEdit, setSubmittingEdit] = useState(false);
+  const currentEdit = editing?.sessionId === displayedSessionId ? editing : null;
+  const editDraftKey = currentEdit
+    ? `${PromptDraftKey.EditPrefix}${currentEdit.sessionId}:${currentEdit.messageId}`
+    : undefined;
   const config = useSelector(selectCoworkConfig);
   const activeSkillIds = useSelector((state: RootState) => state.skill.activeSkillIds);
   const skills = useSelector((state: RootState) => state.skill.skills);
@@ -202,6 +224,87 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
     clearUnmanagedWorkingDirectory,
     onRequestAppSettings,
   });
+
+  const startEditing = (message: CoworkMessage) => {
+    if (!currentSession || isStreaming || remoteManaged || submittingEdit) return;
+    if (currentEdit?.messageId === message.id) return;
+    if (currentEdit) promptInputRef.current?.discardDraft();
+    const key = `${PromptDraftKey.EditPrefix}${currentSession.id}:${message.id}`;
+    const metadata = message.metadata;
+    const attachments = [
+      ...(metadata?.imageAttachments ?? []).map((image, index) => ({
+        path: image.path || `inline:${message.id}:${index}`,
+        name: image.name,
+        isImage: true,
+        ...(!image.path && image.base64Data
+          ? { dataUrl: `data:${image.mimeType};base64,${image.base64Data}` }
+          : {}),
+      })),
+      ...(metadata?.fileAttachments ?? []),
+    ].filter((file, index, all) => all.findIndex(other => other.path === file.path) === index);
+    const lines = message.content.split(/\r?\n/);
+    let from = 0;
+    while (
+      from < lines.length &&
+      attachments.some(
+        ({ path }) => lines[from] === `输入文件: ${path}` || lines[from] === `Input Files: ${path}`,
+      )
+    ) {
+      from++;
+    }
+    const draft = from ? lines.slice(from).join('\n').replace(/^\n/, '') : message.content;
+    dispatch(setDraftPrompt({ sessionId: key, draft }));
+    dispatch(setDraftAttachments({ draftKey: key, attachments }));
+    dispatch(setActiveSkillIds(metadata?.skillIds ?? []));
+    setEditing({
+      sessionId: currentSession.id,
+      messageId: message.id,
+      previousSkillIds: currentEdit?.previousSkillIds ?? activeSkillIds,
+    });
+    requestAnimationFrame(() => promptInputRef.current?.focus());
+  };
+
+  const cancelEditing = () => {
+    if (!currentEdit || submittingEdit) return;
+    promptInputRef.current?.discardDraft();
+    dispatch(setActiveSkillIds(currentEdit.previousSkillIds));
+    setEditing(null);
+    requestAnimationFrame(() => promptInputRef.current?.focus());
+  };
+
+  const submitContinuation: CoworkPromptInputProps['onSubmit'] = async (
+    prompt,
+    images,
+    files,
+    experts,
+    goal,
+  ) => {
+    if (!currentEdit) return handleContinueSession(prompt, images, files, experts, goal);
+    setSubmittingEdit(true);
+    try {
+      const accepted = await handleContinueSession(
+        prompt,
+        images,
+        files,
+        experts,
+        goal,
+        currentEdit.messageId,
+      );
+      if (accepted) {
+        if (selectDisplayedSessionId(store.getState()) === currentEdit.sessionId) {
+          dispatch(setActiveSkillIds(currentEdit.previousSkillIds));
+        }
+        setEditing(null);
+      }
+      return accepted;
+    } catch (error) {
+      console.error('Failed to submit an edited message:', error);
+      showAppToast({ message: i18nService.t('coworkMessageEditFailed'), isError: true });
+      return false;
+    } finally {
+      setSubmittingEdit(false);
+    }
+  };
 
   useEffect(() => {
     const init = async () => {
@@ -483,7 +586,12 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
                 <React.Suspense fallback={<CoworkConversationLoadingSkeleton />}>
                   <SessionTranscriptStage
                     scrollContainerRef={scrollContainerRef}
-                    promptInputRef={promptInputRef}
+                    onReEdit={
+                      submittingEdit ||
+                      displayedSessionId?.startsWith(PromptDraftKey.TemporaryPrefix)
+                        ? undefined
+                        : startEditing
+                    }
                     inlineQuestionPermission={inlineQuestionPermission}
                     onRespondToInlineQuestion={onRespondToInlineQuestion}
                     inlinePermission={inlinePermission}
@@ -508,7 +616,10 @@ const ConversationStage: React.FC<ConversationStageProps> = ({
                 homeProps={homeComposerProps}
                 inputRef={promptInputRef}
                 displayedSessionId={displayedSessionId}
-                onContinue={handleContinueSession}
+                onContinue={submitContinuation}
+                editDraftKey={editDraftKey}
+                onCancelEdit={cancelEditing}
+                submittingEdit={submittingEdit && Boolean(currentEdit)}
                 sessionPermissionMode={sessionPermissionMode}
                 onSessionPermissionModeChange={mode => {
                   if (!currentSession) return;

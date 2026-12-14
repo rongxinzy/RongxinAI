@@ -204,9 +204,11 @@ function StatusDot({ status }: { status: WorkbenchTask['status'] }) {
   const dotClass =
     status === WorkbenchExecutionStatus.Failed
       ? 'bg-destructive'
-      : status === WorkbenchExecutionStatus.Settled
-        ? 'bg-success'
-        : 'bg-muted-foreground';
+      : status === WorkbenchExecutionStatus.Interrupted
+        ? 'bg-warning'
+        : status === WorkbenchExecutionStatus.Settled
+          ? 'bg-success'
+          : 'bg-muted-foreground';
 
   return (
     <span aria-hidden="true" className={cn('inline-flex size-2 shrink-0 rounded-full', dotClass)} />

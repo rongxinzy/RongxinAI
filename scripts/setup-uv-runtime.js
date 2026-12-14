@@ -15,7 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
-const extractZip = require('extract-zip');
+const { safeExtractZip } = require('./safe-extract-zip.cjs');
 const { uvVersion } = require('../src/main/pythonRuntime/bundledRuntime.json');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -217,7 +217,7 @@ function copyRuntimeTree(sourceRoot, destRoot) {
 async function extractArchiveToRuntime(archivePath) {
   const tempRoot = fs.mkdtempSync(path.join(PROJECT_ROOT, 'tmp-uv-runtime-'));
   try {
-    await extractZip(archivePath, { dir: tempRoot });
+    await safeExtractZip(archivePath, { dir: tempRoot });
     const uvExe = findUvExecutable(tempRoot, 'uv.exe');
     const uvxExe = findUvExecutable(tempRoot, 'uvx.exe');
     if (!uvExe || !uvxExe) {

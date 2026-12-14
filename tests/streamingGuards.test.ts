@@ -188,14 +188,20 @@ describe('streaming guards (Cowork end-to-end IPC pipeline)', () => {
     });
     const streamingPiEvents = turn.streamEvents;
     const harness = await createStreamingHarness({ sessionId: 'guards-g2-no-snapshot-streaming' });
-    const unsubscribe = harness.runtime.registerStreamingTextInterestResolver(
-      sessionId => sessionId === 'guards-g2-no-snapshot-streaming',
-    );
     try {
       for (const event of streamingPiEvents) {
         harness.emitPi(event);
         harness.tick(2);
       }
+      // Exercise the forwarder's non-final messageUpdate filter directly so the
+      // guard stays non-vacuous even without an in-process streaming subscriber.
+      harness.runtime.emit(
+        'messageUpdate',
+        'guards-g2-no-snapshot-streaming',
+        'synthetic-non-final',
+        body,
+        { isStreaming: true, isFinal: false },
+      );
       harness.tick(64); // let the trailing coalescer window fire (no manual flush)
       harness.runFrames();
 
@@ -219,7 +225,6 @@ describe('streaming guards (Cowork end-to-end IPC pipeline)', () => {
       harness.flushDeliveries();
       harness.runFrames();
     } finally {
-      unsubscribe();
       harness.dispose();
     }
   }, 10_000);

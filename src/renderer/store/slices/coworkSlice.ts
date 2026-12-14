@@ -52,6 +52,8 @@ interface CoworkState {
   draftAttachments: Record<string, DraftAttachment[]>;
   promptFocusRequest: (PromptFocusRequest & { id: string }) | null;
   unreadSessionIds: string[];
+  /** Unread completions survive changes to the active workspace's session list. */
+  completedUnreadSessions: Record<string, true | undefined>;
   /** Session-scoped streaming state survives stale SQLite reloads during a live stream. */
   streamingSessionIds: string[];
   /** Live message snapshots for active streams, including sessions not currently open. */
@@ -76,6 +78,7 @@ const initialState: CoworkState = {
   draftAttachments: {},
   promptFocusRequest: null,
   unreadSessionIds: [],
+  completedUnreadSessions: {},
   streamingSessionIds: [],
   streamingSessions: {},
   toolActivitiesBySession: {},
@@ -101,6 +104,7 @@ const initialState: CoworkState = {
 const markSessionRead = (state: CoworkState, sessionId: string | null) => {
   if (!sessionId) return;
   state.unreadSessionIds = state.unreadSessionIds.filter(id => id !== sessionId);
+  delete state.completedUnreadSessions[sessionId];
 };
 
 const markSessionUnread = (state: CoworkState, sessionId: string) => {
@@ -592,7 +596,10 @@ const coworkSlice = createSlice({
         }
       }
 
-      if (status === CoworkSessionStatusValue.Completed && !action.payload.recovered) {
+      if (status !== CoworkSessionStatusValue.Completed) {
+        delete state.completedUnreadSessions[sessionId];
+      } else if (!action.payload.recovered && state.currentSessionId !== sessionId) {
+        state.completedUnreadSessions[sessionId] = true;
         markSessionUnread(state, sessionId);
       }
     },
@@ -657,6 +664,48 @@ const coworkSlice = createSlice({
       updateSessionSummary(state.chatSessions, sessionId, applyMessageTime);
 
       markSessionUnread(state, sessionId);
+    },
+
+    /** Apply a committed edit without discarding messages from the newly-started turn. */
+    applyMessageReplacement(
+      state,
+      action: PayloadAction<{
+        sessionId: string;
+        removedMessageIds: string[];
+        message: CoworkMessage;
+        totalMessages: number;
+      }>,
+    ) {
+      const { sessionId, removedMessageIds, message, totalMessages } = action.payload;
+      const removed = new Set(removedMessageIds);
+      const apply = (session: CoworkSession | null | undefined) => {
+        if (session?.id !== sessionId) return;
+        const firstRemoved = session.messages.findIndex(row => removed.has(row.id));
+        const replacementIndex = session.messages.findIndex(row => row.id === message.id);
+        const retained = session.messages.filter(
+          (row, index) =>
+            !removed.has(row.id) &&
+            row.id !== message.id &&
+            (firstRemoved < 0 ||
+              index < firstRemoved ||
+              row.sequence !== undefined ||
+              (replacementIndex >= 0
+                ? index > replacementIndex
+                : row.timestamp > message.timestamp)),
+        );
+        const newRunIndex = retained.findIndex(row =>
+          row.sequence !== undefined && message.sequence !== undefined
+            ? row.sequence > message.sequence
+            : row.timestamp > message.timestamp,
+        );
+        const position = newRunIndex < 0 ? retained.length : newRunIndex;
+        retained.splice(position, 0, message);
+        session.messages = retained;
+        session.messagesOffset = Math.min(session.messagesOffset ?? 0, totalMessages - 1);
+        session.totalMessages = totalMessages + retained.length - position - 1;
+      };
+      apply(state.currentSession);
+      apply(state.streamingSessions[sessionId]);
     },
 
     /** Prepend older messages when user scrolls up to load more history. */
@@ -863,6 +912,7 @@ export const {
   deleteSessions,
   addMessage,
   prependMessages,
+  applyMessageReplacement,
   updateMessageContents,
   removeMessage,
   updateToolActivity,

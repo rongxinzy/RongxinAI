@@ -92,6 +92,7 @@ export const zhArtifactsUpdates: Record<string, string> = {
   updatePreviousInstallFailed: '上次安装未完成，仍在使用旧版本',
   updatePreviousInstallPending: '正在确认上次安装结果',
   updateFailureHint: '请重试；若持续失败，可导出日志',
+  updateDownloadStandalone: '下载独立安装包',
   updateRevealDownload: '打开安装包位置',
   updateRevealFailed: '无法打开安装包所在文件夹',
   updateRetry: '重试',

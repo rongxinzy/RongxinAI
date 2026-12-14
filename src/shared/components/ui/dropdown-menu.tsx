@@ -18,6 +18,7 @@ function DropdownMenuContent({
   sideOffset = 4,
   anchor,
   positionMethod,
+  container,
   animated = true,
   className,
   ...props
@@ -25,11 +26,12 @@ function DropdownMenuContent({
   Pick<
     MenuPrimitive.Positioner.Props,
     'align' | 'alignOffset' | 'side' | 'sideOffset' | 'anchor' | 'positionMethod'
-  > & {
+  > &
+  Pick<MenuPrimitive.Portal.Props, 'container'> & {
     animated?: boolean;
   }) {
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={container}>
       <MenuPrimitive.Positioner
         className="theme-menu-positioner isolate z-50"
         align={align}

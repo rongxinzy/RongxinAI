@@ -4,7 +4,7 @@ import path from 'path';
 import { APP_NAME } from './appConstants';
 import { AppQuitOrigin, recordAppQuitOrigin } from './appQuitOrigin';
 import { t } from './i18n';
-import { isDesktopPetEnabled, setDesktopPetEnabled } from './desktopPet/controller';
+import { isDesktopPetEnabled, setDesktopPetEnabled } from './companion/companionHost';
 
 let tray: Tray | null = null;
 let contextMenu: Menu | null = null;

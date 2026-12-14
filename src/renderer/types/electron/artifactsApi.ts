@@ -5,7 +5,7 @@
  * (`src/shared/ipc/artifactsContract.ts`); the onUpsert push subscription stays
  * hand-typed.
  */
-import type { CoworkPersistedArtifact } from '../../../shared/cowork/artifacts';
+import type { ArtifactStageEvent, CoworkPersistedArtifact } from '../../../shared/cowork/artifacts';
 import type { IpcContractApi } from '../../../shared/ipc/contract';
 import type { artifactsContract } from '../../../shared/ipc/artifactsContract';
 
@@ -16,4 +16,6 @@ export interface ArtifactsApi extends ArtifactsContractApi {
   onUpsert: (
     callback: (event: { scopeId: string; artifact: CoworkPersistedArtifact }) => void,
   ) => () => void;
+  /** Model-driven stage control events (present, remove, collapse). */
+  onStage: (callback: (event: ArtifactStageEvent) => void) => () => void;
 }

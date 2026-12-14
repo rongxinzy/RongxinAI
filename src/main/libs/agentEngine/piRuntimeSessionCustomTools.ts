@@ -20,14 +20,14 @@ import type { BundledPresetMember } from '../../presetExpertSnapshot';
 import { buildPiProjectMemoryTool } from '../../memory/piMemoryTool';
 import { getPythonRuntimeService } from '../../pythonRuntime/host';
 import { createPiAskUserQuestionTool } from './piAskUserQuestion';
-import { createPiCodingElicitationTool } from './piCodingElicitation';
-import { createPiPlanTool } from './piPlanTool';
+import { buildPiArtifactStageTool } from '../../artifactLedger/piArtifactStageTool';
 import { buildPiSubagentTool } from './piSubagentTool';
 import { buildPiSkillScriptTool } from './piSkillScriptTool';
 import { buildPiSkillDiscoveryTools } from './piSkillDiscoveryTools';
 import { buildPiCadViewerTool } from './piCadViewerTool';
 import { buildPiSkillRuntimeCapabilitiesTool } from './piSkillRuntimeCapabilitiesTool';
 import { buildPiDocumentReaderTool } from './piDocumentReaderTool';
+import { buildPiArtifactReportTool } from '../../artifactLedger/piArtifactReportTool';
 import { buildSessionSummaryTool } from '../../sessionSummary/tool';
 import { HarnessActivationType } from '../../../shared/harness/constants';
 import { buildPiPythonTools } from './piPythonTools';
@@ -76,22 +76,6 @@ export async function buildPiSessionCustomTools(
   // Each call creates a distinct tool instance so sequential execution mode cannot block another session.
   const customTools: (ToolDefinition | any)[] = [];
   customTools.push(buildPiWebSearchTool());
-
-  if (options.planTool === true || options.planMode === true) {
-    // The plan tool never touches the workspace: it publishes the structured
-    // plan the coding lane renders. It stays registered for the session so a
-    // plan turn can reuse a live transcript instead of rebuilding the session.
-    customTools.push(createPiPlanTool(entries => host.emit('plan', sessionId, { entries })));
-  }
-
-  if (options.codingElicitation === true) {
-    // Coding-only free-text pause point: the agent asks, the lane waits.
-    customTools.push(
-      createPiCodingElicitationTool((toolCallId, input, signal) =>
-        host.recovery.requestCodingElicitation(sessionId, toolCallId, input, signal),
-      ),
-    );
-  }
 
   if (shouldExposeAskUserQuestionTool(resourceState.unattended)) {
     customTools.push(
@@ -175,6 +159,35 @@ export async function buildPiSessionCustomTools(
     );
   }
   if (!resourceState.chatMode && resourceState.fileToolsEnabled) {
+    const artifactLedger = host.getArtifactLedger?.() ?? null;
+    if (artifactLedger && workspaceRoot) {
+      customTools.push(
+        buildPiArtifactStageTool({
+          sessionId,
+          workspaceRoot,
+          ledger: artifactLedger,
+          getExecutionIdentity: toolCallId => {
+            const active = host.activeSessions.get(sessionId);
+            return {
+              messageId: active?.assistantMessageId ?? toolCallId,
+              runId: active?.workbenchRunId ?? workbenchRunId,
+            };
+          },
+          onDeclaredWork: filePath => {
+            host.activeSessions.get(sessionId)?.artifactRecorder?.recordDeclaredWork(filePath);
+          },
+        }),
+      );
+    }
+    if (!options.planMode && !options.readOnlyWorkspace) {
+      customTools.push(
+        buildPiArtifactReportTool({
+          getRecorder: () => host.activeSessions.get(sessionId)?.artifactRecorder ?? null,
+          getMessageId: toolCallId =>
+            host.activeSessions.get(sessionId)?.assistantMessageId ?? toolCallId,
+        }),
+      );
+    }
     customTools.push(buildPiDocumentReaderTool({ workspaceRoot }));
     customTools.push(
       ...buildPiPythonTools({

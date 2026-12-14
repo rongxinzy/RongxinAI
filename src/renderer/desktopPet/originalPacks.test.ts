@@ -27,7 +27,7 @@ for (const pet of DESKTOP_PET_BUILTINS) {
     const asset = (name: string) =>
       new URL(`../assets/desktop-pet/motion/${pet.id}-original/${name}`, import.meta.url);
     const manifest = JSON.parse(readFileSync(asset('manifest.json'), 'utf8')) as OriginalManifest;
-    expect(digest(new URL(`../assets/desktop-pet/${pet.id}-atlas.png`, import.meta.url))).toBe(
+    expect(digest(new URL(`../assets/desktop-pet/${pet.id}-atlas.webp`, import.meta.url))).toBe(
       manifest.sourceSha256,
     );
     expect(manifest.size).toBe(512);
@@ -41,7 +41,7 @@ for (const pet of DESKTOP_PET_BUILTINS) {
       expect(clip.bytes).toBeLessThan(2 * 1024 * 1024);
       expect(digest(asset(`${clip.id}.webm`))).toBe(clip.sha256);
       expect(digest(asset(`${clip.id}-mask.png`))).toBe(clip.maskSha256);
-      expect(digest(asset(`${clip.id}-poster.png`))).toBe(clip.posterSha256);
+      expect(digest(asset(`${clip.id}-poster.webp`))).toBe(clip.posterSha256);
       expect(clip.bounds[0]).toBeGreaterThanOrEqual(4);
       expect(clip.bounds[1]).toBeGreaterThanOrEqual(4);
       expect(clip.bounds[2]).toBeLessThan(508);

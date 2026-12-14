@@ -153,6 +153,16 @@ export function createCowork(runtime: BrowserMockRuntime): Window['electron']['c
           createdAt: 1792108800000,
           updatedAt: 1792108800000,
         },
+        replacement: {
+          removedMessageIds: [],
+          message: {
+            id: 'preview',
+            type: 'system',
+            content: '',
+            timestamp: 1792108800000,
+          },
+          totalMessages: 0,
+        },
       };
     },
     respondToPermission: async _p0 => {

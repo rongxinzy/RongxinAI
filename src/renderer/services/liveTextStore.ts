@@ -102,6 +102,17 @@ export class LiveTextStore {
     if (this.entries.delete(messageId)) this.scheduleNotify(messageId);
   }
 
+  clearSession(sessionId: string): void {
+    this.resyncingSessions.delete(sessionId);
+    const touchedIds: string[] = [];
+    for (const [messageId, entry] of this.entries) {
+      if (entry.sessionId !== sessionId) continue;
+      this.entries.delete(messageId);
+      touchedIds.push(messageId);
+    }
+    if (touchedIds.length > 0) this.scheduleNotify(...touchedIds);
+  }
+
   resetSession(sessionId: string): void {
     this.resyncingSessions.add(sessionId);
     const touchedIds: string[] = [];

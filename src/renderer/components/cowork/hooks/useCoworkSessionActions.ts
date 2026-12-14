@@ -305,14 +305,15 @@ export function useCoworkSessionActions({
     fileAttachments?: CoworkFileAttachment[],
     expertIds: string[] = [],
     goalMode = false,
+    replaceMessageId?: string,
   ) => {
-    if (!currentSession) return;
-    if (continuingSessionIdsRef.current.has(currentSession.id)) return;
+    if (!currentSession || continuingSessionIdsRef.current.has(currentSession.id)) return false;
 
     // Work keeps the prompt editable while Pi is running. Normal input during
     // a live Work turn becomes an ordered Follow-up item; Chat uses Pi's
     // regular continuation path.
     if (
+      !replaceMessageId &&
       workMode === WorkMode.Work &&
       isStreaming &&
       (currentSession.mode ?? CoworkSessionMode.Work) === CoworkSessionMode.Work
@@ -347,6 +348,7 @@ export function useCoworkSessionActions({
 
       return await coworkService.continueSession({
         sessionId: currentSession.id,
+        replaceMessageId,
         prompt,
         systemPrompt: isChatMode
           ? baseSystemPrompt || undefined

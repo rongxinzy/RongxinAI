@@ -9,6 +9,7 @@ import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { PRELOAD_PATH, applyWindowsWindowIcon } from './windowBranding';
 import { openDevToolsWindow, toggleDevToolsForSender } from '../ipcHandlers/app';
 import { isWecomAuthUrl } from './windowSecurity';
+import { isAllowedExternalUrl } from '../shellPathValidation';
 import { logAppQuitContextOnce } from './appLifecycle';
 import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import { isAutoLaunched } from '../autoLaunchManager';
@@ -25,16 +26,8 @@ import {
 } from '../windowState';
 import { registerContextMenu } from '../contextMenu';
 import { setLanguage } from '../i18n';
-import { createTray, updateTrayMenu } from '../trayManager';
-import {
-  initializeDesktopPet,
-  getDesktopPetWindow,
-  refreshDesktopPetState,
-} from '../desktopPet/controller';
-import { initializeCompanionWindow } from '../companion/window';
-import { getCompanionServices } from './companionTasks';
-import { getPiRuntimeAdapter } from './sessionServices';
-import { openDesktopPetSession } from '../desktopPet/controller';
+import { createTray } from '../trayManager';
+import { startCompanionHost } from '../companion/companionHost';
 import {
   cancelPersistAppWindowState,
   emitWindowState,
@@ -145,7 +138,11 @@ export const createMainWindow = (): void => {
           },
         };
       }
-      shell.openExternal(url);
+      if (isAllowedExternalUrl(url).allowed) {
+        void shell.openExternal(url);
+      } else {
+        console.warn('[MainWindow] Blocked window.open external URL with disallowed protocol');
+      }
       return { action: 'deny' };
     });
 
@@ -303,6 +300,10 @@ export const createMainWindow = (): void => {
     lifecycleRuntime.mainWindow.on('move', schedulePersistAppWindowState);
     lifecycleRuntime.mainWindow.on('maximize', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('unmaximize', forwardAndPersistWindowState);
+    lifecycleRuntime.mainWindow.on('minimize', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('restore', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('hide', forwardWindowState);
+    lifecycleRuntime.mainWindow.on('show', forwardWindowState);
     lifecycleRuntime.mainWindow.on('enter-full-screen', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('leave-full-screen', forwardAndPersistWindowState);
     lifecycleRuntime.mainWindow.on('focus', forwardWindowState);
@@ -349,23 +350,7 @@ export const createMainWindow = (): void => {
       setLanguage(initLang === 'en' ? 'en' : 'zh');
       // 窗口就绪后创建系统托盘
       createTray(focusOrCreateMainWindow);
-      const { companions, tasks } = getCompanionServices();
-      initializeDesktopPet(
-        getStore(),
-        focusOrCreateMainWindow,
-        () => updateTrayMenu(focusOrCreateMainWindow),
-        companions,
-        getPiRuntimeAdapter(),
-      );
-      initializeCompanionWindow({
-        store: getStore(),
-        getMainWindow: () => lifecycleRuntime.mainWindow,
-        getPetWindow: getDesktopPetWindow,
-        onVisibilityChanged: refreshDesktopPetState,
-        getCompanions: () => companions,
-        getTasks: () => tasks,
-        openTask: openDesktopPetSession,
-      });
+      startCompanionHost();
     });
   };
 

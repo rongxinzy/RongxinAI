@@ -731,6 +731,7 @@ test('maps newly classified error kinds to dedicated IM replies', async () => {
     { kind: CoworkErrorKind.ModelCapabilityUnsupported, key: 'imErrorModelCapabilityUnsupported' },
     { kind: CoworkErrorKind.ProviderUnavailable, key: 'imErrorProviderUnavailable' },
     { kind: CoworkErrorKind.StreamInterrupted, key: 'imErrorStreamInterrupted' },
+    { kind: CoworkErrorKind.EmptyResponse, key: 'imErrorEmptyResponse' },
   ] as const;
   for (const { kind, key } of cases) {
     const runtime = new FakeRuntime();

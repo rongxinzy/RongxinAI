@@ -12,6 +12,7 @@ interface PdfDocumentPage {
     canvasContext: CanvasRenderingContext2D;
     viewport: { width: number; height: number };
   }): { promise: Promise<void>; cancel: () => void };
+  cleanup?: () => void;
 }
 
 export interface PdfDocumentHandle {

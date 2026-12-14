@@ -24,6 +24,32 @@ export const CoworkArtifactRole = {
 
 export type CoworkArtifactRole = (typeof CoworkArtifactRole)[keyof typeof CoworkArtifactRole];
 
+export const ArtifactStageAction = {
+  Present: 'present',
+  Add: 'add',
+  Remove: 'remove',
+  Collapse: 'collapse',
+} as const;
+
+export type ArtifactStageAction = (typeof ArtifactStageAction)[keyof typeof ArtifactStageAction];
+
+export type ArtifactStageEvent =
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Present;
+      activePath?: string;
+      activeArtifactId?: string;
+    }
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Remove;
+      filePaths: string[];
+    }
+  | {
+      scopeId: string;
+      action: typeof ArtifactStageAction.Collapse;
+    };
+
 export interface CoworkPersistedArtifact {
   id: string;
   messageId: string;
@@ -41,4 +67,8 @@ export interface CoworkPersistedArtifact {
   role: CoworkArtifactRole;
   declared: boolean;
   createdAt: number;
+  /** SHA-256 hex digest of file content at staging time, when computed. */
+  contentSha256?: string;
+  /** Previous artifact id when re-staged at the same path or title. */
+  parentArtifactId?: string;
 }

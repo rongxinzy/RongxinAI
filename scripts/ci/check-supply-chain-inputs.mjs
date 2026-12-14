@@ -4,20 +4,14 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const npmLockfiles = [
-  'SKILLs/presentation-studio/package-lock.json',
+  'SKILLs/zhiyuan-ppt/package-lock.json',
   'SKILLs/web-search/package-lock.json',
   'scripts/release/package-lock.json',
 ];
 const emailLockfile = 'SKILLs/imap-smtp-email/bun.lock';
 
 const pythonRequirements = [
-  'SKILLs/code-safety-audit/requirements.txt',
-  'SKILLs/database-inspector/requirements.txt',
   'SKILLs/pdf/requirements.txt',
-  'SKILLs/programming-tutor/requirements.txt',
-  'SKILLs/py-perf-analyzer/requirements.txt',
-  'SKILLs/regression-insight/requirements.txt',
-  'SKILLs/sql-tutor/requirements.txt',
   'SKILLs/xlsx/requirements.txt',
   'SKILLs/zhiyuan-expert-manager/requirements.txt',
 ];

@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { describe, expect, test } from 'vitest';
-import extract from 'extract-zip';
+import { safeExtractZip } from './safeExtractZip';
 
 import { exportLogsZip } from './logExport';
 
@@ -30,7 +30,7 @@ describe('exportLogsZip', () => {
 
     // Extract zip and verify contents
     const extractDir = path.join(tmpDir, 'extracted');
-    await extract(outputPath, { dir: extractDir });
+    await safeExtractZip(outputPath, { dir: extractDir });
 
     expect(fs.existsSync(path.join(extractDir, 'system-diagnostics.json'))).toBe(true);
     expect(fs.existsSync(path.join(extractDir, 'summary.txt'))).toBe(true);

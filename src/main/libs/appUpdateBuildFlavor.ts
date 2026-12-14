@@ -10,6 +10,7 @@ import path from 'path';
 
 type AppPackageJson = {
   zhiyuanUpdateVariant?: unknown;
+  zhiyuanPackaging?: { edition?: unknown };
   zhiyuanMacAutoUpdateEnabled?: unknown;
 };
 
@@ -24,16 +25,25 @@ function readAppPackageJson(): AppPackageJson | null {
 }
 
 /**
- * Windows: `lite`, `cpu`, `cuda` or `full` (unknown builds fall back to `lite`).
- * macOS: `cpu` (matches `MACOS_INFERENCE_VARIANTS` in release scripts).
+ * Resolve the packaged inference/update variant (`lite`, `cpu`, `cuda`, or `full`).
+ * Reads explicit metadata from `package.json` on both Windows and macOS, falling back to
+ * `cpu` on macOS and `lite` on Windows when unset.
  */
 export function resolveBuildVariant(): string {
+  const pkg = readAppPackageJson();
+  const explicit = pkg?.zhiyuanUpdateVariant ?? pkg?.zhiyuanPackaging?.edition;
+  if (typeof explicit === 'string') {
+    const normalized = explicit.trim().toLowerCase();
+    if (
+      normalized === 'lite' ||
+      normalized === 'full' ||
+      normalized === 'cpu' ||
+      normalized === 'cuda'
+    ) {
+      return normalized;
+    }
+  }
   if (process.platform === 'darwin') return 'cpu';
-  if (process.platform !== 'win32') return 'lite';
-  const variant = readAppPackageJson()?.zhiyuanUpdateVariant;
-  if (typeof variant !== 'string') return 'lite';
-  const normalized = variant.trim().toLowerCase();
-  if (normalized === 'full' || normalized === 'cpu' || normalized === 'cuda') return normalized;
   return 'lite';
 }
 

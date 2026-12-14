@@ -19,6 +19,8 @@ interface WindowState {
   isMaximized: boolean;
   isFullscreen: boolean;
   isFocused: boolean;
+  isMinimized?: boolean;
+  isVisible?: boolean;
 }
 
 export interface StoreApi extends Omit<AppSystemInvokers<typeof storeChannels>, 'set'> {

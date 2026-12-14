@@ -125,3 +125,35 @@ export function isAllowedShellOpenPath(filePath: string): { allowed: boolean; re
 
   return { allowed: true };
 }
+
+const ALLOWED_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+const MAX_EXTERNAL_URL_LENGTH = 4096;
+
+/**
+ * 校验外部链接是否允许交给 shell.openExternal 打开。
+ * 仅放行 http/https/mailto，拦截 file:/smb:/ms-msdt:/javascript: 等危险协议。
+ */
+export function isAllowedExternalUrl(rawUrl: string): { allowed: boolean; reason?: string } {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { allowed: false, reason: 'Invalid external URL' };
+  }
+  if (rawUrl.length > MAX_EXTERNAL_URL_LENGTH || /[\0\r\n]/.test(rawUrl)) {
+    return { allowed: false, reason: 'External URL contains illegal characters' };
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return { allowed: false, reason: 'Malformed external URL' };
+  }
+
+  if (!ALLOWED_EXTERNAL_PROTOCOLS.has(parsed.protocol)) {
+    return {
+      allowed: false,
+      reason: `Opening external URLs with protocol '${parsed.protocol}' is blocked for security`,
+    };
+  }
+
+  return { allowed: true };
+}

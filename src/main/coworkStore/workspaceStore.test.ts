@@ -34,9 +34,9 @@ test('creates independent workspaces for the same directory', () => {
   expect(new Set([first.id, second.id, third.id]).size).toBe(3);
   expect([first, second, third].map(workspace => workspace.name)).toEqual(['1', '2', '3']);
   expect([first, second, third].map(workspace => workspace.path)).toEqual([
-    sharedPath,
-    sharedPath,
-    sharedPath,
+    path.resolve(sharedPath),
+    path.resolve(sharedPath),
+    path.resolve(sharedPath),
   ]);
 
   const firstSession = store.createSession(

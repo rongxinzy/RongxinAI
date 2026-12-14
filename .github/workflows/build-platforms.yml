@@ -1,7 +1,7 @@
 name: Verify inference edition builds (manual)
 
-# Default: full unsigned matrix. Signed Windows acceptance is an explicit manual opt-in.
-# Neither mode publishes a release or updates a channel.
+# Default: unsigned Velopack matrix for Windows & macOS. Signed Windows acceptance
+# is an explicit manual opt-in. Neither mode publishes a release or updates a channel.
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ on:
       test_version:
         description: 'Test-only version ending in -acceptance.N'
         required: false
-        default: '2026.11.12-acceptance.1'
+        default: '2026.12.11-acceptance.1'
         type: string
       build_macos:
         description: 'Build macOS'
@@ -27,11 +27,6 @@ on:
         type: boolean
       build_windows:
         description: 'Build Windows'
-        required: true
-        default: true
-        type: boolean
-      build_linux:
-        description: 'Build Linux'
         required: true
         default: true
         type: boolean
@@ -56,7 +51,6 @@ jobs:
       fail-fast: false
       build-macos: ${{ inputs.build_macos }}
       build-windows: ${{ inputs.build_windows }}
-      build-linux: ${{ inputs.build_linux }}
     secrets:
       MODELSCOPE_TOKENS: ${{ secrets.MODELSCOPE_TOKENS }}
 
@@ -86,7 +80,7 @@ jobs:
             exit 1
           }
           [[ "$TEST_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-acceptance\.[1-9][0-9]*$ ]] || {
-            echo 'Expected a test-only version such as 2026.11.12-acceptance.1' >&2
+            echo 'Expected a test-only version such as 2026.12.11-acceptance.1' >&2
             exit 1
           }
           echo "commit=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
@@ -104,5 +98,3 @@ jobs:
       CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
       CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
       CERTUM_CERT_THUMBPRINT: ${{ secrets.CERTUM_CERT_THUMBPRINT }}
-      UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
-      UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}

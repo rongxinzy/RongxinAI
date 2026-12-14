@@ -73,7 +73,7 @@ function sanitizeForLogInternal(value: unknown, seen: WeakSet<object>, keyName?:
   return String(value);
 }
 
-export function truncateForLog(value: string, maxChars = LOG_PREVIEW_MAX_CHARS): string {
+function truncateForLog(value: string, maxChars = LOG_PREVIEW_MAX_CHARS): string {
   return value.length <= maxChars ? value : `${value.slice(0, maxChars)}…`;
 }
 

@@ -6,11 +6,15 @@
 import { BrowserWindow } from 'electron';
 
 import { ArtifactIpc } from '../../shared/ipc/channels';
-import type { CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
+import type { ArtifactStageEvent, CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
 import { getArtifactLedger } from '../appBootstrap/runtimeServices';
 import { handleIpcContract } from '../ipc/handleIpcContract';
 import { artifactsContract } from '../../shared/ipc/artifactsContract';
-import { setArtifactUpsertPublisher, type ArtifactUpsertEvent } from './publisher';
+import {
+  setArtifactStagePublisher,
+  setArtifactUpsertPublisher,
+  type ArtifactUpsertEvent,
+} from './publisher';
 
 const MAX_SCOPE_ID_LENGTH = 200;
 
@@ -31,8 +35,20 @@ function publishUpsertToWindows(event: ArtifactUpsertEvent): void {
   }
 }
 
+function publishStageToWindows(event: ArtifactStageEvent): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (window.isDestroyed()) continue;
+    try {
+      window.webContents.send(ArtifactIpc.Stage, event);
+    } catch (error) {
+      console.warn('[ArtifactLedger] failed to publish artifact stage event:', error);
+    }
+  }
+}
+
 export const registerArtifactIpc = (): void => {
   setArtifactUpsertPublisher(publishUpsertToWindows);
+  setArtifactStagePublisher(publishStageToWindows);
 
   handleIpcContract(artifactsContract, {
     list: async (_event, rawScopeId): Promise<ArtifactListResult> => {

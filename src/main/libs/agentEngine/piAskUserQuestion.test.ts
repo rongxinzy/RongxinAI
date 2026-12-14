@@ -58,7 +58,6 @@ afterEach(() => {
 function createRecoveryHarness() {
   const emitted: Array<{ event: string; args: unknown[] }> = [];
   const pendingAskUserQuestions = new Map();
-  const pendingCodingElicitations = new Map();
   const recovery = new PiRuntimeTurnRecovery({
     getModelService: () => undefined,
     getStore: () => null,
@@ -69,13 +68,11 @@ function createRecoveryHarness() {
       emitMessageUpdate: () => {},
       emitMessageRemoved: () => {},
       getActiveSession: () => undefined,
-      hasStreamingTextSubscribers: () => false,
     }),
     emit: (event, ...args) => {
       emitted.push({ event, args });
     },
     pendingAskUserQuestions,
-    pendingCodingElicitations,
   });
   return { recovery, emitted, pendingAskUserQuestions };
 }

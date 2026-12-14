@@ -11,6 +11,7 @@ import { pathToFileURL } from 'url';
 import { app, dialog, net, powerMonitor, protocol } from 'electron';
 
 import { ZHIYUAN_ENTERPRISE_RENDERER_SCHEME } from '../enterpriseExtension/rendererBridge';
+import { isEnterprise } from './appEnv';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import {
   AppConfigSettings,
@@ -43,6 +44,7 @@ import {
 } from './ccConnectRuntime';
 import { refreshEndpointsTestMode } from '../libs/endpoints';
 import {
+  coworkSessionDependencies,
   getCanonicalScheduledTaskService,
   startEngram,
   startMemoryOutbox,
@@ -53,16 +55,17 @@ import {
   getWorkbenchTaskService,
 } from './sessionServices';
 import { registerShellIpc } from '../ipcHandlers/shell';
-import { initializeCompanionServices } from './companionTasks';
+import { initCompanionHost, recoverInterruptedCompanionWork } from '../companion/companionHost';
 import { getCoworkImageRoot } from './workspacePaths';
 import {
   recoverPendingCoworkStartImages,
   removeAbandonedCoworkImageWrites,
 } from '../coworkImageAttachments';
-import { bindPiWorkbenchRuntimeForwarder } from './piUiForwarder';
+import { bindPiWorkbenchRuntimeForwarder, subscribePiUiEvents } from './piUiForwarder';
 import { ensureBuiltInMcpDefaultsDisabled } from './mcpBootstrap';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
 import { ensureEmbeddedPiAgentDir } from '../libs/agentEngine/piAgentDir';
+import { notifyPiHttpSystemResume } from '../libs/agentEngine/piHttpIdleTimeout';
 import { handleDeepLink } from './communityAuth';
 import type { MagpieRuntime } from './magpieRuntime';
 import type { LocalInferenceRuntime } from './localInferenceRuntime';
@@ -97,6 +100,9 @@ import {
   PI_SESSIONS_ROOT_DIR,
 } from '../libs/agentEngine/piSessionStore';
 import { recoverSessionDirectoryRemovals } from '../removeSessionDirectory';
+import { resolveDefaultToolchainsRoot } from '../paths/appPaths';
+import { TOOLCHAINS_ROOT_SETTING_KEY } from '../toolchains/constants';
+import { setToolchainManagerForBootstrap, ToolchainManager } from '../toolchains/toolchainManager';
 
 export const initApp = async (
   magpie: MagpieRuntime,
@@ -208,9 +214,32 @@ export const initApp = async (
     profiler.mark('initStore');
     console.log('[Main] initApp: starting initStore()');
     let store: SqliteStore;
+    let toolchainsWarmupPromise: Promise<unknown> = Promise.resolve();
     try {
       store = await initStore();
       if (lifecycleRuntime.isQuitting) return;
+      const persistedToolchainsRoot = store.get<string>(TOOLCHAINS_ROOT_SETTING_KEY) ?? null;
+      const toolchainManager = new ToolchainManager({
+        defaultRootDir: resolveDefaultToolchainsRoot({ isEnterprise }),
+        customRootDir: persistedToolchainsRoot,
+        isEnterprise,
+        onPersistRootDir: nextRoot => {
+          if (nextRoot) {
+            store.set(TOOLCHAINS_ROOT_SETTING_KEY, nextRoot);
+          } else {
+            store.delete(TOOLCHAINS_ROOT_SETTING_KEY);
+          }
+        },
+      });
+      setToolchainManagerForBootstrap(toolchainManager);
+      if (toolchainManager.hasOfflineSeeds()) {
+        toolchainsWarmupPromise = toolchainManager
+          .ensureAllToolchains()
+          .then(() => toolchainManager.gcStaleToolchains())
+          .catch(error => {
+            console.warn('[ToolchainManager] background warmup failed:', error);
+          });
+      }
       const db = store.getDatabase();
       const scheduledTaskStore = getScheduledTaskStore();
       const migration = {
@@ -235,6 +264,7 @@ export const initApp = async (
           getActivityService(),
           undefined,
           getCoworkStore().messages,
+          recoverInterruptedCompanionWork,
         );
       if (runs || companionReplies || scheduledRuns || activityRuns) {
         console.log(
@@ -370,7 +400,17 @@ export const initApp = async (
 
     const channelDelivery = getCcConnectDeliveryTransport();
     const piRuntime = initializeSessionRuntime(magpie.modelService, channelDelivery);
-    initializeCompanionServices(magpie.modelService, piRuntime);
+    initCompanionHost({
+      store: getStore(),
+      models: magpie.modelService,
+      runtime: piRuntime,
+      sessions: coworkSessionDependencies,
+      getMainWindow: () => lifecycleRuntime.mainWindow,
+      focusOrCreateMainWindow,
+      onPetEnabledChanged: () => updateTrayMenu(focusOrCreateMainWindow),
+      subscribeUiEvents: subscribePiUiEvents,
+      isEnterprise,
+    });
     registerShellIpc({
       getCoworkStore,
       getCodingWorkspaceRoots: () => [],
@@ -450,10 +490,12 @@ export const initApp = async (
         }
       })(),
 
-      // Group B: python runtime (independent, async)
+      // Group B: python runtime (awaits L2 offline seed warmup before probing paths)
       (async () => {
         profiler.mark('pythonRuntime');
         try {
+          await toolchainsWarmupPromise;
+          if (lifecycleRuntime.isQuitting) return;
           const runtimeResult = await ensurePythonRuntimeReady();
           if (!runtimeResult.success) {
             console.error('[Main] initApp: ensurePythonRuntimeReady failed:', runtimeResult.error);
@@ -491,6 +533,7 @@ export const initApp = async (
 
     powerMonitor.on('resume', () => {
       if (lifecycleRuntime.isQuitting) return;
+      notifyPiHttpSystemResume();
       resumeMemoryOutbox();
       const recoverMagpie = () => {
         if (lifecycleRuntime.isQuitting) return;

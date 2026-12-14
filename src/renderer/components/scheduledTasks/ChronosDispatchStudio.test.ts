@@ -158,6 +158,24 @@ test('TaskList renders hairline row with cron schedule, 7-dot sparkline, and tri
   expect(onRequestDelete).toHaveBeenCalledWith('task-1', 'Morning Briefing');
 });
 
+test('TaskList empty state shows templates without duplicating top creation buttons', () => {
+  mocks.state.scheduledTask.tasks = [];
+
+  render(
+    createElement(TaskList, {
+      selectedTaskId: null,
+      onRequestEdit: vi.fn(),
+      onRequestDelete: vi.fn(),
+      onSelectTemplate: vi.fn(),
+    }),
+  );
+
+  expect(screen.getByText('scheduledTasksEmptyState')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'scheduledTasksNewTask' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'scheduledTasksCreateByChat' })).toBeNull();
+  expect(screen.getByText('taskTemplateSectionTitle')).toBeVisible();
+});
+
 test('AllRunsHistory renders timeline and expands inline failure diagnostics with retry action', async () => {
   const user = userEvent.setup();
 

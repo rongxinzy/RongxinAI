@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { app } from 'electron';
-import extractZip from 'extract-zip';
+import { safeExtractZip } from '../libs/safeExtractZip';
 import fs from 'fs';
 import path from 'path';
 
@@ -67,7 +67,7 @@ export async function downloadSkillImpl(
         if (isZipFile(localSource)) {
           console.log('[SkillManager] downloadSkill: detected local zip file');
           const tempRoot = fs.mkdtempSync(path.join(app.getPath('temp'), 'zhiyuan-skill-zip-'));
-          await extractZip(localSource, { dir: tempRoot });
+          await safeExtractZip(localSource, { dir: tempRoot });
           localSource = tempRoot;
           cleanupPath = tempRoot;
         } else if (path.basename(localSource) === SKILL_FILE_NAME) {

@@ -22,7 +22,8 @@ piUiForwarder.ts         UiMessageChunkCoalescer (16 ms / 32 ms / 2048 chars) �
         │
         ▼
 coworkStreamPipeline.ts  PiUiEventSequenceTracker → LiveTextStore (chunks applied on arrival);
-(renderer)               sequence gap → resetSession → requestStreamResync → endSessionResync
+(renderer)               sequence gap → resetSession → requestStreamResync(sessionId, resyncId)
+                         → ResyncDone(resyncId) barrier → endSessionResync
         │
         ▼
 LiveTextStore            base + ordered parts, held outside Redux
@@ -69,13 +70,13 @@ The **single** merge point before IPC: consecutive deltas of the same stream par
 - `uiStreamSnapshot` becomes a `ContentPatch` (chunked via `snapshotToContentPatches` above 60k) with metadata **`isStreaming: true`** — a LiveTextStore **base**; the renderer never commits it to Redux.
 - Terminal channel: only runtime `messageUpdate` with `metadata.isStreaming === false` is forwarded. Body ≤ `CoworkRunPolicy.ContentChunkCharacters` (60k) → one `MessageUpdate`; larger → `ContentPatch` fan-out; 2M truncation adds `contentTruncated`. A byte-identical repeat of the same final body degrades to a metadata-only `MessageUpdate` (empty content, `metadataOnly: true`).
 - **All non-final `messageUpdate` emissions are dropped here.** The 200 ms leading+trailing throttle on the in-process bus (`piAssistantTranscript.ts`) exists for the coding room only (the adapter resolves built-in lanes using the indexed persisted session association); it never reaches UI IPC, so it is **not** a second UI throttle (this corrects the old Invariant 3). The coding room registers per-session streaming-text interest on the adapter (`registerStreamingTextInterestResolver`). Sessions with no subscriber skip the non-final full-text bus entirely, and final `messageUpdate` events are never gated. Channel reads only the current turn from SQLite and keeps no in-memory transcript. On stop or timeout, it overlays the current Pi stream on matching message IDs from that turn. SQLite keeps only checkpoints of the streaming body (`piAssistantTranscript.ts`): a checkpoint fires when the body has grown past the last persisted length by `STREAM_CHECKPOINT_GROWTH_CHARS` (32 KiB) — or, for replies that never reach that threshold, at least every `STREAM_CHECKPOINT_MIN_INTERVAL_MS` (3 s) while the body keeps growing — so write count and total bytes per turn stay bounded and a crash mid-stream loses at most one interval of text; a rewrite that shrinks the body writes immediately. The finalize write is authoritative.
-- `cowork:stream:resync` (`CoworkStreamIpc.StreamResync`): flush the coalescer, then send one base snapshot per still-streaming message via `PiRuntimeAdapter.getLiveStreamTexts(sessionId)`.
+- `cowork:stream:resync` (`CoworkStreamIpc.StreamResync`): flush the coalescer, send one base snapshot per still-streaming message via `PiRuntimeAdapter.getLiveStreamTexts(sessionId)`, and then emit a sequenced `ResyncDone` UI event carrying the matching `resyncId` as an explicit stream barrier.
 - `sessionStopped` / `complete` / `error` flush the coalescer and clear all per-message bookkeeping.
 - Context-usage metadata is staged at `message_end` and written synchronously at Pi's `turn_end`, after native message persistence; `agent_settled` drains any remainder before emitting `complete(sessionId)`. No detached usage timer may access SQLite after session cleanup. `complete` records normal execution settlement, not business acceptance.
 
 ### Renderer — `src/renderer/services/coworkStreamPipeline.ts`
 
-Wired from `coworkService.setupStreamListeners`: `PiUiEventSequenceTracker` → `LiveTextStore` (StreamPart chunks are applied on arrival — the main-process coalescer already batches them — and the store schedules one rAF notification per frame of updates); a lifecycle watermark drops stale events and `CoworkContentBuffer` reassembles `ContentPatch` fan-out. Finalized messages enter Redux once, committed by `RafMessageUpdateBatcher` (terminal commits only). Non-final full-text `MessageUpdate` is dropped with a warning. Metadata-only terminal updates merge metadata without touching the committed body. On a sequence gap: `resetSession` → `onSequenceGap` (session recovery) → `requestStreamResync` (main pushes the base snapshots before the call settles) → `endSessionResync`.
+Wired from `coworkService.setupStreamListeners`: `PiUiEventSequenceTracker` → `LiveTextStore` (StreamPart chunks are applied on arrival — the main-process coalescer already batches them — and the store schedules one rAF notification per frame of updates); a lifecycle watermark drops stale events and `CoworkContentBuffer` reassembles `ContentPatch` fan-out. Finalized messages enter Redux once, committed by `RafMessageUpdateBatcher` (terminal commits only). Non-final full-text `MessageUpdate` is dropped with a warning. Metadata-only terminal updates merge metadata without touching the committed body. On a sequence gap: `resetSession` → `onSequenceGap` (session recovery) → `requestStreamResync(sessionId, resyncId)` → wait for the sequenced `ResyncDone` event carrying the matching `resyncId` on `UiEvent` (falling back only if the invoke fails or returns `false`) → `endSessionResync`.
 
 ### Live text & render
 
@@ -152,7 +153,6 @@ All streaming tests are behavioral (no source-text scanning) and drive **product
 - The append check is conservative: one event that grows the last segment **and** opens a new one is classified as a rewrite and sends a base snapshot (Pi's embedded session never does this; correctness is unaffected).
 - Terminal de-duplication compares against the last forwarded final body only: an A → B → A sequence re-sends A.
 - `ContentPatch` revisions still come from two generators (the forwarder and `CoworkContentProjection`); both ride the sequenced UiEvent stream and never share a messageId.
-- Resync relies on Electron delivering the `webContents.send` events issued inside the `cowork:stream:resync` handler before the invoke reply; an explicit resync-done event would remove that dependency.
 
 ## Related IPC
 

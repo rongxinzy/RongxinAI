@@ -2,11 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { CoworkPermissionMode } from '../../../../shared/cowork/constants';
 import type { DraftAttachment } from '../../../store/slices/coworkSlice';
-import type {
-  CoworkFileAttachment,
-  CoworkImageAttachment,
-  CoworkOutgoingImageAttachment,
-} from '../../../types/cowork';
+import type { CoworkFileAttachment, CoworkOutgoingImageAttachment } from '../../../types/cowork';
 
 // CoworkAttachment is aliased from the Redux-persisted DraftAttachment type
 // so that attachment state survives view switches (cowork ↔ skills, etc.)
@@ -15,8 +11,7 @@ export type CoworkAttachment = DraftAttachment;
 export interface CoworkPromptInputRef {
   /** 设置输入框值 */
   setValue: (value: string) => void;
-  /** 设置图片附件（用于重新编辑消息时还原图片） */
-  setImageAttachments: (images: CoworkImageAttachment[]) => void;
+  discardDraft: () => void;
   /** 聚焦输入框 */
   focus: () => void;
 }
@@ -52,6 +47,7 @@ export interface CoworkPromptInputProps {
   permissionMode?: CoworkPermissionMode;
   onPermissionModeChange?: (mode: CoworkPermissionMode) => void;
   sessionId?: string;
+  editDraftKey?: string;
   /** When true, hides attachment/skill buttons but keeps the input box visible (disabled) */
   remoteManaged?: boolean;
   topAccessory?: ReactNode;

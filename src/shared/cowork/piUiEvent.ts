@@ -21,6 +21,7 @@ export const PiUiEventType = {
   Error: 'error',
   QueueUpdated: 'queue_updated',
   Stopped: 'stopped',
+  ResyncDone: 'resync_done',
 } as const;
 
 export type PiUiEventType = (typeof PiUiEventType)[keyof typeof PiUiEventType];
@@ -109,7 +110,12 @@ export type PiUiEvent =
       sessionId: string;
       items: CoworkPendingMessage[];
     })
-  | (PiUiEventBase & { type: typeof PiUiEventType.Stopped; sessionId: string });
+  | (PiUiEventBase & { type: typeof PiUiEventType.Stopped; sessionId: string })
+  | (PiUiEventBase & {
+      type: typeof PiUiEventType.ResyncDone;
+      sessionId: string;
+      resyncId: string;
+    });
 
 export type PiUiEventPayload = PiUiEvent extends infer Event
   ? Event extends PiUiEvent
@@ -190,7 +196,7 @@ const isPiUiMessage = (value: unknown): value is PiUiMessage => {
       (typeof value.sequence === 'number' &&
         Number.isInteger(value.sequence) &&
         value.sequence > 0)) &&
-    (value.metadata === undefined || isRecord(value.metadata))
+    (value.metadata === undefined || value.metadata === null || isRecord(value.metadata))
   );
 };
 
@@ -333,6 +339,8 @@ export const isPiUiEvent = (value: unknown): value is PiUiEvent => {
       );
     case PiUiEventType.Stopped:
       return isSessionId(candidate.sessionId);
+    case PiUiEventType.ResyncDone:
+      return isSessionId(candidate.sessionId) && isNonEmptyString(candidate.resyncId);
     default:
       return false;
   }

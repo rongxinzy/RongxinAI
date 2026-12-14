@@ -228,10 +228,10 @@ test('skillsConfigIntegrity: curated MCP launch commands stay installable and cl
   }
 });
 
-test('skillsConfigIntegrity: marketing-campaign-expert uses presentation-studio', () => {
+test('skillsConfigIntegrity: marketing-campaign-expert uses zhiyuan-ppt', () => {
   const presets = loadPresetPlugins();
   const marketing = presets.find(({ preset }) => preset === 'marketing-campaign-expert');
 
   expect(marketing).toBeDefined();
-  expect(marketing?.plugin.skillIds).toContain('presentation-studio');
+  expect(marketing?.plugin.skillIds).toContain('zhiyuan-ppt');
 });

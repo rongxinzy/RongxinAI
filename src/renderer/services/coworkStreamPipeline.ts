@@ -35,6 +35,7 @@ import coworkReducer, {
   updateSessionStatus,
   updateToolActivity,
 } from '../store/slices/coworkSlice';
+import { resetArtifactStageUserOverride } from '../store/slices/artifactSlice';
 import { setModelServiceState } from '../store/slices/modelSlice';
 import { CoworkContentBuffer } from './coworkContentBuffer';
 import {
@@ -56,12 +57,10 @@ export interface CoworkStreamPipelineDeps {
   liveText: LiveTextStore;
   /**
    * Ask the main process to re-emit base snapshots for a session's
-   * still-streaming messages. Contract: the main process pushes those
-   * snapshots (complete ContentPatch, isStreaming === true) into the event
-   * stream BEFORE the returned value settles, so `endSessionResync` runs
-   * after the snapshots were applied.
+   * still-streaming messages followed by a sequenced `ResyncDone` barrier
+   * carrying `resyncId` on the UiEvent stream.
    */
-  requestStreamResync?: (sessionId: string) => Promise<unknown> | unknown;
+  requestStreamResync?: (sessionId: string, resyncId?: string) => Promise<unknown> | unknown;
   /** Defaults to the browser animation-frame scheduler. */
   scheduler?: AnimationFrameScheduler;
   /** recovery.observe(event): true = apply, false = drop (lifecycle watermark). */
@@ -76,6 +75,7 @@ export interface CoworkStreamPipelineDeps {
 
 export interface CoworkStreamPipeline {
   handleUiEvent(event: unknown): void;
+  clearSession(sessionId: string): void;
   flush(): void;
   dispose(): void;
 }
@@ -128,6 +128,8 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
   // would resurrect live text over the committed content (bounded FIFO).
   const finalizedMessageIds = createBoundedIdSet(FINALIZED_MESSAGE_LIMIT);
   const snapshotBackdoorWarnings = createBoundedIdSet(FINALIZED_MESSAGE_LIMIT);
+  const pendingResyncIdBySession = new Map<string, string>();
+  let nextResyncSeq = 0;
 
   const applyContentPatch = (patch: CoworkContentPatch): void => {
     const update = contentBuffer.apply(patch);
@@ -152,21 +154,35 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
     // snapshot would render text missing its prefix. resetSession marks the
     // session's live entries awaitingBase so such deltas are dropped until
     // the base snapshot lands.
+    const resyncId = `resync-${++nextResyncSeq}`;
+    pendingResyncIdBySession.set(sessionId, resyncId);
     deps.liveText.resetSession(sessionId);
     deps.onSequenceGap(sessionId);
-    // Ordering contract: the main process first pushes the still-streaming
-    // messages' base snapshots through the event sequencer and only then
-    // settles the resync result, so endSessionResync sees either the fresh
-    // base or a stale entry that correctly falls back to Redux content.
-    const finishResync = () => deps.liveText.endSessionResync(sessionId);
-    const requested = deps.requestStreamResync?.(sessionId);
+    // Main emits all base snapshots and then a sequenced ResyncDone carrying
+    // resyncId on the same UiEvent stream; only clear via fallback when the
+    // invoke itself is absent, rejected, or explicitly returns false.
+    const fallbackFinishResync = () => {
+      if (pendingResyncIdBySession.get(sessionId) !== resyncId) return;
+      pendingResyncIdBySession.delete(sessionId);
+      deps.liveText.endSessionResync(sessionId);
+    };
+    if (!deps.requestStreamResync) {
+      fallbackFinishResync();
+      return;
+    }
+    const requested = deps.requestStreamResync(sessionId, resyncId);
     if (requested instanceof Promise) {
-      requested.then(finishResync, (error: unknown) => {
-        console.error('[CoworkStreamPipeline] stream resync request failed:', error);
-        finishResync();
-      });
-    } else {
-      finishResync();
+      requested.then(
+        result => {
+          if (result === false) fallbackFinishResync();
+        },
+        (error: unknown) => {
+          console.error('[CoworkStreamPipeline] stream resync request failed:', error);
+          fallbackFinishResync();
+        },
+      );
+    } else if (requested === false) {
+      fallbackFinishResync();
     }
   };
 
@@ -200,6 +216,7 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
         }
         case PiUiEventType.Started:
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'running' }));
+          deps.dispatch(resetArtifactStageUserOverride(event.sessionId));
           break;
         case PiUiEventType.ContentPatch:
           applyContentPatch(event.patch);
@@ -285,15 +302,24 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
           break;
         case PiUiEventType.Interrupted:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(clearPendingPermissionsForSession(event.sessionId));
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'idle' }));
           break;
         case PiUiEventType.Completed:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'completed' }));
           break;
         case PiUiEventType.Error: {
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           const stateBeforeStatusUpdate = deps.getCoworkState();
           const terminalMessageAlreadyReceived = hasMatchingLatestTerminalError(
             [
@@ -321,12 +347,27 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
           break;
         case PiUiEventType.Stopped:
           updateBatcher.flush();
+          contentBuffer.clear(event.sessionId);
+          pendingResyncIdBySession.delete(event.sessionId);
+          deps.liveText.clearSession(event.sessionId);
           deps.dispatch(clearPendingPermissionsForSession(event.sessionId));
           deps.dispatch(updateSessionStatus({ sessionId: event.sessionId, status: 'idle' }));
+          break;
+        case PiUiEventType.ResyncDone:
+          if (pendingResyncIdBySession.get(event.sessionId) === event.resyncId) {
+            pendingResyncIdBySession.delete(event.sessionId);
+            deps.liveText.endSessionResync(event.sessionId);
+          }
           break;
         default:
           break;
       }
+    },
+
+    clearSession(sessionId: string): void {
+      contentBuffer.clear(sessionId);
+      pendingResyncIdBySession.delete(sessionId);
+      deps.liveText.clearSession(sessionId);
     },
 
     flush(): void {
@@ -335,6 +376,7 @@ export function createCoworkStreamPipeline(deps: CoworkStreamPipelineDeps): Cowo
 
     dispose(): void {
       updateBatcher.dispose();
+      pendingResyncIdBySession.clear();
     },
   };
 }

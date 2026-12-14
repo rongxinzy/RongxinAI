@@ -28,6 +28,7 @@ interface UseCoworkPromptSubmissionParams {
   attachments: CoworkAttachment[];
   draftKey: string;
   sessionId?: string;
+  editingMessage: boolean;
   disabled: boolean;
   sessionContextPending: boolean;
   isStreaming: boolean;
@@ -63,6 +64,7 @@ export function useCoworkPromptSubmission({
   attachments,
   draftKey,
   sessionId,
+  editingMessage,
   disabled,
   sessionContextPending,
   isStreaming,
@@ -86,6 +88,8 @@ export function useCoworkPromptSubmission({
   onRestoreRejectedDraft,
 }: UseCoworkPromptSubmissionParams) {
   const dispatch = useDispatch();
+  const activeDraftKey = useRef(draftKey);
+  activeDraftKey.current = draftKey;
   const warningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Cancel a pending folder-warning auto-hide timer (e.g. when the input
@@ -118,7 +122,7 @@ export function useCoworkPromptSubmission({
     // prompt text with that body. Unknown slash text falls through
     // unchanged so it still reaches the model.
     let promptText = trimmedValue;
-    if (trimmedValue) {
+    if (trimmedValue && !editingMessage) {
       const slashSubmission = parseCoworkSlashSubmission(trimmedValue, {
         skillIds: slashEnabledSkills.map(skill => skill.id),
         compactAvailable: !!sessionId,
@@ -299,6 +303,21 @@ export function useCoworkPromptSubmission({
         },
       );
     }
+    if (editingMessage) {
+      const accepted = await onSubmit(
+        finalPrompt,
+        imageAtts.length ? imageAtts : undefined,
+        fileAtts.length ? fileAtts : undefined,
+        selectedExpertIds,
+        goalMode,
+      );
+      if (accepted !== true) return;
+      if (activeDraftKey.current === draftKey) onBeforeClearSubmittedDraft?.();
+      dispatch(setDraftPrompt({ sessionId: draftKey, draft: '' }));
+      dispatch(clearDraftAttachments(draftKey));
+      return;
+    }
+
     // Clear input immediately; don't wait for the AI response.
     onBeforeClearSubmittedDraft?.();
     setValue('');
@@ -329,6 +348,7 @@ export function useCoworkPromptSubmission({
     }
   }, [
     value,
+    editingMessage,
     isStreaming,
     disabled,
     sessionContextPending,

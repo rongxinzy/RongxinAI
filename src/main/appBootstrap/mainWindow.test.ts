@@ -147,22 +147,7 @@ vi.mock('./runtimeServices', () => ({
 }));
 vi.mock('../contextMenu', () => ({ registerContextMenu: mocks.registerContextMenu }));
 vi.mock('../trayManager', () => ({ createTray: mocks.createTray, updateTrayMenu: vi.fn() }));
-vi.mock('../desktopPet/controller', () => ({
-  initializeDesktopPet: vi.fn(),
-  openDesktopPetSession: vi.fn(),
-  getDesktopPetWindow: vi.fn(() => null),
-  refreshDesktopPetState: vi.fn(),
-}));
-vi.mock('../companion/window', () => ({ initializeCompanionWindow: vi.fn() }));
-vi.mock('./companionTasks', () => ({
-  getCompanionServices: () => ({ companions: {}, tasks: {} }),
-}));
-vi.mock('./sessionServices', () => ({
-  getPiRuntimeAdapter: () => ({
-    getRunningSessionIds: () => [],
-    getPendingModalPermissionSessionId: () => undefined,
-  }),
-}));
+vi.mock('../companion/companionHost', () => ({ startCompanionHost: vi.fn() }));
 vi.mock('./appConfigSettings', () => ({ getInitialTheme: () => 'light' }));
 
 import { BrowserWindow } from 'electron';
@@ -256,6 +241,12 @@ describe('createMainWindow', () => {
 
     const wecom = handler({ url: 'https://wecom.example/oauth' });
     expect(wecom.action).toBe('allow');
+    expect(mocks.shellOpenExternal).toHaveBeenCalledTimes(1);
+
+    const blockedFile = handler({ url: 'file:///etc/passwd' });
+    expect(blockedFile).toEqual({ action: 'deny' });
+    const blockedCustom = handler({ url: 'ms-msdt:/id PCWDiagnostic' });
+    expect(blockedCustom).toEqual({ action: 'deny' });
     expect(mocks.shellOpenExternal).toHaveBeenCalledTimes(1);
     window.emitWebContents('did-finish-load');
   });

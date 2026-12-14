@@ -87,12 +87,11 @@ export function ComposerToolbar({
   const contextUsage = contextMessage?.metadata?.contextUsage;
   const isPlusToolbar = !remoteManaged;
   const isWorkVariant = showFolderSelector || showPermissionModeSelector;
-  const compactPermission = isCompactToolbar && Boolean(config.sessionId);
   return (
     <PromptInputFooter className="flex-nowrap">
       <PromptInputTools
         className={cn(
-          'min-w-0 flex-1 flex-wrap',
+          'min-w-0 flex-1 flex-nowrap',
           sessionContextPending && 'theme-conversation-toolbar-pending pointer-events-none',
         )}
         aria-disabled={sessionContextPending}
@@ -154,11 +153,12 @@ export function ComposerToolbar({
         )}
         {isPlusToolbar && (
           <>
-            {!compactPermission && isWorkVariant && (
+            {isWorkVariant && (
               <PermissionModeMenu
                 value={permissionMode ?? DEFAULT_COWORK_PERMISSION_MODE}
                 onChange={mode => onPermissionModeChange?.(mode)}
                 disabled={disabled}
+                compact={isCompactToolbar}
               />
             )}
             {isWorkVariant && (
@@ -179,43 +179,31 @@ export function ComposerToolbar({
           </>
         )}
       </PromptInputTools>
-      {isPlusToolbar && (showModelSelector || (compactPermission && isWorkVariant)) && (
+      {isPlusToolbar && showModelSelector && (
         <div className="flex min-w-0 shrink-0 items-center gap-1.5">
-          {showModelSelector && (
-            <>
-              {!isCompactToolbar && (
-                <ContextUsageIndicator
-                  usage={contextUsage}
-                  messageUsage={contextMessage?.metadata?.usage}
-                  modelId={contextMessage?.metadata?.model}
-                  modelProviderKey={contextMessage?.metadata?.modelProviderKey}
-                  selectedModelId={effectiveSelectedModel?.id}
-                  selectedModelProviderKey={effectiveSelectedModel?.providerKey}
-                  messages={currentSession?.messages}
-                  systemPrompt={currentSession?.systemPrompt}
-                />
-              )}
-              <CoworkModelPicker
-                models={availableModels}
-                selectedModel={effectiveSelectedModel}
-                open={modelSelectorOpen}
-                onOpenChange={setModelSelectorOpen}
-                onManageModels={onManageModels}
-                onSelect={model => {
-                  void handleModelSelect(model);
-                }}
-                compact={isCompactToolbar}
-              />
-            </>
-          )}
-          {compactPermission && isWorkVariant && (
-            <PermissionModeMenu
-              value={permissionMode ?? DEFAULT_COWORK_PERMISSION_MODE}
-              onChange={mode => onPermissionModeChange?.(mode)}
-              disabled={disabled}
-              compact
+          {!isCompactToolbar && (
+            <ContextUsageIndicator
+              usage={contextUsage}
+              messageUsage={contextMessage?.metadata?.usage}
+              modelId={contextMessage?.metadata?.model}
+              modelProviderKey={contextMessage?.metadata?.modelProviderKey}
+              selectedModelId={effectiveSelectedModel?.id}
+              selectedModelProviderKey={effectiveSelectedModel?.providerKey}
+              messages={currentSession?.messages}
+              systemPrompt={currentSession?.systemPrompt}
             />
           )}
+          <CoworkModelPicker
+            models={availableModels}
+            selectedModel={effectiveSelectedModel}
+            open={modelSelectorOpen}
+            onOpenChange={setModelSelectorOpen}
+            onManageModels={onManageModels}
+            onSelect={model => {
+              void handleModelSelect(model);
+            }}
+            compact={isCompactToolbar}
+          />
         </div>
       )}
       {showEmptySubmitHint ? (

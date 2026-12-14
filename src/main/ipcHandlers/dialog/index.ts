@@ -53,6 +53,13 @@ export const registerDialogIpc = (): void => {
         if (!dataBase64) {
           return { success: false, path: null, error: 'Missing file data' };
         }
+        if (Math.floor((dataBase64.length * 3) / 4) > MAX_INLINE_ATTACHMENT_BYTES + 4) {
+          return {
+            success: false,
+            path: null,
+            error: `File too large (max ${Math.floor(MAX_INLINE_ATTACHMENT_BYTES / (1024 * 1024))}MB)`,
+          };
+        }
 
         const buffer = Buffer.from(dataBase64, 'base64');
         if (!buffer.length) {

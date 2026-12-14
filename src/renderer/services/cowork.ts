@@ -14,15 +14,21 @@ import {
   CoworkSubmissionErrorCode,
   type CoworkSessionSource,
 } from '../../shared/cowork/constants';
-import type { CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
+import type { ArtifactStageEvent, CoworkPersistedArtifact } from '../../shared/cowork/artifacts';
 import { store } from '../store';
 import { setCurrentAgentId } from '../store/slices/agentSlice';
 import { setModelServiceState } from '../store/slices/modelSlice';
-import { clearSessionArtifacts, addArtifact } from '../store/slices/artifactSlice';
+import {
+  clearSessionArtifacts,
+  addArtifact,
+  applyArtifactStageEvent,
+  resetArtifactStageUserOverride,
+} from '../store/slices/artifactSlice';
 import {
   addMessage,
   addSession,
   appendSessions,
+  applyMessageReplacement,
   clearCurrentSession,
   clearPendingPermissionsForSession,
   deleteSession as deleteSessionAction,
@@ -70,19 +76,22 @@ import { createCoworkStreamPipeline, type CoworkStreamPipeline } from './coworkS
 type ArtifactUpsertPayload = { scopeId: string; artifact: CoworkPersistedArtifact };
 
 /**
- * Lands one ledger upsert in the artifact store. The reveal flag is the
- * delivery signal: only a declared deliverable recorded during a run the user
- * may be watching opens the panel by itself; everything else just joins the
- * list. The slice's path dedupe makes repeated upserts idempotent.
+ * Lands one ledger upsert in the artifact store silently. Panel expansion is
+ * explicitly controlled via `dispatchArtifactStage` (`artifact_stage` tool).
  */
 export function dispatchArtifactUpsert(event: ArtifactUpsertPayload): void {
   store.dispatch(
     addArtifact({
       sessionId: event.scopeId,
       artifact: { ...event.artifact, sessionId: event.scopeId },
-      reveal: event.artifact.declared && event.artifact.role === 'deliverable',
+      reveal: false,
     }),
   );
+}
+
+/** Applies a model-driven `artifact_stage` control event (present, remove, collapse). */
+export function dispatchArtifactStage(event: ArtifactStageEvent): void {
+  store.dispatch(applyArtifactStageEvent(event));
 }
 
 const classifyError = (error: string | CoworkError): string => {
@@ -96,11 +105,13 @@ const classifyError = (error: string | CoworkError): string => {
 
 class CoworkService {
   private streamListenerCleanups: Array<() => void> = [];
+  private streamPipeline: CoworkStreamPipeline | null = null;
   private initialized = false;
   private runSync?: CoworkRunSync;
   private latestLoadSessionsRequestId = 0;
   private latestLoadChatSessionsRequestId = 0;
   private latestLoadSessionRequestId = 0;
+  private readonly historyRevisions = new Map<string, number>();
 
   async init(): Promise<void> {
     if (this.initialized) return;
@@ -151,18 +162,28 @@ class CoworkService {
     // Declare the pipeline first so both sides can reference it safely.
     let pipeline: CoworkStreamPipeline | undefined;
 
+    const recoveryRevisions = new WeakMap<CoworkSession['messages'], number>();
     const recovery = new PiUiRecovery({
       readRuntime: sessionId => cowork.getRuntimeSnapshots(sessionId),
       readSession: async sessionId => {
+        const revision = this.historyRevisions.get(sessionId) ?? 0;
         const result = await cowork.getSession(sessionId);
         if (!result.success) throw new Error(result.error || 'Failed to recover session');
-        return result.session ?? null;
+        if (!result.session) return null;
+        const messages = [...result.session.messages];
+        recoveryRevisions.set(messages, revision);
+        return { ...result.session, messages };
       },
       prepare: prepareCoworkSessionRender,
       applyStatus: snapshot =>
         store.dispatch(updateSessionStatus({ ...snapshot, recovered: true })),
-      applySession: (session, preserveLiveContent) =>
-        store.dispatch(recoverSession({ session, preserveLiveContent })),
+      applySession: (session, preserveLiveContent) => {
+        if (
+          recoveryRevisions.get(session.messages) === (this.historyRevisions.get(session.id) ?? 0)
+        ) {
+          store.dispatch(recoverSession({ session, preserveLiveContent }));
+        }
+      },
       flush: () => {
         pipeline?.flush();
       },
@@ -180,7 +201,7 @@ class CoworkService {
       dispatch: action => store.dispatch(action),
       getCoworkState: () => store.getState().cowork,
       liveText: coworkLiveTextStore,
-      requestStreamResync: sessionId => cowork.requestStreamResync(sessionId),
+      requestStreamResync: (sessionId, resyncId) => cowork.requestStreamResync(sessionId, resyncId),
       shouldApply: event => recovery.observe(event),
       onSequenceGap: sessionId => {
         console.warn('[CoworkService] detected a Pi UI event sequence gap, reloading the session');
@@ -200,7 +221,11 @@ class CoworkService {
         );
       },
     });
-    this.streamListenerCleanups.push(() => pipeline?.dispose());
+    this.streamPipeline = pipeline;
+    this.streamListenerCleanups.push(() => {
+      pipeline?.dispose();
+      if (this.streamPipeline === pipeline) this.streamPipeline = null;
+    });
     this.streamListenerCleanups.push(runSync.start());
     this.streamListenerCleanups.push(
       cowork.onStreamUiEvent(event => pipeline?.handleUiEvent(event)),
@@ -212,6 +237,9 @@ class CoworkService {
     const artifactsApi = window.electron?.artifacts;
     if (typeof artifactsApi?.onUpsert === 'function') {
       this.streamListenerCleanups.push(artifactsApi.onUpsert(dispatchArtifactUpsert));
+    }
+    if (typeof artifactsApi?.onStage === 'function') {
+      this.streamListenerCleanups.push(artifactsApi.onStage(dispatchArtifactStage));
     }
     void recovery
       .bootstrap()
@@ -336,6 +364,7 @@ class CoworkService {
     if (result.success && result.session) {
       const { session } = result;
       store.dispatch(addSession(session, temporarySessionId));
+      store.dispatch(resetArtifactStageUserOverride(session.id));
       workspaceService.promoteWorkspace(session.workspaceId);
       if (session.workspaceId && session.mode !== CoworkSessionMode.Chat) {
         store.dispatch(requestSidebarWorkspaceExpansion(session.workspaceId));
@@ -367,10 +396,14 @@ class CoworkService {
       return false;
     }
 
-    store.dispatch(expectRunStart({ sessionId: options.sessionId, startedAt: Date.now() }));
+    if (!options.replaceMessageId) {
+      store.dispatch(expectRunStart({ sessionId: options.sessionId, startedAt: Date.now() }));
+      store.dispatch(resetArtifactStageUserOverride(options.sessionId));
+    }
 
     const result = await cowork.continueSession({
       sessionId: options.sessionId,
+      replaceMessageId: options.replaceMessageId,
       prompt: options.prompt,
       systemPrompt: options.systemPrompt,
       activeSkillIds: options.activeSkillIds,
@@ -383,6 +416,10 @@ class CoworkService {
     if (!result.success) {
       if (result.code === CoworkSubmissionErrorCode.Compacting) {
         showAppToast(i18nService.t('coworkRunCompacting'));
+        return false;
+      }
+      if (options.replaceMessageId) {
+        showAppToast({ message: i18nService.t('coworkMessageEditFailed'), isError: true });
         return false;
       }
       const terminalError = result.error
@@ -414,6 +451,18 @@ class CoworkService {
       return false;
     }
 
+    if (options.replaceMessageId) {
+      if (!result.replacement) {
+        showAppToast({ message: i18nService.t('coworkMessageEditFailed'), isError: true });
+        return false;
+      }
+      const id = options.sessionId;
+      this.historyRevisions.set(id, (this.historyRevisions.get(id) ?? 0) + 1);
+      store.dispatch(applyMessageReplacement({ sessionId: id, ...result.replacement }));
+      store.dispatch(resetArtifactStageUserOverride(id));
+      this.runSync?.requestRecovery(id);
+      return true;
+    }
     if (result.session?.workspaceId) {
       workspaceService.promoteWorkspace(result.session.workspaceId);
     }
@@ -436,6 +485,8 @@ class CoworkService {
     if (sessionIds.length === 0) return;
     store.dispatch(deleteSessionsAction(sessionIds));
     for (const sessionId of sessionIds) {
+      this.streamPipeline?.clearSession(sessionId);
+      coworkLiveTextStore.clearSession(sessionId);
       store.dispatch(clearPendingPermissionsForSession(sessionId));
       store.dispatch(clearSessionArtifacts(sessionId));
     }
@@ -537,15 +588,19 @@ class CoworkService {
     const cowork = window.electron?.cowork;
     if (!cowork) return null;
     const requestId = ++this.latestLoadSessionRequestId;
+    const revision = this.historyRevisions.get(sessionId) ?? 0;
+    const isCurrent = () =>
+      requestId === this.latestLoadSessionRequestId &&
+      revision === (this.historyRevisions.get(sessionId) ?? 0);
 
     const result = await cowork.getSession(sessionId);
     if (result.success && result.session) {
       // Keep only the latest session load result to avoid stale async overwrites.
-      if (requestId !== this.latestLoadSessionRequestId) {
+      if (!isCurrent()) {
         return result.session;
       }
       await prepareCoworkSessionRender(result.session);
-      if (requestId !== this.latestLoadSessionRequestId) {
+      if (!isCurrent()) {
         return result.session;
       }
       if (result.session.workspaceId) {
@@ -553,7 +608,7 @@ class CoworkService {
         await workspaceService.selectWorkspace(result.session.workspaceId, {
           preserveSessionLoading,
         });
-        if (requestId !== this.latestLoadSessionRequestId) return result.session;
+        if (!isCurrent()) return result.session;
       }
       if (result.session.agentId) {
         store.dispatch(setCurrentAgentId(result.session.agentId));
@@ -599,7 +654,9 @@ class CoworkService {
     const newOffset = Math.max(0, currentOffset - COWORK_MESSAGE_HISTORY_PAGE_SIZE);
     const limit = currentOffset - newOffset;
 
+    const revision = this.historyRevisions.get(sessionId) ?? 0;
     const result = await cowork.getSessionMessages({ sessionId, limit, offset: newOffset });
+    if (revision !== (this.historyRevisions.get(sessionId) ?? 0)) return false;
     if (result.success && result.messages && result.messages.length > 0) {
       store.dispatch(
         prependMessages({

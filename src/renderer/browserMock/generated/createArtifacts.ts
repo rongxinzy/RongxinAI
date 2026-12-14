@@ -6,6 +6,9 @@ export function createArtifacts(runtime: BrowserMockRuntime): Window['electron']
     onUpsert: _p0 => {
       return runtime.subscribe('artifacts.onUpsert', _p0);
     },
+    onStage: _p0 => {
+      return runtime.subscribe('artifacts.onStage', _p0);
+    },
     list: async _p0 => {
       void _p0;
       runtime.warnOnce('artifacts.list');

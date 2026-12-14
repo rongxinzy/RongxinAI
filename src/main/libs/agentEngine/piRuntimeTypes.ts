@@ -6,9 +6,10 @@ import type { CoworkPendingMessage } from '../../../shared/cowork/pendingMessage
 import type { CoworkSessionInterruption } from '../../../shared/cowork/interruption';
 import type { WorkbenchApprovalMode } from '../../../shared/workbenchTask';
 import type { WorkbenchRunReservation } from '../../workbenchTask/taskService';
-import type { PiPlanEntry } from './piPlanTool';
 import type { PiRunProgressEvent } from './piRunState';
 import type { UIMessageChunk } from 'ai';
+import type { PiPreparedMessageEdit } from './piSessionRollback';
+import type { CoworkMessageReplacement } from '../../coworkStore/messageStore';
 
 const COMPANION_CHAT_SESSION_PREFIX = 'companion-chat-';
 
@@ -72,13 +73,6 @@ export interface PiRuntimeEvents {
   toolActivity: (sessionId: string, event: CoworkToolActivityEvent) => void;
   permissionRequest: (sessionId: string, request: PiPermissionRequest) => void;
   permissionDismiss: (requestId: string) => void;
-  /** The built-in coding agent asked the user a free-text question and is waiting. */
-  codingElicitationRequest: (
-    sessionId: string,
-    request: { requestId: string; question: string },
-  ) => void;
-  /** A plan-mode turn published its structured plan. */
-  plan: (sessionId: string, plan: { entries: PiPlanEntry[] }) => void;
   /** Pi settled normally; this event makes no claim about business acceptance. */
   complete: (sessionId: string) => void;
   error: (sessionId: string, error: CoworkError) => void;
@@ -116,6 +110,7 @@ export type PiSubmissionResult = { ok: true; output: string | null } | { ok: fal
 
 export type PiStartOptions = {
   skipInitialUserMessage?: boolean;
+  messageEdit?: PiPreparedMessageEdit & { onCommitted(result: CoworkMessageReplacement): void };
   /** Execution skill set for this session (user selection plus expert preset). */
   skillIds?: string[];
   /**
@@ -127,8 +122,6 @@ export type PiStartOptions = {
   attachedSkillIds?: string[];
   systemPrompt?: string;
   approvalMode?: WorkbenchApprovalMode;
-  /** Enables the built-in coding-only free-text elicitation tool. */
-  codingElicitation?: boolean;
   /** No foreground user is available to answer questions during this run. */
   unattended?: boolean;
   /** This run returns its answer to the scheduler's configured delivery. */
@@ -140,12 +133,10 @@ export type PiStartOptions = {
   goalMode?: boolean;
   /** pi 1.0 codemode sandbox tool orchestration (work sessions, default off). */
   codemode?: boolean;
-  /** Read-only planning turn: excludes workspace-mutating tools and requires plan_write. */
+  /** Read-only planning turn: excludes workspace-mutating tools. */
   planMode?: boolean;
   /** Read-only workspace review: excludes workspace-mutating tools. */
   readOnlyWorkspace?: boolean;
-  /** Registers plan_write for the whole session, so plan mode also works on a live session. */
-  planTool?: boolean;
   imageAttachments?: PiImageAttachment[];
   fileAttachments?: Array<{ name: string; path: string; extension: string; isImage?: boolean }>;
   agentId?: string;
@@ -160,6 +151,7 @@ export type PiStartOptions = {
 };
 
 export type PiContinueOptions = {
+  messageEdit?: PiStartOptions['messageEdit'];
   /** Internal-only admission for the private companion conversation namespace. */
   companionChat?: true;
   systemPrompt?: string;
@@ -181,8 +173,6 @@ export type PiContinueOptions = {
   planMode?: boolean;
   /** Read-only workspace review, forwarded when the runtime recreates the session. */
   readOnlyWorkspace?: boolean;
-  /** Registers plan_write when the runtime has to recreate the session. */
-  planTool?: boolean;
   imageAttachments?: PiImageAttachment[];
   fileAttachments?: Array<{ name: string; path: string; extension: string; isImage?: boolean }>;
   /** Session snapshot used when the in-process runtime needs to recreate Pi state. */
@@ -194,8 +184,6 @@ export type PiContinueOptions = {
   thinkingLevel?: PiThinkingLevel;
   /** Forwarded to startSession when the runtime has to recreate the session. */
   approvalMode?: WorkbenchApprovalMode;
-  /** Forwarded when a dormant session is recreated. */
-  codingElicitation?: boolean;
   /** No foreground user is available to answer questions during this run. */
   unattended?: boolean;
   scheduledTaskRun?: PiStartOptions['scheduledTaskRun'];

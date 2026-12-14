@@ -1,9 +1,7 @@
 import { Shimmer } from '@shared/components/ai-elements/shimmer';
 import { ToolState } from '@shared/components/ai-elements/constants';
 import { Steps, StepsContent, StepsItem, StepsTrigger } from '@shared/components/conversation';
-import { Badge } from '@shared/components/ui/badge';
-import { CheckCircle2, Clock, Loader2, XCircle } from 'lucide-react';
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { i18nService } from '../../../services/i18n';
 import { useLiveMessageText } from '../../../services/useLiveMessageText';
@@ -20,6 +18,8 @@ import { ToolPartView } from './ToolPartView';
 
 export interface ToolGroupViewProps {
   group: ToolGroupTurnPart;
+  expansionKey?: string;
+  revealForHistory?: boolean;
   forceExpand?: boolean;
   onRespondToPermission?: (result: CoworkPermissionResult) => void | Promise<void>;
 }
@@ -67,8 +67,17 @@ const getFirstNonEmptyLine = (text: string): string | null => {
  * when awaiting permission or during export.
  */
 export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
-  ({ group, forceExpand = false, onRespondToPermission }) => {
-    const [open, setOpen] = usePersistentToggle(`tool-group:${group.id}`, group.hasError);
+  ({
+    group,
+    expansionKey = group.id,
+    revealForHistory = false,
+    forceExpand = false,
+    onRespondToPermission,
+  }) => {
+    const [open, setOpen] = usePersistentToggle(`tool-group:${expansionKey}`, group.hasError);
+    useLayoutEffect(() => {
+      if (revealForHistory) setOpen(true);
+    }, [revealForHistory, setOpen]);
     const prevHasErrorRef = useRef(group.hasError);
     useEffect(() => {
       const hadError = prevHasErrorRef.current;
@@ -79,7 +88,7 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
     }, [group.hasError, setOpen]);
 
     const lockedOpen = forceExpand || group.hasApproval;
-    const isOpen = lockedOpen || open;
+    const isOpen = lockedOpen || revealForHistory || open;
 
     const targetPart = findTargetPart(group.parts, group.hasError);
     const liveThinkingText = useLiveMessageText(
@@ -133,16 +142,6 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
     const isSettledSuccess = !isRunning && !group.hasApproval && !group.hasError;
     const trailingText = isSettledSuccess ? stepCountLabel : `${stepCountLabel} · ${statusLabel}`;
 
-    const leftIcon = group.hasApproval ? (
-      <Clock className="theme-conversation-icon" />
-    ) : isRunning ? (
-      <Loader2 className="theme-conversation-icon text-primary animate-spin motion-reduce:animate-none" />
-    ) : group.hasError ? (
-      <XCircle className="theme-conversation-icon text-destructive" />
-    ) : (
-      <CheckCircle2 className="theme-conversation-icon" />
-    );
-
     return (
       <Steps
         open={isOpen}
@@ -153,24 +152,23 @@ export const ToolGroupView: React.FC<ToolGroupViewProps> = React.memo(
       >
         <StepsTrigger
           data-slot="tool"
+          data-conversation-anchor={expansionKey}
           data-tool-state={badgeState}
           data-has-reasoning={hasReasoning ? 'true' : undefined}
-          leftIcon={leftIcon}
           trailing={
-            <Badge
+            <span
               className="theme-chat-tool-status shrink-0 tabular-nums"
-              variant="secondary"
               data-tool-state={badgeState}
               title={`${stepCountLabel} · ${statusLabel}`}
             >
               {trailingText}
-            </Badge>
+            </span>
           }
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
             <span className="theme-chat-tool-title shrink-0">
               {isRunning ? (
-                <Shimmer as="span" duration={1.8}>
+                <Shimmer as="span" duration={2.6}>
                   {title}
                 </Shimmer>
               ) : (

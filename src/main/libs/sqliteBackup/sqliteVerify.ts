@@ -1,5 +1,6 @@
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+
+import { sharedWorkerPool } from '../workerPool';
 
 export type SqliteVerifyMode = 'quick_check' | 'integrity_check';
 
@@ -49,65 +50,35 @@ export async function verifySqliteFile(
   ) {
     throw new Error('Sqlite verification requires an absolute file path');
   }
-  return new Promise((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(workerPath);
-    } catch (error) {
-      reject(error instanceof Error ? error : new Error('Unable to start sqlite verify worker'));
-      return;
-    }
-    let settled = false;
-    const finish = (error?: Error, result?: SqliteVerifyResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      void worker.terminate();
-      if (error || !result) reject(error ?? new Error('Invalid sqlite verify result'));
-      else resolve(result);
-    };
-    const abort = () => finish(new Error('Sqlite verification cancelled'));
-    const timer = setTimeout(
-      () => finish(new Error('Sqlite verification timed out')),
-      SQLITE_VERIFY_LIMITS.TimeoutMs,
-    );
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
-    worker.once('error', () => finish(new Error('Sqlite verify worker failed')));
-    worker.once('exit', () => finish(new Error('Sqlite verify worker exited before a result')));
-    worker.once('message', (response: VerifyResponse) => {
-      if (
-        response.error ||
-        typeof response.check !== 'string' ||
-        !Number.isInteger(response.userVersion) ||
-        (response.userVersion ?? -1) < 0 ||
-        !Number.isInteger(response.schemaVersion) ||
-        (response.schemaVersion ?? -1) < 0
-      ) {
-        finish(
-          Object.assign(new Error(response.error || 'Invalid sqlite verify worker result'), {
-            code: response.sqliteCode,
-          }),
-        );
-      } else {
-        console.debug(
-          `[SqliteBackup] ${mode} finished in ${Math.round(response.runMs)} ms in worker`,
-        );
-        finish(undefined, {
-          check: response.check,
-          userVersion: response.userVersion!,
-          schemaVersion: response.schemaVersion!,
-        });
-      }
-    });
-    try {
-      worker.postMessage({ filePath, mode });
-    } catch (error) {
-      finish(error instanceof Error ? error : new Error(String(error)));
-    }
+  const response = await sharedWorkerPool.run<VerifyResponse>({
+    workerPath,
+    message: { filePath, mode },
+    timeoutMs: SQLITE_VERIFY_LIMITS.TimeoutMs,
+    signal,
+    messages: {
+      cancelled: 'Sqlite verification cancelled',
+      timedOut: 'Sqlite verification timed out',
+      failed: 'Sqlite verify worker failed',
+      exited: 'Sqlite verify worker exited before a result',
+    },
   });
+  if (
+    !response ||
+    response.error ||
+    typeof response.check !== 'string' ||
+    !Number.isInteger(response.userVersion) ||
+    (response.userVersion ?? -1) < 0 ||
+    !Number.isInteger(response.schemaVersion) ||
+    (response.schemaVersion ?? -1) < 0
+  ) {
+    throw Object.assign(new Error(response?.error || 'Invalid sqlite verify worker result'), {
+      code: response?.sqliteCode,
+    });
+  }
+  console.debug(`[SqliteBackup] ${mode} finished in ${Math.round(response.runMs)} ms in worker`);
+  return {
+    check: response.check,
+    userVersion: response.userVersion!,
+    schemaVersion: response.schemaVersion!,
+  };
 }

@@ -5,12 +5,18 @@
 
 import type {
   AssistantMessage,
+  Message,
   Model,
   RetryPolicy,
   TranscriptContext,
   Usage,
 } from '@earendil-works/pi-ai';
-import type { CompactionSettings, SessionEntry } from '@earendil-works/pi-coding-agent';
+import {
+  shouldCompact,
+  type AgentSession,
+  type CompactionSettings,
+} from '@earendil-works/pi-coding-agent';
+import { safeSlice } from '../../../shared/lib/safeSlice';
 import { clampMagpieMaxTokensToContext } from './piMagpieApiGuard';
 import {
   CUT_POINT_ROLES,
@@ -28,9 +34,11 @@ import {
 import {
   computePiCompactionDefaults,
   estimateMessageTokenMetrics,
-  estimateProjectedDiv4Tokens,
+  estimateProjectedWeightedTokens,
+  estimateWeightedTokens,
   installPiCompactionSettingsGuard,
 } from './piBoundedCompactionBudgets';
+import { truncateToolTextHeadTail } from './piToolOutputLimit';
 
 export {
   computePiCompactionDefaults,
@@ -109,14 +117,135 @@ function formatFileOperationsFromPreparation(fileOps: CompactionPreparation['fil
   };
 }
 
-/**
- * Recursively splits oversized summarization source text at line/word/surrogate-safe
- * boundaries so checkpoint generation always stays inside the model window, and
- * rejects truncated (`stopReason === 'length'`) or unreduced summaries atomically.
- */
-export async function completeBoundedSummary(
-  model: Model<any>,
-  source: string,
+interface SummarySource {
+  text: string;
+  split: () => [SummarySource, SummarySource] | undefined;
+}
+
+function textSummarySource(text: string, prefix = ''): SummarySource {
+  return {
+    text: `${prefix}${text}`,
+    split() {
+      const half = estimateWeightedTokens(text) * 2;
+      let middle = 0;
+      let weight = 0;
+      while (middle < text.length - 1 && weight < half) {
+        weight += text.charCodeAt(middle++) <= 0x7f ? 1 : 5;
+      }
+      let boundary = text.lastIndexOf('\n', middle - 1);
+      if (boundary < Math.floor(middle / 2)) boundary = text.lastIndexOf(' ', middle - 1);
+      if (boundary >= Math.floor(middle / 2)) middle = boundary + 1;
+      const left = safeSlice(text, middle);
+      if (!left || left.length >= text.length) return undefined;
+      return [textSummarySource(left, prefix), textSummarySource(text.slice(left.length), prefix)];
+    },
+  };
+}
+
+function groupSummarySources(parts: SummarySource[]): SummarySource {
+  return {
+    text: parts.map(part => part.text).join('\n\n'),
+    split() {
+      if (parts.length < 2) return parts[0]?.split();
+      const weights = parts.map(part => estimateWeightedTokens(part.text));
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      let best = 1;
+      let left = 0;
+      let imbalance = Infinity;
+      for (let index = 1; index < parts.length; index++) {
+        left += weights[index - 1]!;
+        const difference = Math.abs(total - 2 * left);
+        if (difference < imbalance) {
+          imbalance = difference;
+          best = index;
+        }
+      }
+      return [groupSummarySources(parts.slice(0, best)), groupSummarySources(parts.slice(best))];
+    },
+  };
+}
+
+function splitSummaryBatch(
+  entries: { message: Message; text: string }[],
+  serialize: (messages: Message[]) => string,
+): ReturnType<SummarySource['split']> {
+  const resultIds = new Set(
+    entries.flatMap(({ message }) => (message.role === 'toolResult' ? [message.toolCallId] : [])),
+  );
+  const calls = new Map<string, string>();
+  const parts: SummarySource[] = [];
+  for (const { message, text } of entries) {
+    if (message.role === 'assistant') {
+      const standalone = message.content.filter(block => {
+        if (block.type !== 'toolCall' || !resultIds.has(block.id)) return true;
+        calls.set(block.id, serialize([{ ...message, content: [block] }]));
+        return false;
+      });
+      const body = serialize([{ ...message, content: standalone }]);
+      if (body) parts.push(textSummarySource(body));
+    } else if (message.role === 'toolResult') {
+      const prefix = `[Tool ${message.toolName}, call ${message.toolCallId}${message.isError ? ', error' : ''}]\n`;
+      const result = textSummarySource(text, prefix);
+      const call = calls.get(message.toolCallId);
+      // Keep each pair together even when the original parallel batch cannot fit.
+      parts.push(
+        call
+          ? {
+              text: `${prefix}${call}\n\n${text}`,
+              split: () => [textSummarySource(call, prefix), result],
+            }
+          : result,
+      );
+    } else {
+      parts.push(textSummarySource(text));
+    }
+  }
+  return groupSummarySources(parts).split();
+}
+
+function buildSummaryTurns(
+  messages: Message[],
+  serialize: (messages: Message[]) => string,
+): SummarySource[] {
+  const lastResult = new Map<string, number>();
+  messages.forEach((message, index) => {
+    if (message.role === 'toolResult') lastResult.set(message.toolCallId, index);
+  });
+
+  const turns: SummarySource[] = [];
+  let batches: SummarySource[] = [];
+  for (let start = 0; start < messages.length;) {
+    if (messages[start]!.role === 'user' && batches.length > 0) {
+      turns.push(groupSummarySources(batches));
+      batches = [];
+    }
+    // A batch spans the assistant message and every matching result in the projection.
+    let end = start;
+    for (let index = start; index <= end; index++) {
+      const message = messages[index]!;
+      if (message.role !== 'assistant') continue;
+      for (const block of message.content) {
+        if (block.type === 'toolCall') end = Math.max(end, lastResult.get(block.id) ?? end);
+      }
+    }
+    const entries = messages
+      .slice(start, end + 1)
+      .map(message => ({ message, text: serialize([message]) }))
+      .filter(entry => entry.text.length > 0);
+    start = end + 1;
+    if (entries.length === 0) continue;
+    batches.push({
+      text: entries.map(entry => entry.text).join('\n\n'),
+      split: () => splitSummaryBatch(entries, serialize),
+    });
+  }
+  if (batches.length > 0) turns.push(groupSummarySources(batches));
+  return turns;
+}
+
+async function completeBoundedSummary(
+  model: { contextWindow: number; maxTokens: number },
+  source: SummarySource,
   buildContext: (text: string) => TranscriptContext,
   complete: (context: TranscriptContext) => Promise<AssistantMessage>,
   signal?: AbortSignal,
@@ -124,12 +253,12 @@ export async function completeBoundedSummary(
 ): Promise<AssistantMessage> {
   const { isContextOverflow } = await loadPiAi();
   let usage: Usage | undefined;
-  const summarize = async (text: string, part = false): Promise<AssistantMessage> => {
+  const summarize = async (source: SummarySource, part = false): Promise<AssistantMessage> => {
     signal?.throwIfAborted();
     const prefix = part
       ? 'This is a contiguous excerpt or ordered partial summaries. It may start or end inside a message. Summarize only the information present.\n\n'
       : '';
-    const context = buildContext(`${prefix}${text}`);
+    const context = buildContext(`${prefix}${source.text}`);
     let available: number;
     try {
       available = clampMagpieMaxTokensToContext(
@@ -166,28 +295,77 @@ export async function completeBoundedSummary(
         return response;
       }
     }
-    let middle = Math.floor(text.length / 2);
-    let boundary = text.lastIndexOf('\n', middle - 1);
-    if (boundary < Math.floor(middle / 2)) boundary = text.lastIndexOf(' ', middle - 1);
-    if (boundary >= Math.floor(middle / 2)) middle = boundary + 1;
-    const before = text.charCodeAt(middle - 1);
-    const after = text.charCodeAt(middle);
-    if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
-      middle--;
-    }
-    if (middle <= 0 || middle >= text.length) {
+    const split = source.split();
+    if (!split) {
       throw new Error('Summary instructions leave no room for source text in the model context');
     }
-    const left = await summarize(text.slice(0, middle), true);
-    const right = await summarize(text.slice(middle), true);
-    const merged = `<earlier-summary>\n${extractContentText(left.content)}\n</earlier-summary>\n<later-summary>\n${extractContentText(right.content)}\n</later-summary>`;
-    if (merged.length >= text.length) {
+    const left = await summarize(split[0], true);
+    const right = await summarize(split[1], true);
+    const earlier = textSummarySource(
+      `<earlier-summary>\n${extractContentText(left.content)}\n</earlier-summary>`,
+    );
+    const later = textSummarySource(
+      `<later-summary>\n${extractContentText(right.content)}\n</later-summary>`,
+    );
+    const merged: SummarySource = {
+      text: `${earlier.text}\n${later.text}`,
+      split: () => [earlier, later],
+    };
+    if (merged.text.length >= source.text.length) {
       throw new Error('Summarization did not reduce the oversized history');
     }
     return summarize(merged, true);
   };
   const result = await summarize(source);
   return { ...result, usage: usage ?? result.usage };
+}
+
+/**
+ * Zero-LLM deterministic structural check for a generated compaction summary:
+ * verifies it is non-empty and strictly shrinks below `tokensBefore` and
+ * `targetBudget`. If oversized, applies a deterministic head-tail truncation
+ * fallback so corrupted/runaway summaries never inflate the session.
+ */
+export function enforcePostCompactionSummaryIntegrity(
+  summary: string,
+  params: { tokensBefore?: number; targetBudget?: number } = {},
+): { summary: string; shrunk: boolean; truncated: boolean } {
+  const trimmed = summary.trim();
+  if (!trimmed) {
+    throw new Error('Post-compaction check failed: summary is empty');
+  }
+
+  const summaryTokens = estimateWeightedTokens(trimmed);
+  const tokensBeforeLimit =
+    typeof params.tokensBefore === 'number' && params.tokensBefore > 0
+      ? Math.max(1, params.tokensBefore - 1)
+      : Number.POSITIVE_INFINITY;
+  const targetBudgetLimit =
+    typeof params.targetBudget === 'number' && params.targetBudget > 0
+      ? params.targetBudget
+      : Number.POSITIVE_INFINITY;
+  const ceiling = Math.min(tokensBeforeLimit, targetBudgetLimit);
+
+  if (!Number.isFinite(ceiling) || summaryTokens <= ceiling) {
+    return { summary, shrunk: true, truncated: false };
+  }
+
+  console.warn(
+    `[PiCompaction] post-compaction summary exceeded budget (summaryTokens=${summaryTokens}, ceiling=${ceiling}, tokensBefore=${params.tokensBefore ?? 'unknown'}); applying deterministic head-tail fallback`,
+  );
+
+  // Conservative char budget using worst-case CJK weight (1.25 tokens/char).
+  let maxChars = Math.max(1, Math.floor(ceiling / 1.25));
+  let fallback = truncateToolTextHeadTail(trimmed, maxChars).text;
+  while (fallback.length > 1 && estimateWeightedTokens(fallback) > ceiling) {
+    maxChars = Math.max(1, Math.floor(maxChars * 0.8));
+    fallback = truncateToolTextHeadTail(trimmed, maxChars).text;
+  }
+  return {
+    summary: fallback || trimmed.slice(0, 1),
+    shrunk: estimateWeightedTokens(fallback) <= ceiling,
+    truncated: true,
+  };
 }
 
 export async function runBoundedCompaction(params: {
@@ -204,7 +382,7 @@ export async function runBoundedCompaction(params: {
   retry?: RetryPolicy;
 }): Promise<{
   summary: string;
-  firstKeptEntryId: string;
+  firstKeptEntryId: string | null;
   tokensBefore: number;
   usage: Usage;
   details: { readFiles: string[]; modifiedFiles: string[] };
@@ -219,7 +397,7 @@ export async function runBoundedCompaction(params: {
     previousSummary,
     fileOps,
   } = preparation;
-  if (!firstKeptEntryId) {
+  if (!firstKeptEntryId && messagesToSummarize.length === 0) {
     throw new Error('First kept entry has no UUID - session may need migration');
   }
   const [{ retryAssistantCall, uuidv7 }, { convertToLlm, serializeConversation }] =
@@ -244,14 +422,22 @@ export async function runBoundedCompaction(params: {
     label: string,
     wrapPrefix: (source: string) => string,
   ): Promise<{ text: string; usage: Usage }> => {
-    const serialized = serializeConversation(convertToLlm(messages));
-    let source = `${wrapPrefix(serialized)}`;
-    if (includePreviousSummary && previousSummary) {
-      source += `<previous-summary>\n${previousSummary}\n</previous-summary>`;
-    }
+    const converted = convertToLlm(messages);
+    const previous =
+      includePreviousSummary && previousSummary
+        ? `<previous-summary>\n${previousSummary}\n</previous-summary>`
+        : '';
+    const source = {
+      text: `${wrapPrefix(serializeConversation(converted))}${previous}`.trimEnd(),
+      split() {
+        const parts = buildSummaryTurns(converted, serializeConversation);
+        if (previous) parts.push(textSummarySource(previous));
+        return groupSummarySources(parts).split();
+      },
+    };
     const response = await completeBoundedSummary(
       model,
-      source.trimEnd(),
+      source,
       text => buildSummarizationContext(`${text}\n\n${instructionsPrompt}`),
       complete,
       signal,
@@ -308,8 +494,19 @@ export async function runBoundedCompaction(params: {
 
   const fileSections = formatFileOperationsFromPreparation(fileOps);
   summary += fileSections.formatted;
+  const targetBudget =
+    typeof model.contextWindow === 'number' && model.contextWindow > 0
+      ? Math.max(
+          1,
+          model.contextWindow - computePiCompactionDefaults(model.contextWindow).reserveTokens,
+        )
+      : undefined;
+  const checked = enforcePostCompactionSummaryIntegrity(summary, {
+    tokensBefore,
+    targetBudget,
+  });
   return {
-    summary,
+    summary: checked.summary,
     firstKeptEntryId,
     tokensBefore,
     usage,
@@ -318,6 +515,100 @@ export async function runBoundedCompaction(params: {
       modifiedFiles: fileSections.modifiedFiles,
     },
   };
+}
+
+function prepareSingleUserSummaryOnlyCompaction(
+  session: Pick<AgentSession, 'sessionManager' | 'settingsManager'>,
+  model: Model<any>,
+): CompactionPreparation | undefined {
+  const branch = session.sessionManager.getBranch();
+  if (branch.length === 0 || branch[branch.length - 1]?.type === 'compaction') return undefined;
+  const settings = session.settingsManager.getCompactionSettings(model);
+  if (!settings.enabled) return undefined;
+  const projection = session.sessionManager.buildSessionProjection();
+  const tokensBefore = estimateProjectedWeightedTokens(projection);
+  if (!shouldCompact(tokensBefore, model.contextWindow, settings)) return undefined;
+  if (
+    projection.messages.some(
+      message => message.role === 'assistant' || message.role === 'toolResult',
+    )
+  ) {
+    return undefined;
+  }
+
+  const userEntries = projection.entries.filter(
+    entry => entry.sourceEntry.type === 'message' && entry.sourceEntry.message.role === 'user',
+  );
+  if (userEntries.length !== 1) return undefined;
+  const firstUserIndex = projection.entries.indexOf(userEntries[0]!);
+  if (firstUserIndex <= 0) return undefined;
+  const messagesToSummarize = projection.entries
+    .slice(firstUserIndex)
+    .flatMap(entry =>
+      entry.sourceEntry.type === 'compaction'
+        ? []
+        : entry.messages.filter(message => message.role !== 'system'),
+    );
+  if (messagesToSummarize.length === 0) return undefined;
+  const previousCompaction = projection.entries.find(
+    entry => entry.sourceEntry.type === 'compaction' && entry.messages.length > 0,
+  );
+  return {
+    firstKeptEntryId: null,
+    messagesToSummarize,
+    turnPrefixMessages: [],
+    isSplitTurn: false,
+    tokensBefore,
+    previousSummary:
+      previousCompaction?.sourceEntry.type === 'compaction'
+        ? previousCompaction.sourceEntry.summary
+        : undefined,
+    fileOps: { read: new Set(), written: new Set(), edited: new Set() },
+    settings,
+  };
+}
+
+export function installPiSingleUserCompactionGuard(
+  session: AgentSession,
+  active: { lastCompactionError?: Error },
+): void {
+  if (
+    typeof session.agent?.streamFunction !== 'function' ||
+    typeof session.sessionManager?.buildSessionProjection !== 'function' ||
+    typeof session.settingsManager?.getCompactionSettings !== 'function'
+  ) {
+    return;
+  }
+  const previousPrepareRequest = session.agent.prepareRequest;
+  session.agent.prepareRequest = (async (request, signal) => {
+    const preparation = prepareSingleUserSummaryOnlyCompaction(session, request.model);
+    if (preparation) {
+      active.lastCompactionError = undefined;
+      try {
+        const compaction = await runBoundedCompaction({
+          preparation,
+          model: request.model,
+          streamFn: session.agent.streamFunction as unknown as Parameters<
+            typeof runBoundedCompaction
+          >[0]['streamFn'],
+          signal,
+          retry: session.settingsManager.getRetrySettings(),
+        });
+        session.sessionManager.appendCompaction(
+          compaction.summary,
+          compaction.firstKeptEntryId,
+          compaction.tokensBefore,
+          compaction.details,
+          true,
+          compaction.usage,
+        );
+      } catch (error) {
+        active.lastCompactionError = error instanceof Error ? error : new Error(String(error));
+        throw error;
+      }
+    }
+    return previousPrepareRequest?.(request, signal);
+  }) as NonNullable<AgentSession['agent']['prepareRequest']>;
 }
 
 /**
@@ -371,7 +662,7 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
     return;
   }
   const projectedTokens =
-    estimateProjectedDiv4Tokens(projection) + Math.ceil(promptText.length / 4);
+    estimateProjectedWeightedTokens(projection) + estimateWeightedTokens(promptText);
   const reserveTokens =
     settings?.reserveTokens ?? computePiCompactionDefaults(contextWindow).reserveTokens;
   if (projectedTokens <= contextWindow - reserveTokens) {
@@ -382,7 +673,7 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
   for (let i = firstCutPointIndex + 1; i < activeEntries.length; i++) {
     for (const message of activeEntries[i]!.messages) {
       if ((message as { role?: unknown }).role === 'system') continue;
-      tokensAfterFirstCutPoint += estimateMessageTokenMetrics(message).div4Tokens;
+      tokensAfterFirstCutPoint += estimateMessageTokenMetrics(message).weightedTokens;
     }
   }
   const keepRecentTokens =
@@ -410,5 +701,13 @@ export async function compactPiSessionIfOversizedBeforePrompt(params: {
     const realError = active.lastCompactionError;
     active.lastCompactionError = undefined;
     throw realError;
+  }
+  const postProjection = typedManager.buildSessionProjection();
+  const postProjectedTokens =
+    estimateProjectedWeightedTokens(postProjection) + estimateWeightedTokens(promptText);
+  if (postProjectedTokens >= projectedTokens) {
+    console.warn(
+      `[PiCompaction] pre-flight compaction did not shrink projected tokens (before=${projectedTokens}, after=${postProjectedTokens})`,
+    );
   }
 }

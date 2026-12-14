@@ -127,15 +127,56 @@ const copyPhotonWasmPlugin = () => ({
   },
 });
 
+const ALLOWED_SHIKI_THEMES = new Set([
+  'github-light',
+  'github-dark',
+  'pierre-light',
+  'pierre-dark',
+]);
+const UNUSED_SHIKI_THEME_VIRTUAL_ID = '\0unused-shiki-theme';
+
+// Only github-light/dark and pierre-light/dark (plus the CSS-variables theme) are ever
+// loaded at runtime; stub the other 60+ bundled themes so Vite does not emit ~220 dead chunks.
+const pruneUnusedShikiThemesPlugin = () => ({
+  name: 'prune-unused-shiki-themes',
+  enforce: 'pre' as const,
+  resolveId(source: string) {
+    const match = source.match(/^(?:@shikijs\/themes|@pierre\/highlights\/themes)\/([^/?#]+)$/);
+    if (match && !ALLOWED_SHIKI_THEMES.has(match[1])) {
+      return UNUSED_SHIKI_THEME_VIRTUAL_ID;
+    }
+    return null;
+  },
+  load(id: string) {
+    if (id === UNUSED_SHIKI_THEME_VIRTUAL_ID) return 'export default {};';
+    return null;
+  },
+});
+
+const stripLegacyKatexFontsPlugin = () => ({
+  name: 'strip-legacy-katex-fonts',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!id.replaceAll('\\', '/').endsWith('katex/dist/katex.min.css')) return null;
+    // Electron 44 (Chromium 136+) always loads WOFF2; drop fallback WOFF/TTF refs so Vite never emits them.
+    return {
+      code: code.replace(/,url\(fonts\/KaTeX_[^)]+\.(?:woff|ttf)\)\s*format\([^)]+\)/g, ''),
+      map: null,
+    };
+  },
+});
+
 export default defineConfig(async ({ command }) => {
   const electronSourceMap = command === 'serve' || process.env.VITE_ELECTRON_SOURCEMAP === '1';
-  if (!electronSourceMap) {
-    const distElectronDir = path.resolve(projectRoot, 'dist-electron');
-    if (fs.existsSync(distElectronDir)) {
-      for (const file of fs.readdirSync(distElectronDir)) {
-        if (file.endsWith('.map')) {
-          fs.rmSync(path.join(distElectronDir, file), { force: true });
-        }
+  const electronMinify = command === 'build';
+  const distElectronDir = path.resolve(projectRoot, 'dist-electron');
+  if (command === 'build' && !process.env.VITE_SKIP_ELECTRON && fs.existsSync(distElectronDir)) {
+    // Wipe stale compile:electron tsc output (main/, shared/) and old maps before bundling.
+    fs.rmSync(distElectronDir, { recursive: true, force: true });
+  } else if (!electronSourceMap && fs.existsSync(distElectronDir)) {
+    for (const file of fs.readdirSync(distElectronDir)) {
+      if (file.endsWith('.map')) {
+        fs.rmSync(path.join(distElectronDir, file), { force: true });
       }
     }
   }
@@ -148,6 +189,8 @@ export default defineConfig(async ({ command }) => {
       __ZHIYUAN_DEFAULT_LOCALE__: JSON.stringify(defaultLocale),
     },
     plugins: [
+      pruneUnusedShikiThemesPlugin(),
+      stripLegacyKatexFontsPlugin(),
       (await import('@tailwindcss/vite')).default(),
       react(),
       rejectDuplicateHighlighterModules(),
@@ -166,11 +209,15 @@ export default defineConfig(async ({ command }) => {
                 // can stall the main bundle on Vite 8.
                 entry: 'src/main/preload.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -178,11 +225,15 @@ export default defineConfig(async ({ command }) => {
               {
                 entry: 'src/main/desktopPetPreload.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -190,11 +241,15 @@ export default defineConfig(async ({ command }) => {
               {
                 entry: 'src/main/companionWindowPreload.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -203,11 +258,15 @@ export default defineConfig(async ({ command }) => {
                 // Native Win32 window hooks must stay off Electron's browser process.
                 entry: 'src/main/desktopPetWindowsEntry.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                     rolldownOptions: {
                       external:
                         command === 'serve'
@@ -222,11 +281,15 @@ export default defineConfig(async ({ command }) => {
                 // The local inference daemon is launched as an independent Node process.
                 entry: 'src/main/llamacppModelDaemonEntry.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                     rolldownOptions: {
                       external:
                         command === 'serve'
@@ -241,11 +304,15 @@ export default defineConfig(async ({ command }) => {
                 // Pure artifact parsing and hashing run outside the main process.
                 entry: 'src/main/workbenchTask/artifactWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -254,11 +321,15 @@ export default defineConfig(async ({ command }) => {
                 // Parse model catalogs without blocking Electron's main process.
                 entry: 'src/main/magpie/catalogWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -267,11 +338,27 @@ export default defineConfig(async ({ command }) => {
                 // Stream file digests without blocking the main process.
                 entry: 'src/main/libs/hashWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
+                  },
+                },
+                onstart() {},
+              },
+              {
+                entry: 'src/main/libs/agentEngine/piSessionRollbackWorker.ts',
+                vite: {
+                  build: {
+                    watch: command === 'serve' ? {} : null,
+                    sourcemap: electronSourceMap,
+                    outDir: 'dist-electron',
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -280,11 +367,15 @@ export default defineConfig(async ({ command }) => {
                 // Run SQLite quick_check/integrity_check off the main thread.
                 entry: 'src/main/libs/sqliteBackup/sqliteVerifyWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                     rolldownOptions: {
                       external:
                         command === 'serve'
@@ -299,11 +390,15 @@ export default defineConfig(async ({ command }) => {
                 // Scan skill directories off the main thread.
                 entry: 'src/main/libs/skillSecurity/skillSecurityScanWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -312,11 +407,15 @@ export default defineConfig(async ({ command }) => {
                 // Prepare large AISphere request bodies off the main thread.
                 entry: 'src/main/extensions/aisphere/requestWorker.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -325,11 +424,15 @@ export default defineConfig(async ({ command }) => {
                 entry: 'src/main/documentReader/documentWorker.ts',
                 vite: {
                   plugins: [documentWasmAssets(projectRoot)],
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                   },
                 },
                 onstart() {},
@@ -338,11 +441,15 @@ export default defineConfig(async ({ command }) => {
                 // Managed Python runtime runner is forked as a standalone Node child process.
                 entry: 'src/main/pythonRuntime/runner.ts',
                 vite: {
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     watch: command === 'serve' ? {} : null,
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                     rolldownOptions: {
                       output: {
                         entryFileNames: 'python-runtime-runner.js',
@@ -356,11 +463,20 @@ export default defineConfig(async ({ command }) => {
                 // 主进程入口文件
                 entry: 'src/main/main.ts',
                 vite: {
+                  define: {
+                    // Node 24 has native buffer.isUtf8 and ws does not need optional native addons.
+                    'process.env.WS_NO_BUFFER_UTIL': '"1"',
+                    'process.env.WS_NO_UTF_8_VALIDATE': '"1"',
+                  },
                   plugins: [copyPhotonWasmPlugin()],
+                  worker: {
+                    // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+                    format: 'es',
+                  },
                   build: {
                     sourcemap: electronSourceMap,
                     outDir: 'dist-electron',
-                    minify: false,
+                    minify: electronMinify,
                     rolldownOptions: {
                       external: id => ELECTRON_MAIN_EXTERNALS.includes(id),
                       output: {
@@ -396,6 +512,11 @@ export default defineConfig(async ({ command }) => {
         '@': path.resolve(projectRoot, './src/renderer'),
       },
       dedupe: DEDUPED_RENDERER_PACKAGES,
+    },
+    worker: {
+      // Share ES chunks (e.g. Shiki grammars) with the renderer instead of emitting a 10+ MB IIFE monolith.
+      format: 'es',
+      plugins: () => [pruneUnusedShikiThemesPlugin()],
     },
     build: {
       outDir: 'dist',

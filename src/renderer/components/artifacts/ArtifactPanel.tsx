@@ -32,7 +32,6 @@ import {
   type Artifact,
 } from '@/types/artifact';
 
-import { toLocalFileUrl } from './artifactFileUrl';
 import { ArtifactPanelHeader } from './ArtifactPanelHeader';
 import ArtifactPanelResizeHandle from './ArtifactPanelResizeHandle';
 import { buildBrowserHtml, isDelimitedArtifact } from './artifactPreviewPolicy';
@@ -254,14 +253,9 @@ const ArtifactPanel: React.FC<ArtifactPanelProps> = ({
   const handleOpenInBrowser = useCallback(() => {
     if (!selectedArtifact) return;
 
-    // Has file on disk: open directly
+    // Has file on disk: open via path-validated shellOpenPath across all platforms
     if (selectedArtifact.filePath) {
-      if (window.electron.platform === 'win32') {
-        window.electron.shell.openPath(selectedArtifact.filePath);
-        return;
-      }
-      const fileUrl = toLocalFileUrl(selectedArtifact.filePath);
-      window.electron?.shell?.openExternal(fileUrl);
+      void window.electron?.shell?.openPath(selectedArtifact.filePath);
       return;
     }
 

@@ -333,7 +333,10 @@ export class WorkbenchTaskService extends EventEmitter {
       const runs = this.repository.listInterruptedRuns();
       for (const { id, sessionId, startedAt } of runs) {
         if (startedAt !== null) closeTranscript?.(sessionId, startedAt);
-        this.recordRunEnd(id, WorkbenchExecutionStatus.Cancelled, reason, { reason });
+        this.recordRunEnd(id, WorkbenchExecutionStatus.Interrupted, reason, {
+          reason,
+          interruptedReason: reason,
+        });
       }
       this.repository.cancelInterruptedTasksWithoutRuns();
       return runs.length;

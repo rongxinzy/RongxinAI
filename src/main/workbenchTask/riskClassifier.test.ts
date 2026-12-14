@@ -20,14 +20,18 @@ test('classifies known reads, reversible writes, and destructive shell commands'
   );
 });
 
-test.each(['read_document', 'conversation_history', 'session_summary', 'plan_write', 'codemode'])(
-  'does not ask for approval of %s while actual mutations remain protected',
-  name => {
-    expect(classifyWorkbenchToolRisk(name, {})).toBe(WorkbenchApprovalRiskLevel.ReadOnly);
-    expect(classifyWorkbenchToolRisk('write', {})).toBe(WorkbenchApprovalRiskLevel.Reversible);
-    expect(classifyWorkbenchToolRisk('mcp', {})).toBe(WorkbenchApprovalRiskLevel.Unknown);
-  },
-);
+test.each([
+  'read_document',
+  'conversation_history',
+  'session_summary',
+  'artifact_stage',
+  'plan_write',
+  'codemode',
+])('does not ask for approval of %s while actual mutations remain protected', name => {
+  expect(classifyWorkbenchToolRisk(name, {})).toBe(WorkbenchApprovalRiskLevel.ReadOnly);
+  expect(classifyWorkbenchToolRisk('write', {})).toBe(WorkbenchApprovalRiskLevel.Reversible);
+  expect(classifyWorkbenchToolRisk('mcp', {})).toBe(WorkbenchApprovalRiskLevel.Unknown);
+});
 
 test('only explicitly read-only shell commands qualify for allow-all auto approval', () => {
   expect(isSafeShellCommand('cd "C:/project" && ls -la')).toBe(true);

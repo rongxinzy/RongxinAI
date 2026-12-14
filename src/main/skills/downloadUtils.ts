@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { session } from 'electron';
-import extractZip from 'extract-zip';
+import { safeExtractZip } from '../libs/safeExtractZip';
 import fs from 'fs';
 import path from 'path';
 
@@ -226,7 +226,7 @@ async function extractDownloadedZip(buffer: Buffer, extractRoot: string): Promis
   const zipPath = `${extractRoot}.zip`;
   await fs.promises.writeFile(zipPath, buffer);
   await fs.promises.mkdir(extractRoot, { recursive: true });
-  await extractZip(zipPath, { dir: extractRoot });
+  await safeExtractZip(zipPath, { dir: extractRoot });
 
   let directory: string | undefined;
   for (const entry of await fs.promises.readdir(extractRoot, { withFileTypes: true })) {

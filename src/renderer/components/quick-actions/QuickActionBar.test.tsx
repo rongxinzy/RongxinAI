@@ -14,7 +14,7 @@ const mockActions = [
     label: '制作幻灯片',
     icon: 'Presentation',
     color: '#000000',
-    skillMapping: 'presentation-studio',
+    skillMapping: 'zhiyuan-ppt',
     prompts: [],
   },
   {

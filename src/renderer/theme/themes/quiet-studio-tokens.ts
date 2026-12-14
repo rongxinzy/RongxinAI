@@ -1,8 +1,9 @@
 /**
- * v5.1 Quiet Winter token definitions (Alabaster Light / Obsidian Dark).
+ * v6.0 Quiet Winter token definitions (Alabaster Light / Obsidian Dark).
  *
- * Pure achromatic UI chrome with zero blue-gray tinting; ice-blue and moonlight
- * silver are reserved strictly for winter snowfall, snowdrift, and corner frost.
+ * Pure achromatic UI chrome with zero blue-gray tinting, unified Monochrome
+ * Ink primary CTA (#0A0A0B / #F5F5F7), and ice-blue / moonlight silver reserved
+ * strictly for winter snowfall, snowdrift, and corner frost.
  * Split from `quiet-studio-v4.ts` to keep theme modules under the 1000-line CI limit.
  */
 
@@ -14,7 +15,7 @@ const headingFont =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', 'MiSans', 'Segoe UI Variable Display', 'Segoe UI', 'Hiragino Sans GB', 'Microsoft YaHei UI', sans-serif";
 const monoFont = "'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, monospace";
 
-export const quietStudioLightTokens: Record<string, string> = {
+export const quietStudioLightTokens = {
   // Six-step type scale, 12 / 14 / 16 / 18 / 20 / 24.
   'component-text-xs': '12px',
   'component-text-xs--line-height': '16px',
@@ -76,6 +77,7 @@ export const quietStudioLightTokens: Record<string, string> = {
   'surface-raised': '#FFFFFF',
   'surface-tertiary': '#F8F8F8',
   'surface-overlay': '#FFFFFF',
+  'inline-code-bg': 'rgba(0, 0, 0, 0.045)',
 
   accent: 'rgba(0, 0, 0, 0.04)',
   'accent-foreground': '#0A0A0B',
@@ -100,7 +102,7 @@ export const quietStudioLightTokens: Record<string, string> = {
   primary: '#2563EB',
   'primary-foreground': '#FFFFFF',
   'primary-hover': '#1D4ED8',
-  'primary-strong': '#2563EB',
+  'primary-strong': '#0A0A0B',
   'primary-muted': 'rgba(37, 99, 235, 0.09)',
   'switch-thumb-foreground': '#0A0A0B',
   'switch-track-checked': '#0A0A0B',
@@ -185,9 +187,9 @@ export const quietStudioLightTokens: Record<string, string> = {
   'component-editor-gutter': '#FAFAFA',
   'syntax-shiki-background': '#F7F7F8',
   'syntax-shiki-foreground': '#0A0A0B',
-};
+} as const satisfies Partial<Record<TokenName, string>>;
 
-export const quietStudioDarkTokens: Record<string, string> = {
+export const quietStudioDarkTokens = {
   'component-text-xs': '12px',
   'component-text-xs--line-height': '16px',
   'component-text-sm': '14px',
@@ -258,6 +260,7 @@ export const quietStudioDarkTokens: Record<string, string> = {
   'surface-raised': '#15151A',
   'surface-tertiary': '#0D0D10',
   'surface-overlay': '#1A1A20',
+  'inline-code-bg': 'rgba(255, 255, 255, 0.07)',
   accent: 'rgba(255, 255, 255, 0.055)',
   'accent-foreground': '#F5F5F7',
   'chat-user': 'rgba(255, 255, 255, 0.07)',
@@ -277,7 +280,7 @@ export const quietStudioDarkTokens: Record<string, string> = {
   primary: '#366BE0',
   'primary-foreground': '#FFFFFF',
   'primary-hover': '#4A7CE8',
-  'primary-strong': '#366BE0',
+  'primary-strong': '#F5F5F7',
   'primary-muted': 'rgba(54, 107, 224, 0.18)',
   'switch-thumb-foreground': '#F5F5F7',
   'switch-track-checked': '#F5F5F7',
@@ -355,7 +358,7 @@ export const quietStudioDarkTokens: Record<string, string> = {
   'component-editor-gutter': '#111115',
   'syntax-shiki-background': '#111115',
   'syntax-shiki-foreground': '#F5F5F7',
-};
+} as const satisfies Partial<Record<TokenName, string>>;
 
 /**
  * Low-DPR clarity overrides (100% / 125% / 150% displays; 2x Retina/4K unaffected).

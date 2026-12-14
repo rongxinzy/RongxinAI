@@ -37,16 +37,7 @@ const DELTA_LOCK_SUFFIX = '.delta';
  * productivity core: Office + PDF + OCR support and the small audit/teaching
  * tooling that is cheap to carry.
  */
-const CORE_SKILL_IDS = new Set([
-  'xlsx',
-  'pdf',
-  'zhiyuan-expert-manager',
-  'code-safety-audit',
-  'programming-tutor',
-  'database-inspector',
-  'sql-tutor',
-  'py-perf-analyzer',
-]);
+const CORE_SKILL_IDS = new Set(['xlsx', 'pdf', 'zhiyuan-expert-manager']);
 
 const IMPORT_NAME_OVERRIDES = {
   pillow: 'PIL',

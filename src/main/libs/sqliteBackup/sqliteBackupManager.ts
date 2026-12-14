@@ -56,6 +56,7 @@ const applyRecommendedPragmas = (db: Database.Database): void => {
   // (no data loss on OS crash; power-loss risk is the same as DELETE mode).
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
+  db.pragma('foreign_keys = ON');
   db.pragma('cache_size = -8000'); // 8 MB; negative value = kibibytes
   db.pragma('wal_autocheckpoint = 1000'); // checkpoint every ~4 MB of WAL writes
 };

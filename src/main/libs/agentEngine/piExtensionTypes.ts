@@ -70,7 +70,7 @@ interface PiSessionBeforeCompactResult {
   cancel?: boolean;
   compaction?: {
     summary: string;
-    firstKeptEntryId: string;
+    firstKeptEntryId: string | null;
     tokensBefore: number;
     usage?: unknown;
     details?: unknown;

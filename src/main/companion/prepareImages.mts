@@ -153,7 +153,12 @@ export async function prepareCompanionImages(
   const images: CompanionPreparedImage[] = [];
   let encodedBytes = 0;
   for (const source of sources) {
-    if (!path.isAbsolute(source.path) || (await realpath(source.path)) !== source.path)
+    if (!path.isAbsolute(source.path)) throw new Error(CompanionImageIssue.Unavailable);
+    const [realSourcePath, realParentPath] = await Promise.all([
+      realpath(source.path),
+      realpath(path.dirname(source.path)),
+    ]);
+    if (realSourcePath !== path.join(realParentPath, path.basename(source.path)))
       throw new Error(CompanionImageIssue.Unavailable);
     const file = await open(source.path, constants.O_RDONLY | constants.O_NOFOLLOW);
     try {

@@ -15,9 +15,12 @@ for (const platform of ['MacIntel', 'Win32']) {
       }, platform);
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await home(page, baseURL, '?previewSkipBoot=1');
-      await page.getByText('Login', { exact: true }).first().click();
+      await page
+        .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
+        .first()
+        .click();
       await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-      await page.getByRole('button', { name: 'Shortcuts', exact: true }).click();
+      await page.getByText('Shortcuts', { exact: true }).first().click();
 
       const globalShortcut = page.getByRole('textbox', {
         name: 'Open companion chat',
@@ -82,11 +85,11 @@ for (const platform of ['MacIntel', 'Win32']) {
         .poll(() => globalShortcut.evaluate(input => input.selectionEnd - input.selectionStart))
         .toBe(label.length);
       await page.emulateMedia({ colorScheme });
-      const foreground = colorScheme === 'dark' ? 'rgb(242, 242, 245)' : 'rgb(14, 15, 17)';
+      const foreground = colorScheme === 'dark' ? 'rgb(245, 245, 247)' : 'rgb(10, 10, 11)';
       await expect(globalShortcut).toHaveCSS('color', foreground);
       await expect(page.locator('label[for="shortcut-companion"]')).toHaveCSS('color', foreground);
       const accessibility = await new AxeBuilder({ page })
-        .include('[role="region"][aria-label="Shortcuts"]')
+        .include('details:has(#shortcut-companion)')
         .analyze();
       expect(
         accessibility.violations.map(violation => ({

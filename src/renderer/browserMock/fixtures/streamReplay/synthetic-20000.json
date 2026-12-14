@@ -14,11 +14,11 @@
         "type": "message",
         "sessionId": "preview-stream-synthetic-20k",
         "message": {
-          "id": "00000000-0000-4000-8000-000000000001",
           "type": "user",
           "content": "Hi",
-          "timestamp": 1700000000001,
-          "metadata": null
+          "metadata": null,
+          "id": "00000000-0000-4000-8000-000000000001",
+          "timestamp": 1700000000001
         },
         "protocolVersion": 1,
         "eventId": "00000000-0000-4000-8000-000000000002",

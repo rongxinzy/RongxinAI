@@ -759,6 +759,30 @@ describe('LlamaCppRouterOrchestrator', () => {
     expect(gatewayLeases).toEqual(['smol']);
   });
 
+  test('gateway acquireModel evicts an idle loaded model when modelsMax is reached', async () => {
+    const cappedOrchestrator = createOrchestrator({ modelsMax: '1' });
+    modelStates.set('qwen', 'loaded');
+    modelStates.set('smol', 'unloaded');
+    try {
+      await cappedOrchestrator.start();
+      const gatewayUrl = cappedOrchestrator.gatewayBaseUrl();
+
+      const response = await fetch(`${gatewayUrl}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'smol', messages: [] }),
+      });
+
+      expect(response.ok).toBe(true);
+      expect(routerCalls.map(call => call.url)).toContain('/models/unload');
+      expect(routerCalls.map(call => call.url)).toContain('/models/load');
+      expect(modelStates.get('qwen')).toBe('unloaded');
+      expect(modelStates.get('smol')).toBe('loaded');
+    } finally {
+      await cappedOrchestrator.stopService().catch(() => undefined);
+    }
+  });
+
   test('the gateway stays loopback-only even when the config asks for LAN', async () => {
     const lanOrchestrator = createOrchestrator({
       gatewayAccessMode: 'lan',

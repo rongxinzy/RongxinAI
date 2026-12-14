@@ -24,21 +24,15 @@ import { selectWorkMode } from '../../../store/selectors/workModeSelectors';
 import {
   clearDraftAttachments,
   consumePromptFocus,
-  setDraftAttachments,
   setDraftPrompt,
 } from '../../../store/slices/coworkSlice';
 import { clearSelection } from '../../../store/slices/quickActionSlice';
 import { clearActiveSkills, setSkills } from '../../../store/slices/skillSlice';
 import { WorkMode } from '../../../store/workMode/constants';
-import type { CoworkImageAttachment } from '../../../types/cowork';
 import { SlashCommandMenu } from '../../common/SlashCommandMenu';
 import { CoworkInlineAttachments } from '../../cowork/CoworkInlineAttachments';
 import { EMPTY_ATTACHMENTS } from '../../cowork/promptInput/promptInputUtils';
-import type {
-  CoworkAttachment,
-  CoworkPromptInputProps,
-  CoworkPromptInputRef,
-} from '../../cowork/promptInput/types';
+import type { CoworkPromptInputProps, CoworkPromptInputRef } from '../../cowork/promptInput/types';
 import { useCoworkPromptSubmission } from '../../cowork/promptInput/useCoworkPromptSubmission';
 import { usePromptAttachments } from '../../cowork/promptInput/usePromptAttachments';
 import { usePromptDraftSync } from '../../cowork/promptInput/usePromptDraftSync';
@@ -70,12 +64,13 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
       showFolderSelector = false,
       sessionId,
       remoteManaged = false,
+      editDraftKey,
       topAccessory,
     } = props;
 
     const dispatch = useDispatch();
     const store = useStore<RootState>();
-    const draftKey = sessionId || PromptDraftKey.Home;
+    const draftKey = editDraftKey || sessionId || PromptDraftKey.Home;
     const draftPrompts = useSelector(selectDraftPrompts);
     const draftPromptDocs = useSelector(selectDraftPromptDocs);
     const draftPrompt = draftPrompts[draftKey] ?? '';
@@ -101,6 +96,7 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
     );
     const workMode = useSelector(selectWorkMode);
     const canQueueWhileStreaming =
+      !editDraftKey &&
       workMode === WorkMode.Work &&
       (currentSession?.mode ?? CoworkSessionMode.Work) === CoworkSessionMode.Work;
     const persistedExpertIds = useMemo(
@@ -136,29 +132,6 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
     const editorRef = useRef<TiptapPromptEditorHandle>(null);
     const promptRootRef = useRef<HTMLDivElement>(null);
 
-    React.useImperativeHandle(ref, () => ({
-      setValue: (newValue: string) => {
-        setValue(newValue);
-        requestAnimationFrame(() => {
-          editorRef.current?.focus();
-        });
-      },
-      setImageAttachments: (images: CoworkImageAttachment[]) => {
-        const nextAttachments: CoworkAttachment[] = images.map((img, idx) => ({
-          path: img.path || `inline:${img.name}:reedit-${Date.now()}-${idx}`,
-          name: img.name,
-          isImage: true,
-          ...(!img.path && img.base64Data
-            ? { dataUrl: `data:${img.mimeType};base64,${img.base64Data}` }
-            : {}),
-        }));
-        dispatch(setDraftAttachments({ draftKey, attachments: nextAttachments }));
-      },
-      focus: () => {
-        editorRef.current?.focus();
-      },
-    }));
-
     const activeSkillIds = useSelector((state: RootState) => state.skill.activeSkillIds);
 
     const {
@@ -187,6 +160,19 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
       modelSupportsImage,
       setImageVisionHint,
     });
+
+    React.useImperativeHandle(ref, () => ({
+      setValue: (newValue: string) => {
+        setValue(newValue);
+        requestAnimationFrame(() => editorRef.current?.focus());
+      },
+      discardDraft: () => {
+        markDraftCleared();
+        dispatch(setDraftPrompt({ sessionId: draftKey, draft: '' }));
+        dispatch(clearDraftAttachments(draftKey));
+      },
+      focus: () => editorRef.current?.focus(),
+    }));
 
     useEffect(() => {
       setSelectedExpertIds(
@@ -289,6 +275,7 @@ const ConversationComposerInner = React.forwardRef<CoworkPromptInputRef, CoworkP
       attachments,
       draftKey,
       sessionId,
+      editingMessage: Boolean(editDraftKey),
       disabled,
       sessionContextPending,
       isStreaming,

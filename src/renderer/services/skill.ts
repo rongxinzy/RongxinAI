@@ -28,6 +28,8 @@ type EmailConnectivityTestResult = {
   checks: EmailConnectivityCheck[];
 };
 
+const MAX_MARKETPLACE_CACHE_ENTRIES = 50;
+
 class SkillService {
   private skills: Skill[] = [];
   private initialized = false;
@@ -313,7 +315,14 @@ class SkillService {
         skills,
         hasMore: value?.hasMore === true,
       };
-      this.marketplaceCache.set(`${pageNumber}:${pageSize}`, page);
+      const cacheKey = `${pageNumber}:${pageSize}`;
+      this.marketplaceCache.delete(cacheKey);
+      this.marketplaceCache.set(cacheKey, page);
+      while (this.marketplaceCache.size > MAX_MARKETPLACE_CACHE_ENTRIES) {
+        const oldest = this.marketplaceCache.keys().next().value;
+        if (oldest === undefined) break;
+        this.marketplaceCache.delete(oldest);
+      }
       return page;
     } catch (error) {
       console.error('Failed to fetch marketplace skills:', error);

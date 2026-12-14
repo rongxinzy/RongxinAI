@@ -7,7 +7,7 @@
  * cannot be removed.
  */
 export const CoreSkillId = {
-  PresentationStudio: 'presentation-studio',
+  PresentationStudio: 'zhiyuan-ppt',
   Docx: 'docx',
   Xlsx: 'xlsx',
   DeepResearch: 'deep-research',

@@ -754,3 +754,25 @@ test('persists reminder mutations without rewriting them for transient task even
     writing.mockRestore();
   }
 });
+
+test('stays strictly disabled in Enterprise builds even when preferences or IPC request enabling', async () => {
+  disposeDesktopPet();
+  saved = { enabled: true };
+  initializeDesktopPet(preferences, getMainWindow, mocks.changed, { profiles, chat }, workRuntime, {
+    enterpriseBuild: true,
+  });
+
+  expect(isDesktopPetEnabled()).toBe(false);
+  expect(mocks.windows).toHaveLength(0);
+
+  setDesktopPetEnabled(true);
+  expect(isDesktopPetEnabled()).toBe(false);
+  expect(mocks.windows).toHaveLength(0);
+
+  const updated = (await invoke(DesktopPetIpc.SetSettings, { enabled: true })) as {
+    enabled: boolean;
+  };
+  expect(updated.enabled).toBe(false);
+  expect(isDesktopPetEnabled()).toBe(false);
+  expect(mocks.windows).toHaveLength(0);
+});

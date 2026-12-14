@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import { MODEL_AUTO_ROTATE_SPEED, ModelFileExtension } from './constants';
-import { bindModelAutoRotation, parseModelObject } from './ModelRenderer';
+import { bindModelAutoRotation, createOnDemandRenderLoop, parseModelObject } from './ModelRenderer';
 
 const GLB_MAGIC = 0x46546c67;
 const GLB_VERSION = 2;
@@ -90,4 +90,52 @@ test('stops auto-rotation on interaction and removes the listener on cleanup', (
   controls.startInteraction();
   expect(controls.autoRotate).toBe(true);
   expect(changes).toEqual([true, false, true]);
+});
+
+test('on-demand render loop never multiplies rAFs when step triggers change synchronously and stops at idle', () => {
+  const queue = new Map<number, () => void>();
+  let nextId = 1;
+  let hidden = false;
+  let remainingSteps = 3;
+
+  const loop = createOnDemandRenderLoop({
+    isHidden: () => hidden,
+    step: () => {
+      // Simulate OrbitControls.update() firing 'change' synchronously inside tick.
+      loop.schedule();
+      remainingSteps -= 1;
+      return remainingSteps > 0;
+    },
+    requestFrame: cb => {
+      const id = nextId++;
+      queue.set(id, cb);
+      return id;
+    },
+    cancelFrame: id => {
+      queue.delete(id);
+    },
+  });
+
+  loop.schedule();
+  expect(queue.size).toBe(1);
+
+  for (let i = 0; i < 3; i++) {
+    const entries = [...queue.entries()];
+    expect(entries).toHaveLength(1);
+    queue.clear();
+    entries[0]![1]();
+  }
+  // After remainingSteps hits 0, no further rAF is scheduled (0% idle GPU).
+  expect(queue.size).toBe(0);
+
+  // Hidden/minimized cancels pending frames immediately.
+  remainingSteps = 5;
+  loop.schedule();
+  expect(queue.size).toBe(1);
+  hidden = true;
+  loop.stop();
+  expect(queue.size).toBe(0);
+  loop.schedule();
+  expect(queue.size).toBe(0);
+  loop.dispose();
 });

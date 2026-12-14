@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+
+import { sharedWorkerPool } from './workerPool';
 
 /** Defaults for the shared streaming file hash worker. */
 const FILE_HASHER_LIMITS = {
@@ -45,43 +46,24 @@ export async function hashFileStream(
     throw new Error('File size is invalid for hashing');
   }
   signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    let worker: Worker;
-    try {
-      worker = new Worker(workerPath, { workerData: { file: filePath, algorithm, maxBytes } });
-    } catch (error) {
-      reject(error instanceof Error ? error : new Error('Unable to start file hash worker'));
-      return;
-    }
-    let settled = false;
-    const finish = (error?: Error, digest?: string): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', abort);
-      void worker.terminate();
-      if (error || !digest) reject(error ?? new Error('Invalid file hash result'));
-      else resolve(digest);
-    };
-    const abort = () => finish(new Error('File hash cancelled'));
-    const timer = setTimeout(() => finish(new Error('File hash timed out')), timeoutMs);
-    signal?.addEventListener('abort', abort, { once: true });
-    if (signal?.aborted) {
-      abort();
-      return;
-    }
-    worker.once('error', () => finish(new Error('File hash worker failed')));
-    worker.once('exit', () => finish(new Error('File hash worker exited before a digest')));
-    worker.once('message', (message: { digest?: string; error?: string; runMs?: number }) => {
-      const digestFormat = algorithm === 'sha512' ? /^[A-Za-z0-9+/]{86}==$/ : /^[a-f0-9]{64}$/;
-      if (message.error || !digestFormat.test(message.digest ?? '')) {
-        finish(new Error(message.error || 'Invalid file hash digest'));
-      } else {
-        console.debug(
-          `[FileHasher] hashed ${path.basename(filePath)} (${stat.size} bytes) in ${Math.round(message.runMs ?? 0)} ms`,
-        );
-        finish(undefined, message.digest);
-      }
-    });
+  const message = await sharedWorkerPool.run<{ digest?: string; error?: string; runMs?: number }>({
+    workerPath,
+    workerData: { file: filePath, algorithm, maxBytes },
+    timeoutMs,
+    signal,
+    messages: {
+      cancelled: 'File hash cancelled',
+      timedOut: 'File hash timed out',
+      failed: 'File hash worker failed',
+      exited: 'File hash worker exited before a digest',
+    },
   });
+  const digestFormat = algorithm === 'sha512' ? /^[A-Za-z0-9+/]{86}==$/ : /^[a-f0-9]{64}$/;
+  if (message?.error || !digestFormat.test(message?.digest ?? '')) {
+    throw new Error(message?.error || 'Invalid file hash digest');
+  }
+  console.debug(
+    `[FileHasher] hashed ${path.basename(filePath)} (${stat.size} bytes) in ${Math.round(message.runMs ?? 0)} ms`,
+  );
+  return message.digest!;
 }

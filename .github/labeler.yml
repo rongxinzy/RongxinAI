@@ -15,7 +15,7 @@
           - 'build/icons/win/**'
           - 'scripts/*win*'
           - 'scripts/setup-python-runtime.js'
-          - 'scripts/nsis-installer.nsh'
+          - 'scripts/packaging/**'
 
 'platform: linux':
   - changed-files:
@@ -67,7 +67,8 @@
   - changed-files:
       - any-glob-to-any-file:
           - '.github/workflows/**'
-          - 'electron-builder.json'
+          - 'scripts/packaging/**'
+          - 'scripts/build*.cjs'
           - 'scripts/build*.js'
           - 'scripts/*build*'
 

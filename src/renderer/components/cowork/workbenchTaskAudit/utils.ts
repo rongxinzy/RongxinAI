@@ -24,6 +24,7 @@ const statusTranslationKeys: Record<string, string> = {
   [WorkbenchExecutionStatus.Settled]: 'workbenchTaskStatusSettled',
   [WorkbenchExecutionStatus.Failed]: 'workbenchTaskStatusFailed',
   [WorkbenchExecutionStatus.Cancelled]: 'workbenchTaskStatusCancelled',
+  [WorkbenchExecutionStatus.Interrupted]: 'workbenchTaskStatusInterrupted',
 };
 
 const triggerTranslationKeys: Record<string, string> = {
@@ -96,6 +97,7 @@ const eventTranslationKeys: Record<string, string> = {
   [WorkbenchRunEventType.ToolEffectFinished]: 'workbenchTaskEventToolEffectFinished',
   [WorkbenchRunEventType.RunSettled]: 'workbenchTaskEventRunSettled',
   [WorkbenchRunEventType.RunCancelled]: 'workbenchTaskEventRunCancelled',
+  [WorkbenchRunEventType.RunInterrupted]: 'workbenchTaskEventRunInterrupted',
   [WorkbenchRunEventType.RunFailed]: 'workbenchTaskEventRunFailed',
   [WorkbenchRunEventType.HarnessProfiled]: 'workbenchTaskEventHarnessProfiled',
   [WorkbenchRunEventType.HarnessActivation]: 'workbenchTaskEventHarnessActivation',
@@ -125,7 +127,12 @@ export const eventLabel = (value: string): string => translated(eventTranslation
 
 export const statusBadgeVariant = (status: string): 'secondary' | 'outline' | 'destructive' => {
   if (status === WorkbenchExecutionStatus.Failed) return 'destructive';
-  if (status === WorkbenchExecutionStatus.Cancelled) return 'outline';
+  if (
+    status === WorkbenchExecutionStatus.Cancelled ||
+    status === WorkbenchExecutionStatus.Interrupted
+  ) {
+    return 'outline';
+  }
   return 'secondary';
 };
 

@@ -177,9 +177,14 @@ describe('resolveUpdateViewModel', () => {
           status: AppUpdateStatus.Error,
           failureStage: AppUpdateFailureStage.Install,
           info: makeInfo({ latestVersion: ' ' }),
+          errorMessage: 'Checksum verification failed',
         }),
-      ).retryAction,
-    ).toBe(UpdateRetryAction.Check);
+      ),
+    ).toMatchObject({
+      retryAction: UpdateRetryAction.Check,
+      canDownloadStandalone: true,
+      errorMessage: 'Checksum verification failed',
+    });
   });
 
   test('computes hasVisibleLastInstallResult cleanly', () => {

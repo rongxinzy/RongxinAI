@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           for lockfile in \
-            SKILLs/presentation-studio/package-lock.json \
+            SKILLs/zhiyuan-ppt/package-lock.json \
             SKILLs/web-search/package-lock.json \
             scripts/release/package-lock.json; do
             directory="$(dirname "$lockfile")"
@@ -96,20 +96,14 @@ jobs:
         env:
           VITE_SKIP_ELECTRON: '1'
       - name: Test Presentation Studio compiler
-        run: npm test --prefix SKILLs/presentation-studio
+        run: npm test --prefix SKILLs/zhiyuan-ppt
       - name: Typecheck Electron without rebuilding native modules or emitting duplicate application code
         run: bun run typecheck:electron
       - name: Install Electron for native ABI integration tests
         run: node node_modules/electron/install.js
       - uses: ./.github/actions/prepare-node-test-native
-      - uses: ./.github/actions/prepare-updater-runtime
-        with:
-          target: linux-x64
-          desync-only: 'true'
       - name: Run the complete suite including Electron ABI fixtures
         run: bun run test:full
-        env:
-          ZHIYUAN_DESYNC_BIN: ${{ github.workspace }}/resources/updater/linux-x64/desync
       - name: Run streaming mutation guards
         run: bun run test:streaming-mutations
 
@@ -128,8 +122,6 @@ jobs:
         run: bun run test:enterprise
       - name: Build and verify enterprise extension bundle and renderer
         run: bun run build:enterprise:verified
-      - name: Verify enterprise packaging config
-        run: bun run verify:enterprise:packaging-config
 
   channel-runtime:
     needs: source
@@ -229,6 +221,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
       - run: bunx playwright install --with-deps chromium
       - run: bun run web:preview:codegen:check
       - run: bun run web:preview:stream-replay:codegen:check
@@ -244,7 +238,7 @@ jobs:
   windows-install:
     needs: source
     if: inputs.include-packaging
-    uses: ./.github/workflows/windows-installer-pr.yml
+    uses: ./.github/workflows/greenfield-packaging-pr.yml
     with:
       source-ref: ${{ needs.source.outputs.commit }}
 

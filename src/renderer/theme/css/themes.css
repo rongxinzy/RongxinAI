@@ -225,7 +225,7 @@
   --zy-primary-foreground: #FFFFFF;
   --zy-primary-hover: #1D4ED8;
   --zy-primary-muted: rgba(37, 99, 235, 0.09);
-  --zy-primary-strong: #2563EB;
+  --zy-primary-strong: #0A0A0B;
   --zy-switch-thumb-foreground: #0A0A0B;
   --zy-switch-track-checked: #0A0A0B;
   --zy-switch-track-checked-hover: #27272A;
@@ -238,6 +238,7 @@
   --zy-surface-raised: #FFFFFF;
   --zy-surface-tertiary: #F8F8F8;
   --zy-surface-overlay: #FFFFFF;
+  --zy-inline-code-bg: rgba(0, 0, 0, 0.045);
   --zy-chat-user: rgba(0, 0, 0, 0.045);
   --zy-chat-user-foreground: #0A0A0B;
   --zy-chat-bot: transparent;
@@ -533,7 +534,7 @@
   --zy-primary-foreground: #FFFFFF;
   --zy-primary-hover: #4A7CE8;
   --zy-primary-muted: rgba(54, 107, 224, 0.18);
-  --zy-primary-strong: #366BE0;
+  --zy-primary-strong: #F5F5F7;
   --zy-switch-thumb-foreground: #F5F5F7;
   --zy-switch-track-checked: #F5F5F7;
   --zy-switch-track-checked-hover: #FFFFFF;
@@ -546,6 +547,7 @@
   --zy-surface-raised: #15151A;
   --zy-surface-tertiary: #0D0D10;
   --zy-surface-overlay: #1A1A20;
+  --zy-inline-code-bg: rgba(255, 255, 255, 0.07);
   --zy-chat-user: rgba(255, 255, 255, 0.07);
   --zy-chat-user-foreground: #F5F5F7;
   --zy-chat-bot: transparent;
@@ -617,7 +619,7 @@
 }
 
 @media (max-resolution: 1.6dppx) {
-  :root, [data-theme="zenith-light"], [data-theme-preview="zenith-light"] {
+  :root:not([data-theme]):not([data-theme-preview]), [data-theme="zenith-light"], [data-theme-preview="zenith-light"] {
     --zy-component-editor-gutter: #F5F5F6;
     --muted-foreground: #484851;
     --border: rgba(0, 0, 0, 0.11);
@@ -3954,18 +3956,6 @@
   height: 1rem;
   color: var(--muted-foreground);
 }
-:where(:root, [data-theme]) :where(.theme-thinking-indicator[data-variant="inline"]) {
-  width: 1.25rem;
-  height: 1.25rem;
-  color: var(--muted-foreground);
-  transition-property: none;
-}
-:where(:root, [data-theme]) :where(.theme-thinking-indicator[data-variant="companion"]) {
-  width: 2rem;
-  height: 2rem;
-  color: var(--muted-foreground);
-  transition-property: none;
-}
 :where(:root, [data-theme]) :where(.theme-conversation-avatar) {
   width: 1.75rem;
   height: 1.75rem;
@@ -4096,28 +4086,34 @@
   opacity: 1;
 }
 :where(:root, [data-theme]) :where(.theme-conversation-turn-marker) {
-  transition-property: color, background-color, box-shadow, opacity;
+  transition-property: color, background-color, opacity, scale;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  width: 0.5rem;
+  width: 1rem;
   height: 0.125rem;
   border-radius: 9999px;
   background-color: var(--muted-foreground);
+  opacity: 0.55;
+  scale: 0.5 1;
 }
 :where(:root, [data-theme]) :where([aria-current="step"] > .theme-conversation-turn-marker) {
-  width: 1rem;
+  scale: 1 1;
+  opacity: 1;
   background-color: var(--foreground);
 }
 :where(:root, [data-theme]) :where([data-turn-state="streaming"] > .theme-conversation-turn-marker) {
-  width: 1rem;
+  scale: 1 1;
+  opacity: 1;
   background-color: var(--primary);
 }
 :where(:root, [data-theme]) :where([data-turn-state="approval"] > .theme-conversation-turn-marker) {
-  width: 1rem;
+  scale: 1 1;
+  opacity: 1;
   background-color: var(--zy-warning);
 }
 :where(:root, [data-theme]) :where([data-turn-state="error"] > .theme-conversation-turn-marker) {
-  width: 1rem;
+  scale: 1 1;
+  opacity: 1;
   background-color: var(--destructive);
 }
 :where(:root, [data-theme]) :where(.theme-conversation-approval) {
@@ -4224,6 +4220,18 @@
 }
 :where(:root, [data-theme]) :where(.theme-conversation-submit-empty) {
   opacity: 0.5;
+}
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade) {
+  height: 1.5rem;
+  transition-property: opacity;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade-top) {
+  background-image: linear-gradient(to bottom, var(--background), transparent);
+}
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade-bottom) {
+  background-image: linear-gradient(to top, var(--background), transparent);
 }
 :where(:root, [data-theme]) :where(.theme-fold-panel) {
   transition-property: opacity;
@@ -5401,7 +5409,7 @@
 :where(:root, [data-theme]) :where(.theme-chat-tool-title) {
   font-size: var(--zy-component-text-sm);
   font-weight: var(--zy-component-font-weight-medium);
-  color: var(--foreground);
+  color: inherit;
   line-height: var(--zy-component-text-sm--line-height);
 }
 :where(:root, [data-theme]) :where(.theme-chat-tool-summary) {
@@ -5431,11 +5439,12 @@
   color: var(--destructive);
 }
 :where(:root, [data-theme]) :where(.theme-chat-tool-chevron) {
-  width: 1rem;
-  height: 1rem;
+  width: 0.875rem;
+  height: 0.875rem;
   color: var(--zy-text-muted);
+  opacity: 0.65;
   rotate: 0deg;
-  transition-property: rotate, color;
+  transition-property: rotate, color, opacity;
   transition-duration: 120ms;
   transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }
@@ -5596,6 +5605,12 @@
   font-size: var(--zy-component-text-xs);
   color: var(--zy-warning);
   line-height: var(--zy-component-text-xs--line-height);
+}
+:where(:root, [data-theme]) :where(.theme-sidebar-unread-dot) {
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 50%;
+  background-color: var(--zy-primary);
 }
 :where(:root, [data-theme]) :where(.theme-shell-sidebar .theme-sidebar-row-action) {
   transition-property: color, background-color, border-color, box-shadow, opacity, translate;
@@ -5896,7 +5911,7 @@
   height: 1.75rem;
   padding-inline: 0.75rem;
   gap: 0.375rem;
-  border-radius: 9999px;
+  border-radius: var(--zy-style-radius-lg);
   border-width: 1px;
   border-style: solid;
   border-color: var(--zy-border);
@@ -8723,8 +8738,6 @@ to {
 :where(:root, [data-theme]) :where(.theme-conversation-status),
 :where(:root, [data-theme]) :where(.theme-conversation-heading),
 :where(:root, [data-theme]) :where(.theme-conversation-icon),
-:where(:root, [data-theme]) :where(.theme-thinking-indicator[data-variant="inline"]),
-:where(:root, [data-theme]) :where(.theme-thinking-indicator[data-variant="companion"]),
 :where(:root, [data-theme]) :where(.theme-conversation-avatar),
 :where(:root, [data-theme]) :where(.theme-conversation-editor),
 :where(:root, [data-theme]) :where(.theme-conversation-editor .is-editor-empty:first-child)::before,
@@ -8761,6 +8774,9 @@ to {
 :where(:root, [data-theme]) :where(.theme-conversation-drop),
 :where(:root, [data-theme]) :where(.theme-conversation-toolbar-pending),
 :where(:root, [data-theme]) :where(.theme-conversation-submit-empty),
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade),
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade-top),
+:where(:root, [data-theme]) :where(.theme-conversation-scroll-fade-bottom),
 :where(:root, [data-theme]) :where(.theme-fold-panel),
 :where(:root, [data-theme]) :where(.theme-terminal-root),
 :where(:root, [data-theme]) :where(.theme-terminal-header),
@@ -9048,6 +9064,7 @@ to {
 :where(:root, [data-theme]) :where(.theme-sidebar-workspace-main),
 :where(:root, [data-theme]) :where(.theme-sidebar-caption),
 :where(:root, [data-theme]) :where(.theme-sidebar-approval),
+:where(:root, [data-theme]) :where(.theme-sidebar-unread-dot),
 :where(:root, [data-theme]) :where(.theme-shell-sidebar .theme-sidebar-row-action),
 :where(:root, [data-theme]) :where(.theme-sidebar-resize),
 :where(:root, [data-theme]) :where(.theme-sidebar-resize[data-resizing="true"]),

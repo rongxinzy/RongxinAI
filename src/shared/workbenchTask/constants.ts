@@ -4,6 +4,7 @@ export const WorkbenchExecutionStatus = {
   Settled: 'settled',
   Failed: 'failed',
   Cancelled: 'cancelled',
+  Interrupted: 'interrupted',
 } as const;
 export type WorkbenchExecutionStatus =
   (typeof WorkbenchExecutionStatus)[keyof typeof WorkbenchExecutionStatus];
@@ -103,6 +104,7 @@ export const WorkbenchRunEventType = {
   ToolEffectFinished: 'tool_effect_finished',
   RunSettled: 'run_settled',
   RunCancelled: 'run_cancelled',
+  RunInterrupted: 'run_interrupted',
   RunFailed: 'run_failed',
   HarnessProfiled: 'harness_profiled',
   HarnessActivation: 'harness_activation',
@@ -126,4 +128,5 @@ export const WorkbenchTerminalExecutionStatuses = [
   WorkbenchExecutionStatus.Settled,
   WorkbenchExecutionStatus.Failed,
   WorkbenchExecutionStatus.Cancelled,
+  WorkbenchExecutionStatus.Interrupted,
 ] as const;

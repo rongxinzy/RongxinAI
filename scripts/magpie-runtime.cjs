@@ -117,7 +117,9 @@ function verifyRuntime(root, key, { allowSigned = false } = {}) {
     ) {
       throw new Error('Upstream MIT license is missing or modified');
     }
+    // Windows cross-build hosts cannot preserve or verify POSIX executable bits.
     if (
+      process.platform !== 'win32' &&
       target.platform !== 'win32' &&
       !(fs.statSync(path.join(directory, expectedBinary)).mode & 0o111)
     ) {

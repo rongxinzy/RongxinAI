@@ -8,11 +8,13 @@
   & a:hover {
     color: var(--zy-primary-hover);
   }
-  & code {
+  & :not(pre) > code {
     color: var(--zy-text-primary);
-    background-color: var(--zy-surface-raised);
-    padding: 0.2em 0.4em;
-    border-radius: 0.25rem;
+    background-color: var(--zy-inline-code-bg);
+    border: 1px solid var(--zy-border);
+    padding: 0.15em 0.4em;
+    border-radius: var(--zy-style-radius-sm);
+    font-size: 0.875em;
     font-weight: 400;
   }
   & code::before,
@@ -27,8 +29,10 @@
     overflow-x: auto;
   }
   & blockquote {
-    border-left-color: var(--zy-primary);
+    border-left-width: 2px;
+    border-left-color: var(--zy-input-border);
     color: var(--zy-text-secondary);
+    font-style: normal;
   }
   & h1,
   & h2,
@@ -46,6 +50,7 @@
   & table {
     margin-top: 0;
     margin-bottom: 0;
+    font-variant-numeric: tabular-nums;
   }
 }
 
@@ -136,21 +141,29 @@
 /* Inline code styling (only applies to bare <code>, not inside pre blocks) */
 :not(pre) > code {
   font-family: var(--zy-style-font-mono);
+  background-color: var(--zy-inline-code-bg);
+  border: 1px solid var(--zy-border);
+  padding: 0.15em 0.4em;
+  border-radius: var(--zy-style-radius-sm);
+  font-size: 0.875em;
 }
 
-/* Tables: use Streamdown's native rendering — only add border-color via theme variables */
+/* Tables: distinct header surface + tabular-nums for editorial readability */
 table {
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 th,
 td {
   border-color: var(--zy-border);
 }
 th {
-  background-color: var(--zy-surface);
+  background-color: var(--zy-surface-tertiary);
+  color: var(--zy-text-primary);
+  font-weight: var(--zy-component-font-weight-medium);
 }
 td {
-  background-color: var(--zy-surface);
+  background-color: transparent;
 }
 
 /* CodeMirror editor: keep isolated */
@@ -164,65 +177,63 @@ td {
   font-family: inherit;
 }
 
-/* ── ai-elements CodeBlock: white background ── */
+/* ── ai-elements CodeBlock & Streamdown code-block ── */
 [data-language] {
-  background-color: var(--zy-surface) !important;
+  background-color: var(--zy-surface);
 }
 [data-language] [class*='bg-muted'] {
-  background-color: var(--zy-surface) !important;
+  background-color: var(--zy-surface);
 }
 
-/* ── Streamdown 2.5 raw code-block (fallback) ── */
-div[class~='bg-sidebar'][class~='my-4'] {
-  overflow: hidden !important;
-  border-radius: 0.5rem !important;
-  border: 1px solid var(--zy-border) !important;
-  background-color: var(--zy-surface) !important;
-  padding: 0 !important;
-  gap: 0 !important;
-  display: block !important;
-  margin: 0.75rem 0 !important;
+/* ── Streamdown fallback raw code-block (scoped, zero !important) ── */
+.prose div[class~='bg-sidebar'][class~='my-4'] {
+  overflow: hidden;
+  border-radius: var(--zy-style-radius-lg);
+  border: 1px solid var(--zy-border);
+  background-color: var(--zy-surface);
+  padding: 0;
+  gap: 0;
+  display: block;
+  margin: 0.75rem 0;
 }
 /* Header row */
-div[class~='bg-sidebar'][class~='my-4'] > div:first-child {
-  display: flex !important;
-  align-items: center !important;
-  border-bottom: 1px solid var(--zy-border) !important;
-  background-color: var(--zy-surface) !important;
-  padding-left: 1rem !important;
-  padding-right: 1rem !important;
-  height: auto !important;
-  padding-top: 0.5rem !important;
-  padding-bottom: 0.5rem !important;
+.prose div[class~='bg-sidebar'][class~='my-4'] > div:first-child {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--zy-border);
+  background-color: var(--zy-surface);
+  padding: 0.5rem 1rem;
+  height: auto;
 }
 /* Code body */
-div[class~='bg-sidebar'][class~='my-4'] > div:last-child {
-  border: none !important;
-  border-radius: 0 !important;
-  padding: 1rem !important;
-  background: transparent !important;
+.prose div[class~='bg-sidebar'][class~='my-4'] > div:last-child {
+  border: none;
+  border-radius: 0;
+  padding: 1rem;
+  background: transparent;
 }
-div[class~='bg-sidebar'][class~='my-4'] > div:last-child pre {
-  background: transparent !important;
-  padding: 0 !important;
-  margin: 0 !important;
-  border-radius: 0 !important;
+.prose div[class~='bg-sidebar'][class~='my-4'] > div:last-child pre {
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
   font-family: var(--zy-style-font-mono);
 }
 
-/* Line numbers in code blocks: very subdued color */
+/* Line numbers in code blocks: subdued neutral color */
 [data-language] code span::before {
-  color: var(--zy-text-muted) !important;
-  opacity: 0.35;
+  color: var(--zy-text-muted);
+  opacity: 0.45;
 }
 
-/* Style for blockquotes */
+/* Editorial CJK-friendly blockquotes: non-italic with neutral 2px left hairline */
 blockquote {
-  border-left-color: var(--zy-primary);
+  border-left-color: var(--zy-input-border);
   color: var(--zy-text-secondary);
-  border-left-width: 3px;
-  padding-left: 1em;
-  font-style: italic;
+  border-left-width: 2px;
+  border-left-style: solid;
+  padding-left: 0.875rem;
+  font-style: normal;
   margin: 1em 0;
 }
 

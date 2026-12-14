@@ -4,7 +4,7 @@ import type {
   HeartbeatResponse,
   JsonObject,
   SkillManifestResult,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 
 export const ControlTaskType = {
   SkillReconcile: 'skill.reconcile',

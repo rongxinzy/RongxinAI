@@ -18,7 +18,6 @@ import type { PiRuntimeAdapter } from '../libs/agentEngine/piRuntimeAdapter';
 import { UiMessageChunkCoalescer } from '../streaming/uiMessageChunkCoalescer';
 import { snapshotToContentPatches } from '../piUiStreamGateway';
 import { PiUiRuntimeSnapshots } from '../../shared/cowork/piUiRuntimeSnapshot';
-import { observeDesktopPetEvent } from '../desktopPet/controller';
 import {
   type PiUiEvent,
   type PiUiEventPayload,
@@ -27,6 +26,15 @@ import {
   PiUiEventSequencer,
 } from '../../shared/cowork/piUiEvent';
 import type { UIMessageChunk } from 'ai';
+
+const uiEventObservers = new Set<(event: PiUiEvent) => void>();
+
+export const subscribePiUiEvents = (observer: (event: PiUiEvent) => void): (() => void) => {
+  uiEventObservers.add(observer);
+  return () => {
+    uiEventObservers.delete(observer);
+  };
+};
 
 export const forwardPiWorkbenchRuntimeToRenderer = (
   runtime: PiRuntimeAdapter,
@@ -58,15 +66,18 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
   // MessageUpdate. Entries are owned by session via sessionByMessageId and
   // cleared with the session, plus a FIFO cap as a hard bound.
   // **禁止**把同一条消息的终态正文整段下发两遍。
-  const finalContentByMessage = new Map<string, string>();
+  const finalContentFingerprintByMessage = new Map<string, string>();
   const FINAL_CONTENT_TRACK_LIMIT = 1024;
 
-  const rememberFinalContent = (messageId: string, content: string): void => {
-    finalContentByMessage.set(messageId, content);
-    while (finalContentByMessage.size > FINAL_CONTENT_TRACK_LIMIT) {
-      const oldest = finalContentByMessage.keys().next().value;
+  const fingerprintContent = (content: string): string =>
+    `${content.length}:${crypto.createHash('sha256').update(content).digest('base64')}`;
+
+  const rememberFinalContent = (messageId: string, fingerprint: string): void => {
+    finalContentFingerprintByMessage.set(messageId, fingerprint);
+    while (finalContentFingerprintByMessage.size > FINAL_CONTENT_TRACK_LIMIT) {
+      const oldest = finalContentFingerprintByMessage.keys().next().value;
       if (oldest === undefined) break;
-      finalContentByMessage.delete(oldest);
+      finalContentFingerprintByMessage.delete(oldest);
     }
   };
 
@@ -83,22 +94,27 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
     for (const [messageId, owner] of sessionByMessageId) {
       if (owner !== sessionId) continue;
       clearTruncationForMessage(messageId);
-      finalContentByMessage.delete(messageId);
+      finalContentFingerprintByMessage.delete(messageId);
       sessionByMessageId.delete(messageId);
     }
   };
 
-  const requestStreamResync = (sessionId: string): boolean => {
+  const requestStreamResync = (sessionId: string, resyncId?: string): boolean => {
     coalescer.flush();
     for (const live of runtime.getLiveStreamTexts(sessionId)) {
       emitStreamSnapshot(sessionId, live.messageId, live.content, live.metadata);
     }
+    emitUiEvent({
+      type: PiUiEventType.ResyncDone,
+      sessionId,
+      resyncId: resyncId ?? crypto.randomUUID(),
+    });
     return true;
   };
 
   handleIpcContract(coworkPiStreamContract, {
     getRuntimeSnapshots: (_event, sessionId) => runtimeSnapshots.read(sessionId),
-    requestStreamResync: (_event, sessionId) => requestStreamResync(sessionId),
+    requestStreamResync: (_event, sessionId, resyncId) => requestStreamResync(sessionId, resyncId),
   });
 
   const publish = (channel: string, payload: unknown): void => {
@@ -113,7 +129,7 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
 
   const publishUiEvent = (event: PiUiEvent): void => {
     runtimeSnapshots.observe(event);
-    observeDesktopPetEvent(event);
+    for (const observer of uiEventObservers) observer(event);
     publish(CoworkStreamIpc.UiEvent, event);
   };
 
@@ -214,7 +230,7 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
   runtime.on('messageRemoved', (sessionId: string, messageId: string) => {
     coalescer.flush();
     sessionByMessageId.delete(messageId);
-    finalContentByMessage.delete(messageId);
+    finalContentFingerprintByMessage.delete(messageId);
     clearTruncationForMessage(messageId);
     emitUiEvent({
       type: PiUiEventType.MessageRemoved,
@@ -267,11 +283,8 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
       // markFinalAnswer), emit a metadata-only MessageUpdate instead of
       // re-sending the full body (or its ContentPatch fan-out). Compare
       // length first, then the string, to keep the check cheap.
-      const lastFinalContent = finalContentByMessage.get(messageId);
-      const duplicateFinal =
-        lastFinalContent !== undefined &&
-        lastFinalContent.length === visible.length &&
-        lastFinalContent === visible;
+      const visibleFingerprint = fingerprintContent(visible);
+      const duplicateFinal = finalContentFingerprintByMessage.get(messageId) === visibleFingerprint;
       if (duplicateFinal) {
         emitUiEvent({
           type: PiUiEventType.MessageUpdate,
@@ -283,7 +296,7 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
         clearTruncationForMessage(messageId);
         return;
       }
-      rememberFinalContent(messageId, visible);
+      rememberFinalContent(messageId, visibleFingerprint);
       if (visible.length <= CoworkRunPolicy.ContentChunkCharacters) {
         emitUiEvent({
           type: PiUiEventType.MessageUpdate,

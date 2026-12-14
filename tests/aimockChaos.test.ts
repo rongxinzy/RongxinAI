@@ -102,14 +102,9 @@ describe('Pi adapter chaos (aimock)', () => {
         writeFixture,
         finalFixture,
       ]);
-      // Acceptable outcomes: the stack retries and completes, or surfaces a
-      // clean error. Never a silent "complete" without the tool work done.
-      if (result.outcome.status === 'complete') {
-        expect(result.fileExists('out.md')).toBe(true);
-      } else {
-        expect(result.outcome.status).toBe('error');
-        expect(result.errors.length).toBeGreaterThan(0);
-      }
+      // The stack must retry and complete the scripted tool work.
+      expect(result.outcome.status).toBe('complete');
+      expect(result.fileExists('out.md')).toBe(true);
     },
   );
 
@@ -144,12 +139,8 @@ describe('Pi adapter chaos (aimock)', () => {
         },
       );
       expect(firstInterrupted).toBe(true);
-      if (result.outcome.status === 'complete') {
-        expect(result.fileExists('out.md')).toBe(true);
-      } else {
-        expect(result.outcome.status).toBe('error');
-        expect(result.errors.length).toBeGreaterThan(0);
-      }
+      expect(result.outcome.status).toBe('complete');
+      expect(result.fileExists('out.md')).toBe(true);
     },
   );
 

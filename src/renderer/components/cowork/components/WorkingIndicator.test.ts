@@ -40,12 +40,12 @@ test('escalates the copy after a long silence', () => {
   );
 });
 
-test('renders the waiting status through the ai-elements Shimmer sweep', () => {
+test('renders the waiting status through the iconless ai-elements Shimmer sweep', () => {
   expect(source).toContain("import { Shimmer } from '@shared/components/ai-elements/shimmer';");
-  expect(source).toContain('<Shimmer duration={1.8} className="theme-conversation-status">');
+  expect(source).toContain('<Shimmer duration={2.6} className="theme-conversation-status">');
   expect(source).toContain('font-mono');
   expect(source).toContain('tabular-nums');
-  expect(source).toContain('motion-reduce:animate-none');
+  expect(source).not.toContain('Spinner');
   expect(source).not.toContain('AgentCompanion');
   expect(source).not.toMatch(/(?<!motion-reduce:)animate-/);
 });

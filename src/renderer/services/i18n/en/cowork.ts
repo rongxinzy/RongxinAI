@@ -37,6 +37,10 @@ export const enCowork: Record<string, string> = {
   coworkStatsOutputTokens: 'Output tokens',
   coworkWorkspaceLoading: 'Preparing workspace…',
   coworkReEdit: 'Re-edit',
+  coworkMessageEditing:
+    'Editing message. Sending will replace this message and the conversation that follows.',
+  coworkCancelMessageEdit: 'Cancel edit',
+  coworkMessageEditFailed: 'Could not replace this message. The original conversation was kept.',
   // ZhiYuan Agent
   cowork: 'ZhiYuan',
   coworkSettings: 'ZhiYuan Agent Settings',
@@ -201,6 +205,12 @@ export const enCowork: Record<string, string> = {
   coworkStepsExploring: 'Exploring',
   coworkStepsExploredCount: 'Explored {count} steps',
   coworkActivityGroupSteps: '{count} steps',
+  coworkSettledProcessCompleted: 'Completed',
+  coworkSettledProcessDuration: 'Took {duration}',
+  coworkSettledProcessHours: '{value}h',
+  coworkSettledProcessMinutes: '{value}m',
+  coworkSettledProcessSeconds: '{value}s',
+  coworkSettledProcessAccessibleLabel: 'Execution process, {summary}',
   coworkTurnJumpLabel: 'Jump to turn',
   coworkTodosTitle: 'Todo List',
   coworkTodoItems: 'items',
@@ -326,6 +336,8 @@ export const enCowork: Record<string, string> = {
   coworkErrorServerError: 'The model service failed. Try again later.',
   coworkErrorStreamInterrupted:
     'The model connection was interrupted. This task has stopped. Please retry.',
+  coworkErrorEmptyResponse:
+    'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   coworkErrorTurnTimeout: 'The model stopped responding. Please retry or reduce concurrent tasks.',
   coworkErrorToolTimeout: 'The tool timed out. Please retry.',
   coworkErrorToolPermissionDenied:

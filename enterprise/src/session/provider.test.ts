@@ -4,7 +4,7 @@ import type {
   CurrentIdentity,
   ModelConnection,
   ServiceMetadata,
-} from '@aep/sdk-node';
+} from '@rxzy/aep-sdk-node';
 import { describe, expect, test, vi } from 'vitest';
 
 import { type PasswordSessionClient, ZhiyuanPasswordSession } from './password-session.js';

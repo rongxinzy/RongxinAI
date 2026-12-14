@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import { AepClient, MemoryTokenStore } from '@aep/sdk-node';
+import { AepClient, MemoryTokenStore } from '@rxzy/aep-sdk-node';
 import yazl from 'yazl';
 
 import { requiredEnvironment } from './e2e-environment.mjs';

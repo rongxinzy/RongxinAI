@@ -1,6 +1,7 @@
 import { MessageActions } from '@shared/components/conversation';
 import { Alert, AlertDescription } from '@shared/components/ui/alert';
 import { Button } from '@shared/components/ui/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@shared/components/ui/tooltip';
 import { Check, Copy, Info, TriangleAlert } from 'lucide-react';
 import React, { useCallback, useState } from 'react';
 
@@ -17,7 +18,8 @@ import ArtifactPreviewCard from '../../artifacts/ArtifactPreviewCard';
 import { ExpertAvatar } from '../../expert/expertAvatars';
 import AskUserQuestionCard from '../../cowork/AskUserQuestionCard';
 import { WorkingIndicator } from '../../cowork/components/WorkingIndicator';
-import type { ConversationTurn, NoticeTurnPart, ToolTurnPart } from '../model/types';
+import type { ConversationTurn, NoticeTurnPart, ToolTurnPart, TurnPart } from '../model/types';
+import { getSettledAnswerSplit, getSettledProcessGroupId } from '../model/settledAnswer';
 import {
   getToolCategoryActionLabel,
   getToolDisplayName,
@@ -26,11 +28,14 @@ import {
 import { ToolGroupView } from '../tools/ToolGroupView';
 import { ToolPartView } from '../tools/ToolPartView';
 import { AssistantTextPartView } from './AssistantTextPartView';
+import { SettledProcessGroupView } from './SettledProcessGroupView';
 import { ThinkingPartView } from './ThinkingPartView';
 import { UserPromptBubble } from './UserPromptBubble';
 
 interface TurnViewProps {
   turn: ConversationTurn;
+  groupExpansionKeys?: ReadonlyMap<string, string>;
+  revealHistoryGroupId?: string;
   skills: Skill[];
   cwd?: string;
   forceExpand?: boolean;
@@ -79,6 +84,7 @@ const NoticePartView: React.FC<{ part: NoticeTurnPart }> = ({ part }) => {
 
 const CopyResponseButton: React.FC<{ content: string }> = ({ content }) => {
   const [copied, setCopied] = useState(false);
+  const copyLabel = i18nService.t('copy');
 
   const handleCopy = useCallback(async () => {
     try {
@@ -91,20 +97,26 @@ const CopyResponseButton: React.FC<{ content: string }> = ({ content }) => {
   }, [content]);
 
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-xs"
-      aria-label={i18nService.t('copy')}
-      title={i18nService.t('copy')}
-      onClick={() => void handleCopy()}
-    >
-      {copied ? (
-        <Check className="theme-conversation-icon" />
-      ) : (
-        <Copy className="theme-conversation-icon" />
-      )}
-    </Button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={copyLabel}
+            onClick={() => void handleCopy()}
+          >
+            {copied ? (
+              <Check className="theme-conversation-icon" />
+            ) : (
+              <Copy className="theme-conversation-icon" />
+            )}
+          </Button>
+        }
+      />
+      <TooltipContent>{copyLabel}</TooltipContent>
+    </Tooltip>
   );
 };
 
@@ -199,6 +211,8 @@ const renderBottomActivity = (activity: BottomActivityState | null): React.React
 export const TurnView: React.FC<TurnViewProps> = React.memo(
   ({
     turn,
+    groupExpansionKeys,
+    revealHistoryGroupId,
     skills,
     cwd,
     forceExpand = false,
@@ -214,6 +228,54 @@ export const TurnView: React.FC<TurnViewProps> = React.memo(
       turn.deliverables.length > 0 ||
       turn.isStreaming ||
       Boolean(primaryExpert);
+
+    const renderPart = (part: TurnPart) => {
+      switch (part.kind) {
+        case 'reasoning':
+          return <ThinkingPartView part={part} />;
+        case 'text':
+          return <AssistantTextPartView part={part} cwd={cwd} />;
+        case 'tool':
+          return (
+            <ToolPartView
+              part={part}
+              forceExpand={forceExpand}
+              onRespondToPermission={onRespondToPermission}
+            />
+          );
+        case 'tool_group':
+          return (
+            <ToolGroupView
+              group={part}
+              expansionKey={groupExpansionKeys?.get(part.id)}
+              revealForHistory={part.id === revealHistoryGroupId}
+              forceExpand={forceExpand}
+              onRespondToPermission={onRespondToPermission}
+            />
+          );
+        case 'question':
+          return onRespondToQuestion ? (
+            <AskUserQuestionCard permission={part.permission} onRespond={onRespondToQuestion} />
+          ) : null;
+        case 'notice':
+          return <NoticePartView part={part} />;
+        default:
+          return null;
+      }
+    };
+
+    // DESIGN.md v6.2: settled turns fold the intermediate process behind one
+    // summary line; export rendering keeps everything flat and expanded.
+    const settledSplit = forceExpand ? null : getSettledAnswerSplit(turn);
+    const settledGroupId = settledSplit ? getSettledProcessGroupId(turn.id) : null;
+    const startedAt = turn.userMessage?.timestamp;
+    const completedAt = settledSplit?.finalPart.message.metadata?.metrics?.completedAt;
+    const elapsedMs =
+      typeof startedAt === 'number' && typeof completedAt === 'number'
+        ? completedAt - startedAt
+        : NaN;
+    const durationSeconds =
+      Number.isFinite(elapsedMs) && elapsedMs >= 0 ? Math.round(elapsedMs / 1000) : undefined;
 
     return (
       <section
@@ -240,44 +302,29 @@ export const TurnView: React.FC<TurnViewProps> = React.memo(
                   </div>
                 ) : null}
 
-                {turn.parts.map(part => {
-                  switch (part.kind) {
-                    case 'reasoning':
-                      return <ThinkingPartView key={part.id} part={part} />;
-                    case 'text':
-                      return <AssistantTextPartView key={part.id} part={part} cwd={cwd} />;
-                    case 'tool':
-                      return (
-                        <ToolPartView
-                          key={part.id}
-                          part={part}
-                          forceExpand={forceExpand}
-                          onRespondToPermission={onRespondToPermission}
-                        />
-                      );
-                    case 'tool_group':
-                      return (
-                        <ToolGroupView
-                          key={part.id}
-                          group={part}
-                          forceExpand={forceExpand}
-                          onRespondToPermission={onRespondToPermission}
-                        />
-                      );
-                    case 'question':
-                      return onRespondToQuestion ? (
-                        <AskUserQuestionCard
-                          key={part.id}
-                          permission={part.permission}
-                          onRespond={onRespondToQuestion}
-                        />
-                      ) : null;
-                    case 'notice':
-                      return <NoticePartView key={part.id} part={part} />;
-                    default:
-                      return null;
-                  }
-                })}
+                {settledSplit && settledGroupId ? (
+                  <>
+                    <SettledProcessGroupView
+                      parts={settledSplit.processParts}
+                      renderPart={renderPart}
+                      expansionKey={groupExpansionKeys?.get(settledGroupId) ?? settledGroupId}
+                      durationSeconds={durationSeconds}
+                      revealForHistory={
+                        revealHistoryGroupId != null &&
+                        (revealHistoryGroupId === settledGroupId ||
+                          turn.parts.some(part => part.id === revealHistoryGroupId))
+                      }
+                    />
+                    <AssistantTextPartView part={settledSplit.finalPart} cwd={cwd} />
+                    {settledSplit.errorNotices.map(part => (
+                      <NoticePartView key={part.id} part={part} />
+                    ))}
+                  </>
+                ) : (
+                  turn.parts.map(part => (
+                    <React.Fragment key={part.id}>{renderPart(part)}</React.Fragment>
+                  ))
+                )}
 
                 {renderBottomActivity(bottomActivity)}
 
