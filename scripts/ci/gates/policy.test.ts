@@ -259,6 +259,8 @@ test('Windows CUDA preflight and release share exact caches and always verify re
   expect(steps[verify].run).toContain('verifyWindowsDllClosure');
   const save = steps.findIndex(step => step.uses === 'actions/cache/save@v5');
   expect(save).toBeGreaterThan(verify);
+  const cudaToolkit = steps.find(step => step.uses?.startsWith('Jimver/cuda-toolkit@'));
+  expect(JSON.parse(String(cudaToolkit?.with?.['sub-packages'] ?? '[]'))).toContain('nvml_dev');
   const build = steps.find(step => step.run?.includes('build-llamacpp-cuda-rtx40.sh win'));
   expect(build?.if).toBe("steps.runtime.outputs.cache-hit != 'true'");
 });
