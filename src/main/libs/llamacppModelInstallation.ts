@@ -9,7 +9,7 @@ import type {
   LlamaCppModel,
 } from '../../shared/llamacpp';
 import { resolveGgufModelDownloadUrls } from '../../shared/llamacpp/modelDownloadUrls';
-import { assertSufficientDiskSpace } from './diskSpaceCheck';
+import { assertSufficientDiskSpace, DiskSpaceTargetKind } from './diskSpaceCheck';
 import {
   collectSplitGgufShardPaths,
   findCompanionMmproj,
@@ -239,7 +239,9 @@ export async function installModelOnce(input: {
     }
 
     if (remainingDiskBytes > 0) {
-      await assertSufficientDiskSpace(modelsDir, remainingDiskBytes);
+      await assertSufficientDiskSpace(modelsDir, remainingDiskBytes, {
+        targetKind: DiskSpaceTargetKind.MODELS,
+      });
     }
 
     for (let index = 0; index < plan.length; index += 1) {

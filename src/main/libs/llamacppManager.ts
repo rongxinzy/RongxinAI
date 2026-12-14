@@ -10,7 +10,6 @@ export {
   modelLaunchOptionsToPreset,
   removeEmptyParentDirs,
   replaceIniSectionKeys,
-  resolveImportedModelTargetPath,
   upsertIniSection,
 } from './llamacppManager/fileUtils';
 export { isPathInside, scanLocalGgufModels } from './llamacppModelCatalog';

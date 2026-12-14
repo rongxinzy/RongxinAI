@@ -205,6 +205,7 @@ test('rejects BYO import with InsufficientDiskSpaceError when free space is belo
   const copySpy = vi.spyOn(fs.promises, 'copyFile');
 
   await expect(manager.importModelFiles([source])).rejects.toThrow(InsufficientDiskSpaceError);
+  await expect(manager.importModelFiles([source])).rejects.toThrow(/models folder in settings/);
   expect(copySpy).not.toHaveBeenCalled();
 });
 
@@ -213,4 +214,65 @@ test('sanitizes Windows reserved device filenames during BYO import', async () =
   const [imported] = await manager.importModelFiles([reserved]);
 
   expect(imported.path).toBe(path.join(importDir, '_CON', '_CON.gguf'));
+});
+
+test('rejects Win32 target paths exceeding safe length before creating staging dir or copying bytes', async () => {
+  const longName = `${'m'.repeat(115)}.gguf`;
+  const source = await createSource('long-target', longName, ggufPayload('long-target'));
+  const copySpy = vi.spyOn(fs.promises, 'copyFile');
+  const mkdtempSpy = vi.spyOn(fs.promises, 'mkdtemp');
+  const originalPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  try {
+    await expect(manager.importModelFiles([source])).rejects.toThrow(
+      /Windows safe path length limit/i,
+    );
+  } finally {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+  }
+
+  expect(copySpy).not.toHaveBeenCalled();
+  expect(mkdtempSpy).not.toHaveBeenCalled();
+  expect(await fs.promises.readdir(importDir)).toEqual([]);
+});
+
+test('rejects Win32 staging paths exceeding safe length before copying even when target path fits', async () => {
+  const source = await createSource('deep-stage', 'a.gguf', ggufPayload('deep-stage'));
+  // Pad modelsDir so <deepImportDir>/a/a.gguf stays <= 240 chars while
+  // <deepImportDir>/.gguf-import-XXXXXX/0/a.gguf exceeds 240 chars.
+  const baseImportDir = path.join(root, 'models', 'imported');
+  const padNeeded = Math.max(0, 220 - baseImportDir.length);
+  const padSegments: string[] = [];
+  let remaining = padNeeded;
+  while (remaining > 0) {
+    const chunk = Math.min(40, remaining - 1);
+    if (chunk <= 0) break;
+    padSegments.push('d'.repeat(chunk));
+    remaining -= chunk + 1;
+  }
+  const deepModelsDir = path.join(root, ...padSegments, 'models');
+  const deepImportDir = path.join(deepModelsDir, 'imported');
+  const deepManager = new LlamaCppManager(() => ({ modelsDir: deepModelsDir }), {
+    resolveModel: vi.fn(),
+  });
+  expect(path.join(deepImportDir, 'a', 'a.gguf').length).toBeLessThanOrEqual(240);
+  expect(path.join(deepImportDir, '.gguf-import-XXXXXX', '0', 'a.gguf').length).toBeGreaterThan(
+    240,
+  );
+
+  const copySpy = vi.spyOn(fs.promises, 'copyFile');
+  const mkdtempSpy = vi.spyOn(fs.promises, 'mkdtemp');
+  const originalPlatform = process.platform;
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  try {
+    await expect(deepManager.importModelFiles([source])).rejects.toThrow(
+      /Windows safe path length limit/i,
+    );
+  } finally {
+    Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
+  }
+
+  expect(copySpy).not.toHaveBeenCalled();
+  expect(mkdtempSpy).not.toHaveBeenCalled();
+  expect(await fs.promises.readdir(deepImportDir)).toEqual([]);
 });

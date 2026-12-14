@@ -7,6 +7,7 @@ import {
   assertSufficientDiskSpace,
   DEFAULT_DISK_HEADROOM_RATIO,
   DEFAULT_DISK_MIN_HEADROOM_BYTES,
+  DiskSpaceTargetKind,
   getAvailableDiskSpaceBytes,
   InsufficientDiskSpaceError,
   isEnospcError,
@@ -60,9 +61,46 @@ describe('diskSpaceCheck', () => {
     expect(err.code).toBe('ENOSPC');
     expect(err.requiredBytes).toBe(expectedTotal);
     expect(err.targetDir).toBe(path.resolve(root));
-    expect(err.message).toContain('Free up disk space');
-    expect(err.message).toContain('models folder');
+    expect(err.message).toContain('Free up disk space and try again.');
+    expect(err.message).not.toContain('models folder');
     expect(err.message.toLowerCase()).not.toContain('llama.cpp');
+  });
+
+  test('tailors remediation wording for models vs runtime disk-space checks', async () => {
+    const root = createTempDir('disk-check-target-kind-');
+    const lowStatfs = vi.fn(async () => ({ bavail: 10, bsize: 4096 }));
+
+    await expect(
+      assertSufficientDiskSpace(root, 1024, {
+        statfsImpl: lowStatfs,
+        targetKind: DiskSpaceTargetKind.MODELS,
+      }),
+    ).rejects.toThrow(/models folder in settings/);
+
+    let runtimeError: unknown;
+    try {
+      await assertSufficientDiskSpace(root, 1024, {
+        statfsImpl: lowStatfs,
+        targetKind: DiskSpaceTargetKind.RUNTIME,
+      });
+    } catch (error) {
+      runtimeError = error;
+    }
+
+    expect(runtimeError).toBeInstanceOf(InsufficientDiskSpaceError);
+    const err = runtimeError as InsufficientDiskSpaceError;
+    expect(err.message).toContain('local inference runtime');
+    expect(err.message).not.toContain('models folder');
+    expect(err.message.toLowerCase()).not.toContain('llama.cpp');
+
+    const zeroRequiredRuntime = new InsufficientDiskSpaceError({
+      requiredBytes: 0,
+      availableBytes: 4096,
+      targetDir: root,
+      targetKind: DiskSpaceTargetKind.RUNTIME,
+    });
+    expect(zeroRequiredRuntime.message).toContain('local inference runtime');
+    expect(zeroRequiredRuntime.message).not.toContain('models folder');
   });
 
   test('enforces 5% headroom when 5% exceeds 2 GiB', async () => {

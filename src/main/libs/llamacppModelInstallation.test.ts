@@ -384,8 +384,9 @@ describe('split-GGUF install metadata', () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
 
     try {
-      await expect(
-        installModelOnce({
+      let thrown: unknown;
+      try {
+        await installModelOnce({
           request: {
             modelId: 'org/big-model',
             filePath: 'big.gguf',
@@ -395,8 +396,12 @@ describe('split-GGUF install metadata', () => {
           },
           modelsDir,
           safeModelDir,
-        }),
-      ).rejects.toThrow(InsufficientDiskSpaceError);
+        });
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(InsufficientDiskSpaceError);
+      expect((thrown as Error).message).toContain('models folder in settings');
       expect(fetch).not.toHaveBeenCalled();
     } finally {
       vi.restoreAllMocks();

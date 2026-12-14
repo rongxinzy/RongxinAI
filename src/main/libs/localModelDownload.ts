@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'node:stream/promises';
 import {
+  DiskSpaceTargetKind,
   getAvailableDiskSpaceBytes,
   InsufficientDiskSpaceError,
   isEnospcError,
@@ -133,6 +134,7 @@ async function downloadFileOnce(
         requiredBytes: expectedSizeBytes ?? 0,
         availableBytes,
         targetDir,
+        targetKind: DiskSpaceTargetKind.MODELS,
         cause: error,
       });
     }
