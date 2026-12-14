@@ -69,10 +69,7 @@ describe('llamacppCudaEditionPolicy', () => {
   });
 
   test('lists all detected capabilities in unsupported GPU message', () => {
-    const olderPair = makeSnapshot([
-      { computeCapability: '7.5' },
-      { computeCapability: '8.6' },
-    ]);
+    const olderPair = makeSnapshot([{ computeCapability: '7.5' }, { computeCapability: '8.6' }]);
     const message = resolveCudaEditionGpuMessage(olderPair);
     expect(message).toContain('7.5, 8.6');
     expect(message).toContain('8.9');

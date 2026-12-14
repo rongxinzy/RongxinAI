@@ -150,7 +150,9 @@ function readPinnedCudaRuntimeArchive(backendId, manifestPath = BUNDLED_MANIFEST
   const entry = manifest.backends?.find(item => item.backend === backendId);
   const archive = Array.isArray(entry?.companions) ? entry.companions[0] : undefined;
   if (!archive?.assetName || !/^[0-9a-f]{64}$/i.test(archive.sha256 || '')) {
-    throw new Error(`Missing pinned companion CUDA runtime archive (assetName + sha256) for ${backendId}`);
+    throw new Error(
+      `Missing pinned companion CUDA runtime archive (assetName + sha256) for ${backendId}`,
+    );
   }
   return archive;
 }

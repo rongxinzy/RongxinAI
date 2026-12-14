@@ -77,7 +77,9 @@ describe('llamacpp runtime download script', () => {
       [
         {
           assetName: 'cudart-llama-bin-win-cuda-12.4-x64.zip',
-          urls: ['https://rongxinai.krli.org/llamacpp/b12977/cudart-llama-bin-win-cuda-12.4-x64.zip'],
+          urls: [
+            'https://rongxinai.krli.org/llamacpp/b12977/cudart-llama-bin-win-cuda-12.4-x64.zip',
+          ],
         },
       ],
     );
@@ -99,13 +101,17 @@ describe('llamacpp runtime download script', () => {
         rootDir,
         env: { LLAMACPP_RUNTIME_RELEASE_TAG: 'b13000' },
       }),
-    ).toBe('https://rongxinai.krli.org/llamacpp/b13000/llama-b13000-bin-ubuntu-cuda-12.8-x64.tar.gz');
+    ).toBe(
+      'https://rongxinai.krli.org/llamacpp/b13000/llama-b13000-bin-ubuntu-cuda-12.8-x64.tar.gz',
+    );
     expect(
       resolveRuntimeDownloadSource('linux-x64-cuda-13', {
         rootDir,
         env: { LLAMACPP_RUNTIME_RELEASE_TAG: 'b13000' },
       }),
-    ).toBe('https://rongxinai.krli.org/llamacpp/b13000/llama-b13000-bin-ubuntu-cuda-13.5-x64.tar.gz');
+    ).toBe(
+      'https://rongxinai.krli.org/llamacpp/b13000/llama-b13000-bin-ubuntu-cuda-13.5-x64.tar.gz',
+    );
   });
 
   test('allows explicit mirrors to substitute both target and asset placeholders', () => {

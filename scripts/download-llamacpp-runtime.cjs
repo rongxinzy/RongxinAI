@@ -83,7 +83,12 @@ function sha256File(filePath) {
 }
 
 function readExpectedAssetSha256(assetName, rootDir = path.resolve(__dirname, '..')) {
-  const checksumsPath = path.join(rootDir, 'resources', 'llamacpp-backends', 'bundle-checksums.json');
+  const checksumsPath = path.join(
+    rootDir,
+    'resources',
+    'llamacpp-backends',
+    'bundle-checksums.json',
+  );
   try {
     const checksums = JSON.parse(fs.readFileSync(checksumsPath, 'utf8'));
     const pinned = checksums?.sha256?.[assetName];

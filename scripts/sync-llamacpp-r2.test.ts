@@ -60,12 +60,14 @@ const sampleRelease = {
 
 describe('sync-llamacpp-r2', () => {
   test('parses CLI flags', () => {
-    expect(parseArgs(['--tag', 'b12977', '--dry-run', '--bucket', 'test-r2-bucket'])).toMatchObject({
-      tag: 'b12977',
-      dryRun: true,
-      writeLocal: false,
-      bucket: 'test-r2-bucket',
-    });
+    expect(parseArgs(['--tag', 'b12977', '--dry-run', '--bucket', 'test-r2-bucket'])).toMatchObject(
+      {
+        tag: 'b12977',
+        dryRun: true,
+        writeLocal: false,
+        bucket: 'test-r2-bucket',
+      },
+    );
   });
 
   test('builds CUDA-only immutable R2 plan with unified companions schema', () => {

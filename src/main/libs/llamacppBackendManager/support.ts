@@ -727,7 +727,10 @@ export function hasAnyCudaRuntimeMarkers(rootDir: string): boolean {
 }
 
 export function hasCuda12RuntimeMarkers(rootDir: string): boolean {
-  return hasMarker(rootDir, /(?:cudart64_12|cublas64_12|cublasLt64_12|cuda-12\.\d+|win-cuda-12\.)/i);
+  return hasMarker(
+    rootDir,
+    /(?:cudart64_12|cublas64_12|cublasLt64_12|cuda-12\.\d+|win-cuda-12\.)/i,
+  );
 }
 
 export function hasCuda13RuntimeMarkers(rootDir: string): boolean {

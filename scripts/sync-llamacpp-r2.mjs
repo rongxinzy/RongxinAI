@@ -59,7 +59,10 @@ export function parseArgs(argv) {
     dryRun: false,
     writeLocal: false,
     bucket: (process.env.R2_BUCKET || '').trim(),
-    publicBaseUrl: (process.env.LLAMACPP_PUBLIC_BASE_URL || DEFAULT_PUBLIC_BASE_URL).replace(/\/$/, ''),
+    publicBaseUrl: (process.env.LLAMACPP_PUBLIC_BASE_URL || DEFAULT_PUBLIC_BASE_URL).replace(
+      /\/$/,
+      '',
+    ),
   };
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
@@ -105,7 +108,9 @@ export function buildReleasePlan(release, input) {
   for (const spec of CUDA_BACKEND_SPECS) {
     const mainAsset = assets.find(asset => spec.assetPattern.test(asset.name));
     if (!mainAsset) {
-      throw new Error(`Release ${tag} is missing required CUDA asset matching ${spec.assetPattern}`);
+      throw new Error(
+        `Release ${tag} is missing required CUDA asset matching ${spec.assetPattern}`,
+      );
     }
     const companionAsset = assets.find(asset => spec.companionPattern.test(asset.name));
     if (!companionAsset) {
@@ -229,13 +234,20 @@ async function downloadAndVerify(url, outputPath, expectedSha256) {
   const actual = hash.digest('hex');
   if (actual !== expectedSha256) {
     fs.rmSync(outputPath, { force: true });
-    throw new Error(`SHA-256 mismatch for ${path.basename(outputPath)}: expected ${expectedSha256}, got ${actual}`);
+    throw new Error(
+      `SHA-256 mismatch for ${path.basename(outputPath)}: expected ${expectedSha256}, got ${actual}`,
+    );
   }
 }
 
 function writeLocalPinFiles(plan, rootDir = ROOT) {
   const manifestPath = path.join(rootDir, 'resources', 'llamacpp-backends', 'manifest.json');
-  const checksumsPath = path.join(rootDir, 'resources', 'llamacpp-backends', 'bundle-checksums.json');
+  const checksumsPath = path.join(
+    rootDir,
+    'resources',
+    'llamacpp-backends',
+    'bundle-checksums.json',
+  );
   fs.writeFileSync(manifestPath, `${JSON.stringify(plan.manifest, null, 2)}\n`, 'utf8');
   fs.writeFileSync(checksumsPath, `${JSON.stringify(plan.bundleChecksums, null, 2)}\n`, 'utf8');
 
@@ -266,7 +278,9 @@ async function uploadPlanToR2(plan, bucket) {
         continue;
       }
       const localPath = path.join(tempDir, item.assetName);
-      console.log(`[sync-llamacpp-r2] Downloading & verifying ${item.assetName} (${item.size} bytes)`);
+      console.log(
+        `[sync-llamacpp-r2] Downloading & verifying ${item.assetName} (${item.size} bytes)`,
+      );
       await downloadAndVerify(item.downloadUrl, localPath, item.sha256);
       runAws([
         's3api',
@@ -310,7 +324,15 @@ async function uploadPlanToR2(plan, bucket) {
     const rootManifestKey = `${DEFAULT_R2_PREFIX}/manifest.json`;
     const previousBackupPath = path.join(tempDir, 'manifest.previous.json');
     if (r2ObjectExists(bucket, rootManifestKey)) {
-      runAws(['s3api', 'get-object', '--bucket', bucket, '--key', rootManifestKey, previousBackupPath]);
+      runAws([
+        's3api',
+        'get-object',
+        '--bucket',
+        bucket,
+        '--key',
+        rootManifestKey,
+        previousBackupPath,
+      ]);
       runAws([
         's3api',
         'put-object',
@@ -393,7 +415,9 @@ async function main() {
     throw new Error('Missing R2 bucket name: pass --bucket or set R2_BUCKET.');
   }
   await uploadPlanToR2(plan, args.bucket);
-  console.log(`[sync-llamacpp-r2] Published ${tag} (${plan.uploads.length} assets) to R2 bucket ${args.bucket}.`);
+  console.log(
+    `[sync-llamacpp-r2] Published ${tag} (${plan.uploads.length} assets) to R2 bucket ${args.bucket}.`,
+  );
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

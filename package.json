@@ -21,10 +21,18 @@
       "linux-x64-cuda-13": "llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz"
     },
     "runtimeCompanionAssets": {
-      "win-x64-cuda-12": ["cudart-llama-bin-win-cuda-12.4-x64.zip"],
-      "win-x64-cuda-13": ["cudart-llama-bin-win-cuda-13.5-x64.zip"],
-      "linux-x64-cuda-12": ["cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"],
-      "linux-x64-cuda-13": ["cudart-llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz"]
+      "win-x64-cuda-12": [
+        "cudart-llama-bin-win-cuda-12.4-x64.zip"
+      ],
+      "win-x64-cuda-13": [
+        "cudart-llama-bin-win-cuda-13.5-x64.zip"
+      ],
+      "linux-x64-cuda-12": [
+        "cudart-llama-{tag}-bin-ubuntu-cuda-12.8-x64.tar.gz"
+      ],
+      "linux-x64-cuda-13": [
+        "cudart-llama-{tag}-bin-ubuntu-cuda-13.5-x64.tar.gz"
+      ]
     }
   },
   "engram": {
