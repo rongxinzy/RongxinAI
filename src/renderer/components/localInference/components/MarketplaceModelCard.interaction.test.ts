@@ -69,13 +69,13 @@ test('keeps selected variant across theme and loading updates and installs that 
   await user.click(await screen.findByRole('option', { name: /Q5_K_M/ }));
   document.documentElement.classList.add('dark');
   rerender(createElement(MarketplaceModelCard, { ...props, loading: true }));
-  const install = screen.getByRole('button', { name: '安装' });
+  const install = screen.getByRole('button', { name: '下载' });
   expect(install).toBeDisabled();
   await user.click(install);
   expect(onInstall).not.toHaveBeenCalled();
   rerender(createElement(MarketplaceModelCard, props));
   expect(screen.getByRole('combobox')).toHaveTextContent('Q5_K_M');
-  await user.click(screen.getByRole('button', { name: '安装' }));
+  await user.click(screen.getByRole('button', { name: '下载' }));
   expect(onInstall).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ filePath: 'model-Q5_K_M.gguf' }),
   );

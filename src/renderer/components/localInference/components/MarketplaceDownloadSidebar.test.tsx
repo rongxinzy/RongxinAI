@@ -110,7 +110,67 @@ describe('MarketplaceDownloadSidebar', () => {
     );
 
     const loadButton = screen.getByRole('button', { name: '加载模型' });
+    expect(loadButton).toHaveClass('theme-button-default');
     await user.click(loadButton);
     expect(onLoadModel).toHaveBeenCalledWith(model);
+  });
+
+  test('renders quiet single metadata line without badge pills and secondary Cancel button', () => {
+    render(
+      <MarketplaceDownloadSidebar
+        open
+        model={makeModel()}
+        pullProgress={{ phase: 'downloading-progress', percent: 40 }}
+        onOpenChange={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('GGUF · Q4_K_M · 1.0 KB')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="badge"]')).toBeNull();
+    expect(screen.getByRole('button', { name: '取消安装' })).toHaveClass('theme-button-secondary');
+  });
+
+  test('surfaces normalized failure error and triggers Retry on failed or cancelled downloads', async () => {
+    const user = userEvent.setup();
+    const onRetry = vi.fn();
+
+    render(
+      <MarketplaceDownloadSidebar
+        open
+        model={makeModel()}
+        pullProgress={{ phase: 'failed', error: 'Error: Connection reset by peer' }}
+        onOpenChange={vi.fn()}
+        onCancel={vi.fn()}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByText('Connection reset by peer')).toBeInTheDocument();
+    const retryButton = screen.getByRole('button', { name: '重试' });
+    expect(retryButton).toHaveClass('theme-button-default');
+    await user.click(retryButton);
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  test('triggers onLoadAndChat as primary CTA on completion when provided', async () => {
+    const user = userEvent.setup();
+    const onLoadAndChat = vi.fn();
+
+    render(
+      <MarketplaceDownloadSidebar
+        open
+        model={makeModel()}
+        pullProgress={{ phase: 'done', percent: 100, modelName: 'Alpha' }}
+        onOpenChange={vi.fn()}
+        onCancel={vi.fn()}
+        onLoadAndChat={onLoadAndChat}
+      />,
+    );
+
+    const chatButton = screen.getByRole('button', { name: '加载并去对话' });
+    expect(chatButton).toHaveClass('theme-button-default');
+    await user.click(chatButton);
+    expect(onLoadAndChat).toHaveBeenCalledWith('Alpha');
   });
 });

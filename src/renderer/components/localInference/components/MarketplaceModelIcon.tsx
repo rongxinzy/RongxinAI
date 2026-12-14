@@ -35,5 +35,5 @@ const marketplaceModelIcons = {
 export function MarketplaceModelIcon({ name }: { name: string }) {
   const provider = resolveModelProviderName(name);
   const Icon = provider ? marketplaceModelIcons[provider] : CustomProviderIcon;
-  return <Icon className="size-6" />;
+  return <Icon className="size-4" />;
 }

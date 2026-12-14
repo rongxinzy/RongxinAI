@@ -103,7 +103,7 @@ describe('MarketplacePanel result grid', () => {
     const models = [makeModel('alpha'), makeModel('beta'), makeModel('gamma')];
     renderPanel({ hasSearched: true, models });
 
-    expect(screen.getAllByText('安装')).toHaveLength(3);
+    expect(screen.getAllByText('下载')).toHaveLength(3);
   });
 
   test('renders every model returned in the current cloud page', () => {
@@ -112,7 +112,7 @@ describe('MarketplacePanel result grid', () => {
     );
     renderPanel({ hasSearched: true, models });
 
-    expect(screen.getAllByText('安装')).toHaveLength(MARKETPLACE_PAGE_SIZE + 2);
+    expect(screen.getAllByText('下载')).toHaveLength(MARKETPLACE_PAGE_SIZE + 2);
   });
 
   test('keeps the model result viewport scrollable while pagination stays outside it', () => {
@@ -143,15 +143,13 @@ describe('MarketplacePanel result grid', () => {
     renderPanel({ hasSearched: true, models, totalCount: 3318 });
 
     expect(screen.queryByText(/3318/)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /\u5b89\u88c5/ })).toHaveLength(
-      MARKETPLACE_PAGE_SIZE,
-    );
+    expect(screen.getAllByRole('button', { name: /下载/ })).toHaveLength(MARKETPLACE_PAGE_SIZE);
   });
   test('does not render a rendered card count in the header', () => {
     const models = [makeModel('alpha'), makeModel('beta')];
     renderPanel({ hasSearched: true, models });
 
-    expect(screen.getAllByText('安装')).toHaveLength(2);
+    expect(screen.getAllByText('下载')).toHaveLength(2);
   });
 
   test('empty grid shows empty state without a misleading server total', () => {
@@ -184,7 +182,7 @@ describe('MarketplacePanel result grid', () => {
     const { container } = renderPanel({ hasSearched: true, models });
 
     expect(container.querySelectorAll('[data-marketplace-model-card="true"]')).toHaveLength(2);
-    expect(screen.getAllByText('安装')).toHaveLength(1);
+    expect(screen.getAllByText('下载')).toHaveLength(1);
     expect(screen.getAllByText('已安装')).toHaveLength(1);
   });
 
@@ -371,5 +369,47 @@ describe('MarketplacePanel search and filters', () => {
     });
 
     expect(screen.queryByText(/共 \d+ 个模型/)).not.toBeInTheDocument();
+  });
+
+  test('defaults fitFilter to compatible when CUDA GPU is detected and offers 1-click show all', async () => {
+    const user = userEvent.setup();
+    const onSearch = vi.fn();
+    const models = [
+      makeModel('runnable', { fit: { status: 'excellent' } }),
+      makeModel('too-large', { fit: { status: 'unsupported' } }),
+    ];
+    const { container } = renderPanel({
+      hasSearched: true,
+      models,
+      onSearch,
+      hardwareSummaryReady: true,
+      hardwareSummary: {
+        totalVramMiB: 16384,
+        freeVramMiB: 14000,
+        gpuCount: 1,
+        gpuNames: ['NVIDIA RTX 4080'],
+        systemMemoryMiB: 32768,
+        freeSystemMemoryMiB: 24000,
+        isDualGpu: false,
+      },
+    });
+
+    expect(screen.getByRole('combobox', { name: '设备适配' })).toHaveTextContent('可运行');
+    expect(container.querySelectorAll('[data-marketplace-model-card="true"]')).toHaveLength(1);
+    expect(screen.getByText('runnable')).toBeInTheDocument();
+    expect(screen.queryByText('too-large')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '查看全部' }));
+    expect(lastSearchCall(onSearch)).toEqual(expect.objectContaining({ fit: 'all' }));
+    expect(container.querySelectorAll('[data-marketplace-model-card="true"]')).toHaveLength(2);
+  });
+
+  test('uses Search icon on submit button and calm text-only empty state without Server card', () => {
+    const { container } = renderPanel({ hasSearched: true, models: [] });
+
+    const submitButton = screen.getByRole('button', { name: '搜索' });
+    expect(submitButton.querySelector('.lucide-search')).toBeInTheDocument();
+    expect(submitButton.querySelector('.lucide-refresh-cw')).toBeNull();
+    expect(container.querySelector('.lucide-server')).toBeNull();
   });
 });

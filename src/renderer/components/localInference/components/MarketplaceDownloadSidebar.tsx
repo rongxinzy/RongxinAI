@@ -1,17 +1,25 @@
-import { Badge } from '@shared/components/ui/badge';
 import { Button } from '@shared/components/ui/button';
 import { Progress } from '@shared/components/ui/progress';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@shared/components/ui/sheet';
 import { cn } from '@shared/lib/utils';
-import { BadgeCheck, Check, Download, Play, ShieldCheck, X } from 'lucide-react';
-import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  BadgeCheck,
+  Check,
+  CheckCircle2,
+  Circle,
+  Download,
+  MessageSquare,
+  Play,
+  RotateCcw,
+  ShieldCheck,
+  X,
+  XCircle,
+} from 'lucide-react';
 
 import type { LlamaCppInstallProgress } from '../../../../shared/llamacpp';
 import type { MarketplaceModel } from '../../../../shared/marketplace';
 import { i18nService } from '../../../services/i18n';
-import { LOCAL_INFERENCE_MODEL_LAUNCH_LOG_TRANSITION_MS } from '../constants';
 import {
-  capabilityLabel,
-  getMarketplaceCapabilityTags,
   getMarketplaceDisplayName,
   groupMarketplaceVariants,
   MARKETPLACE_GGUF_FORMAT,
@@ -22,11 +30,6 @@ import {
   isPullInProgress,
   progressBarPercent,
 } from '../utils/progress';
-
-const MARKETPLACE_DOWNLOAD_SIDEBAR_MIN_WIDTH = 320;
-const MARKETPLACE_DOWNLOAD_SIDEBAR_MAX_WIDTH = 480;
-const MARKETPLACE_DOWNLOAD_SIDEBAR_MAIN_CONTENT_MIN_WIDTH = 520;
-const MARKETPLACE_DOWNLOAD_SIDEBAR_COMPACT_BREAKPOINT = 900;
 
 const MarketplaceDownloadProgressPhase = {
   Cancelled: 'cancelled',
@@ -45,131 +48,62 @@ const MarketplaceDownloadStageStatus = {
 type MarketplaceDownloadStageStatus =
   (typeof MarketplaceDownloadStageStatus)[keyof typeof MarketplaceDownloadStageStatus];
 
-export function MarketplaceDownloadSidebar({
-  visible,
-  model,
-  progress,
-  onClose,
-  onCancel,
-  onLoadModel,
-}: {
-  visible: boolean;
+export interface MarketplaceDownloadSidebarProps {
+  visible?: boolean;
+  open?: boolean;
   model: MarketplaceModel | null;
   progress?: LlamaCppInstallProgress;
-  onClose: () => void;
+  pullProgress?: LlamaCppInstallProgress;
+  onClose?: () => void;
+  onOpenChange?: (open: boolean) => void;
   onCancel: (modelId: string) => void;
+  onRetry?: () => void;
   onLoadModel?: (model: MarketplaceModel) => void;
-}) {
-  const sidebarRef = useRef<HTMLElement | null>(null);
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [sidebarWidth, setSidebarWidth] = useState(() => getMaxSidebarWidth());
-  const [isResizing, setIsResizing] = useState(false);
-  const resizeFrameRef = useRef(0);
-  const pendingResizeWidthRef = useRef(0);
+  onLoadAndChat?: (modelName: string) => void;
+}
 
-  useEffect(() => {
-    const container = sidebarRef.current?.parentElement;
-    if (!container) return;
+export function MarketplaceDownloadSidebar({
+  visible,
+  open,
+  model,
+  progress,
+  pullProgress,
+  onClose,
+  onOpenChange,
+  onCancel,
+  onRetry,
+  onLoadModel,
+  onLoadAndChat,
+}: MarketplaceDownloadSidebarProps) {
+  const isOpen = Boolean((open ?? visible ?? false) && model !== null);
+  const resolvedProgress = progress ?? pullProgress;
 
-    const updateContainerWidth = () => setContainerWidth(container.getBoundingClientRect().width);
-    updateContainerWidth();
-    if (typeof ResizeObserver === 'undefined') return;
-
-    const resizeObserver = new ResizeObserver(updateContainerWidth);
-    resizeObserver.observe(container);
-    return () => resizeObserver.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (containerWidth <= 0) return;
-    setSidebarWidth(current => Math.min(current, getMaxSidebarWidth(containerWidth)));
-  }, [containerWidth]);
-
-  const isCompact =
-    containerWidth > 0 && containerWidth < MARKETPLACE_DOWNLOAD_SIDEBAR_COMPACT_BREAKPOINT;
-  const visibleWidth = visible ? sidebarWidth : 0;
-
-  const handleResizePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-
-    const startX = event.clientX;
-    const startWidth = sidebarWidth;
-    pendingResizeWidthRef.current = startWidth;
-    const originalCursor = document.body.style.cursor;
-    const originalUserSelect = document.body.style.userSelect;
-    setIsResizing(true);
-    document.body.style.cursor = 'col-resize';
-    document.body.style.userSelect = 'none';
-
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      // Coalesce pointermove bursts into one state update per animation frame.
-      pendingResizeWidthRef.current = clampSidebarWidth(
-        startWidth + startX - moveEvent.clientX,
-        getMaxSidebarWidth(containerWidth),
-      );
-      if (resizeFrameRef.current) return;
-      resizeFrameRef.current = window.requestAnimationFrame(() => {
-        resizeFrameRef.current = 0;
-        setSidebarWidth(pendingResizeWidthRef.current);
-      });
-    };
-    const handlePointerEnd = () => {
-      if (resizeFrameRef.current) {
-        window.cancelAnimationFrame(resizeFrameRef.current);
-        resizeFrameRef.current = 0;
-      }
-      setSidebarWidth(pendingResizeWidthRef.current);
-      setIsResizing(false);
-      document.body.style.cursor = originalCursor;
-      document.body.style.userSelect = originalUserSelect;
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerEnd);
-      window.removeEventListener('pointercancel', handlePointerEnd);
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerEnd);
-    window.addEventListener('pointercancel', handlePointerEnd);
+  const handleOpenChange = (nextOpen: boolean) => {
+    onOpenChange?.(nextOpen);
+    if (!nextOpen) onClose?.();
   };
 
   return (
-    <aside
-      aria-hidden={!visible}
-      ref={sidebarRef}
-      data-marketplace-download-sidebar
-      className={cn(
-        'flex h-full overflow-hidden bg-background transition-[width] ease-in-out',
-        isCompact ? 'absolute inset-y-0 right-0 z-30 shadow-lg' : 'relative shrink-0',
-      )}
-      style={{
-        width: visibleWidth,
-        transitionDuration: `${LOCAL_INFERENCE_MODEL_LAUNCH_LOG_TRANSITION_MS}ms`,
-      }}
-    >
-      {visible && !isCompact ? (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label={i18nService.t('marketplaceDownloadResize')}
-          className={cn(
-            'absolute inset-y-0 left-0 z-40 flex w-3 -translate-x-1/2 cursor-col-resize touch-none items-center justify-center',
-            'after:h-full after:w-px after:bg-border after:transition-colors after:duration-200 hover:after:bg-border',
-            isResizing && 'after:bg-border',
-          )}
-          onPointerDown={handleResizePointerDown}
-        />
-      ) : null}
-      {model ? (
-        <MarketplaceDownloadSidebarContent
-          model={model}
-          progress={progress}
-          onClose={onClose}
-          onCancel={onCancel}
-          onLoadModel={onLoadModel}
-        />
-      ) : null}
-    </aside>
+    <Sheet open={isOpen} onOpenChange={handleOpenChange}>
+      <SheetContent
+        side="right"
+        showCloseButton={false}
+        data-marketplace-download-sidebar="true"
+        className="w-full p-0 sm:max-w-lg"
+      >
+        {model ? (
+          <MarketplaceDownloadSidebarContent
+            model={model}
+            progress={resolvedProgress}
+            onClose={() => handleOpenChange(false)}
+            onCancel={onCancel}
+            onRetry={onRetry}
+            onLoadModel={onLoadModel}
+            onLoadAndChat={onLoadAndChat}
+          />
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -178,13 +112,17 @@ function MarketplaceDownloadSidebarContent({
   progress,
   onClose,
   onCancel,
+  onRetry,
   onLoadModel,
+  onLoadAndChat,
 }: {
   model: MarketplaceModel;
   progress?: LlamaCppInstallProgress;
   onClose: () => void;
   onCancel: (modelId: string) => void;
+  onRetry?: () => void;
   onLoadModel?: (model: MarketplaceModel) => void;
+  onLoadAndChat?: (modelName: string) => void;
 }) {
   const displayName = getMarketplaceDisplayName(model.repoId);
   const variants = groupMarketplaceVariants(model.files);
@@ -197,6 +135,7 @@ function MarketplaceDownloadSidebarContent({
     phase === MarketplaceDownloadProgressPhase.Cancelled;
   const isComplete = phase === MarketplaceDownloadProgressPhase.Done;
   const isVerifying = phase === MarketplaceDownloadProgressPhase.Detecting;
+
   const downloadStatus =
     isComplete || isVerifying
       ? MarketplaceDownloadStageStatus.Complete
@@ -206,39 +145,43 @@ function MarketplaceDownloadSidebarContent({
   const verificationStatus = isComplete
     ? MarketplaceDownloadStageStatus.Complete
     : hasFailed
-      ? MarketplaceDownloadStageStatus.Failed
+      ? MarketplaceDownloadStageStatus.Pending
       : isVerifying
         ? MarketplaceDownloadStageStatus.Active
         : MarketplaceDownloadStageStatus.Pending;
   const readyStatus = isComplete
     ? MarketplaceDownloadStageStatus.Complete
-    : hasFailed
-      ? MarketplaceDownloadStageStatus.Failed
-      : MarketplaceDownloadStageStatus.Pending;
+    : MarketplaceDownloadStageStatus.Pending;
+
   const isCancellable = isPullInProgress(progress);
-  const tags = [
-    MARKETPLACE_GGUF_FORMAT,
-    selectedVariant?.quantization,
-    selectedVariant?.totalSizeBytes ? formatBytes(selectedVariant.totalSizeBytes) : model.sizes[0],
-    ...getMarketplaceCapabilityTags(model).map(capabilityLabel),
-  ].filter((value): value is string => Boolean(value));
+  const sizeLabel = selectedVariant?.totalSizeBytes
+    ? formatBytes(selectedVariant.totalSizeBytes)
+    : model.sizes[0]?.trim();
+  const metadataLine = [MARKETPLACE_GGUF_FORMAT, selectedVariant?.quantization, sizeLabel]
+    .filter((value): value is string => Boolean(value))
+    .join(' · ');
+  const resolvedModelName = progress?.modelName || model.name || displayName || model.repoId;
+  const downloadDetail = progress
+    ? formatPullProgress(progress)
+    : i18nService.t('marketplaceInstallPulling');
 
   return (
-    <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <header className="flex min-h-16 items-start justify-between gap-3 border-b border-border px-4 py-3">
-        <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-base font-semibold leading-6 text-foreground">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <SheetHeader className="flex flex-row items-start justify-between gap-3 border-b border-border px-6 py-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <SheetTitle className="truncate text-base font-semibold leading-6 text-foreground">
               {displayName}
-            </h2>
+            </SheetTitle>
             {model.metadataStatus === 'verified' ? (
-              <Badge variant="secondary" className="shrink-0 gap-1 text-success">
-                <BadgeCheck className="size-3.5" aria-hidden="true" />
-                {i18nService.t('marketplaceDownloadVerified')}
-              </Badge>
+              <BadgeCheck
+                className="size-4 shrink-0 text-muted-foreground"
+                strokeWidth={1.75}
+                aria-label={i18nService.t('marketplaceDownloadVerified')}
+              />
             ) : null}
           </div>
-          <p className="truncate text-xs text-muted-foreground">{model.repoId}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{model.repoId}</p>
         </div>
         <Button
           type="button"
@@ -249,33 +192,23 @@ function MarketplaceDownloadSidebarContent({
         >
           <X />
         </Button>
-      </header>
+      </SheetHeader>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
-        <div className="flex flex-wrap gap-1.5">
-          {tags.map(tag => (
-            <Badge
-              key={tag}
-              variant="outline"
-              className="theme-page-marketplace-download-sidebar-badge-1"
-            >
-              {tag}
-            </Badge>
-          ))}
-        </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        {metadataLine ? (
+          <p className="font-mono text-xs tabular-nums text-muted-foreground">{metadataLine}</p>
+        ) : null}
 
         <div
-          className="mt-6 flex flex-col gap-1"
+          className="mt-6 flex flex-col"
           aria-label={i18nService.t('marketplaceDownloadPipeline')}
         >
           <MarketplaceDownloadStage
             status={downloadStatus}
             icon={Download}
             title={i18nService.t('marketplaceDownloadStageDownload')}
-            detail={
-              progress ? formatPullProgress(progress) : i18nService.t('marketplaceInstallPulling')
-            }
-            progress={progressBarPercent(progress)}
+            detail={downloadDetail}
+            progress={hasFailed ? undefined : progressBarPercent(progress)}
             showConnector
           />
           <MarketplaceDownloadStage
@@ -291,20 +224,41 @@ function MarketplaceDownloadSidebarContent({
             title={i18nService.t('marketplaceDownloadStageReady')}
             detail={getReadyDetail(readyStatus)}
           />
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           {isCancellable ? (
-            <div className="mt-1 flex justify-end pl-12">
-              <Button type="button" variant="destructive" onClick={() => onCancel(model.repoId)}>
-                <X data-icon="inline-start" />
-                {i18nService.t('marketplaceCancelInstall')}
+            <Button type="button" variant="secondary" onClick={() => onCancel(model.repoId)}>
+              <X data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+              {i18nService.t('marketplaceCancelInstall')}
+            </Button>
+          ) : hasFailed && onRetry ? (
+            <Button type="button" variant="default" onClick={onRetry}>
+              <RotateCcw data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+              {i18nService.t('marketplaceDownloadRetry')}
+            </Button>
+          ) : isComplete && onLoadAndChat ? (
+            <>
+              {onLoadModel ? (
+                <Button type="button" variant="secondary" onClick={() => onLoadModel(model)}>
+                  <Play data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                  {i18nService.t('marketplaceDownloadLoadModel')}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="default"
+                onClick={() => onLoadAndChat(resolvedModelName)}
+              >
+                <MessageSquare data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+                {i18nService.t('marketplaceDownloadLoadAndChat')}
               </Button>
-            </div>
+            </>
           ) : isComplete && onLoadModel ? (
-            <div className="mt-3 flex justify-end pl-12">
-              <Button type="button" size="sm" onClick={() => onLoadModel(model)}>
-                <Play data-icon="inline-start" className="size-4" strokeWidth={1.75} />
-                {i18nService.t('marketplaceDownloadLoadModel')}
-              </Button>
-            </div>
+            <Button type="button" variant="default" onClick={() => onLoadModel(model)}>
+              <Play data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+              {i18nService.t('marketplaceDownloadLoadModel')}
+            </Button>
           ) : null}
         </div>
       </div>
@@ -314,7 +268,7 @@ function MarketplaceDownloadSidebarContent({
 
 function MarketplaceDownloadStage({
   status,
-  icon: Icon,
+  icon: ActiveIcon,
   title,
   detail,
   progress,
@@ -327,36 +281,55 @@ function MarketplaceDownloadStage({
   progress?: number;
   showConnector?: boolean;
 }) {
-  const statusClassName = {
-    [MarketplaceDownloadStageStatus.Active]: 'border-primary/30 bg-primary/10 text-primary',
-    [MarketplaceDownloadStageStatus.Complete]: 'border-success/30 bg-success/10 text-success',
-    [MarketplaceDownloadStageStatus.Failed]:
-      'border-destructive/30 bg-destructive/10 text-destructive',
-    [MarketplaceDownloadStageStatus.Pending]: 'border-border bg-muted text-muted-foreground',
-  } satisfies Record<MarketplaceDownloadStageStatus, string>;
+  const isFailed = status === MarketplaceDownloadStageStatus.Failed;
+  const isComplete = status === MarketplaceDownloadStageStatus.Complete;
+  const isPending = status === MarketplaceDownloadStageStatus.Pending;
+
+  const StatusIcon = isComplete
+    ? CheckCircle2
+    : isFailed
+      ? XCircle
+      : isPending
+        ? Circle
+        : ActiveIcon;
+  const iconToneClass = isComplete
+    ? 'text-success'
+    : isFailed
+      ? 'text-destructive'
+      : isPending
+        ? 'text-muted-foreground/50'
+        : 'text-foreground';
 
   return (
-    <div className="relative flex gap-3 pb-5 last:pb-0">
-      <div className="relative z-10 flex flex-col items-center">
-        <span
-          className={cn(
-            'flex size-9 shrink-0 items-center justify-center rounded-full border',
-            statusClassName[status],
-          )}
-        >
-          <Icon className="size-4" />
-        </span>
+    <div className="relative flex gap-3 pb-6 last:pb-0">
+      <div className="relative flex w-4 shrink-0 flex-col items-center pt-0.5">
+        <StatusIcon
+          className={cn('size-4 shrink-0', iconToneClass)}
+          strokeWidth={1.75}
+          aria-hidden="true"
+        />
         {showConnector ? (
-          <span
-            aria-hidden="true"
-            className="absolute top-9 h-[calc(100%-2.25rem)] w-px bg-border"
-          />
+          <span aria-hidden="true" className="mt-1.5 w-px flex-1 bg-border" />
         ) : null}
       </div>
-      <div className="min-w-0 flex-1 pt-1">
-        <div className="text-sm font-medium text-foreground">{title}</div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{detail}</div>
-        {progress !== undefined ? <Progress className="mt-2" value={progress} /> : null}
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            'text-sm font-medium',
+            isPending ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
+          {title}
+        </div>
+        <div
+          className={cn(
+            'mt-0.5 break-words text-xs',
+            isFailed ? 'text-destructive' : 'text-muted-foreground',
+          )}
+        >
+          {detail}
+        </div>
+        {progress !== undefined ? <Progress className="mt-2.5" value={progress} /> : null}
       </div>
     </div>
   );
@@ -378,24 +351,4 @@ function getReadyDetail(status: MarketplaceDownloadStageStatus): string {
   if (status === MarketplaceDownloadStageStatus.Failed)
     return i18nService.t('marketplaceInstallFailed');
   return i18nService.t('marketplaceDownloadWaiting');
-}
-
-function clampSidebarWidth(width: number, maxWidth: number): number {
-  return Math.min(Math.max(width, MARKETPLACE_DOWNLOAD_SIDEBAR_MIN_WIDTH), maxWidth);
-}
-
-function getMaxSidebarWidth(containerWidth = 0): number {
-  const availableWidth =
-    containerWidth ||
-    (typeof window === 'undefined' ? MARKETPLACE_DOWNLOAD_SIDEBAR_MAX_WIDTH : window.innerWidth);
-  if (availableWidth < MARKETPLACE_DOWNLOAD_SIDEBAR_COMPACT_BREAKPOINT) {
-    return Math.min(MARKETPLACE_DOWNLOAD_SIDEBAR_MAX_WIDTH, availableWidth);
-  }
-  return Math.max(
-    MARKETPLACE_DOWNLOAD_SIDEBAR_MIN_WIDTH,
-    Math.min(
-      MARKETPLACE_DOWNLOAD_SIDEBAR_MAX_WIDTH,
-      availableWidth - MARKETPLACE_DOWNLOAD_SIDEBAR_MAIN_CONTENT_MIN_WIDTH,
-    ),
-  );
 }

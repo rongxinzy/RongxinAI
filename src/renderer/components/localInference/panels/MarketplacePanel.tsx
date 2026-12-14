@@ -12,7 +12,7 @@ import {
 } from '@shared/components/ui/select';
 import { Separator } from '@shared/components/ui/separator';
 import { cn } from '@shared/lib/utils';
-import { Monitor, RefreshCw, Search } from 'lucide-react';
+import { Monitor, Search } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -26,14 +26,13 @@ import {
 } from '../../../../shared/marketplace/scoring';
 import { i18nService } from '../../../services/i18n';
 import { ListPagination } from '../../common/ListPagination';
-import { EmptyState } from '../components/Common';
 import {
   MARKETPLACE_INDEX_GRID_COLUMNS,
   MarketplaceModelCardSkeleton,
 } from '../components/MarketplaceCardLayout';
 import { MarketplaceModelCard } from '../components/MarketplaceModelCard';
-import { localInferenceCompactButtonClass, MARKETPLACE_PAGE_SIZE } from '../constants';
-import { getInstallableMarketplaceModels } from '../utils/marketplace';
+import { MARKETPLACE_PAGE_SIZE } from '../constants';
+import { filterMarketplaceModelsForDevice } from '../utils/marketplace';
 
 export function MarketplacePanel({
   loading,
@@ -52,6 +51,7 @@ export function MarketplacePanel({
   onSearch,
   onInstall,
   onOpenDownloadPanel,
+  onOpenRuntimeSettings,
   hardwareSummaryReady,
 }: {
   loading: boolean;
@@ -73,33 +73,56 @@ export function MarketplacePanel({
   onInstall: (model: MarketplaceModel) => Promise<void>;
   activeDownloadModelId?: string;
   onOpenDownloadPanel: () => void;
+  onOpenRuntimeSettings?: () => void;
 }) {
+  const hasCudaGpu = Boolean(hardwareSummary && hardwareSummary.gpuCount > 0);
   const [query, setQuery] = useState(initialQuery);
   const [taskFilter, setTaskFilter] = useState<MarketplaceTaskFilter>('all');
-  const [fitFilter, setFitFilter] = useState<NonNullable<MarketplaceSearchParams['fit']>>('all');
+  const [fitFilter, setFitFilter] = useState<NonNullable<MarketplaceSearchParams['fit']>>(() =>
+    hasCudaGpu ? 'compatible' : 'all',
+  );
   const [submittedQuery, setSubmittedQuery] = useState('');
   const [page, setPage] = useState(1);
   const marketplaceGridViewportRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef(page);
   const appliedFilterSignatureRef = useRef<string | null>(null);
   const hasObservedSearchRef = useRef(false);
+  const userSelectedFitRef = useRef(false);
 
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
 
-  const installableModels = useMemo(
-    () => getInstallableMarketplaceModels(models, installedModelPathMap),
-    [installedModelPathMap, models],
+  useEffect(() => {
+    if (userSelectedFitRef.current || !hasCudaGpu || fitFilter !== 'all') return;
+    setFitFilter('compatible');
+  }, [fitFilter, hasCudaGpu]);
+
+  const handleFitFilterChange = useCallback(
+    (nextFit: NonNullable<MarketplaceSearchParams['fit']>) => {
+      userSelectedFitRef.current = true;
+      setFitFilter(nextFit);
+    },
+    [],
   );
 
-  const showAllModels = fitFilter === 'all';
+  const visibleModels = useMemo(() => {
+    const filtered =
+      fitFilter === 'all' ? models : filterMarketplaceModelsForDevice(models, fitFilter);
+    const seenKeys = new Set<string>();
+    return filtered.filter(model => {
+      const key = model.repoId.trim() || model.id.trim();
+      if (!key || seenKeys.has(key)) return false;
+      seenKeys.add(key);
+      return true;
+    });
+  }, [fitFilter, models]);
+
   const pageCount = Math.max(
     1,
     totalCount ? Math.ceil(totalCount / MARKETPLACE_PAGE_SIZE) : hasNextPage ? page + 1 : page,
   );
   const currentPage = page;
-  const visibleModels = showAllModels ? models : installableModels;
   const hardwareSummaryParts = formatMarketplaceHardwareSummaryParts(hardwareSummary);
   const hardwareGpuValue =
     hardwareSummaryParts.gpuCount >= 2
@@ -200,6 +223,7 @@ export function MarketplacePanel({
   }, [filterSignature, hasSearched, onSearch, query, searchParamsForPage]);
 
   const handleResetFilters = useCallback(() => {
+    userSelectedFitRef.current = true;
     appliedFilterSignatureRef.current = 'all:all';
     setQuery('');
     onQueryChange('');
@@ -219,7 +243,7 @@ export function MarketplacePanel({
   }, [onQueryChange, onSearch]);
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-6xl flex-col gap-3">
+    <div className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-3">
       <form
         className="w-full"
         onSubmit={event => {
@@ -228,7 +252,7 @@ export function MarketplacePanel({
           submitSearch();
         }}
       >
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
           <InputGroup className="theme-control-sizing-23 min-w-0 flex-1">
             <InputGroupAddon>
               <Search className="size-4" strokeWidth={1.75} />
@@ -240,21 +264,33 @@ export function MarketplacePanel({
               className="theme-part-marketplace-panel-input-group-input-1"
             />
           </InputGroup>
-          <Button
-            type="submit"
-            aria-disabled={marketplaceLoading}
-            className={`${localInferenceCompactButtonClass} self-center`}
-            variant="outline"
-          >
-            <RefreshCw data-icon="inline-start" className="size-4" strokeWidth={1.75} />
+          <Button type="submit" aria-disabled={marketplaceLoading} variant="secondary">
+            <Search data-icon="inline-start" className="size-4" strokeWidth={1.75} />
             {i18nService.t('marketplaceSearch')}
           </Button>
         </div>
       </form>
 
-      <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-          <div className="shrink-0">
+      <div className="flex w-full shrink-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-mono text-xs tabular-nums text-muted-foreground">
+          <Monitor className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          {hardwareSummaryReady ? (
+            <>
+              <span className="min-w-0 truncate">
+                {i18nService.t('marketplaceHardwareGpuLabel')} {hardwareGpuValue}
+              </span>
+              <Separator orientation="vertical" className="h-3.5 w-px" aria-hidden="true" />
+              <span className="shrink-0 whitespace-nowrap">
+                {i18nService.t('marketplaceHardwareMemoryLabel')} {hardwareMemoryValue}
+              </span>
+            </>
+          ) : (
+            <span>{i18nService.t('marketplaceHardwareDetecting')}</span>
+          )}
+        </div>
+
+        <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="shrink-0 max-w-full">
             <FluidTabs
               className="w-fit max-w-full"
               inactiveTabClassName="hover:opacity-100"
@@ -273,14 +309,14 @@ export function MarketplacePanel({
               ]}
             />
           </div>
-          <div className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="inline-flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span className="font-medium text-muted-foreground">
               {i18nService.t('marketplaceFilterFit')}
             </span>
             <Select
               value={fitFilter}
               onValueChange={value =>
-                setFitFilter(value as NonNullable<MarketplaceSearchParams['fit']>)
+                handleFitFilterChange(value as NonNullable<MarketplaceSearchParams['fit']>)
               }
             >
               <SelectTrigger
@@ -309,23 +345,17 @@ export function MarketplacePanel({
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {fitFilter !== 'all' ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => handleFitFilterChange('all')}
+              >
+                {i18nService.t('marketplaceShowAllModels')}
+              </Button>
+            ) : null}
           </div>
-        </div>
-        <div className="inline-flex min-w-0 max-w-full items-center gap-2 self-center font-mono text-xs tabular-nums text-muted-foreground">
-          <Monitor className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-          {hardwareSummaryReady ? (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-2">
-              <span className="min-w-0 truncate">
-                {i18nService.t('marketplaceHardwareGpuLabel')} {hardwareGpuValue}
-              </span>
-              <Separator orientation="vertical" className="h-4 w-px" aria-hidden="true" />
-              <span className="shrink-0 whitespace-nowrap">
-                {i18nService.t('marketplaceHardwareMemoryLabel')} {hardwareMemoryValue}
-              </span>
-            </span>
-          ) : (
-            <span>{i18nService.t('marketplaceHardwareDetecting')}</span>
-          )}
         </div>
       </div>
 
@@ -353,22 +383,24 @@ export function MarketplacePanel({
           />
         </div>
       ) : !hasSearched ? null : visibleModels.length === 0 ? (
-        <EmptyState
-          className="flex-1"
-          title={i18nService.t('marketplaceNoModels')}
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {fitFilter !== 'all' ? (
-                <Button type="button" size="sm" onClick={() => setFitFilter('all')}>
-                  {i18nService.t('marketplaceEmptyShowAll')}
-                </Button>
-              ) : null}
-              <Button type="button" size="sm" variant="outline" onClick={handleResetFilters}>
-                {i18nService.t('marketplaceFilterClear')}
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center">
+          <p className="text-sm text-muted-foreground">{i18nService.t('marketplaceNoModels')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {fitFilter !== 'all' ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => handleFitFilterChange('all')}
+              >
+                {i18nService.t('marketplaceEmptyShowAll')}
               </Button>
-            </div>
-          }
-        />
+            ) : null}
+            <Button type="button" size="sm" variant="ghost" onClick={handleResetFilters}>
+              {i18nService.t('marketplaceFilterClear')}
+            </Button>
+          </div>
+        </div>
       ) : (
         <div
           ref={marketplaceGridViewportRef}
@@ -398,6 +430,7 @@ export function MarketplacePanel({
                     isDownloadActive={model.repoId === activeDownloadModelId}
                     onInstall={onInstall}
                     onOpenDownload={onOpenDownloadPanel}
+                    onOpenRuntimeSettings={onOpenRuntimeSettings}
                   />
                 );
               })}
