@@ -9,6 +9,7 @@ import type {
 } from './types';
 import type { NvidiaSmiSnapshot, SystemMemorySnapshot } from '../hardware/types';
 import { LLAMACPP_AGENT_MIN_CONTEXT_WINDOW } from '../llamacpp/agentEligibility';
+import { LlamaCppKvCacheType } from '../llamacpp/kvCacheTypes';
 import { estimateLlamaCppModelMemory } from '../llamacpp/modelMemoryEstimate';
 
 const MARKETPLACE_SCORE_VERSION = '2026-12-14-v3';
@@ -173,6 +174,8 @@ function modelRequiredMemory(
   const estimate = estimateLlamaCppModelMemory({
     modelSizeBytes: fileMiB * 1024 * 1024,
     contextSize,
+    cacheTypeK: LlamaCppKvCacheType.Q8_0,
+    cacheTypeV: LlamaCppKvCacheType.Q8_0,
     gpuWeightFraction: 1,
   });
   return estimate

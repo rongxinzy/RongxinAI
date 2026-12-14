@@ -12,9 +12,9 @@ on:
         type: boolean
         default: true
       bucket:
-        description: Target Cloudflare R2 bucket name
+        description: Target Cloudflare R2 bucket name (defaults to vars.LLAMACPP_R2_BUCKET)
         type: string
-        default: rongxinai
+        default: ''
 
 permissions:
   contents: read
@@ -55,12 +55,15 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          R2_BUCKET: ${{ inputs.bucket }}
+          R2_BUCKET: ${{ inputs.bucket || vars.LLAMACPP_R2_BUCKET }}
           SYNC_TAG: ${{ inputs.tag }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          args=(scripts/sync-llamacpp-r2.mjs --bucket "$R2_BUCKET")
+          args=(scripts/sync-llamacpp-r2.mjs)
+          if [[ -n "$R2_BUCKET" ]]; then
+            args+=(--bucket "$R2_BUCKET")
+          fi
           if [[ -n "$SYNC_TAG" ]]; then
             args+=(--tag "$SYNC_TAG")
           fi

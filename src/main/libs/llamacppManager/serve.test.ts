@@ -348,7 +348,7 @@ test('selectLlamaCppRuntimeTarget chooses fixed CUDA 12 on Windows NVIDIA auto m
   });
 });
 
-test('selectLlamaCppRuntimeTarget falls back to CPU on Windows auto mode without NVIDIA', () => {
+test('selectLlamaCppRuntimeTarget rejects Windows auto mode without NVIDIA under CUDA-only policy', () => {
   expect(
     selectLlamaCppRuntimeTarget({
       platform: 'win32',
@@ -358,12 +358,12 @@ test('selectLlamaCppRuntimeTarget falls back to CPU on Windows auto mode without
       hasNvidiaGpu: false,
     }),
   ).toEqual({
-    ok: true,
-    targetId: 'win-x64',
+    ok: false,
+    error: 'CUDA runtime requires an NVIDIA GPU on Windows.',
   });
 });
 
-test('selectLlamaCppRuntimeTarget keeps CPU when explicitly requested on Windows', () => {
+test('selectLlamaCppRuntimeTarget rejects explicit CPU backend on Windows under CUDA-only policy', () => {
   expect(
     selectLlamaCppRuntimeTarget({
       platform: 'win32',
@@ -373,8 +373,8 @@ test('selectLlamaCppRuntimeTarget keeps CPU when explicitly requested on Windows
       hasNvidiaGpu: true,
     }),
   ).toEqual({
-    ok: true,
-    targetId: 'win-x64',
+    ok: false,
+    error: 'CPU-only local inference is retired; a CUDA GPU is required.',
   });
 });
 

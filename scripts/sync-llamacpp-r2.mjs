@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Mirror pinned CUDA llama.cpp release assets from ggml-org/llama.cpp to Cloudflare R2
- * (rongxinai / https://rongxinai.krli.org/llamacpp) with SHA-256 verification, immutable
+ * (https://rongxinai.krli.org/llamacpp) with SHA-256 verification, immutable
  * per-tag objects, and manifest.previous.json rollback backups.
  *
  * Usage:
- *   node scripts/sync-llamacpp-r2.mjs [--tag b12977] [--dry-run] [--write-local] [--bucket rongxinai]
+ *   node scripts/sync-llamacpp-r2.mjs [--tag b12977] [--dry-run] [--write-local] [--bucket <r2-bucket>]
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_PUBLIC_BASE_URL = 'https://rongxinai.krli.org/llamacpp';
-const DEFAULT_R2_BUCKET = 'rongxinai';
 const DEFAULT_R2_PREFIX = 'llamacpp';
 
 export const CUDA_BACKEND_SPECS = [
@@ -59,7 +58,7 @@ export function parseArgs(argv) {
     tag: '',
     dryRun: false,
     writeLocal: false,
-    bucket: process.env.R2_BUCKET || DEFAULT_R2_BUCKET,
+    bucket: (process.env.R2_BUCKET || '').trim(),
     publicBaseUrl: (process.env.LLAMACPP_PUBLIC_BASE_URL || DEFAULT_PUBLIC_BASE_URL).replace(/\/$/, ''),
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -367,7 +366,7 @@ async function main() {
       JSON.stringify(
         {
           mode: 'dry-run',
-          bucket: args.bucket,
+          bucket: args.bucket || null,
           tag: plan.tag,
           releasePublishedAt: release.published_at,
           uploads: plan.uploads.map(({ assetName, r2Key, size, sha256 }) => ({
@@ -390,6 +389,9 @@ async function main() {
     return;
   }
 
+  if (!args.bucket) {
+    throw new Error('Missing R2 bucket name: pass --bucket or set R2_BUCKET.');
+  }
   await uploadPlanToR2(plan, args.bucket);
   console.log(`[sync-llamacpp-r2] Published ${tag} (${plan.uploads.length} assets) to R2 bucket ${args.bucket}.`);
 }

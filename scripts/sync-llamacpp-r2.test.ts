@@ -60,11 +60,11 @@ const sampleRelease = {
 
 describe('sync-llamacpp-r2', () => {
   test('parses CLI flags', () => {
-    expect(parseArgs(['--tag', 'b12977', '--dry-run', '--bucket', 'rongxinai'])).toMatchObject({
+    expect(parseArgs(['--tag', 'b12977', '--dry-run', '--bucket', 'test-r2-bucket'])).toMatchObject({
       tag: 'b12977',
       dryRun: true,
       writeLocal: false,
-      bucket: 'rongxinai',
+      bucket: 'test-r2-bucket',
     });
   });
 
