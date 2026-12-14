@@ -29,7 +29,7 @@ const SPARSE_MOE_NAME_PATTERN =
 const SPARSE_MOE_DEEPSEEK_PATTERN = /(?:^|[-_.\s/])deepseek[-_.]?(?:r1|v3)(?=$|[-_.\s/])/i;
 const DISTILL_PATTERN = /(?:^|[-_.\s/])distill(?:ed)?(?=$|[-_.\s/])/i;
 
-export type MarketplaceHardwareGpu = {
+type MarketplaceHardwareGpu = {
   index: number;
   name: string;
   totalVramMiB: number;
