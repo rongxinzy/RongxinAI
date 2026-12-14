@@ -177,11 +177,12 @@ jobs:
         run: |
           set -euo pipefail
           ch="${{ matrix.velopack_base }}-${CHANNEL_SUFFIX}"
-          version_args=()
           if [[ -n "$EXPECTED_VERSION" ]]; then
-            version_args=(--version "$EXPECTED_VERSION")
+            set -- --version "$EXPECTED_VERSION"
+          else
+            set --
           fi
-          bun run packaging:publish -- verify-local --channel "$ch" --dir "release/velopack/${ch}" "${version_args[@]}"
+          bun run packaging:publish -- verify-local --channel "$ch" --dir "release/velopack/${ch}" "$@"
       - name: Upload release Velopack channel artifacts
         if: ${{ inputs.mode == 'release' }}
         uses: actions/upload-artifact@v6
