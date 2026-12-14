@@ -135,7 +135,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     const modelName = getLlamaCppModelPreferenceInputName(input);
     if (modelName) {
       // Immediately reschedule/cancel any armed idle-eviction timer for this model.
-      (ctx.residency as { refreshPolicy?: (name: string) => void }).refreshPolicy?.(modelName);
+      ctx.residency.refreshPolicy(modelName);
       if (shouldRefreshLlamaCppModelBindings(current[modelName], next[modelName])) {
         await ctx.refreshRunningModelBindings();
       }
