@@ -101,7 +101,9 @@ export class SkillWatcher {
     for (const root of roots) {
       if (this.watchers.has(root)) continue;
       try {
-        const watcher = fs.watch(root, { recursive: true }, rootWatchHandler);
+        // Node 24 libuv asserts when a watched 8.3 path receives a long-path event.
+        const watchedRoot = this.platform === 'win32' ? fs.realpathSync.native(root) : root;
+        const watcher = fs.watch(watchedRoot, { recursive: true }, rootWatchHandler);
         watcher.on('error', error => {
           if (this.watchers.get(root) !== watcher) return;
           this.watchers.delete(root);
