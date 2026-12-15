@@ -134,7 +134,7 @@ let electronApp;
 let retainStartupOutput;
 let phase = 'native-abi';
 try {
-  const nativeAbi = inspectNativeAbi(projectDirectory);
+  const nativeAbi = await inspectNativeAbi(projectDirectory);
   if (nativeAbi !== NativeAbiStatus.Compatible) throw new Error(describeNativeAbi(nativeAbi));
   phase = 'electron-launch';
   electronApp = await electron.launch({

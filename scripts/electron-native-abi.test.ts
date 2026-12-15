@@ -37,7 +37,7 @@ function fixture(source: string): string {
   return root;
 }
 
-test('accepts only a successful lazy database open in the installed Electron', () => {
+test('accepts only a successful lazy database open in the installed Electron', async () => {
   const root = fixture(`module.exports = class {
     constructor(filename) {
       if (!process.versions.electron || filename !== ':memory:') throw new Error('wrong probe');
@@ -45,31 +45,31 @@ test('accepts only a successful lazy database open in the installed Electron', (
     prepare() { return { get: () => 1 }; }
     close() {}
   };`);
-  expect(inspectNativeAbi(root)).toBe(NativeAbiStatus.Compatible);
+  expect(await inspectNativeAbi(root)).toBe(NativeAbiStatus.Compatible);
 });
 
 test.each([115, 137, 999])(
   'rejects an addon with module ABI %s instead of inferring compatibility',
-  abi => {
+  async abi => {
     const root = fixture(`module.exports = class {
     constructor() { throw new Error('compiled against NODE_MODULE_VERSION ${abi}; requires a different NODE_MODULE_VERSION'); }
   };`);
-    expect(inspectNativeAbi(root)).toBe(NativeAbiStatus.Incompatible);
+    expect(await inspectNativeAbi(root)).toBe(NativeAbiStatus.Incompatible);
     expect(describeNativeAbi(NativeAbiStatus.Incompatible)).toContain(
       'npm run rebuild:electron-native',
     );
   },
 );
 
-test('reports a missing addon or runtime as unavailable', () => {
+test('reports a missing addon or runtime as unavailable', async () => {
   const root = fixture("throw new Error('Cannot find native binding');");
-  expect(inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
+  expect(await inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
   const missingRuntime = fixture('module.exports = class {};');
   fs.rmSync(path.join(missingRuntime, 'node_modules/electron/index.js'));
-  expect(inspectNativeAbi(missingRuntime)).toBe(NativeAbiStatus.Unavailable);
+  expect(await inspectNativeAbi(missingRuntime)).toBe(NativeAbiStatus.Unavailable);
 });
 
-test('does not accept an unrelated successful executable as an Electron probe', () => {
+test('does not accept an unrelated successful executable as an Electron probe', async () => {
   const root = fixture(
     'module.exports = class { prepare() { return { get: () => 1 }; } close() {} };',
   );
@@ -78,7 +78,8 @@ test('does not accept an unrelated successful executable as an Electron probe', 
     `module.exports = ${JSON.stringify(process.execPath)};`,
   );
   // When this suite runs in Electron, the installed runtime remains valid.
-  if (!process.versions.electron) expect(inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
+  if (!process.versions.electron)
+    expect(await inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
   const probe = spawnSync(
     process.execPath,
     [path.join(process.cwd(), 'scripts/electron-native-abi-probe.cjs')],
@@ -97,9 +98,9 @@ test('classifies target-runtime mismatches as incompatible', () => {
   expect(classifyNativeAbi(new Error('missing binding'))).toBe(NativeAbiStatus.Unavailable);
 });
 
-test('terminates an unresponsive native module probe', () => {
+test('terminates an unresponsive native module probe', async () => {
   const root = fixture('module.exports = class { constructor() { while (true) {} } };');
   const started = Date.now();
-  expect(inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
+  expect(await inspectNativeAbi(root)).toBe(NativeAbiStatus.Unavailable);
   expect(Date.now() - started).toBeLessThan(15_000);
 });

@@ -8,7 +8,7 @@
  * the fix command when the native module is built for the wrong ABI.
  */
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -33,25 +33,45 @@ export const classifyNativeAbi = error => {
     : NativeAbiStatus.Unavailable;
 };
 
-export const inspectNativeAbi = projectRoot => {
+export const inspectNativeAbi = async projectRoot => {
   try {
     const requireFromProject = createRequire(path.join(projectRoot, 'package.json'));
     const electronBinary = requireFromProject('electron');
     // A mismatch under host Node does not prove compatibility with Electron.
     // Load the addon in the actual installed Electron, without booting the app.
     const { NODE_OPTIONS: _nodeOptions, NODE_PATH: _nodePath, ...env } = process.env;
-    const result = spawnSync(electronBinary, [probePath, path.resolve(projectRoot)], {
-      cwd: projectRoot,
-      env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
-      // The probe has no output; pipes can outlive the child under parallel Windows test load.
-      stdio: 'ignore',
-      timeout: NATIVE_ABI_PROBE_TIMEOUT_MS,
-      windowsHide: true,
+    return await new Promise(resolve => {
+      const child = spawn(electronBinary, [probePath, path.resolve(projectRoot)], {
+        cwd: projectRoot,
+        env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
+        stdio: 'ignore',
+        windowsHide: true,
+      });
+      let settled = false;
+      let timedOut = false;
+      let forceKillTimer;
+      const timeout = setTimeout(() => {
+        timedOut = true;
+        child.kill();
+        forceKillTimer = setTimeout(() => child.kill('SIGKILL'), 1_000);
+      }, NATIVE_ABI_PROBE_TIMEOUT_MS);
+      const finish = status => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        clearTimeout(forceKillTimer);
+        resolve(status);
+      };
+      child.once('error', () => finish(NativeAbiStatus.Unavailable));
+      child.once('close', (code, signal) => {
+        if (timedOut || signal) return finish(NativeAbiStatus.Unavailable);
+        if (code === NativeAbiProbeExitCode.Compatible) return finish(NativeAbiStatus.Compatible);
+        if (code === NativeAbiProbeExitCode.Incompatible) {
+          return finish(NativeAbiStatus.Incompatible);
+        }
+        finish(NativeAbiStatus.Unavailable);
+      });
     });
-    if (result.error || result.signal) return NativeAbiStatus.Unavailable;
-    if (result.status === NativeAbiProbeExitCode.Compatible) return NativeAbiStatus.Compatible;
-    if (result.status === NativeAbiProbeExitCode.Incompatible) return NativeAbiStatus.Incompatible;
-    return NativeAbiStatus.Unavailable;
   } catch {
     return NativeAbiStatus.Unavailable;
   }
@@ -79,7 +99,8 @@ export const describeNativeAbi = status => {
 const scriptPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
 if (scriptPath === fileURLToPath(import.meta.url)) {
   const projectRoot = path.resolve(process.argv[2] ?? path.join(path.dirname(scriptPath), '..'));
-  const status = inspectNativeAbi(projectRoot);
-  console.log(describeNativeAbi(status));
-  process.exit(status === NativeAbiStatus.Compatible ? 0 : 1);
+  inspectNativeAbi(projectRoot).then(status => {
+    console.log(describeNativeAbi(status));
+    process.exitCode = status === NativeAbiStatus.Compatible ? 0 : 1;
+  });
 }
