@@ -98,3 +98,11 @@ test('build-inference-packages uses Velopack builders for macOS and Windows with
   expect(macBuild?.run).toContain('node scripts/build-macos.cjs');
   expect(macBuild?.env?.ZHIYUAN_UPDATE_VARIANT).toBe('${{ inputs.inference-edition }}');
 });
+
+test('signed macOS verification finds apps in portable archives and nested nupkg payloads', () => {
+  const source = readFileSync('.github/workflows/build-inference-editions.yml', 'utf8');
+  expect(source).toContain("-name '*-Portable.zip'");
+  expect(source).toContain("-name '*-full.nupkg'");
+  expect(source).toContain('find "$extract_dir" -type d -name');
+  expect(source).not.toContain('find "$extract_dir" -maxdepth 4');
+});
