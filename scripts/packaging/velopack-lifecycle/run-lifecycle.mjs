@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { readVersionDuringApply } from './read-version-during-apply.mjs';
+
 const execute = promisify(execFile);
 const helperDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(helperDir, '../../..');
@@ -373,7 +375,14 @@ async function main() {
     versions[1],
     versions[2],
   ]);
-  await waitFor(() => installedVersion() === versions[2], 'Velopack online apply', 180_000);
+  await waitFor(
+    () =>
+      readVersionDuringApply(
+        path.join(installRoot, 'current', 'resources', 'app', 'package.json'),
+      ) === versions[2],
+    'Velopack online apply',
+    180_000,
+  );
   assertVersion(versions[2]);
   assertSameSnapshot(await dataSnapshot(), afterV2, 'Online update', false);
   assert.deepEqual(managedSnapshot(), managedV1, 'Online update replaced unchanged L2 toolchains');

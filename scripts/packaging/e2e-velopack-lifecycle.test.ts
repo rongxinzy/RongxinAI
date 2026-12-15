@@ -9,6 +9,7 @@ import { ToolchainManager } from '../../src/main/toolchains/toolchainManager';
 import { buildAppDir } from './build-app-dir';
 import { buildOfflineSeeds } from './build-offline-seeds';
 import { assertPackDirMatchesPlan, buildVelopackPackPlan } from './pack-velopack';
+import { readVersionDuringApply } from './velopack-lifecycle/read-version-during-apply.mjs';
 import {
   PackagingArch,
   PackagingEdition,
@@ -82,6 +83,16 @@ afterEach(async () => {
 });
 
 describe('greenfield Velopack V1 -> V2 -> V3 lifecycle', () => {
+  test('tolerates only a missing version file while an online update is applied', async () => {
+    const directory = await makeTempDir('zhiyuan-version-poll-');
+    const filename = path.join(directory, 'package.json');
+    expect(readVersionDuringApply(filename)).toBeUndefined();
+    await fsp.writeFile(filename, JSON.stringify({ version: '1.0.2' }));
+    expect(readVersionDuringApply(filename)).toBe('1.0.2');
+    await fsp.writeFile(filename, '{');
+    expect(() => readVersionDuringApply(filename)).toThrow(SyntaxError);
+  });
+
   test('guarantees 0-byte seed drift on app-only upgrade and atomic L2 switch on toolchain upgrade', async () => {
     const l2Root = await makeTempDir('zhiyuan-e2e-l2-');
     const l3UserData = await makeTempDir('zhiyuan-e2e-l3-');
