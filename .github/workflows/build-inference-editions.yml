@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       build-macos:
-        description: 'Include macOS Metal matrix legs (arm64 + x64, cpu variant)'
+        description: 'Include macOS lite matrix legs (arm64 + x64)'
         type: boolean
         default: true
       build-windows:
@@ -84,9 +84,9 @@ jobs:
             done
           fi
           if [[ "$BUILD_MACOS" == "true" ]]; then
-            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-latest\",\"artifact\":\"macos-arm64-cpu-build\",\"runtime_target\":\"mac-arm64\",\"arch\":\"arm64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-arm64-cpu\",\"velopack_base\":\"osx-arm64-cpu\"}"
+            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-latest\",\"artifact\":\"macos-arm64-lite-build\",\"runtime_target\":\"mac-arm64\",\"arch\":\"arm64\",\"inference_edition\":\"lite\",\"target\":\"darwin-arm64-lite\",\"velopack_base\":\"osx-arm64-lite\"}"
             separator=','
-            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-15-intel\",\"artifact\":\"macos-x64-cpu-build\",\"runtime_target\":\"mac-x64\",\"arch\":\"x64\",\"inference_edition\":\"cpu\",\"target\":\"darwin-x64-cpu\",\"velopack_base\":\"osx-x64-cpu\"}"
+            matrix+="${separator}{\"platform\":\"macos\",\"runner\":\"macos-15-intel\",\"artifact\":\"macos-x64-lite-build\",\"runtime_target\":\"mac-x64\",\"arch\":\"x64\",\"inference_edition\":\"lite\",\"target\":\"darwin-x64-lite\",\"velopack_base\":\"osx-x64-lite\"}"
           fi
 
           matrix+=']}'

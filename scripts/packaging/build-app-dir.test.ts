@@ -41,10 +41,10 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
       resolveVelopackFeedUrl({
         platform: PackagingPlatform.Darwin,
         arch: PackagingArch.Arm64,
-        edition: PackagingEdition.Cpu,
+        edition: PackagingEdition.Lite,
         releaseChannel: ReleaseChannel.Beta,
       }),
-    ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-cpu-beta');
+    ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-lite-beta');
   });
 
   test('stages Two-package.json app dir with pruned native deps, trimmed velopack natives, and app-manifest.json', async () => {

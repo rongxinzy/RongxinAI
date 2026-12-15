@@ -161,7 +161,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p velopack-channels
-          for base in win-x64-lite win-x64-cuda osx-arm64-cpu osx-x64-cpu; do
+          for base in win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite; do
             ch="${base}-beta"
             src="velopack-staging/velopack-release-${RELEASE_VERSION}-${ch}"
             [[ -d "$src" ]] || { echo "Missing required Velopack channel artifact: $src" >&2; exit 1; }
@@ -186,7 +186,7 @@ jobs:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
         run: |
           set -euo pipefail
-          for base in win-x64-lite win-x64-cuda osx-arm64-cpu osx-x64-cpu; do
+          for base in win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite; do
             ch="${base}-beta"
             bun run packaging:publish -- publish \
               --bucket "$R2_BUCKET" \

@@ -56,10 +56,10 @@ describe('VelopackUpdateCoordinator', () => {
       buildVelopackFeedUrl({
         platform: 'darwin',
         arch: 'arm64',
-        edition: 'cpu',
+        edition: 'lite',
         channel: AppUpdateChannelPreference.Beta,
       }),
-    ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-cpu-beta');
+    ).toBe('https://updates.rongxzyai.com/v2/velopack/osx-arm64-lite-beta');
 
     expect(() =>
       buildVelopackChannelName({

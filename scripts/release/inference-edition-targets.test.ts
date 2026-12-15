@@ -7,12 +7,12 @@ import {
 } from './inference-edition-targets.mjs';
 import { listReleaseCandidateBundles } from './release-candidate-layout.mjs';
 
-test('release targets: Windows lite/cuda and macOS Metal per arch (Linux retired)', () => {
+test('release targets: Windows lite/cuda and macOS lite per arch (Linux retired)', () => {
   expect(listRequiredReleaseTargets()).toEqual([
     'win32:x64:lite',
     'win32:x64:cuda',
-    'darwin:x64:cpu',
-    'darwin:arm64:cpu',
+    'darwin:x64:lite',
+    'darwin:arm64:lite',
   ]);
   expect(resolveReleaseArtifactFormat('win32', 'lite', 'desync-index')).toEqual({
     extension: '.caidx',
@@ -32,8 +32,8 @@ test('release candidate bundles match the 4 build legs', () => {
   expect(listReleaseCandidateBundles().map(bundle => bundle.bundleId)).toEqual([
     'win32-x64-lite',
     'win32-x64-cuda',
-    'darwin-arm64-cpu',
-    'darwin-x64-cpu',
+    'darwin-arm64-lite',
+    'darwin-x64-lite',
   ]);
 });
 
