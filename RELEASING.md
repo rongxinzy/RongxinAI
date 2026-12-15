@@ -15,7 +15,7 @@ Before tagging, run **Release preflight** (`release-preflight.yml`) with **`sour
    The tag is the **only** version source; CI passes `APP_BUILD_VERSION` to `scripts/packaging/build-app-dir.ts` and `scripts/packaging/pack-velopack.ts`.
 3. Push triggers **Release (tag)**:
    - Runs `release-typecheck` and `verify-release-candidate` on the immutable tagged commit.
-   - Builds Windows (`build-windows-release.yml`: `lite` + `cuda`, signed in one Certum SimplySign session, verified on a clean runner via exported public `.cer`) and macOS (`build-inference-editions.yml`: `arm64` + `x64`, `cpu`/Metal) in parallel.
+   - Builds Windows (`build-windows-release.yml`: `lite` + `cuda`, signed in one Certum SimplySign session, verified on a clean runner via exported public `.cer`) and macOS (`build-inference-editions.yml`: `arm64` + `x64`, `lite`) in parallel.
    - When R2 credentials are present, pulls the previous beta channel's `releases.<channel>.json` and latest `*-full.nupkg` via `bun run packaging:publish -- prepare-delta` so `vpk` automatically generates binary `*-delta.nupkg` packages.
    - Uploads immutable `.nupkg` assets first, archives `v2/generations/<version>/<channel>/releases.<channel>.json`, and atomically publishes `v2/velopack/<channel>/releases.<channel>.json` (`no-store`) for all 4 beta channels.
    - Collects verified standalone installers (`Setup.exe` / `.pkg` + `SHA256SUMS.txt`) and creates a GitHub **pre-release**.
@@ -31,11 +31,11 @@ All product identities, executable names (`ZhiYuan.exe` / `ZhiYuanEnterprise.exe
 | Platform | Editions | Velopack beta channels | Release build |
 | --- | --- | --- | --- |
 | Windows x64 | `lite`, `cuda` | `win-x64-lite-beta`, `win-x64-cuda-beta` | `node scripts/build-windows.cjs --signed` (builds `lite` once, then `--skip-build` for `cuda` in one Certum session) |
-| macOS arm64, x64 | `cpu` | `osx-arm64-cpu-beta`, `osx-x64-cpu-beta` | `node scripts/build-macos.cjs --arm64` / `--x64` (`ZHIYUAN_UPDATE_VARIANT=cpu`) |
+| macOS arm64, x64 | `lite` | `osx-arm64-lite-beta`, `osx-x64-lite-beta` | `node scripts/build-macos.cjs --arm64` / `--x64` (`ZHIYUAN_UPDATE_VARIANT=lite`) |
 
 - Standard Linux releases are retired.
 - Every platform verifies the pinned Magpie gateway (`magpie:build` + `magpie:verify`) before packaging.
-- **Offline seeds & binary deltas**: Heavy toolchains (`python`, `uv`, `skill-python`, and `llamacpp` for `cpu`/`cuda`) are packed into deterministic `.tar.zst` archives (`scripts/packaging/build-offline-seeds.ts`) under read-only L1 `resources/offline-seeds/` and extracted on first launch by `ToolchainManager` into L2 (`%LocalAppData%\ZhiYuanAgent\toolchains\` or `~/Library/Application Support/ZhiYuanAgent/toolchains/`). Because L1 stays read-only and seed bytes are deterministic, unchanged toolchains produce 0-byte Velopack delta overhead.
+- **Offline seeds & binary deltas**: Heavy toolchains (`python`, `uv`, `skill-python`, and `llamacpp` for `cuda`) are packed into deterministic `.tar.zst` archives (`scripts/packaging/build-offline-seeds.ts`) under read-only L1 `resources/offline-seeds/` and extracted on first launch by `ToolchainManager` into L2 (`%LocalAppData%\ZhiYuanAgent\toolchains\` or `~/Library/Application Support/ZhiYuanAgent/toolchains/`). Because L1 stays read-only and seed bytes are deterministic, unchanged toolchains produce 0-byte Velopack delta overhead.
 - **Full platform rehearsal**: `build-platforms.yml` is manual-only and runs the unsigned Windows + macOS Velopack matrix without publishing.
 
 ## 2. Promote → stable (`promote.yml`)
