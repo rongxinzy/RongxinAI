@@ -172,14 +172,16 @@ describe('SkillWatcher recursive watching', () => {
     const second = makeRootDir();
     let roots = [first];
     const watchSpy = vi.spyOn(fs, 'watch');
-    const recursiveWatchCallsFor = (target: string) =>
-      watchSpy.mock.calls.filter(
+    const recursiveWatchCallsFor = (target: string) => {
+      const watchedRoot = process.platform === 'win32' ? fs.realpathSync.native(target) : target;
+      return watchSpy.mock.calls.filter(
         ([root, options]) =>
-          root === target &&
+          root === watchedRoot &&
           typeof options === 'object' &&
           options !== null &&
           (options as fs.WatchOptions).recursive === true,
       );
+    };
     const watcher = new SkillWatcher(() => roots);
     try {
       watcher.startWatching();
@@ -245,9 +247,11 @@ describe('SkillWatcher recursive watching', () => {
     // Node's Linux recursive implementation may call fs.watch again
     // internally for subdirectories, so only the watcher's own call (first)
     // and the absence of a call for the missing root are asserted.
-    expect(watchSpy.mock.calls[0][0]).toBe(root);
+    const expectedWatchedRoot = process.platform === 'win32' ? fs.realpathSync.native(root) : root;
+    expect(watchSpy.mock.calls[0][0]).toBe(expectedWatchedRoot);
     const missing = watchSpy.mock.calls.findIndex(call => call[0] === missingRoot);
-    expect(watchSpy.mock.results[missing]?.type).toBe('throw');
+    if (process.platform === 'win32') expect(missing).toBe(-1);
+    else expect(watchSpy.mock.results[missing]?.type).toBe('throw');
     expect(watchSpy.mock.calls[0][1]).toEqual({ recursive: true });
     const fsWatcher = watchSpy.mock.results[0].value as fs.FSWatcher;
     const closeSpy = vi.spyOn(fsWatcher, 'close');
