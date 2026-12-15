@@ -103,6 +103,16 @@ test('unsigned defaults and protected release signing environment remain intact'
   expect(readWorkflow('enterprise-windows.yml').jobs.package.secrets).toBe('inherit');
 });
 
+test('signed Windows builds seal Magpie before vpk packages it', () => {
+  const source = readFileSync('scripts/build-windows.cjs', 'utf8');
+  const sign = source.indexOf('signPackagedWindowsMagpie(');
+  const exclude = source.indexOf('ZHIYUAN_WINDOWS_SIGN_EXCLUDE');
+  const pack = source.indexOf("'packaging:velopack'");
+  expect(sign).toBeGreaterThan(-1);
+  expect(exclude).toBeGreaterThan(sign);
+  expect(pack).toBeGreaterThan(exclude);
+});
+
 const valid = {
   SOURCE_SHA: 'a'.repeat(40),
   DISPATCH_SHA: 'a'.repeat(40),
