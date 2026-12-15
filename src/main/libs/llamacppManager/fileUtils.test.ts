@@ -1,9 +1,14 @@
-import { describe, expect, test } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   buildLlamaCppPresetGlobalGpuSection,
   LLAMACPP_PRESET_GLOBAL_GPU_KEYS,
   modelLaunchOptionsToPreset,
+  removeEmptyParentDirs,
   replaceIniSectionKeys,
   resolveLlamaCppLoadMode,
   upsertIniSection,
@@ -154,4 +159,70 @@ describe('INI serialization validation', () => {
       ).toThrow(/Invalid local inference preset INI section/);
     },
   );
+});
+
+describe('removeEmptyParentDirs', () => {
+  test('removes nested empty dirs strictly inside stopDir and preserves stopDir', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-remove-empty-'));
+    const stopDir = path.join(tmpRoot, 'models');
+    const nested = path.join(stopDir, 'org', 'repo');
+    fs.mkdirSync(nested, { recursive: true });
+
+    try {
+      await removeEmptyParentDirs(nested, stopDir);
+      expect(fs.existsSync(nested)).toBe(false);
+      expect(fs.existsSync(path.join(stopDir, 'org'))).toBe(false);
+      expect(fs.existsSync(stopDir)).toBe(true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('stops at non-empty ancestor and ignores startDir equal to or outside stopDir', async () => {
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-remove-empty-'));
+    const stopDir = path.join(tmpRoot, 'models');
+    const siblingDir = path.join(tmpRoot, 'models-other', 'child');
+    const nonEmptyParent = path.join(stopDir, 'keep');
+    const emptyChild = path.join(nonEmptyParent, 'empty');
+    fs.mkdirSync(emptyChild, { recursive: true });
+    fs.mkdirSync(siblingDir, { recursive: true });
+    fs.writeFileSync(path.join(nonEmptyParent, 'marker.txt'), 'keep');
+
+    try {
+      await removeEmptyParentDirs(emptyChild, stopDir);
+      expect(fs.existsSync(emptyChild)).toBe(false);
+      expect(fs.existsSync(nonEmptyParent)).toBe(true);
+
+      await removeEmptyParentDirs(stopDir, stopDir);
+      expect(fs.existsSync(stopDir)).toBe(true);
+
+      await removeEmptyParentDirs(siblingDir, stopDir);
+      expect(fs.existsSync(siblingDir)).toBe(true);
+    } finally {
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+    }
+  });
+
+  test('handles filesystem root as stopDir without double-separator bugs or infinite loops', async () => {
+    const fsRoot = path.parse(path.resolve('.')).root;
+    const removed: string[] = [];
+    const rmdirSpy = vi.spyOn(fs.promises, 'rmdir').mockImplementation(async target => {
+      removed.push(String(target));
+    });
+
+    try {
+      const start = path.join(fsRoot, 'zy-test-a', 'zy-test-b');
+      await removeEmptyParentDirs(start, fsRoot);
+      expect(removed).toEqual([
+        path.join(fsRoot, 'zy-test-a', 'zy-test-b'),
+        path.join(fsRoot, 'zy-test-a'),
+      ]);
+
+      removed.length = 0;
+      await removeEmptyParentDirs(fsRoot, fsRoot);
+      expect(removed).toEqual([]);
+    } finally {
+      rmdirSpy.mockRestore();
+    }
+  });
 });

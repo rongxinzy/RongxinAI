@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 import type { LlamaCppModelLaunchInput, LlamaCppServiceConfig } from '../../../shared/llamacpp';
+import { isPathInside } from '../../pathContainment';
 
 export type LlamaCppLoadMode = 'mlock' | 'none' | 'mmap+mlock' | 'mmap';
 
@@ -215,7 +216,10 @@ export async function removeEmptyParentDirs(startDir: string, stopDir: string): 
   let currentDir = path.resolve(startDir);
   const resolvedStopDir = path.resolve(stopDir);
 
-  while (currentDir.startsWith(resolvedStopDir + path.sep)) {
+  while (
+    isPathInside(currentDir, resolvedStopDir) &&
+    path.relative(resolvedStopDir, currentDir) !== ''
+  ) {
     try {
       await fs.promises.rmdir(currentDir);
     } catch (error) {
@@ -223,7 +227,9 @@ export async function removeEmptyParentDirs(startDir: string, stopDir: string): 
       if (code === 'ENOENT' || code === 'ENOTEMPTY' || code === 'EEXIST') return;
       throw error;
     }
-    currentDir = path.dirname(currentDir);
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) break;
+    currentDir = parentDir;
   }
 }
 

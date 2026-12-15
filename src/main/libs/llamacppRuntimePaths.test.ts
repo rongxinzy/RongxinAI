@@ -8,7 +8,12 @@ import type { NvidiaSmiSnapshot } from '../../shared/hardware';
 import { LlamaCppRuntimeBackend, LlamaCppRuntimeCudaMajor } from '../../shared/llamacpp';
 import type { BundledRuntimeManifest } from './llamacppBundledRuntime';
 import { resolveLlamaCppRuntimeTargetId } from './llamacppRuntimeConstants';
-import { findLlamaCppExecutable, selectLlamaCppRuntimeTarget } from './llamacppRuntimePaths';
+import {
+  buildLlamaCppExecutableCandidates,
+  findLlamaCppExecutable,
+  prependEnvPathEntry,
+  selectLlamaCppRuntimeTarget,
+} from './llamacppRuntimePaths';
 
 test.each([
   ['darwin', 'arm64', 'mac-arm64'],
@@ -59,6 +64,56 @@ test('selectLlamaCppRuntimeTarget requires NVIDIA CUDA GPU and rejects CPU-only 
       hasNvidiaGpu: true,
     }),
   ).toMatchObject({ ok: false });
+});
+
+test('buildLlamaCppExecutableCandidates returns native separators on win32 and POSIX', () => {
+  const winCandidates = buildLlamaCppExecutableCandidates({
+    platform: 'win32',
+    isPackaged: true,
+    resourceRoot: 'C:/App/resources',
+    appRoot: 'C:\\App\\resources\\app.asar',
+    cwd: 'C:\\work\\ZhiYuanAgent',
+    userRuntimeRoot: 'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime',
+  });
+  expect(winCandidates.slice(0, 4)).toEqual([
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\build\\bin\\llama-server.exe',
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin\\llama-server.exe',
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\llama-server.exe',
+    'C:\\App\\resources\\llamacpp\\llama-server.exe',
+  ]);
+  expect(winCandidates.every(candidate => !candidate.includes('/'))).toBe(true);
+
+  const posixCandidates = buildLlamaCppExecutableCandidates({
+    platform: 'linux',
+    isPackaged: true,
+    resourceRoot: '/opt/app/resources',
+    appRoot: '/opt/app/resources/app.asar',
+    cwd: '/work/ZhiYuanAgent',
+    userRuntimeRoot: '/home/tester/.config/ZhiYuanAgent/llamacpp-runtime',
+  });
+  expect(posixCandidates.slice(0, 4)).toEqual([
+    '/home/tester/.config/ZhiYuanAgent/llamacpp-runtime/current/build/bin/llama-server',
+    '/home/tester/.config/ZhiYuanAgent/llamacpp-runtime/current/bin/llama-server',
+    '/home/tester/.config/ZhiYuanAgent/llamacpp-runtime/current/llama-server',
+    '/opt/app/resources/llamacpp/llama-server',
+  ]);
+  expect(posixCandidates.every(candidate => !candidate.includes('\\'))).toBe(true);
+});
+
+test('prependEnvPathEntry deduplicates win32 PATH entries case-insensitively without mangling', () => {
+  const env: NodeJS.ProcessEnv = {
+    Path: 'C:\\Windows\\System32;c:\\app\\bin\\;C:/Windows/System32/;D:\\',
+  };
+  prependEnvPathEntry(env, 'PATH', 'C:\\App\\bin', 'win32');
+  expect(env.Path).toBe('C:\\Windows\\System32;c:\\app\\bin\\;D:\\');
+
+  const rootEnv: NodeJS.ProcessEnv = { PATH: 'd:\\;C:\\Windows\\System32' };
+  prependEnvPathEntry(rootEnv, 'PATH', 'D:\\\\', 'win32');
+  expect(rootEnv.PATH).toBe('d:\\;C:\\Windows\\System32');
+
+  const linuxEnv: NodeJS.ProcessEnv = { LD_LIBRARY_PATH: '/opt/Bin:/usr/lib' };
+  prependEnvPathEntry(linuxEnv, 'LD_LIBRARY_PATH', '/opt/bin', 'linux');
+  expect(linuxEnv.LD_LIBRARY_PATH).toBe('/opt/bin:/opt/Bin:/usr/lib');
 });
 
 const mocks = vi.hoisted(() => ({

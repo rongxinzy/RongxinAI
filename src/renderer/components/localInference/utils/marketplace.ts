@@ -361,7 +361,7 @@ export type MarketplaceVariant = {
 };
 
 export function extractQuantization(filePath: string): string | null {
-  const base = filePath.split('/').at(-1) ?? filePath;
+  const base = filePath.split(/[\\/]+/).at(-1) ?? filePath;
   const match = base.match(QUANTIZATION_PATTERN)?.[1];
   return match ? match.toUpperCase().replace(/^UD_/, 'UD-') : null;
 }

@@ -348,6 +348,12 @@ test('extracts modern GGUF quantization names including BF16, FP16, MXFP4, UD-*,
   expect(extractQuantization('Llama-IQ1_M.gguf')).toBe('IQ1_M');
 });
 
+test('extractQuantization inspects only the basename for Windows backslash and mixed paths', () => {
+  expect(extractQuantization('C:\\models\\Q4_K_M\\model-Q8_0.gguf')).toBe('Q8_0');
+  expect(extractQuantization('C:\\models\\Q4_K_M\\model.gguf')).toBeNull();
+  expect(extractQuantization('C:/models\\Q4_K_M/model-Q6_K.gguf')).toBe('Q6_K');
+});
+
 test('auto-selects highest-quality quantization fitting dual RTX 4090M 32GB VRAM', () => {
   const dual4090M = {
     totalVramMiB: 32768,
