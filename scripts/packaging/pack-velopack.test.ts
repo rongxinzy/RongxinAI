@@ -47,6 +47,7 @@ describe('pack-velopack', () => {
       releaseChannel: ReleaseChannel.Stable,
       enterprise: false,
       windowsSignTemplate: 'signtool sign /fd sha256 {{file}}',
+      windowsSignExclude: '[\\\\/]magpie\\.exe$',
     });
 
     expect(plan.packId).toBe('ZhiYuanAgent');
@@ -59,6 +60,9 @@ describe('pack-velopack', () => {
     expect(plan.args).toContain(splash);
     expect(plan.args).toContain(DEFAULT_SPLASH_PROGRESS_COLOR);
     expect(plan.args).toContain('--signTemplate');
+    expect(
+      plan.args.slice(plan.args.indexOf('--signExclude'), plan.args.indexOf('--signExclude') + 2),
+    ).toEqual(['--signExclude', '[\\\\/]magpie\\.exe$']);
     expect(plan.args).not.toContain('--msi');
 
     // When animated splash.gif is present alongside splash.png, vpk prefers splash.gif.

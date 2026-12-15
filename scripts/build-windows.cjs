@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ensureWindowsJobRunner } = require('./python-runtime/ensure-job-runner.cjs');
+const { signPackagedWindowsMagpie } = require('./magpie-runtime.cjs');
 
 const root = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
@@ -164,6 +165,21 @@ run('bun', [
   ...versionArgs,
   ...(enterprise ? ['--enterprise'] : []),
 ]);
+if (
+  signed &&
+  /^[0-9A-F]{40}$/.test((env.CERTUM_CERT_THUMBPRINT || '').replace(/[^0-9a-f]/gi, ''))
+) {
+  signPackagedWindowsMagpie(
+    {
+      electronPlatformName: 'win32',
+      arch: 'x64',
+      appOutDir: stageDir,
+      packager: { projectDir: root },
+    },
+    { env },
+  );
+  env.ZHIYUAN_WINDOWS_SIGN_EXCLUDE = String.raw`[\\/]magpie\.exe$`;
+}
 run('bun', [
   'run',
   'packaging:velopack',

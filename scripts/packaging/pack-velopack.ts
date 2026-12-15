@@ -36,6 +36,8 @@ export interface VelopackPackPlanOptions {
   windowsSignParams?: string;
   /** Windows Certum sign template, e.g. `signtool sign /sha1 ... {{file}}`. */
   windowsSignTemplate?: string;
+  /** Files already signed and sealed before vpk, such as Magpie. */
+  windowsSignExclude?: string;
   /** macOS Developer ID Application signing identity. */
   macSignAppIdentity?: string;
   /** macOS Developer ID Installer signing identity (for .pkg). */
@@ -152,6 +154,9 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
       args.push('--signTemplate', options.windowsSignTemplate.trim());
     } else if (options.windowsSignParams?.trim()) {
       args.push('--signParams', options.windowsSignParams.trim());
+    }
+    if (options.windowsSignExclude?.trim()) {
+      args.push('--signExclude', options.windowsSignExclude.trim());
     }
   } else {
     args.push('--runtime', `osx-${options.arch}`);
@@ -320,6 +325,7 @@ function parseCliArgs(argv: string[]): VelopackPackPlanOptions {
     buildMsi,
     windowsSignParams,
     windowsSignTemplate,
+    windowsSignExclude: process.env.ZHIYUAN_WINDOWS_SIGN_EXCLUDE,
     macSignAppIdentity: process.env.APPLE_SIGN_APP_IDENTITY,
     macSignInstallIdentity: process.env.APPLE_SIGN_INSTALL_IDENTITY,
     macNotaryProfile: process.env.APPLE_NOTARY_PROFILE,
