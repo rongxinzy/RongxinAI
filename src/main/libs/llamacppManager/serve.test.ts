@@ -75,17 +75,17 @@ test('buildLlamaCppExecutableCandidates orders managed and explicit runtime path
     buildLlamaCppExecutableCandidates({
       platform: 'win32',
       isPackaged: true,
-      resourceRoot: 'C:/App/resources',
-      appRoot: 'C:/App/resources/app.asar',
-      cwd: 'C:/work/ZhiYuanAgent',
-      userRuntimeRoot: 'C:/Users/tester/AppData/Roaming/ZhiYuanAgent/llamacpp-runtime',
-      envPath: 'C:/custom/env/llama-server.exe',
+      resourceRoot: 'C:\\App\\resources',
+      appRoot: 'C:\\App\\resources\\app.asar',
+      cwd: 'C:\\work\\ZhiYuanAgent',
+      userRuntimeRoot: 'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime',
+      envPath: 'C:\\custom\\env\\llama-server.exe',
     }).slice(0, 4),
   ).toEqual([
-    'C:/custom/env/llama-server.exe',
-    'C:/Users/tester/AppData/Roaming/ZhiYuanAgent/llamacpp-runtime/current/build/bin/llama-server.exe',
-    'C:/Users/tester/AppData/Roaming/ZhiYuanAgent/llamacpp-runtime/current/bin/llama-server.exe',
-    'C:/Users/tester/AppData/Roaming/ZhiYuanAgent/llamacpp-runtime/current/llama-server.exe',
+    'C:\\custom\\env\\llama-server.exe',
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\build\\bin\\llama-server.exe',
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin\\llama-server.exe',
+    'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\llama-server.exe',
   ]);
 });
 
@@ -503,6 +503,21 @@ test('buildLlamaCppServeEnv does not duplicate PATH entries on Windows', () => {
   ).toEqual({
     CUDA_DEVICE_ORDER: 'PCI_BUS_ID',
     PATH: 'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin;C:\\Windows\\System32',
+  });
+});
+
+test('buildLlamaCppServeEnv deduplicates Windows PATH entries across case and trailing slash differences', () => {
+  expect(
+    buildLlamaCppServeEnv(
+      {
+        Path: 'c:\\users\\tester\\appdata\\roaming\\zhiyuanagent\\llamacpp-runtime\\current\\bin\\;C:\\Windows\\System32;c:\\windows\\system32\\',
+      },
+      'C:\\Users\\tester\\AppData\\Roaming\\ZhiYuanAgent\\llamacpp-runtime\\current\\bin\\llama-server.exe',
+      'win32',
+    ),
+  ).toEqual({
+    CUDA_DEVICE_ORDER: 'PCI_BUS_ID',
+    Path: 'c:\\users\\tester\\appdata\\roaming\\zhiyuanagent\\llamacpp-runtime\\current\\bin\\;C:\\Windows\\System32',
   });
 });
 

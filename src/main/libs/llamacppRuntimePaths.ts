@@ -112,10 +112,7 @@ export function buildLlamaCppExecutableCandidates(input: {
 }): string[] {
   const extension = input.platform === 'win32' ? '.exe' : '';
   const join = (...segments: string[]) =>
-    (input.platform === 'win32'
-      ? path.win32.join(...segments)
-      : path.posix.join(...segments)
-    ).replace(/\\/g, '/');
+    input.platform === 'win32' ? path.win32.join(...segments) : path.posix.join(...segments);
   const candidates = [
     input.envPath?.trim(),
     join(input.userRuntimeRoot, 'current', 'build', 'bin', `llama-server${extension}`),

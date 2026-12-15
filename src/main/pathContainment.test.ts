@@ -7,9 +7,11 @@ import { isPathInside } from './pathContainment';
 describe('isPathInside', () => {
   const root = path.resolve('/tmp/zy-containment-root');
 
-  test('root contains itself (inclusive) and nested targets', () => {
+  test('root contains itself (inclusive), nested targets, and children prefixed with ..', () => {
     expect(isPathInside(root, root)).toBe(true);
     expect(isPathInside(path.join(root, 'a', 'b.txt'), root)).toBe(true);
+    expect(isPathInside(path.join(root, '..foo'), root)).toBe(true);
+    expect(isPathInside(path.join(root, '..foo', 'bar.txt'), root)).toBe(true);
   });
 
   test('rejects siblings, parents, and traversal', () => {
@@ -18,14 +20,22 @@ describe('isPathInside', () => {
     expect(isPathInside(path.join(root, '..', 'escape.txt'), root)).toBe(false);
   });
 
-  test('cross-drive candidates on win32 count as outside', () => {
-    // path.relative across drives returns the absolute target; the helper
-    // must reject it instead of mistaking it for a benign relative path.
-    const relative = path.win32.relative('C:\\zy\\root', 'D:\\zy\\evil.dll');
-    expect(path.win32.isAbsolute(relative)).toBe(true);
-    expect(relative.startsWith('..')).toBe(false);
-    // The naive prefix check alone would accept this string; requiring
-    // non-absolute is what rejects it.
-    expect(!relative.startsWith('..') && !path.win32.isAbsolute(relative)).toBe(false);
+  test('win32 containment predicate allows ..foo and rejects .., ..\\escape, cross-drive, and cross-UNC', () => {
+    const isWin32Inside = (target: string, base: string) => {
+      const relative = path.win32.relative(path.win32.resolve(base), path.win32.resolve(target));
+      return (
+        relative === '' ||
+        (relative !== '..' &&
+          !relative.startsWith(`..${path.win32.sep}`) &&
+          !path.win32.isAbsolute(relative))
+      );
+    };
+
+    expect(isWin32Inside('C:\\zy\\root\\..foo', 'C:\\zy\\root')).toBe(true);
+    expect(isWin32Inside('D:\\child', 'D:\\')).toBe(true);
+    expect(isWin32Inside('C:\\zy', 'C:\\zy\\root')).toBe(false);
+    expect(isWin32Inside('C:\\zy\\escape.txt', 'C:\\zy\\root')).toBe(false);
+    expect(isWin32Inside('D:\\zy\\evil.dll', 'C:\\zy\\root')).toBe(false);
+    expect(isWin32Inside('\\\\server2\\share\\evil.dll', '\\\\server1\\share\\root')).toBe(false);
   });
 });
