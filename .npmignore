@@ -6,7 +6,7 @@ src/
 tests/
 scripts/
 build/*
-!build/entitlements.mac.plist
+!build/entitlements.mac.entitlements
 !build/icons/
 !build/icons/**
 release/

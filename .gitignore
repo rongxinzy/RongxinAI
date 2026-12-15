@@ -1,5 +1,5 @@
 build/win-full/*
-!build/entitlements.mac.plist
+!build/entitlements.mac.entitlements
 !build/icons/
 !build/icons/**
 release/

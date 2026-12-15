@@ -161,7 +161,11 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
     }
     if (options.macSignAppIdentity?.trim()) {
       args.push('--signAppIdentity', options.macSignAppIdentity.trim());
-      const macEntitlements = path.join(options.projectRoot, 'build', 'entitlements.mac.plist');
+      const macEntitlements = path.join(
+        options.projectRoot,
+        'build',
+        'entitlements.mac.entitlements',
+      );
       if (fs.existsSync(macEntitlements)) {
         args.push('--signEntitlements', macEntitlements);
       }
