@@ -237,7 +237,19 @@ runs:
     - name: Build macOS packages
       shell: bash
       if: ${{ inputs.platform == 'macos' && (inputs.mode == 'verify' || inputs.mode == 'release') }}
-      run: node scripts/build-macos.cjs "--${MACOS_ARCH}"
+      run: |
+        set +e
+        set -o pipefail
+        node scripts/build-macos.cjs "--${MACOS_ARCH}" 2>&1 | tee "$RUNNER_TEMP/build-macos.log"
+        status=${PIPESTATUS[0]}
+        set -e
+        if [[ "$status" -ne 0 && "${{ inputs.mode }}" == "release" && -n "${APPLE_NOTARY_PROFILE:-}" ]]; then
+          submission_id="$(sed -nE 's/.*"id"[[:space:]]*:[[:space:]]*"([0-9a-fA-F-]{36})".*/\1/p' "$RUNNER_TEMP/build-macos.log" | tail -n 1)"
+          if [[ -n "$submission_id" ]]; then
+            xcrun notarytool log "$submission_id" --keychain-profile "$APPLE_NOTARY_PROFILE" --keychain "$APPLE_KEYCHAIN" || true
+          fi
+        fi
+        exit "$status"
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
         MACOS_ARCH: ${{ inputs.arch }}
