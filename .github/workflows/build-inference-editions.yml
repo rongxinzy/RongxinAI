@@ -148,10 +148,13 @@ jobs:
           extract_dir="$RUNNER_TEMP/verify-mac-app"
           rm -rf "$extract_dir"
           mkdir -p "$extract_dir"
-          archive="$(find "$out_dir" -maxdepth 1 \( -name '*-Portable.zip' -o -name '*-full.nupkg' \) | head -n 1)"
+          archive="$(find "$out_dir" -maxdepth 1 -name '*-Portable.zip' | head -n 1)"
+          if [[ -z "$archive" ]]; then
+            archive="$(find "$out_dir" -maxdepth 1 -name '*-full.nupkg' | head -n 1)"
+          fi
           [[ -n "$archive" ]] || { echo "No packed macOS archive found in $out_dir" >&2; exit 1; }
           ditto -xk "$archive" "$extract_dir"
-          app_path="$(find "$extract_dir" -maxdepth 4 -type d -name '*.app' -print -quit)"
+          app_path="$(find "$extract_dir" -type d -name '*.app' -print -quit)"
           [[ -d "$app_path" ]] || { echo "Signed macOS .app was not found inside $archive" >&2; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app_path"
           for attempt in 1 2 3; do
