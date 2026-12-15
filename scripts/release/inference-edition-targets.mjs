@@ -8,11 +8,11 @@ export { RELEASE_PLATFORMS, resolveReleasePlatforms };
 export const WINDOWS_INFERENCE_VARIANTS = ['lite', 'cuda'];
 
 /** @type {InferenceEditionVariant[]} */
-export const MACOS_INFERENCE_VARIANTS = ['cpu'];
+export const MACOS_INFERENCE_VARIANTS = ['lite'];
 
 /**
  * Stable release targets for signed update manifests.
- * Windows ships lite and cuda; macOS ships cpu (Metal) per arch.
+ * Windows ships lite and cuda; macOS ships lite per arch.
  */
 export function listRequiredReleaseTargets(platforms = resolveReleasePlatforms()) {
   /** @type {string[]} */

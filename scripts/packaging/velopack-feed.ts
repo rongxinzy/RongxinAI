@@ -15,8 +15,8 @@ export const DEFAULT_CLEANUP_GRACE_DAYS = 7;
 export const DEFAULT_COMMUNITY_CHANNEL_BASES = [
   'win-x64-lite',
   'win-x64-cuda',
-  'osx-arm64-cpu',
-  'osx-x64-cpu',
+  'osx-arm64-lite',
+  'osx-x64-lite',
 ] as const;
 
 export const FeedAssetType = {

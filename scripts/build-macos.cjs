@@ -39,7 +39,7 @@ function sha256FileStreamed(filePath) {
 const arch = archFlag.slice(2);
 const skipRebuild = args.includes('--skip-rebuild');
 const skipBuild = args.includes('--skip-build');
-const edition = (readFlag('--edition') || process.env.ZHIYUAN_UPDATE_VARIANT || 'cpu')
+const edition = (readFlag('--edition') || process.env.ZHIYUAN_UPDATE_VARIANT || 'lite')
   .trim()
   .toLowerCase();
 const channel = (readFlag('--channel') || process.env.ZHIYUAN_RELEASE_CHANNEL || 'stable')

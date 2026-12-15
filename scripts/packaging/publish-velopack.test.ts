@@ -192,7 +192,7 @@ describe('publish-velopack', () => {
         installerExt: '.exe',
         includeDelta: version === '1.0.1',
       });
-      writeFixtureFeedDir(osxBetaDir, 'osx-arm64-cpu-beta', version, {
+      writeFixtureFeedDir(osxBetaDir, 'osx-arm64-lite-beta', version, {
         installerExt: '.pkg',
         includeDelta: version === '1.0.1',
       });
@@ -204,7 +204,7 @@ describe('publish-velopack', () => {
       });
       publishChannelRelease(storage, {
         bucket: 'zhiyuan-releases',
-        channel: 'osx-arm64-cpu-beta',
+        channel: 'osx-arm64-lite-beta',
         dir: osxBetaDir,
         version,
       });
@@ -257,7 +257,7 @@ describe('publish-velopack', () => {
     promoteReleaseToStable(storage, {
       bucket: 'zhiyuan-releases',
       version: '1.0.0',
-      channelBases: ['win-x64-lite', 'osx-arm64-cpu'],
+      channelBases: ['win-x64-lite', 'osx-arm64-lite'],
     });
     const promotedExeBytes = objects
       .get(`${VELOPACK_R2_PREFIX}/win-x64-lite-stable/ZhiYuanAgent-win-x64-lite-stable-Setup.exe`)!
@@ -292,12 +292,12 @@ describe('publish-velopack', () => {
 
     // Simulate failure on second channel feed write and assert BOTH feed and installer roll back on channel 1.
     const { storage, objects } = createMemoryS3({
-      failOnPutKey: `${VELOPACK_R2_PREFIX}/osx-arm64-cpu-stable/releases.osx-arm64-cpu-stable.json`,
+      failOnPutKey: `${VELOPACK_R2_PREFIX}/osx-arm64-lite-stable/releases.osx-arm64-lite-stable.json`,
     });
     const winDir = path.join(root, 'win-beta');
     const osxDir = path.join(root, 'osx-beta');
     writeFixtureFeedDir(winDir, 'win-x64-lite-beta', '1.0.0');
-    writeFixtureFeedDir(osxDir, 'osx-arm64-cpu-beta', '1.0.0', { installerExt: '.pkg' });
+    writeFixtureFeedDir(osxDir, 'osx-arm64-lite-beta', '1.0.0', { installerExt: '.pkg' });
     publishChannelRelease(storage, {
       bucket: 'b',
       channel: 'win-x64-lite-beta',
@@ -306,7 +306,7 @@ describe('publish-velopack', () => {
     });
     publishChannelRelease(storage, {
       bucket: 'b',
-      channel: 'osx-arm64-cpu-beta',
+      channel: 'osx-arm64-lite-beta',
       dir: osxDir,
       version: '1.0.0',
     });
@@ -315,7 +315,7 @@ describe('publish-velopack', () => {
       promoteReleaseToStable(storage, {
         bucket: 'b',
         version: '1.0.0',
-        channelBases: ['win-x64-lite', 'osx-arm64-cpu'],
+        channelBases: ['win-x64-lite', 'osx-arm64-lite'],
       }),
     ).toThrow(/Simulated putObject failure/);
 
@@ -335,8 +335,8 @@ describe('publish-velopack', () => {
     const out = path.join(root, 'gh-assets');
     writeFixtureFeedDir(path.join(candidates, 'win-x64-lite-beta'), 'win-x64-lite-beta', '2.1.0');
     writeFixtureFeedDir(
-      path.join(candidates, 'osx-arm64-cpu-beta'),
-      'osx-arm64-cpu-beta',
+      path.join(candidates, 'osx-arm64-lite-beta'),
+      'osx-arm64-lite-beta',
       '2.1.0',
       {
         installerExt: '.pkg',
@@ -347,11 +347,11 @@ describe('publish-velopack', () => {
       candidatesRoot: candidates,
       outputDir: out,
       version: '2.1.0',
-      expectedChannels: ['win-x64-lite-beta', 'osx-arm64-cpu-beta'],
+      expectedChannels: ['win-x64-lite-beta', 'osx-arm64-lite-beta'],
     });
     expect(result.assets).toEqual([
       'ZhiYuanAgent-win-x64-lite-Setup-2.1.0.exe',
-      'ZhiYuanAgent-osx-arm64-cpu-2.1.0.pkg',
+      'ZhiYuanAgent-osx-arm64-lite-2.1.0.pkg',
       'SHA256SUMS.txt',
     ]);
   });

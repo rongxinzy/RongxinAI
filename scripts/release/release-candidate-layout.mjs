@@ -10,7 +10,7 @@ import {
 export function listReleaseCandidateBundles(platforms = resolveReleasePlatforms()) {
   /** @type {ReleaseCandidateBundle[]} */
   const bundles = [];
-  // Windows ships lite + cuda; macOS ships cpu (Metal) per arch.
+  // Windows ships lite + cuda; macOS ships lite per arch.
   for (const edition of WINDOWS_INFERENCE_VARIANTS) {
     bundles.push({
       bundleId: `win32-x64-${edition}`,

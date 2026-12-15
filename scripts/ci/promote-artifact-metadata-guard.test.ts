@@ -18,7 +18,7 @@ test('promote promotes all Velopack community channels through packaging:publish
   expect(DEFAULT_COMMUNITY_CHANNEL_BASES).toEqual([
     'win-x64-lite',
     'win-x64-cuda',
-    'osx-arm64-cpu',
-    'osx-x64-cpu',
+    'osx-arm64-lite',
+    'osx-x64-lite',
   ]);
 });
