@@ -78,7 +78,10 @@ test.each(['verify', 'release'])(
 test('staged Windows release leaves both macOS architectures', () => {
   const result = plan({ MODE: 'release', WINDOWS_RELEASE_STAGED: 'true' });
   expect(result.status).toBe(0);
-  expect(result.legs.map(leg => leg.target).sort()).toEqual(['darwin-arm64-lite', 'darwin-x64-lite']);
+  expect(result.legs.map(leg => leg.target).sort()).toEqual([
+    'darwin-arm64-lite',
+    'darwin-x64-lite',
+  ]);
 });
 
 test('build-inference-packages uses Velopack builders for macOS and Windows without Linux deadwood', () => {
