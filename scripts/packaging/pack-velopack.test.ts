@@ -128,6 +128,7 @@ describe('pack-velopack', () => {
       plan.args.slice(plan.args.indexOf('--mainExe'), plan.args.indexOf('--mainExe') + 2),
     ).toEqual(['--mainExe', 'ZhiYuan']);
     expect(plan.args).toContain('--signAppIdentity');
+    expect(plan.args).toContain('--signDisableDeep');
     expect(plan.args).toContain('--signEntitlements');
     const entitlementsPath = path.join(project, 'build', 'entitlements.mac.entitlements');
     expect(entitlementsPath.endsWith('.entitlements')).toBe(true);

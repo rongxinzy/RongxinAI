@@ -139,6 +139,12 @@ runCommand('bun', [
   '--with-electron',
   ...versionArgs,
 ]);
+if (process.env.APPLE_SIGN_APP_IDENTITY?.trim()) {
+  runCommand(process.execPath, [
+    path.join(root, 'scripts', 'sign-magpie-macos.cjs'),
+    path.join(stageDir, 'ZhiYuan.app'),
+  ]);
+}
 runCommand('bun', [
   'run',
   'packaging:velopack',

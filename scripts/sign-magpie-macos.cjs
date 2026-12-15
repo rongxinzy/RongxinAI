@@ -143,3 +143,31 @@ module.exports.signWithRuntimeManifest = signWithRuntimeManifest;
 module.exports.listPackagedMacMagpieTargets = listPackagedMacMagpieTargets;
 module.exports.isMachOFile = isMachOFile;
 module.exports.shouldIgnoreNonMachOResource = shouldIgnoreNonMachOResource;
+
+if (require.main === module) {
+  const app = process.argv[2] ? path.resolve(process.argv[2]) : '';
+  const identity = process.env.APPLE_SIGN_APP_IDENTITY?.trim();
+  const entitlements = path.resolve(__dirname, '..', 'build', 'entitlements.mac.entitlements');
+  if (!app.endsWith('.app') || !fs.existsSync(app) || !identity || !fs.existsSync(entitlements)) {
+    console.error(
+      '[MacOSSigning] Expected an .app, APPLE_SIGN_APP_IDENTITY, and app entitlements.',
+    );
+    process.exitCode = 1;
+  } else {
+    signWithRuntimeManifest({
+      app,
+      identity,
+      keychain: process.env.APPLE_KEYCHAIN?.trim() || undefined,
+      platform: 'darwin',
+      type: 'distribution',
+      preAutoEntitlements: false,
+      entitlements,
+      hardenedRuntime: true,
+    })
+      .then(() => console.log(`[MacOSSigning] Signed application components: ${app}`))
+      .catch(error => {
+        console.error('[MacOSSigning] Application signing failed:', error);
+        process.exitCode = 1;
+      });
+  }
+}

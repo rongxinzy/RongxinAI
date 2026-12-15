@@ -161,6 +161,7 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
     }
     if (options.macSignAppIdentity?.trim()) {
       args.push('--signAppIdentity', options.macSignAppIdentity.trim());
+      args.push('--signDisableDeep');
       const macEntitlements = path.join(
         options.projectRoot,
         'build',
