@@ -73,7 +73,7 @@ async function main() {
   // `npm test` rebuilds better-sqlite3 for Node's ABI and restores Electron's
   // afterwards; starting inside that window would die later with an opaque
   // ERR_DLOPEN_FAILED inside initStore, so fail fast with the fix command.
-  const nativeAbi = inspectNativeAbi(projectRoot);
+  const nativeAbi = await inspectNativeAbi(projectRoot);
   if (nativeAbi !== NativeAbiStatus.Compatible) {
     console.error(describeNativeAbi(nativeAbi));
     process.exit(1);
