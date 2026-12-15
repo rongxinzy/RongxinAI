@@ -43,9 +43,9 @@ export const inspectNativeAbi = projectRoot => {
     const result = spawnSync(electronBinary, [probePath, path.resolve(projectRoot)], {
       cwd: projectRoot,
       env: { ...env, ELECTRON_RUN_AS_NODE: '1' },
-      encoding: 'utf8',
+      // The probe has no output; pipes can outlive the child under parallel Windows test load.
+      stdio: 'ignore',
       timeout: NATIVE_ABI_PROBE_TIMEOUT_MS,
-      maxBuffer: 64 * 1024,
       windowsHide: true,
     });
     if (result.error || result.signal) return NativeAbiStatus.Unavailable;
