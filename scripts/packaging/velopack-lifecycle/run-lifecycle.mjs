@@ -377,8 +377,9 @@ async function main() {
   ]);
   await waitFor(
     () =>
-      readVersionDuringApply(path.join(installRoot, 'current', 'resources', 'app', 'package.json')) ===
-      versions[2],
+      readVersionDuringApply(
+        path.join(installRoot, 'current', 'resources', 'app', 'package.json'),
+      ) === versions[2],
     'Velopack online apply',
     180_000,
   );
