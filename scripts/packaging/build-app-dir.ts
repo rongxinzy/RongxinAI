@@ -504,6 +504,7 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
   );
   const keepVelopackNative =
     VELOPACK_NATIVE_FILENAME_FOR_TARGET[`${options.platform}-${options.arch}`];
+  const targetPlatformArch = `${options.platform}-${options.arch}`;
 
   for (const [pkgName, pkgSrcDir] of transitivePackages.entries()) {
     const destPkgDir = path.join(appDir, 'node_modules', ...pkgName.split('/'));
@@ -516,6 +517,17 @@ export async function buildAppDir(options: BuildAppDirOptions): Promise<StagedAp
           keepVelopackNative
         ) {
           return entryName === keepVelopackNative;
+        }
+        if (
+          pkgName === 'better-sqlite3' &&
+          relPosix.startsWith('prebuilds/') &&
+          entryName.endsWith('.node')
+        ) {
+          return relPosix === `prebuilds/${targetPlatformArch}.node`;
+        }
+        if (pkgName === 'node-pty' && relPosix.startsWith('prebuilds/')) {
+          const targetPrebuild = `prebuilds/${targetPlatformArch}`;
+          return relPosix === targetPrebuild || relPosix.startsWith(`${targetPrebuild}/`);
         }
         return true;
       },

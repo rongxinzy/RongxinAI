@@ -58,6 +58,7 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
         version: '2026.12.11',
         dependencies: {
           'better-sqlite3': '13.0.3',
+          'node-pty': '1.1.0',
           velopack: '1.3.39-g8d2844f',
         },
         devDependencies: {
@@ -87,6 +88,25 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
     await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_osx.node'), 'osx');
     await fsp.writeFile(path.join(vpNativeDir, 'velopack_nodeffi_linux_x64_gnu.node'), 'linux');
 
+    const sqliteDir = path.join(project, 'node_modules', 'better-sqlite3');
+    await fsp.mkdir(path.join(sqliteDir, 'prebuilds'), { recursive: true });
+    await fsp.writeFile(
+      path.join(sqliteDir, 'package.json'),
+      JSON.stringify({ name: 'better-sqlite3', version: '13.0.3' }),
+    );
+    await fsp.writeFile(path.join(sqliteDir, 'prebuilds', 'win32-x64.node'), 'win64');
+    await fsp.writeFile(path.join(sqliteDir, 'prebuilds', 'darwin-arm64.node'), 'mac-arm64');
+
+    const ptyDir = path.join(project, 'node_modules', 'node-pty');
+    await fsp.mkdir(path.join(ptyDir, 'prebuilds', 'win32-x64'), { recursive: true });
+    await fsp.mkdir(path.join(ptyDir, 'prebuilds', 'darwin-arm64'), { recursive: true });
+    await fsp.writeFile(
+      path.join(ptyDir, 'package.json'),
+      JSON.stringify({ name: 'node-pty', version: '1.1.0' }),
+    );
+    await fsp.writeFile(path.join(ptyDir, 'prebuilds', 'win32-x64', 'pty.node'), 'win64');
+    await fsp.writeFile(path.join(ptyDir, 'prebuilds', 'darwin-arm64', 'pty.node'), 'mac-arm64');
+
     await fsp.mkdir(path.join(project, 'node_modules', 'react'), { recursive: true });
     await fsp.writeFile(
       path.join(project, 'node_modules', 'react', 'package.json'),
@@ -107,13 +127,13 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
       arch: PackagingArch.X64,
       edition: PackagingEdition.Lite,
       enterprise: false,
-      runtimeDependencies: ['velopack'],
+      runtimeDependencies: ['velopack', 'better-sqlite3', 'node-pty'],
     });
 
     // Pure ASCII Windows exe name.
     expect(manifest.executableName).toBe('ZhiYuan.exe');
     expect(manifest.packId).toBe('ZhiYuanAgent');
-    expect(manifest.runtimeDependencies).toEqual(['velopack']);
+    expect(manifest.runtimeDependencies).toEqual(['better-sqlite3', 'node-pty', 'velopack']);
 
     // Forbidden dev/renderer packages & secret/map files must never enter L1.
     expect(fs.existsSync(path.join(outDir, 'resources', 'app', 'node_modules', 'react'))).toBe(
@@ -148,6 +168,20 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
     );
     expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_osx.node'))).toBe(false);
     expect(fs.existsSync(path.join(stagedVpNative, 'velopack_nodeffi_linux_x64_gnu.node'))).toBe(
+      false,
+    );
+
+    const stagedModules = path.join(outDir, 'resources', 'app', 'node_modules');
+    expect(
+      fs.existsSync(path.join(stagedModules, 'better-sqlite3', 'prebuilds', 'win32-x64.node')),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(stagedModules, 'better-sqlite3', 'prebuilds', 'darwin-arm64.node')),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(stagedModules, 'node-pty', 'prebuilds', 'win32-x64', 'pty.node')),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(stagedModules, 'node-pty', 'prebuilds', 'darwin-arm64'))).toBe(
       false,
     );
 
