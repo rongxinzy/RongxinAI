@@ -34,16 +34,16 @@ Beta 用户：设置 → 关于 → Beta 更新通道。Stable 由 [RELEASING.md
 | 你的环境 | 推荐包 | 说明 |
 | --- | --- | --- |
 | **Windows x64**，不需要本地推理 | **lite** | 不含本地推理运行时 |
-| **Windows x64**，NVIDIA 显卡（推荐 RTX 40 系列，CUDA 12.4） | **cuda** | GPU 加速 + CPU 回退；需匹配驱动 |
-| **macOS Apple Silicon (arm64)** | **cpu** | 内置本地推理，支持 Metal 加速 |
-| **macOS Intel (x64)** | **cpu** | 同上 |
+| **Windows x64**，NVIDIA 显卡（推荐 RTX 40 系列，CUDA 12.4） | **cuda** | 内置 NVIDIA CUDA 本地推理运行时；需兼容显卡和驱动 |
+| **macOS Apple Silicon (arm64)** | **lite** | 标准 Apple Silicon 安装包 |
+| **macOS Intel (x64)** | **lite** | 标准 Intel 安装包 |
 
 **GitHub Assets 命名：** 当前流水线将文件发布为  
 `<platform>-<arch>-<variant>-<原始安装包文件名>`  
 例如 `win32-x64-lite-ZhiYuanAgent-Setup-<version>.exe`。
 历史 Release 中可能出现 `-.ZhiYuan.Agent.-` 等旧命名；**新发布以流水线产物为准**，无需改动历史附件。
 
-**English quick pick:** Windows **lite** = no bundled local inference; Windows **cuda** = NVIDIA GPU (CUDA 12.4, RTX 40-class build) with CPU fallback. macOS **cpu** = local inference with Metal acceleration. Standard Linux releases are retired; Kylin V11 remains a separate manual package.
+**English quick pick:** Windows **lite** = no bundled local inference; Windows **cuda** = bundled NVIDIA CUDA local inference (CUDA 12.4, RTX 40-class build) with a compatible GPU and driver. macOS uses the **lite** package for Apple Silicon and Intel. Standard Linux releases are retired; Kylin V11 remains a separate manual package.
 
 ---
 

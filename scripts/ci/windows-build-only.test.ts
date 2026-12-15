@@ -77,6 +77,11 @@ test('unsigned defaults and protected release signing environment remain intact'
     expect(workflow.on.workflow_dispatch?.inputs[name].default).toBe(true);
   }
   const callee = readWorkflow('build-windows-release.yml');
+  expect(
+    callee.jobs['windows-release'].steps?.some(step =>
+      step.run?.includes('sync-vendor-llamacpp-cpu-edition'),
+    ),
+  ).toBe(false);
   expect(callee.permissions).toEqual({ contents: 'read' });
   expect(callee.jobs['windows-release'].environment).toBe('release');
   expect(callee.on.workflow_call?.secrets.MODELSCOPE_TOKENS.required).toBe(false);

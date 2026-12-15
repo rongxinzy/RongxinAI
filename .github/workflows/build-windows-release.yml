@@ -99,10 +99,6 @@ jobs:
       - name: Set up bundled Skill Python dependencies
         shell: pwsh
         run: bun run setup:skill-python-runtime
-      - run: node scripts/sync-vendor-llamacpp-cpu-edition.cjs
-        if: ${{ !inputs.enterprise-extension }}
-        env:
-          LLAMACPP_CPU_TARGET_ID: win-x64
       - uses: ./.github/actions/prepare-windows-cuda
         if: ${{ !inputs.enterprise-extension }}
       - name: Prepare previous Windows beta bases for Velopack deltas
