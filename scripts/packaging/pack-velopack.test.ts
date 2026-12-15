@@ -104,7 +104,7 @@ describe('pack-velopack', () => {
   test('builds macOS arm64 plan with signing and notarization flags', async () => {
     const project = await makeTempDir('zhiyuan-vpk-mac-');
     await fsp.mkdir(path.join(project, 'build'), { recursive: true });
-    await fsp.writeFile(path.join(project, 'build', 'entitlements.mac.plist'), '<plist/>');
+    await fsp.writeFile(path.join(project, 'build', 'entitlements.mac.entitlements'), '<plist/>');
     const plan = buildVelopackPackPlan({
       projectRoot: project,
       packDir: path.join(project, 'ZhiYuan.app'),
@@ -129,7 +129,9 @@ describe('pack-velopack', () => {
     ).toEqual(['--mainExe', 'ZhiYuan']);
     expect(plan.args).toContain('--signAppIdentity');
     expect(plan.args).toContain('--signEntitlements');
-    expect(plan.args).toContain(path.join(project, 'build', 'entitlements.mac.plist'));
+    const entitlementsPath = path.join(project, 'build', 'entitlements.mac.entitlements');
+    expect(entitlementsPath.endsWith('.entitlements')).toBe(true);
+    expect(plan.args).toContain(entitlementsPath);
     expect(plan.args).toContain('--signInstallIdentity');
     expect(plan.args).toContain('--notaryProfile');
     expect(plan.args).toContain('--keychain');

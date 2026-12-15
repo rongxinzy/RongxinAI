@@ -5,7 +5,7 @@
   - changed-files:
       - any-glob-to-any-file:
           - 'build/icons/mac/**'
-          - 'build/entitlements.mac.plist'
+          - 'build/entitlements.mac.entitlements'
           - 'scripts/*mac*'
           - 'scripts/notarize.js'
 
