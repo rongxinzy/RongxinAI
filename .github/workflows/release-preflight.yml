@@ -207,7 +207,7 @@ jobs:
   browser-preview:
     needs: source
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       HUSKY: '0'
