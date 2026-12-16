@@ -279,38 +279,10 @@ export default function AboutSettingsPanel({
                       )}
                     </Button>
                   ) : isDownloading ? (
-                    <>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => void window.electron.appUpdate.pauseDownload()}
-                      >
-                        {i18nService.t('updateDownloadPause')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void window.electron.appUpdate.cancelDownload()}
-                      >
-                        {i18nService.t('updateDownloadCancel')}
-                      </Button>
-                    </>
-                  ) : isPaused ? (
-                    <>
-                      <Button
-                        size="sm"
-                        onClick={() => void window.electron.appUpdate.resumeDownload()}
-                      >
-                        {i18nService.t('updateDownloadResume')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void window.electron.appUpdate.cancelDownload()}
-                      >
-                        {i18nService.t('updateDownloadCancel')}
-                      </Button>
-                    </>
+                    <Button variant="outline" size="sm" disabled>
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      {i18nService.t('updateDownloadingPill')}
+                    </Button>
                   ) : vm.mode === UpdateViewMode.Ready ? (
                     <Button
                       size="sm"

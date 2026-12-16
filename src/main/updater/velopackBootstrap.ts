@@ -13,6 +13,12 @@ export interface VelopackBootstrapOptions {
   onUninstallCleanup?: () => void;
 }
 
+let restartedUpdateVersion: string | null = null;
+
+export function getRestartedUpdateVersion(): string | null {
+  return restartedUpdateVersion;
+}
+
 function removeManagedSubdirsSync(rootDir: string): void {
   if (!fs.existsSync(rootDir)) return;
   let entries: fs.Dirent[];
@@ -56,6 +62,7 @@ export function runVelopackBootstrap(options: VelopackBootstrapOptions): void {
         console.log(`[Velopack] first run after install (version=${version})`);
       })
       .onRestarted(version => {
+        restartedUpdateVersion = version?.trim() || null;
         console.log(`[Velopack] restarted after update (version=${version})`);
       })
       .onBeforeUninstallFastCallback(version => {

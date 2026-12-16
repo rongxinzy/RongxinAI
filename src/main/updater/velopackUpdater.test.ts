@@ -4,6 +4,7 @@ import type { UpdateInfo, UpdateOptions, VelopackAsset } from 'velopack';
 import {
   AppUpdateChannelPreference,
   AppUpdateFailureStage,
+  AppUpdateInstallOutcome,
   AppUpdateSource,
   AppUpdateStatus,
 } from '../../shared/appUpdate/constants';
@@ -240,5 +241,58 @@ describe('VelopackUpdateCoordinator', () => {
     finishDownload();
     await pendingCheck;
     expect(cancelCoord.getState().status).toBe(AppUpdateStatus.Idle);
+  });
+
+  test('uses delta payload sum for progress total and records restarted update receipt', async () => {
+    const fullAsset = makeAsset('2026.12.15');
+    const deltaA: VelopackAsset = {
+      ...makeAsset('2026.12.14'),
+      Type: 'Delta',
+      Size: 2_000_000,
+    };
+    const deltaB: VelopackAsset = {
+      ...makeAsset('2026.12.15'),
+      Type: 'Delta',
+      Size: 3_000_000,
+    };
+    const seenTotals: Array<number | undefined> = [];
+
+    const client: VelopackClient = {
+      getCurrentVersion: () => '2026.12.13',
+      getUpdatePendingRestart: () => null,
+      checkForUpdatesAsync: async () => ({
+        TargetFullRelease: fullAsset,
+        DeltasToTarget: [deltaA, deltaB],
+        IsDowngrade: false,
+      }),
+      downloadUpdateAsync: async (_info, onProgress) => {
+        onProgress?.(50);
+        onProgress?.(100);
+      },
+      waitExitThenApplyUpdate: vi.fn(),
+    };
+
+    const coordinator = new VelopackUpdateCoordinator(new MemoryStore() as unknown as SqliteStore, {
+      platform: 'win32',
+      arch: 'x64',
+      edition: 'lite',
+      restartedUpdateVersion: '2026.12.13',
+      createClient: () => client,
+      broadcastState: state => {
+        if (state.status === AppUpdateStatus.Downloading) {
+          seenTotals.push(state.progress?.total);
+        }
+      },
+    });
+
+    expect(coordinator.getState().lastInstallResult).toMatchObject({
+      outcome: AppUpdateInstallOutcome.Succeeded,
+      targetVersion: '2026.12.13',
+    });
+
+    const result = await coordinator.checkNow({ manual: true });
+    expect(result.success).toBe(true);
+    expect(seenTotals).toEqual([5_000_000, 5_000_000, 5_000_000]);
+    expect(result.state.progress?.total).toBe(5_000_000);
   });
 });

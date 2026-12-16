@@ -10,6 +10,7 @@ import {
 import {
   AppUpdateChannelPreference,
   AppUpdateFailureStage,
+  AppUpdateInstallOutcome,
   AppUpdateIpc,
   AppUpdateSource,
   AppUpdateStatus,
@@ -21,9 +22,11 @@ import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import type { SqliteStore } from '../sqliteStore';
 import { readChannelPreference, writeChannelPreference } from '../libs/appUpdateChannelPreference';
 import { resolveBuildVariant } from '../libs/appUpdateBuildFlavor';
+import { getRestartedUpdateVersion } from './velopackBootstrap';
 
 const VELOPACK_FEED_BASE_URL = 'https://updates.rongxzyai.com/v2/velopack';
 const SUPPORTED_VELOPACK_PLATFORMS = new Set<NodeJS.Platform>(['win32', 'darwin']);
+const MAX_DELTAS_BEFORE_FALLBACK = 10;
 
 export interface VelopackClient {
   getCurrentVersion(): string;
@@ -47,6 +50,7 @@ export interface VelopackUpdaterOptions {
   createClient?: (feedUrl: string, options: UpdateOptions) => VelopackClient;
   quitApp?: () => void;
   broadcastState?: (state: AppUpdateRuntimeState) => void;
+  restartedUpdateVersion?: string | null;
 }
 
 export interface AppUpdateCheckOptions {
@@ -127,6 +131,15 @@ export function buildVelopackFeedUrl(
   const envOverride = process.env.ZHIYUAN_VELOPACK_FEED_URL?.trim();
   if (envOverride) return envOverride;
   return `${baseUrl.replace(/\/+$/, '')}/${buildVelopackChannelName(options)}`;
+}
+
+function resolveDownloadSize(updateInfo: UpdateInfo): number {
+  const deltas = updateInfo.DeltasToTarget;
+  if (deltas.length > 0 && deltas.length <= MAX_DELTAS_BEFORE_FALLBACK) {
+    const deltaTotal = deltas.reduce((sum, delta) => sum + delta.Size, 0);
+    if (deltaTotal > 0) return deltaTotal;
+  }
+  return updateInfo.TargetFullRelease.Size;
 }
 
 function resolveStandaloneInstallerUrl(
@@ -211,6 +224,21 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
         app.quit();
       });
     this.broadcastState = options.broadcastState ?? defaultBroadcastState;
+    const restartedVersion =
+      options.restartedUpdateVersion !== undefined
+        ? options.restartedUpdateVersion
+        : getRestartedUpdateVersion();
+    if (restartedVersion) {
+      this.state = {
+        ...this.state,
+        lastInstallResult: {
+          outcome: AppUpdateInstallOutcome.Succeeded,
+          targetVersion: restartedVersion,
+          detail: null,
+          recordedAt: Date.now(),
+        },
+      };
+    }
   }
 
   private setState(patch: Partial<AppUpdateRuntimeState>): void {
@@ -255,7 +283,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     const updateOptions: UpdateOptions = {
       AllowVersionDowngrade: false,
       ExplicitChannel: channelName,
-      MaximumDeltasBeforeFallback: 10,
+      MaximumDeltasBeforeFallback: MAX_DELTAS_BEFORE_FALLBACK,
     };
     const client = this.createClient(feedUrl, updateOptions);
     this.activeClient = client;
@@ -387,7 +415,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
       return this.downloadingPromise;
     }
     const attemptId = ++this.downloadAttemptId;
-    const total = updateInfo.TargetFullRelease.Size;
+    const total = resolveDownloadSize(updateInfo);
     this.setState({
       status: AppUpdateStatus.Downloading,
       progress: { received: 0, total, percent: 0, speed: undefined },
