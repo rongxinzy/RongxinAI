@@ -6,9 +6,31 @@ Daily PR/push CI runs lint, parallel `build:tsc`, Vite/runtime allowlist verific
 
 Before tagging, run **Release preflight** (`release-preflight.yml`) with **`source-ref` set to the candidate commit** and `include-packaging=true`. The preflight gate uploads a **`release-candidate-attestation`** artifact binding `sourceCommit`, packaging results, and workflow metadata.
 
-**Tag pushes cannot bypass this:** `release.yml` verifies the latest successful `ci-gate` on the tagged SHA and validates the newest matching preflight attestation (`include-packaging=true`) before platform builds start.
+**Tag pushes cannot bypass this:** `release.yml` verifies the latest successful `ci-gate` on the tagged SHA, validates the newest matching preflight attestation (`include-packaging=true`), and requires a successful signed rehearsal attestation for the same SHA before platform builds start.
 
-## 1. Tag → beta (`release.yml`)
+**Release discipline:** one release train contains only one foundation-level refactor (packaging, signing, update, install/upgrade/uninstall, runtime layout, or storage migration). Finish and rehearse that train before merging another foundation-level refactor into the next candidate; ordinary features may continue independently.
+
+## 1. Signed release rehearsal (`release.yml`)
+
+After the candidate preflight passes and before creating a production tag, dispatch `release.yml` on `main`:
+
+```bash
+gh workflow run release.yml --ref main \
+  -f rehearsal=true \
+  -f source-ref=<full-candidate-sha> \
+  -f rehearsal-version=2026.12.16-acceptance.1
+```
+
+`source-ref` must be the full HEAD SHA of the dispatched branch and the version must end in `-acceptance.N`. Rehearsal uses the same build scripts, Windows signing and clean-runner acceptance, macOS signing and Apple notarization as a tag release. It does **not** create a GitHub Release or touch production channels.
+
+- Publishes to `win-x64-{lite,cuda}-rehearsal-beta` and `osx-{arm64,x64}-lite-rehearsal-beta`.
+- Reads every live feed, immutable generation feed, and package through `https://updates.rongxzyai.com`, checking target metadata and exact package byte counts.
+- Promotes the same bytes to the corresponding `rehearsal-stable` channels and repeats public verification.
+- Removes isolated R2 objects after the attempt and uploads `release-rehearsal-attestation` only after all gates pass.
+
+A failed newer rehearsal for a SHA blocks reuse of an older success. Rerun the complete workflow after fixing the candidate; do not rerun only failed jobs.
+
+## 2. Tag → beta (`release.yml`)
 
 1. Merge fixes/features to `main`.
 2. Create and push an annotated tag on `main`: `v<semver>` (no spaces), e.g. `v2026.12.11-build.1`.
@@ -38,7 +60,7 @@ All product identities, executable names (`ZhiYuan.exe` / `ZhiYuanEnterprise.exe
 - **Offline seeds & binary deltas**: Heavy toolchains (`python`, `uv`, `skill-python`, and `llamacpp` for `cuda`) are packed into deterministic `.tar.zst` archives (`scripts/packaging/build-offline-seeds.ts`) under read-only L1 `resources/offline-seeds/` and extracted on first launch by `ToolchainManager` into L2 (`%LocalAppData%\ZhiYuanAgent\toolchains\` or `~/Library/Application Support/ZhiYuanAgent/toolchains/`). Because L1 stays read-only and seed bytes are deterministic, unchanged toolchains produce 0-byte Velopack delta overhead.
 - **Full platform rehearsal**: `build-platforms.yml` is manual-only and runs the unsigned Windows + macOS Velopack matrix without publishing.
 
-## 2. Promote → stable (`promote.yml`)
+## 3. Promote → stable (`promote.yml`)
 
 Manual **workflow_dispatch** with inputs:
 
@@ -50,9 +72,9 @@ Manual **workflow_dispatch** with inputs:
 `promote.yml` runs `bun run packaging:publish -- promote`, which **does not rebuild or re-sign**:
 - Copies immutable `.nupkg` assets and standalone installers (`Setup.exe` / `.pkg`) server-side in R2 from `v2/velopack/<base>-beta/` to `v2/velopack/<base>-stable/`.
 - Merges feeds while enforcing monotonic SemVer (unless `allow_rollback=true`), archives `v2/generations/<version>/<base>-stable/releases.<base>-stable.json`, and atomically updates `v2/velopack/<base>-stable/releases.<base>-stable.json` (rolling back all channels if any channel fails).
-- Marks the GitHub release **latest** (non-prerelease).
+- Verifies every public stable feed, generation snapshot, target asset metadata, and exact package byte count before marking the GitHub release **latest** (non-prerelease).
 
-## 3. Storage cleanup (`online-update-cleanup.yml`)
+## 4. Storage cleanup (`online-update-cleanup.yml`)
 
 Scheduled daily cleanup runs `bun run packaging:publish -- cleanup --keep-releases 5 --grace-days 7`, preserving all active `releases.<channel>.json` feeds, standalone installers, `.nupkg` files referenced by the latest 5 releases per channel, and objects within the 7-day grace window while pruning expired unreferenced `.nupkg` packages.
 
@@ -60,8 +82,9 @@ Scheduled daily cleanup runs `bun run packaging:publish -- cleanup --keep-releas
 
 1. `fix/*` → PR → `main`
 2. Run **Release preflight** (`include-packaging=true`) on the candidate SHA
-3. Push new patch tag (e.g. `v2026.12.11-build.2`) → wait for `release.yml`
-4. Run **Promote** with that version
+3. Run the signed release rehearsal on that exact SHA and wait for its attestation
+4. Push new patch tag (e.g. `v2026.12.11-build.2`) → wait for `release.yml`
+5. Run **Promote** with that version
 
 ## Enterprise
 

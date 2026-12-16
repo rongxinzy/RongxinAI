@@ -17,6 +17,10 @@ on:
         description: Pass the optional legacy token to packaging processes
         type: boolean
         default: true
+      release-channel:
+        description: Community release channel suffix (beta or rehearsal-beta)
+        type: string
+        default: beta
       enterprise-extension:
         description: Add the enterprise extension and product identity to the shared installer
         type: boolean
@@ -101,7 +105,7 @@ jobs:
         run: bun run setup:skill-python-runtime
       - uses: ./.github/actions/prepare-windows-cuda
         if: ${{ !inputs.enterprise-extension }}
-      - name: Prepare previous Windows beta bases for Velopack deltas
+      - name: Prepare previous Windows release bases for Velopack deltas
         if: ${{ !inputs.enterprise-extension }}
         shell: bash
         env:
@@ -109,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           for edition in lite cuda; do
-            ch="win-x64-${edition}-beta"
+            ch="win-x64-${edition}-${{ inputs.release-channel }}"
             bun run packaging:publish -- prepare-delta \
               --channel "$ch" \
               --out "release/velopack/${ch}" \
@@ -128,7 +132,7 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
           APP_BUILD_VERSION: ${{ inputs.app-build-version }}
           ZHIYUAN_UPDATE_VARIANT: lite
-          ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.enterprise-extension && 'stable' || 'beta' }}
+          ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.enterprise-extension && 'stable' || inputs.release-channel }}
           CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
           MODELSCOPE_TOKENS: ${{ inputs.include-modelscope-token && secrets.MODELSCOPE_TOKENS || '' }}
       - name: Verify shared Windows installer
@@ -170,7 +174,7 @@ jobs:
         uses: ./.github/actions/checkpoint-windows-package
         with:
           edition: lite
-          channel: beta
+          channel: ${{ inputs.release-channel }}
           version: ${{ inputs.app-build-version }}
           certificate-thumbprint: ${{ steps.certum-signing.outputs.thumbprint }}
       - name: Upload Windows lite acceptance inputs
@@ -193,7 +197,7 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
           APP_BUILD_VERSION: ${{ inputs.app-build-version }}
           ZHIYUAN_UPDATE_VARIANT: cuda
-          ZHIYUAN_RELEASE_CHANNEL: beta
+          ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.release-channel }}
           CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
           MODELSCOPE_TOKENS: ${{ inputs.include-modelscope-token && secrets.MODELSCOPE_TOKENS || '' }}
       - name: Checkpoint final Windows cuda bytes
@@ -201,7 +205,7 @@ jobs:
         uses: ./.github/actions/checkpoint-windows-package
         with:
           edition: cuda
-          channel: beta
+          channel: ${{ inputs.release-channel }}
           version: ${{ inputs.app-build-version }}
           certificate-thumbprint: ${{ steps.certum-signing.outputs.thumbprint }}
       - name: Upload Windows cuda acceptance inputs
@@ -271,13 +275,13 @@ jobs:
           certificate-thumbprint: ${{ steps.public-signing-identity.outputs.thumbprint }}
           certificate-path: release/signing-certificate.cer
           edition: ${{ matrix.edition }}
-          channel: beta
+          channel: ${{ inputs.release-channel }}
           enterprise: 'false'
           version: ${{ inputs.app-build-version }}
       - name: Upload accepted Windows Velopack release channel
         uses: actions/upload-artifact@v6
         with:
-          name: velopack-release-${{ inputs.app-build-version }}-win-x64-${{ matrix.edition }}-beta
-          path: release/velopack/win-x64-${{ matrix.edition }}-beta/
+          name: velopack-release-${{ inputs.app-build-version }}-win-x64-${{ matrix.edition }}-${{ inputs.release-channel }}
+          path: release/velopack/win-x64-${{ matrix.edition }}-${{ inputs.release-channel }}/
           if-no-files-found: error
           retention-days: 14

@@ -23,6 +23,8 @@ export type PackagingArch = (typeof PackagingArch)[keyof typeof PackagingArch];
 export const ReleaseChannel = {
   Stable: 'stable',
   Beta: 'beta',
+  RehearsalBeta: 'rehearsal-beta',
+  RehearsalStable: 'rehearsal-stable',
 } as const;
 
 export type ReleaseChannel = (typeof ReleaseChannel)[keyof typeof ReleaseChannel];
