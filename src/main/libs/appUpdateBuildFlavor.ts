@@ -27,7 +27,7 @@ function readAppPackageJson(): AppPackageJson | null {
 /**
  * Resolve the packaged inference/update variant (`lite`, `cpu`, `cuda`, or `full`).
  * Reads explicit metadata from `package.json` on both Windows and macOS, falling back to
- * `cpu` on macOS and `lite` on Windows when unset.
+ * `lite` when unset.
  */
 export function resolveBuildVariant(): string {
   const pkg = readAppPackageJson();
@@ -43,7 +43,6 @@ export function resolveBuildVariant(): string {
       return normalized;
     }
   }
-  if (process.platform === 'darwin') return 'cpu';
   return 'lite';
 }
 

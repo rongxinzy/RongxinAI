@@ -139,7 +139,7 @@ function resolveStandaloneInstallerUrl(
   const installerFile =
     platform === 'win32'
       ? `${asset.PackageId}-${channelName}-Setup.exe`
-      : `${asset.PackageId}-${channelName}.pkg`;
+      : `${asset.PackageId}-${channelName}-Setup.pkg`;
   return `${cleanFeed}/${encodeURIComponent(installerFile)}`;
 }
 

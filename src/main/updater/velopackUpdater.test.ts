@@ -203,6 +203,9 @@ describe('VelopackUpdateCoordinator', () => {
     expect(result.state.status).toBe(AppUpdateStatus.Error);
     expect(result.state.failureStage).toBe(AppUpdateFailureStage.Download);
     expect(result.state.errorMessage).toContain('network reset');
+    expect(result.state.info?.url).toBe(
+      'https://updates.rongxzyai.com/v2/velopack/osx-arm64-lite-stable/ZhiYuanAgent-osx-arm64-lite-stable-Setup.pkg',
+    );
 
     // Cancel token ignores progress callbacks after cancelDownload().
     let triggerLateProgress: ((p: number) => void) | undefined;
