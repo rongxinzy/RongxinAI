@@ -45,7 +45,7 @@ describe('StaticMarkdownContent', () => {
   });
 
   test('renders KaTeX math including mhchem equations', async () => {
-    // $$ gates the rich runtime; wait for the lazy chunk to settle.
+    await import('./richStaticMarkdown');
     render(<StaticMarkdownContent content={'$$\\ce{H2O <=> H+ + OH-}$$\n\n$$E = mc^2$$'} />);
 
     // mhchem renders H2O as separate spans inside .katex-html; match the
