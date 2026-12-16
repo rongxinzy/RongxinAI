@@ -56,6 +56,8 @@ export const zhSettings: Record<string, string> = {
   aboutVersion: '版本',
   aboutUpdateBetaChannel: '接收测试版更新',
   aboutUpdateBetaChannelHint: '关闭后只接收正式版更新。',
+  aboutTelemetryEnabled: '发送匿名使用与更新统计',
+  aboutTelemetryEnabledHint: '仅上报版本号、系统架构与更新结果，不包含任何对话或文件内容。',
   aboutOfficialWebsite: '官方网站',
   aboutContactEmail: '联系邮箱',
   aboutUserManual: '用户手册',

@@ -7,6 +7,9 @@ import {
   APP_UPDATE_STARTUP_DELAY_JITTER_MS,
   APP_UPDATE_STARTUP_DELAY_MIN_MS,
 } from '../../shared/appUpdate/constants';
+import { TelemetryEvent } from '../../shared/telemetry/constants';
+import { TelemetryClient } from '../telemetry/telemetryClient';
+import { getRestartedUpdateVersion } from '../updater/velopackBootstrap';
 import {
   VelopackUpdateCoordinator,
   type AppUpdateCoordinatorPort,
@@ -127,6 +130,25 @@ export function shutdownSqliteBackup() {
   return sqliteBackupManager?.shutdown();
 }
 
+let telemetryClient: TelemetryClient | undefined;
+
+const getTelemetryClient = (): TelemetryClient => {
+  telemetryClient ??= new TelemetryClient(getStore(), {
+    enterpriseBuild: isEnterprise,
+  });
+  return telemetryClient;
+};
+
+export const reportAppStartTelemetry = (): void => {
+  if (isEnterprise || lifecycleRuntime.isQuitting) return;
+  const client = getTelemetryClient();
+  void client.send(TelemetryEvent.AppStart);
+  const restartedVersion = getRestartedUpdateVersion();
+  if (restartedVersion) {
+    void client.send(TelemetryEvent.UpdateApplied, restartedVersion);
+  }
+};
+
 let appUpdateCoordinator: AppUpdateCoordinatorPort | undefined;
 let lastSuccessfulAppUpdateCheckAt = 0;
 
@@ -135,6 +157,9 @@ export const getAppUpdateCoordinator = (): AppUpdateCoordinatorPort => {
     if (lifecycleRuntime.isQuitting) throw new Error('The application is shutting down.');
     appUpdateCoordinator = new VelopackUpdateCoordinator(getStore(), {
       enterpriseBuild: isEnterprise,
+      onTelemetryEvent: (event, detail) => {
+        void getTelemetryClient().send(event, detail);
+      },
     });
   }
   return appUpdateCoordinator;

@@ -34,6 +34,7 @@ import {
   startSqliteBackupLoop,
   stopSqliteBackupLoop,
   checkForAppUpdateOnResume,
+  reportAppStartTelemetry,
   startAppUpdatePolling,
   setPreventSleepBlockerEnabled,
 } from './runtimeServices';
@@ -437,6 +438,7 @@ export const initApp = async (
     profiler.measure('createWindow');
     console.log('[Main] initApp: window created');
     startAppUpdatePolling();
+    reportAppStartTelemetry();
 
     // ── Step 2-4: Skill bootstrap (non-blocking) ────────────────────
     console.log('[Main] initApp: starting skill bootstrap');

@@ -8,6 +8,7 @@ import {
   AppUpdateSource,
   AppUpdateStatus,
 } from '../../shared/appUpdate/constants';
+import { TelemetryEvent } from '../../shared/telemetry/constants';
 import type { SqliteStore } from '../sqliteStore';
 import {
   buildVelopackChannelName,
@@ -191,12 +192,14 @@ describe('VelopackUpdateCoordinator', () => {
       waitExitThenApplyUpdate: vi.fn(),
     };
 
+    const onTelemetryEvent = vi.fn();
     const coordinator = new VelopackUpdateCoordinator(new MemoryStore() as unknown as SqliteStore, {
       platform: 'darwin',
       arch: 'arm64',
       edition: 'lite',
       createClient: () => failingClient,
       broadcastState: () => {},
+      onTelemetryEvent,
     });
 
     const result = await coordinator.checkNow({ source: AppUpdateSource.Auto });
@@ -204,6 +207,10 @@ describe('VelopackUpdateCoordinator', () => {
     expect(result.state.status).toBe(AppUpdateStatus.Error);
     expect(result.state.failureStage).toBe(AppUpdateFailureStage.Download);
     expect(result.state.errorMessage).toContain('network reset');
+    expect(onTelemetryEvent).toHaveBeenCalledWith(
+      TelemetryEvent.UpdateFailed,
+      AppUpdateFailureStage.Download,
+    );
     expect(result.state.info?.url).toBe(
       'https://updates.rongxzyai.com/v2/velopack/osx-arm64-lite-stable/ZhiYuanAgent-osx-arm64-lite-stable-Setup.pkg',
     );
