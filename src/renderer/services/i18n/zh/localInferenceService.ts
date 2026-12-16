@@ -23,7 +23,6 @@ export const zhLocalInferenceService: Record<string, string> = {
   localInferenceResidencyForever: '始终保持',
   localInferenceResidencySaved: '模型空闲策略已保存',
   localInferenceServiceConfigPortLabel: '端口',
-  localInferenceKeepRunningOnAppQuit: '退出应用后保持服务运行',
   localInferenceInstall: '安装推理引擎',
   localInferenceInstallEngine: '安装推理引擎',
   localInferenceRuntimeCardTitle: '推理引擎',

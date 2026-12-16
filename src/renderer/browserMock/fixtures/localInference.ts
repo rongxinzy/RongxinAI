@@ -204,7 +204,6 @@ export const mockLocalInferenceServiceConfig: LlamaCppServiceConfig = {
   runtimeCudaMajor: LlamaCppRuntimeCudaMajor.Cuda12,
   memoryPolicy: LlamaCppMemoryPolicy.Auto,
   memoryBudgetPercent: 85,
-  keepRunningOnAppQuit: false,
 };
 
 export const mockLocalInferenceMarketplaceModels: MarketplaceModel[] = [

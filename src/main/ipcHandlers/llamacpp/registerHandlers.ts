@@ -1,9 +1,14 @@
 // ipcMain handler registration for llama.cpp (#1069).
+import { addAbortListener } from 'node:events';
 import { app, BrowserWindow } from 'electron';
 import fs from 'fs';
 
 import type { LlamaCppInstallProgress, LlamaCppServiceConfig } from '../../../shared/llamacpp';
-import { LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID, LlamaCppIpcChannel } from '../../../shared/llamacpp';
+import {
+  LLAMACPP_RUNTIME_INSTALL_PROGRESS_ID,
+  LlamaCppIpcChannel,
+  LlamaCppModelResidencyMode,
+} from '../../../shared/llamacpp';
 import { llamacppContract } from '../../../shared/ipc/llamacppContract';
 import { t } from '../../i18n';
 import { handleIpcContract, handleIpcContractSubset } from '../../ipc/handleIpcContract';
@@ -18,6 +23,7 @@ import {
 } from '../../libs/llamacppModelResidencyManager';
 import { LlamaCppRouterOrchestrator } from '../../libs/llamacppRouterOrchestrator';
 import { createLlamaCppRuntimeInstallState } from '../../libs/llamacppRuntimeInstallState';
+import { findLlamaCppExecutable } from '../../libs/llamacppRuntimePaths';
 import { LlamaCppServiceTransitionLock } from '../../libs/llamacppServiceTransitionLock';
 import { resolveLlamaCppHostServiceDefaults } from '../../libs/llamacppNvidiaEnvironment';
 import type { SqliteStore } from '../../sqliteStore';
@@ -26,6 +32,7 @@ import { getLlamaCppModelPreferences, getLlamaCppServiceConfig } from './config'
 import {
   broadcastLlamaCppModelResidencyState,
   enrichRunningModelsWithLocalMeta,
+  parsePositiveConfigInt,
   recordLocalModelMeta,
   waitForLlamaCppModelUnloadConfirmation,
   waitForLlamaCppStartupModelBindings,
@@ -318,7 +325,10 @@ export function registerLlamaCppIpcHandlers(
     sendProgress(progress);
   });
 
+  let startupRestoreController: AbortController | null = null;
+  let startupRestorePromise: Promise<void> | null = null;
   const stopRuntime = async () => {
+    startupRestoreController?.abort();
     await suspendBindingReads(() => router.stopService());
     residency.reset();
     await updateRunningModelBindings([], null);
@@ -365,6 +375,7 @@ export function registerLlamaCppIpcHandlers(
     sendProgress,
     sendModelLaunchLog,
     clearModelLaunchLog,
+    isClosing: () => closing,
     registerImpl,
   });
   hasActiveModelLoad = modelControl.hasActiveModelLoad;
@@ -380,6 +391,135 @@ export function registerLlamaCppIpcHandlers(
     impls as Parameters<typeof handleIpcContract<typeof llamacppContract>>[1],
   );
 
+  const restorePinnedModelsOnStartup = (): Promise<void> => {
+    if (closing) return Promise.resolve();
+    if (startupRestorePromise) return startupRestorePromise;
+
+    const preferences = getLlamaCppModelPreferences(options.getStore());
+    const pinnedNames = Object.entries(preferences)
+      .filter(
+        ([, preference]) => preference?.residency?.mode === LlamaCppModelResidencyMode.Forever,
+      )
+      .map(([modelName]) => modelName.trim())
+      .filter(Boolean)
+      .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+    if (pinnedNames.length === 0) return Promise.resolve();
+
+    const controller = new AbortController();
+    startupRestoreController = controller;
+    const { signal } = controller;
+
+    const task = runWhileOpen(async () => {
+      const serviceConfig = resolveServiceConfig();
+      let executablePath: string | null = null;
+      try {
+        const executablePromise = findLlamaCppExecutable(serviceConfig);
+        void executablePromise.catch((): undefined => undefined);
+        const aborted = Promise.withResolvers<never>();
+        const listener = addAbortListener(signal, () => {
+          aborted.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+        });
+        try {
+          executablePath = await Promise.race([executablePromise, aborted.promise]);
+        } finally {
+          listener[Symbol.dispose]();
+        }
+      } catch (error) {
+        if (closing || signal.aborted) return;
+        console.warn(
+          '[LlamaCppStartup] Skipping pinned model auto-load because runtime availability could not be verified:',
+          error,
+        );
+        return;
+      }
+      if (closing || signal.aborted) return;
+      if (!executablePath) {
+        console.log(
+          '[LlamaCppStartup] Skipping pinned model auto-load because the local inference runtime is not installed.',
+        );
+        return;
+      }
+
+      let localModels: Awaited<ReturnType<LlamaCppManager['listLocalModels']>>;
+      try {
+        localModels = await manager.listLocalModels(signal);
+      } catch (error) {
+        if (closing || signal.aborted) return;
+        console.warn(
+          '[LlamaCppStartup] Skipping pinned model auto-load because local models could not be listed:',
+          error,
+        );
+        return;
+      }
+      if (closing || signal.aborted) return;
+      recordLocalModelMeta(localModels, localModelMetaByName);
+
+      const installedPinnedNames: string[] = [];
+      const seenCanonicalNames = new Set<string>();
+      for (const pinnedName of pinnedNames) {
+        const matched = localModels.find(
+          model =>
+            (model.name === pinnedName || model.id === pinnedName || model.model === pinnedName) &&
+            Boolean(model.path),
+        );
+        if (!matched) continue;
+        const canonicalName = (matched.name || matched.id || matched.model || pinnedName).trim();
+        if (!canonicalName || seenCanonicalNames.has(canonicalName)) continue;
+        seenCanonicalNames.add(canonicalName);
+        installedPinnedNames.push(pinnedName);
+      }
+
+      const modelsMax = parsePositiveConfigInt(serviceConfig.modelsMax);
+      const candidates =
+        modelsMax !== undefined ? installedPinnedNames.slice(0, modelsMax) : installedPinnedNames;
+      if (candidates.length === 0) return;
+
+      for (const modelName of candidates) {
+        if (closing || signal.aborted) break;
+        const latestPolicy = getLlamaCppModelPreferences(options.getStore())[modelName]?.residency;
+        if (latestPolicy?.mode !== LlamaCppModelResidencyMode.Forever) continue;
+
+        const snapshot = residency.getSnapshot(modelName);
+        const alreadyTracked =
+          snapshot !== undefined &&
+          (snapshot.state === LlamaCppModelResidencyState.Ready ||
+            snapshot.state === LlamaCppModelResidencyState.InUse ||
+            snapshot.state === LlamaCppModelResidencyState.Loading);
+        const alreadyRunning = router
+          .getCachedRunningModels()
+          .some(model => (model.name || model.model || model.id || '').trim() === modelName);
+        if (alreadyTracked || alreadyRunning) continue;
+
+        try {
+          await residency.ensureReady(modelName, async () => {
+            if (closing || signal.aborted) {
+              throw new DOMException('Startup restore cancelled', 'AbortError');
+            }
+            await modelControl.loadModelCore({ model: modelName }, signal);
+          });
+        } catch (error) {
+          if (closing || signal.aborted) break;
+          console.warn(`[LlamaCppStartup] Failed to auto-load pinned model ${modelName}:`, error);
+        }
+      }
+    })
+      .catch(error => {
+        if (!closing && !signal.aborted) {
+          console.warn(
+            '[LlamaCppStartup] Unexpected failure during pinned model auto-load:',
+            error,
+          );
+        }
+      })
+      .finally(() => {
+        if (startupRestoreController === controller) startupRestoreController = null;
+        if (startupRestorePromise === task) startupRestorePromise = null;
+      });
+
+    startupRestorePromise = task;
+    return task;
+  };
+
   return {
     readModelBindings: (): Promise<LocalGpuSnapshot> =>
       runWhileOpen(async () => {
@@ -391,10 +531,12 @@ export function registerLlamaCppIpcHandlers(
         };
       }),
     retainModel: (modelName: string): (() => void) => residency.retainModel(modelName),
+    restorePinnedModelsOnStartup,
     shutdownForQuit(readyToStop?: Promise<void>) {
       closing = true;
       bindingRefreshGeneration += 1;
       startupBindingSyncGeneration += 1;
+      startupRestoreController?.abort();
       modelControl.abortAll();
       runtimeControl.abortRuntimeInstall();
       residency.dispose();

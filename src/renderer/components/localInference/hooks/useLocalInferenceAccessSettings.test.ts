@@ -13,7 +13,6 @@ test('preserves the model library directory when applying access settings', () =
       },
       true,
       '8080',
-      false,
     ),
   ).toEqual({
     modelsDir: 'D:\\models',
@@ -21,6 +20,5 @@ test('preserves the model library directory when applying access settings', () =
     gatewayAccessMode: LlamaCppGatewayAccessMode.Lan,
     ctxSize: '4096',
     listenHost: '0.0.0.0',
-    keepRunningOnAppQuit: false,
   });
 });

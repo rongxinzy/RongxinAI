@@ -382,7 +382,6 @@ test('getLlamaCppServiceConfig maps legacy listen-all host to listenHost while k
     listenHost: '0.0.0.0',
     port: '8080',
     modelsMax: '3',
-    keepRunningOnAppQuit: true,
     timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',
@@ -590,10 +589,9 @@ test('sanitizeLlamaCppServiceConfig preserves f8_e4m3 KV types and bounded MoE c
   ).toEqual({});
 });
 
-test('sanitizeLlamaCppServiceConfig preserves the local inference persistence setting', () => {
-  expect(sanitizeLlamaCppServiceConfig({ keepRunningOnAppQuit: false })).toEqual({
-    keepRunningOnAppQuit: false,
-  });
+test('sanitizeLlamaCppServiceConfig drops legacy persisted keepRunningOnAppQuit without error', () => {
+  const legacy = { port: '8080', keepRunningOnAppQuit: false } as LlamaCppServiceConfig;
+  expect(sanitizeLlamaCppServiceConfig(legacy)).toEqual({ port: '8080' });
 });
 
 test('getLlamaCppServiceConfig keeps modelsAutoload unset when the user did not configure it', () => {
@@ -605,7 +603,6 @@ test('getLlamaCppServiceConfig keeps modelsAutoload unset when the user did not 
     host: '127.0.0.1',
     port: '8080',
     modelsMax: '1',
-    keepRunningOnAppQuit: true,
     timeout: '600',
     threadsHttp: '4',
     cacheReuse: '256',

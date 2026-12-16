@@ -48,7 +48,6 @@ type LocalInferenceSettingsSheetProps = {
   runtimeInstallSnapshot: LlamaCppRuntimeInstallSnapshot;
   hasCudaGpu: boolean;
   allowLanAccess: boolean;
-  keepRunningOnAppQuit: boolean;
   willRestartOnSave: boolean;
   port: string;
   lanGatewayPort?: string;
@@ -62,7 +61,6 @@ type LocalInferenceSettingsSheetProps = {
   onMemoryBudgetPercentChange: (percent: number) => void;
   onSaveMemorySettings: () => void;
   onAllowLanAccessChange: (value: boolean) => void;
-  onKeepRunningOnAppQuitChange: (value: boolean) => void;
   onPortChange: (value: string) => void;
   onSaveAccessSettings: () => void;
   onRegenerateLanToken: () => void;
@@ -82,7 +80,6 @@ export function LocalInferenceSettingsSheet(props: LocalInferenceSettingsSheetPr
     runtimeInstallSnapshot,
     hasCudaGpu,
     allowLanAccess,
-    keepRunningOnAppQuit,
     willRestartOnSave,
     port,
     lanGatewayPort,
@@ -96,7 +93,6 @@ export function LocalInferenceSettingsSheet(props: LocalInferenceSettingsSheetPr
     onMemoryBudgetPercentChange,
     onSaveMemorySettings,
     onAllowLanAccessChange,
-    onKeepRunningOnAppQuitChange,
     onPortChange,
     onSaveAccessSettings,
     onRegenerateLanToken,
@@ -367,18 +363,6 @@ export function LocalInferenceSettingsSheet(props: LocalInferenceSettingsSheetPr
                     id="local-inference-allow-lan"
                     checked={allowLanAccess}
                     onCheckedChange={onAllowLanAccessChange}
-                    disabled={saving}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="local-inference-keep-running" className="text-sm">
-                    {i18nService.t('localInferenceKeepRunningOnAppQuit')}
-                  </Label>
-                  <Switch
-                    id="local-inference-keep-running"
-                    checked={keepRunningOnAppQuit}
-                    onCheckedChange={onKeepRunningOnAppQuitChange}
                     disabled={saving}
                   />
                 </div>

@@ -54,7 +54,6 @@ describe('LocalInferenceSettingsSheet', () => {
           runtimeInstallSnapshot={{ active: false }}
           hasCudaGpu
           allowLanAccess={false}
-          keepRunningOnAppQuit
           willRestartOnSave={false}
           port="8080"
           lanToken=""
@@ -66,7 +65,6 @@ describe('LocalInferenceSettingsSheet', () => {
           onMemoryBudgetPercentChange={vi.fn()}
           onSaveMemorySettings={onSaveMemorySettings}
           onAllowLanAccessChange={vi.fn()}
-          onKeepRunningOnAppQuitChange={vi.fn()}
           onPortChange={vi.fn()}
           onSaveAccessSettings={onSaveAccessSettings}
           onRegenerateLanToken={vi.fn()}
@@ -84,6 +82,9 @@ describe('LocalInferenceSettingsSheet', () => {
 
       await user.click(screen.getByRole('button', { name: '开发者与局域网访问' }));
       expect(screen.getByRole('switch', { name: '允许局域网访问' })).toBeInTheDocument();
+      expect(
+        screen.queryByRole('switch', { name: '退出应用后保持服务运行' }),
+      ).not.toBeInTheDocument();
       expect(screen.getByLabelText('端口')).toHaveValue(8080);
 
       const saveButtons = screen.getAllByRole('button', { name: '保存' });
