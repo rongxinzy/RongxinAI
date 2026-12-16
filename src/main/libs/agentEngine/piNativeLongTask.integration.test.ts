@@ -19,8 +19,9 @@ import {
 } from './piBoundedCompaction';
 
 test.each(['threshold', 'overflow', 'missing usage'] as const)(
-  'native SDK finishes 32 tool steps across %s compaction without harness continuation',
+  'native SDK finishes 128 tool steps across 10+ %s compactions without harness continuation',
   async reason => {
+    const stepCount = 128;
     const cwd = await mkdtemp(path.join(tmpdir(), 'pi-native-long-task-'));
     const runtime = await ModelRuntime.create({
       authPath: path.join(cwd, 'auth.json'),
@@ -121,10 +122,10 @@ test.each(['threshold', 'overflow', 'missing usage'] as const)(
           ? [
               {
                 type: 'text',
-                text: `Verified steps 1-${completed}. Next step ${completed + 1}. Goal: 32 verified files.`,
+                text: `Verified steps 1-${completed}. Next step ${completed + 1}. Goal: ${stepCount} verified files.`,
               },
             ]
-          : completed < 32 && !overflow
+          : completed < stepCount && !overflow
             ? [
                 {
                   type: 'toolCall',
@@ -133,8 +134,8 @@ test.each(['threshold', 'overflow', 'missing usage'] as const)(
                   arguments: { step: completed + 1 },
                 },
               ]
-            : [{ type: 'text', text: overflow ? '' : 'All 32 files are verified.' }],
-        stopReason: overflow ? 'error' : summary || completed === 32 ? 'stop' : 'toolUse',
+            : [{ type: 'text', text: overflow ? '' : `All ${stepCount} files are verified.` }],
+        stopReason: overflow ? 'error' : summary || completed === stepCount ? 'stop' : 'toolUse',
         ...(overflow
           ? { errorMessage: 'context_length_exceeded: maximum context length exceeded' }
           : {}),
@@ -165,19 +166,27 @@ test.each(['threshold', 'overflow', 'missing usage'] as const)(
     // advancing between a summary and the next provider response.
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      await session.prompt('Create and verify 32 files.');
+      await session.prompt(`Create and verify ${stepCount} files.`);
       expect(session.agent.state.systemPrompt).toContain(getZhiyuanProductPreamble());
       expect(session.agent.state.systemPrompt).not.toContain(
         'You are a coding assistant running inside pi',
       );
       expect(session.agent.state.systemPrompt).toContain('You are the assigned specialist.');
-      expect(completed).toBe(32);
-      expect(summaries).toBeGreaterThan(1);
+      expect(completed).toBe(stepCount);
+      expect(summaries).toBeGreaterThanOrEqual(10);
+      expect(compactions.length).toBeGreaterThanOrEqual(10);
       expect(compactions).toContain(reason === 'overflow' ? 'overflow' : 'threshold');
       expect(tokensAfterCompaction).toEqual(compactions.map(() => null));
       expect(events.filter(event => event === 'agent_settled')).toHaveLength(1);
-      expect((await readdir(cwd)).filter(name => /^step-\d+\.txt$/.test(name))).toHaveLength(32);
-      expect(await readFile(path.join(cwd, 'step-32.txt'), 'utf8')).toBe('verified 32');
+      expect((await readdir(cwd)).filter(name => /^step-\d+\.txt$/.test(name))).toHaveLength(
+        stepCount,
+      );
+      expect(await readFile(path.join(cwd, `step-${stepCount}.txt`), 'utf8')).toBe(
+        `verified ${stepCount}`,
+      );
+      console.log(
+        `[NativeLongTask] ${reason}: ${compactions.length} compactions, ${completed} files`,
+      );
     } finally {
       await session.abort();
       session.dispose();
