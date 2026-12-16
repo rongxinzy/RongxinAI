@@ -327,8 +327,11 @@ export function registerLlamaCppIpcHandlers(
 
   let startupRestoreController: AbortController | null = null;
   let startupRestorePromise: Promise<void> | null = null;
-  const stopRuntime = async () => {
+  const abortStartupRestore = () => {
     startupRestoreController?.abort();
+  };
+  const stopRuntime = async () => {
+    abortStartupRestore();
     await suspendBindingReads(() => router.stopService());
     residency.reset();
     await updateRunningModelBindings([], null);
@@ -354,6 +357,7 @@ export function registerLlamaCppIpcHandlers(
     scheduleStartupModelBindingSync,
     changeModelsDir,
     stopRuntime,
+    abortStartupRestore,
     hasModelWork,
     onLanAccessChanged: options.onLanAccessChanged,
     onLanAccessTokenRegenerated: options.onLanAccessTokenRegenerated,
@@ -536,7 +540,7 @@ export function registerLlamaCppIpcHandlers(
       closing = true;
       bindingRefreshGeneration += 1;
       startupBindingSyncGeneration += 1;
-      startupRestoreController?.abort();
+      abortStartupRestore();
       modelControl.abortAll();
       runtimeControl.abortRuntimeInstall();
       residency.dispose();

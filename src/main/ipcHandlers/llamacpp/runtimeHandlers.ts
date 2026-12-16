@@ -54,6 +54,7 @@ export interface LlamaCppRuntimeHandlerContext {
     next: LlamaCppServiceConfig,
   ) => Promise<void>;
   stopRuntime: () => Promise<void>;
+  abortStartupRestore: () => void;
   hasModelWork: () => boolean;
   onLanAccessChanged?: () => void | Promise<void>;
   onLanAccessTokenRegenerated?: () => void | Promise<void>;
@@ -227,6 +228,7 @@ export function registerLlamaCppRuntimeHandlers(ctx: LlamaCppRuntimeHandlerConte
     'restart',
     async () =>
       await ctx.runServiceTransition(async () => {
+        ctx.abortStartupRestore();
         const status = await ctx.suspendBindingReads(() => {
           ctx.residency.reset();
           return ctx.router.restart(ctx.resolveServiceConfig());
