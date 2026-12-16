@@ -68,6 +68,7 @@ try {
   const result = await verifyReleaseCandidateReadiness(createClient(), {
     repository,
     sourceCommit: commit,
+    requireSignedRehearsal: process.env.REQUIRE_SIGNED_REHEARSAL !== 'false',
   });
   console.log(
     `[ReleaseCandidate] ci run ${result.ciRunId}; preflight run ${result.preflightRunId}; artifact ${result.artifactId} permit ${commit}`,

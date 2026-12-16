@@ -73,6 +73,15 @@ jobs:
             --bucket "$R2_BUCKET" \
             --version "$RELEASE_VERSION" \
             "${extra_args[@]}"
+      - name: Verify public stable feeds, generation snapshots, and package bytes
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          bun scripts/packaging/verify-public-velopack.ts \
+            --version "$RELEASE_VERSION" \
+            --channel-suffix stable
       - name: Mark GitHub release as latest stable
         shell: bash
         env:

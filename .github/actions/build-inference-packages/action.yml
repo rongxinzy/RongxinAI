@@ -10,6 +10,10 @@ inputs:
     description: Caller inputs.mode (verify or release)
     required: false
     default: 'verify'
+  release-channel:
+    description: Release-mode channel suffix (beta or rehearsal-beta)
+    required: false
+    default: 'beta'
   arch:
     description: Target arch (x64 or arm64)
     required: false
@@ -148,7 +152,7 @@ runs:
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
         ZHIYUAN_UPDATE_VARIANT: lite
-        ZHIYUAN_RELEASE_CHANNEL: beta
+        ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.release-channel }}
         APP_BUILD_VERSION: ${{ inputs.app-build-version }}
         CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
@@ -159,7 +163,7 @@ runs:
       env:
         NODE_OPTIONS: '--max-old-space-size=4096'
         ZHIYUAN_UPDATE_VARIANT: cuda
-        ZHIYUAN_RELEASE_CHANNEL: beta
+        ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.release-channel }}
         APP_BUILD_VERSION: ${{ inputs.app-build-version }}
         CERTUM_CERT_THUMBPRINT: ${{ steps.certum-signing.outputs.thumbprint }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}
@@ -177,12 +181,8 @@ runs:
         values=("$CSC_LINK" "$CSC_KEY_PASSWORD" "$APPLE_ID" "$APPLE_APP_SPECIFIC_PASSWORD" "$APPLE_TEAM_ID")
         provided=0
         for value in "${values[@]}"; do [[ -n "$value" ]] && provided=$((provided + 1)); done
-        if [[ $provided -eq 0 ]]; then
-          echo 'ZHIYUAN_MAC_SIGNED=false' >> "$GITHUB_ENV"
-          echo '::warning title=Unsigned macOS release::Apple signing credentials are unavailable.'
-          exit 0
-        elif [[ $provided -ne ${#values[@]} ]]; then
-          echo 'macOS signing credentials are only partially configured' >&2
+        if [[ $provided -ne ${#values[@]} ]]; then
+          echo 'macOS release builds require all signing and notarization credentials' >&2
           exit 1
         fi
         keychain="$RUNNER_TEMP/velopack-signing.keychain-db"
@@ -229,7 +229,7 @@ runs:
         APP_BUILD_VERSION: ${{ inputs.app-build-version }}
       run: |
         set -euo pipefail
-        ch="osx-${{ inputs.arch }}-${{ inputs.inference-edition }}-beta"
+        ch="osx-${{ inputs.arch }}-${{ inputs.inference-edition }}-${{ inputs.release-channel }}"
         bun run packaging:publish -- prepare-delta \
           --channel "$ch" \
           --out "release/velopack/${ch}" \
@@ -254,6 +254,6 @@ runs:
         NODE_OPTIONS: '--max-old-space-size=4096'
         MACOS_ARCH: ${{ inputs.arch }}
         ZHIYUAN_UPDATE_VARIANT: ${{ inputs.inference-edition }}
-        ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.mode == 'release' && 'beta' || 'stable' }}
+        ZHIYUAN_RELEASE_CHANNEL: ${{ inputs.mode == 'release' && inputs.release-channel || 'stable' }}
         APP_BUILD_VERSION: ${{ inputs.mode == 'release' && inputs.app-build-version || '' }}
         MODELSCOPE_TOKENS: ${{ inputs.MODELSCOPE-TOKENS }}

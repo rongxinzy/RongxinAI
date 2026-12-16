@@ -12,7 +12,20 @@ on:
     inputs:
       tag:
         description: 'Release tag to build and publish (e.g. v2026.12.11-build.1)'
-        required: true
+        required: false
+        type: string
+      rehearsal:
+        description: 'Run the same signed pipeline on isolated rehearsal channels without a GitHub release'
+        required: false
+        default: false
+        type: boolean
+      source-ref:
+        description: 'Rehearsal source SHA; must equal the dispatched branch head'
+        required: false
+        type: string
+      rehearsal-version:
+        description: 'Rehearsal-only SemVer ending in -acceptance.N'
+        required: false
         type: string
 
 concurrency:
@@ -37,23 +50,42 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ inputs.rehearsal && inputs.source-ref || '' }}
           fetch-depth: 0
       - name: Resolve release identity from the tag
         id: identity
         shell: bash
         env:
           TAG_NAME: ${{ inputs.tag || github.ref_name }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+          SOURCE_REF: ${{ inputs.source-ref }}
+          REHEARSAL_VERSION: ${{ inputs.rehearsal-version }}
+          DISPATCH_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
-            echo 'Release tags must use v<semver>, for example v2026.12.11-build.1' >&2
-            exit 1
+          if [[ "$REHEARSAL" == 'true' ]]; then
+            if [[ ! "$REHEARSAL_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-acceptance\.[1-9][0-9]*$ ]]; then
+              echo 'Rehearsal version must end in -acceptance.N' >&2
+              exit 1
+            fi
+            if [[ ! "$SOURCE_REF" =~ ^[0-9a-f]{40}$ || "$SOURCE_REF" != "$DISPATCH_SHA" ]]; then
+              echo 'Rehearsal source-ref must be the full dispatched branch head SHA' >&2
+              exit 1
+            fi
+            version="$REHEARSAL_VERSION"
+            source_commit="$(git rev-parse HEAD)"
+            [[ "$source_commit" == "$SOURCE_REF" ]]
+          else
+            if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+              echo 'Release tags must use v<semver>, for example v2026.12.11-build.1' >&2
+              exit 1
+            fi
+            version="${TAG_NAME#v}"
+            source_commit="$(git rev-parse "${TAG_NAME}^{}")"
           fi
-          version="${TAG_NAME#v}"
           git fetch --tags --force origin main
-          source_commit="$(git rev-parse "${TAG_NAME}^{}")"
           if ! git merge-base --is-ancestor "$source_commit" origin/main; then
-            echo 'Release tag must point to a commit reachable from origin/main' >&2
+            echo 'Release source must be reachable from origin/main' >&2
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -63,7 +95,11 @@ jobs:
             echo
             echo "- version: \`$version\`"
             echo "- source commit: \`$source_commit\`"
-            echo '- channel: beta (stable requires promote workflow)'
+            if [[ "$REHEARSAL" == 'true' ]]; then
+              echo '- mode: isolated signed rehearsal (beta and stable, no GitHub release)'
+            else
+              echo '- channel: beta (stable requires promote workflow)'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   release-typecheck:
@@ -104,6 +140,7 @@ jobs:
           SOURCE_COMMIT: ${{ needs.prepare-release.outputs.commit }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ github.token }}
+          REQUIRE_SIGNED_REHEARSAL: ${{ inputs.rehearsal && 'false' || 'true' }}
 
   build-windows:
     needs: [prepare-release, release-typecheck, verify-release-candidate]
@@ -111,6 +148,7 @@ jobs:
     with:
       source-ref: ${{ needs.prepare-release.outputs.commit }}
       app-build-version: ${{ needs.prepare-release.outputs.version }}
+      release-channel: ${{ inputs.rehearsal && 'rehearsal-beta' || 'beta' }}
     secrets:
       CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
       CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
@@ -124,6 +162,7 @@ jobs:
       source-ref: ${{ needs.prepare-release.outputs.commit }}
       app-build-version: ${{ needs.prepare-release.outputs.version }}
       mode: release
+      release-channel: ${{ inputs.rehearsal && 'rehearsal-beta' || 'beta' }}
       fail-fast: false
       build-windows: false
       windows-release-staged: true
@@ -158,10 +197,15 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           set -euo pipefail
           mkdir -p velopack-channels
-          for base in win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite; do
+          bases=(win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite)
+          if [[ "$REHEARSAL" == 'true' ]]; then
+            bases=(win-x64-lite-rehearsal win-x64-cuda-rehearsal osx-arm64-lite-rehearsal osx-x64-lite-rehearsal)
+          fi
+          for base in "${bases[@]}"; do
             ch="${base}-beta"
             src="velopack-staging/velopack-release-${RELEASE_VERSION}-${ch}"
             [[ -d "$src" ]] || { echo "Missing required Velopack channel artifact: $src" >&2; exit 1; }
@@ -184,9 +228,14 @@ jobs:
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          REHEARSAL: ${{ inputs.rehearsal }}
         run: |
           set -euo pipefail
-          for base in win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite; do
+          bases=(win-x64-lite win-x64-cuda osx-arm64-lite osx-x64-lite)
+          if [[ "$REHEARSAL" == 'true' ]]; then
+            bases=(win-x64-lite-rehearsal win-x64-cuda-rehearsal osx-arm64-lite-rehearsal osx-x64-lite-rehearsal)
+          fi
+          for base in "${bases[@]}"; do
             ch="${base}-beta"
             bun run packaging:publish -- publish \
               --bucket "$R2_BUCKET" \
@@ -194,7 +243,46 @@ jobs:
               --dir "velopack-channels/${ch}" \
               --version "$RELEASE_VERSION"
           done
+      - name: Verify public beta feeds, generation snapshots, and package bytes
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: |
+          set -euo pipefail
+          channels='win-x64-lite,win-x64-cuda,osx-arm64-lite,osx-x64-lite'
+          if [[ "$REHEARSAL" == 'true' ]]; then
+            channels='win-x64-lite-rehearsal,win-x64-cuda-rehearsal,osx-arm64-lite-rehearsal,osx-x64-lite-rehearsal'
+          fi
+          bun scripts/packaging/verify-public-velopack.ts \
+            --version "$RELEASE_VERSION" \
+            --channels "$channels" \
+            --channel-suffix beta
+      - name: Promote isolated rehearsal channels to stable
+        if: ${{ inputs.rehearsal }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          bun run packaging:publish -- promote \
+            --bucket "$R2_BUCKET" \
+            --version "$RELEASE_VERSION" \
+            --channels 'win-x64-lite-rehearsal,win-x64-cuda-rehearsal,osx-arm64-lite-rehearsal,osx-x64-lite-rehearsal' \
+            --allow-rollback
+      - name: Verify isolated public stable feeds and package bytes
+        if: ${{ inputs.rehearsal }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+        run: |
+          set -euo pipefail
+          bun scripts/packaging/verify-public-velopack.ts \
+            --version "$RELEASE_VERSION" \
+            --channels 'win-x64-lite-rehearsal,win-x64-cuda-rehearsal,osx-arm64-lite-rehearsal,osx-x64-lite-rehearsal' \
+            --channel-suffix stable
       - name: Collect GitHub release installers
+        if: ${{ !inputs.rehearsal }}
         shell: bash
         env:
           RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
@@ -206,6 +294,7 @@ jobs:
             --version "$RELEASE_VERSION"
           ls -la release-assets
       - name: Create GitHub pre-release
+        if: ${{ !inputs.rehearsal }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.prepare-release.outputs.version }}
@@ -225,3 +314,49 @@ jobs:
             echo "- feed prefix: \`https://updates.rongxzyai.com/v2/velopack/\`"
             echo "- pipeline run: \`${{ github.run_id }}\`"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean isolated rehearsal objects
+        if: ${{ always() && inputs.rehearsal }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_ENDPOINT_URL_S3: https://${{ secrets.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          set -euo pipefail
+          for base in win-x64-lite-rehearsal win-x64-cuda-rehearsal osx-arm64-lite-rehearsal osx-x64-lite-rehearsal; do
+            for suffix in beta stable; do
+              aws s3 rm "s3://${R2_BUCKET}/v2/velopack/${base}-${suffix}/" --recursive --only-show-errors
+            done
+          done
+          aws s3 rm "s3://${R2_BUCKET}/v2/generations/${RELEASE_VERSION}/" --recursive --only-show-errors
+
+  rehearsal-gate:
+    if: ${{ inputs.rehearsal }}
+    needs: [prepare-release, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare-release.outputs.commit }}
+          sparse-checkout: |
+            .nvmrc
+            scripts/ci/gates
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          check-latest: true
+      - name: Publish signed rehearsal attestation
+        run: node scripts/ci/gates/publish-release-rehearsal-attestation.mjs
+        env:
+          SOURCE_COMMIT: ${{ needs.prepare-release.outputs.commit }}
+          REHEARSAL_VERSION: ${{ needs.prepare-release.outputs.version }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: release-rehearsal-attestation
+          path: release-rehearsal-attestation.json
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true

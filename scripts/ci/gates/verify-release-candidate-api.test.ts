@@ -2,10 +2,12 @@ import { expect, test } from 'vitest';
 import {
   buildPreflightSourceRecord,
   buildReleaseCandidateAttestation,
+  buildReleaseRehearsalAttestation,
 } from './release-candidate-attestation.ts';
 import {
   verifyPreflightAttestationProvenance,
   verifyReleaseCandidateReadiness,
+  verifySignedRehearsalProvenance,
 } from './verify-release-candidate-api.ts';
 
 const repo = 'rongxinzy/RongxinAI';
@@ -461,4 +463,125 @@ test('discovers green dispatched CI and preflight when filtered listings omit th
   expect(result.ciRunId).toBe(ciRun.id);
   expect(result.preflightRunId).toBe(2000);
   expect(calls.some(url => url.includes('/workflows/ci.yml/runs?per_page=100&page=1'))).toBe(true);
+});
+
+function rehearsalRun(id: number, runNumber: number, partial: Record<string, unknown> = {}) {
+  return run(id, runNumber, {
+    head_sha: sha,
+    path: '.github/workflows/release.yml',
+    ...partial,
+  });
+}
+
+function rehearsalAttestation(runId: number, runAttempt = 1) {
+  return buildReleaseRehearsalAttestation({
+    repository: repo,
+    workflowRunId: runId,
+    workflowRunAttempt: runAttempt,
+    dispatchRef: 'refs/heads/main',
+    workflowHeadSha: sha,
+    sourceCommit: sha,
+    rehearsalVersion: '2026.12.16-acceptance.1',
+  });
+}
+
+function rehearsalClient(config: {
+  runs: Array<Record<string, unknown>>;
+  artifacts?: Record<number, Array<Record<string, unknown>>>;
+  jsonByArtifact?: Record<number, unknown>;
+  jobsByRun?: Record<number, unknown[]>;
+}) {
+  return {
+    async fetchJson(url: string) {
+      if (url.includes('/workflows/release.yml/runs')) {
+        return { workflow_runs: config.runs, total_count: config.runs.length };
+      }
+      const artifactsMatch = url.match(/\/actions\/runs\/(\d+)\/artifacts/);
+      if (artifactsMatch) {
+        return { artifacts: config.artifacts?.[Number(artifactsMatch[1])] ?? [] };
+      }
+      if (url.includes('/jobs?')) {
+        const runId = Number(url.match(/\/runs\/(\d+)\//)?.[1]);
+        return {
+          jobs: config.jobsByRun?.[runId] ?? [
+            { name: 'rehearsal-gate', status: 'completed', conclusion: 'success' },
+          ],
+        };
+      }
+      throw new Error(`Unexpected rehearsal fetchJson: ${url}`);
+    },
+    async fetchBytes(url: string) {
+      const artifactId = Number(url.match(/\/artifacts\/(\d+)\/zip/)?.[1]);
+      return new TextEncoder().encode(JSON.stringify(config.jsonByArtifact?.[artifactId])).buffer;
+    },
+    unzipMember(buffer: ArrayBuffer) {
+      return new TextDecoder().decode(buffer);
+    },
+  };
+}
+
+test('accepts signed rehearsal proof bound to the exact source, run, and gate', async () => {
+  const client = rehearsalClient({
+    runs: [rehearsalRun(4000, 40)],
+    artifacts: {
+      4000: [
+        {
+          ...artifact(4001, 4000, 'release-rehearsal-attestation'),
+          workflow_run: { id: 4000, head_sha: sha },
+        },
+      ],
+    },
+    jsonByArtifact: { 4001: rehearsalAttestation(4000) },
+  });
+  await expect(
+    verifySignedRehearsalProvenance(client, { repository: repo, sourceCommit: sha }),
+  ).resolves.toEqual({ run: expect.objectContaining({ id: 4000 }), artifactId: 4001 });
+});
+
+test('newer failed signed rehearsal cannot reuse an older successful proof', async () => {
+  const client = rehearsalClient({
+    runs: [rehearsalRun(4003, 41, { conclusion: 'failure' }), rehearsalRun(4000, 40)],
+    artifacts: {
+      4000: [
+        {
+          ...artifact(4001, 4000, 'release-rehearsal-attestation'),
+          workflow_run: { id: 4000, head_sha: sha },
+        },
+      ],
+    },
+    jsonByArtifact: { 4001: rehearsalAttestation(4000) },
+  });
+  await expect(
+    verifySignedRehearsalProvenance(client, { repository: repo, sourceCommit: sha }),
+  ).rejects.toThrow(/4003 is failure/);
+});
+
+test('signed rehearsal requires the gate on the latest attempt', async () => {
+  const client = rehearsalClient({
+    runs: [rehearsalRun(4000, 40)],
+    jobsByRun: {
+      4000: [{ name: 'rehearsal-gate', status: 'completed', conclusion: 'skipped' }],
+    },
+  });
+  await expect(
+    verifySignedRehearsalProvenance(client, { repository: repo, sourceCommit: sha }),
+  ).rejects.toThrow(/gate must be success/);
+});
+
+test('partial rerun cannot reuse an attestation from an earlier attempt', async () => {
+  const client = rehearsalClient({
+    runs: [rehearsalRun(4000, 40, { run_attempt: 2 })],
+    artifacts: {
+      4000: [
+        {
+          ...artifact(4001, 4000, 'release-rehearsal-attestation'),
+          workflow_run: { id: 4000, head_sha: sha },
+        },
+      ],
+    },
+    jsonByArtifact: { 4001: rehearsalAttestation(4000) },
+  });
+  await expect(
+    verifySignedRehearsalProvenance(client, { repository: repo, sourceCommit: sha }),
+  ).rejects.toThrow(/does not match its workflow run/);
 });

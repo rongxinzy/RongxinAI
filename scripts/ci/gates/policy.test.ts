@@ -199,6 +199,53 @@ test('release builds platforms in parallel and publication waits for all platfor
   expect(release.jobs.publish.if).toBeUndefined();
 });
 
+test('signed rehearsal reuses release builds but never creates a production release', () => {
+  const release = workflow('release.yml');
+  expect(release.on.workflow_dispatch.inputs.rehearsal.type).toBe('boolean');
+  for (const platform of ['windows', 'macos']) {
+    expect(release.jobs[`build-${platform}`].with['release-channel']).toBe(
+      "${{ inputs.rehearsal && 'rehearsal-beta' || 'beta' }}",
+    );
+  }
+  expect(release.jobs['verify-release-candidate'].steps[0]).toBeDefined();
+  const verify = release.jobs['verify-release-candidate'].steps.find(step =>
+    step.run?.includes('verify-release-candidate-readiness.mjs'),
+  );
+  expect(verify?.env?.REQUIRE_SIGNED_REHEARSAL).toBe(
+    "${{ inputs.rehearsal && 'false' || 'true' }}",
+  );
+  const publishSteps = release.jobs.publish.steps;
+  const createRelease = publishSteps.find(step => step.name === 'Create GitHub pre-release');
+  expect(createRelease?.if).toBe('${{ !inputs.rehearsal }}');
+  for (const name of [
+    'Verify public beta feeds, generation snapshots, and package bytes',
+    'Promote isolated rehearsal channels to stable',
+    'Verify isolated public stable feeds and package bytes',
+    'Clean isolated rehearsal objects',
+  ]) {
+    expect(publishSteps.some(step => step.name === name)).toBe(true);
+  }
+  const gate = release.jobs['rehearsal-gate'];
+  expect(gate.if).toBe('${{ inputs.rehearsal }}');
+  expect(JSON.stringify(gate.steps)).toContain('release-rehearsal-attestation');
+  const packagingAction = readFileSync(
+    '.github/actions/build-inference-packages/action.yml',
+    'utf8',
+  );
+  expect(packagingAction).toContain(
+    'macOS release builds require all signing and notarization credentials',
+  );
+  expect(packagingAction).not.toContain('Unsigned macOS release');
+});
+
+test('stable latest waits for public feed and package verification', () => {
+  const steps = workflow('promote.yml').jobs.promote.steps;
+  const verify = steps.findIndex(step => step.run?.includes('verify-public-velopack.ts'));
+  const latest = steps.findIndex(step => step.name === 'Mark GitHub release as latest stable');
+  expect(verify).toBeGreaterThan(-1);
+  expect(latest).toBeGreaterThan(verify);
+});
+
 test('release preflight publishes source record and packaging attestation artifacts', () => {
   const source = workflow('release-preflight.yml').jobs.source;
   const sourceJoined = JSON.stringify(source.steps ?? []);

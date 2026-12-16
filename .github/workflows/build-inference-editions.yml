@@ -15,6 +15,10 @@ on:
         description: 'release runs signing and Velopack feed verification; verify runs unsigned validation builds'
         type: string
         default: verify
+      release-channel:
+        description: Release-mode channel suffix (beta or rehearsal-beta)
+        type: string
+        default: beta
       fail-fast:
         description: 'Stop other matrix legs when one build fails'
         type: boolean
@@ -126,6 +130,7 @@ jobs:
         with:
           app-build-version: ${{ inputs.app-build-version }}
           mode: ${{ inputs.mode }}
+          release-channel: ${{ inputs.release-channel }}
           arch: ${{ matrix.arch }}
           inference-edition: ${{ matrix.inference_edition }}
           platform: ${{ matrix.platform }}
@@ -142,9 +147,11 @@ jobs:
       - name: Verify signed and notarized macOS release
         if: ${{ inputs.mode == 'release' && matrix.platform == 'macos' && env.ZHIYUAN_MAC_SIGNED == 'true' }}
         shell: bash
+        env:
+          CHANNEL_SUFFIX: ${{ inputs.release-channel }}
         run: |
           set -euo pipefail
-          out_dir="release/velopack/osx-${{ matrix.arch }}-${{ matrix.inference_edition }}-beta"
+          out_dir="release/velopack/osx-${{ matrix.arch }}-${{ matrix.inference_edition }}-${CHANNEL_SUFFIX}"
           extract_dir="$RUNNER_TEMP/verify-mac-app"
           rm -rf "$extract_dir"
           mkdir -p "$extract_dir"
@@ -175,7 +182,7 @@ jobs:
       - name: Verify Velopack feed and artifact integrity
         shell: bash
         env:
-          CHANNEL_SUFFIX: ${{ inputs.mode == 'release' && 'beta' || 'stable' }}
+          CHANNEL_SUFFIX: ${{ inputs.mode == 'release' && inputs.release-channel || 'stable' }}
           EXPECTED_VERSION: ${{ inputs.mode == 'release' && inputs.app-build-version || '' }}
         run: |
           set -euo pipefail
@@ -190,8 +197,8 @@ jobs:
         if: ${{ inputs.mode == 'release' }}
         uses: actions/upload-artifact@v6
         with:
-          name: velopack-release-${{ inputs.app-build-version }}-${{ matrix.velopack_base }}-beta
-          path: release/velopack/${{ matrix.velopack_base }}-beta/
+          name: velopack-release-${{ inputs.app-build-version }}-${{ matrix.velopack_base }}-${{ inputs.release-channel }}
+          path: release/velopack/${{ matrix.velopack_base }}-${{ inputs.release-channel }}/
           if-no-files-found: error
           retention-days: 14
       - name: Upload verify installer artifacts

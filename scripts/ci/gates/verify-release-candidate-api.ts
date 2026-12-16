@@ -11,9 +11,12 @@ import {
   PREFLIGHT_SOURCE_RECORD_FILE,
   RELEASE_CANDIDATE_ATTESTATION_ARTIFACT_NAME,
   RELEASE_CANDIDATE_ATTESTATION_FILE,
+  RELEASE_REHEARSAL_ATTESTATION_ARTIFACT_NAME,
+  RELEASE_REHEARSAL_ATTESTATION_FILE,
   type PreflightSourceRecordV1,
   parsePreflightSourceRecord,
   parseReleaseCandidateAttestation,
+  parseReleaseRehearsalAttestation,
 } from './release-candidate-attestation.ts';
 import {
   assertLatestDailyCiPermitsRelease,
@@ -23,6 +26,7 @@ import {
 } from './release-candidate.ts';
 
 const RELEASE_PREFLIGHT_WORKFLOW_FILE = 'release-preflight.yml';
+const RELEASE_WORKFLOW_FILE = 'release.yml';
 const MAX_ATTESTATION_ZIP_BYTES = 256 * 1024;
 const MAX_SOURCE_ZIP_BYTES = 16 * 1024;
 const MAX_PREFLIGHT_DISPATCH_RUNS_SCANNED = 40;
@@ -39,6 +43,7 @@ export type VerifyReleaseCandidateOptions = {
   repository: string;
   sourceCommit: string;
   maxPreflightRuns?: number;
+  requireSignedRehearsal?: boolean;
 };
 
 type SourceRunBinding = {
@@ -345,11 +350,81 @@ export async function verifyPreflightAttestationProvenance(
   return { run: latest, artifactId: attestationArtifact.id };
 }
 
+export async function verifySignedRehearsalProvenance(
+  client: GitHubClient,
+  options: VerifyReleaseCandidateOptions,
+): Promise<{ run: GitHubWorkflowRun; artifactId: number }> {
+  const { repository, sourceCommit } = options;
+  const maxRuns = options.maxPreflightRuns ?? MAX_PREFLIGHT_DISPATCH_RUNS_SCANNED;
+  const filtered = await paginateWorkflowRuns(
+    client,
+    `${repoBase(repository)}/actions/workflows/${RELEASE_WORKFLOW_FILE}/runs?event=workflow_dispatch&head_sha=${sourceCommit}`,
+    maxRuns,
+  );
+  const recent = await paginateWorkflowRuns(
+    client,
+    `${repoBase(repository)}/actions/workflows/${RELEASE_WORKFLOW_FILE}/runs`,
+    maxRuns,
+  );
+  const runs = [
+    ...new Map([...filtered, ...recent].map(run => [run.id, run] as const)).values(),
+  ].filter(
+    run =>
+      run.event === 'workflow_dispatch' &&
+      run.path?.endsWith(RELEASE_WORKFLOW_FILE) &&
+      isTrustedDispatchHeadBranch(run.head_branch) &&
+      run.head_sha === sourceCommit,
+  );
+  const latest = selectLatestWorkflowRun(runs);
+  if (!latest) throw new Error(`No signed rehearsal dispatch found for ${sourceCommit}`);
+  if (latest.status !== 'completed' || latest.conclusion !== 'success') {
+    throw new Error(`Signed rehearsal run ${latest.id} is ${latest.conclusion ?? latest.status}`);
+  }
+
+  const jobs = await fetchAttemptJobs(client, repository, latest);
+  const gate = jobs.find(job => job.name === 'rehearsal-gate');
+  if (!gate || gate.status !== 'completed' || gate.conclusion !== 'success') {
+    throw new Error(`Signed rehearsal gate must be success, got ${gate?.conclusion ?? 'missing'}`);
+  }
+  const artifactsPayload = await client.fetchJson(
+    `${repoBase(repository)}/actions/runs/${latest.id}/artifacts?per_page=100`,
+  );
+  const artifact = findArtifact(
+    parseRunArtifacts(artifactsPayload),
+    RELEASE_REHEARSAL_ATTESTATION_ARTIFACT_NAME,
+  );
+  if (!artifact) throw new Error(`Signed rehearsal run ${latest.id} is missing its attestation`);
+  const attestation = parseReleaseRehearsalAttestation(
+    await loadJsonArtifact(
+      client,
+      repository,
+      artifact,
+      latest.id,
+      RELEASE_REHEARSAL_ATTESTATION_FILE,
+      MAX_ATTESTATION_ZIP_BYTES,
+      65_536,
+    ),
+    { repository, sourceCommit },
+  );
+  if (
+    attestation.workflowRunId !== latest.id ||
+    attestation.workflowRunAttempt !== (latest.run_attempt ?? 1) ||
+    attestation.workflowHeadSha !== latest.head_sha ||
+    attestation.dispatchRef !== `refs/heads/${latest.head_branch}`
+  ) {
+    throw new Error('Signed rehearsal attestation does not match its workflow run');
+  }
+  return { run: latest, artifactId: artifact.id };
+}
+
 export async function verifyReleaseCandidateReadiness(
   client: GitHubClient,
   options: VerifyReleaseCandidateOptions,
 ): Promise<{ ciRunId: number; preflightRunId: number; artifactId: number }> {
   const ciRun = await verifyDailyCi(client, options.repository, options.sourceCommit);
   const preflight = await verifyPreflightAttestationProvenance(client, options);
+  if (options.requireSignedRehearsal) {
+    await verifySignedRehearsalProvenance(client, options);
+  }
   return { ciRunId: ciRun.id, preflightRunId: preflight.run.id, artifactId: preflight.artifactId };
 }

@@ -7,6 +7,10 @@ const PREFLIGHT_SOURCE_SCHEMA_VERSION = 1 as const;
 export const PREFLIGHT_SOURCE_ARTIFACT_NAME = 'release-preflight-source';
 export const PREFLIGHT_SOURCE_RECORD_FILE = 'release-preflight-source.json';
 const RELEASE_PREFLIGHT_WORKFLOW_PATH = '.github/workflows/release-preflight.yml';
+const RELEASE_REHEARSAL_ATTESTATION_SCHEMA_VERSION = 1 as const;
+export const RELEASE_REHEARSAL_ATTESTATION_ARTIFACT_NAME = 'release-rehearsal-attestation';
+export const RELEASE_REHEARSAL_ATTESTATION_FILE = 'release-rehearsal-attestation.json';
+const RELEASE_WORKFLOW_PATH = '.github/workflows/release.yml';
 
 export type PreflightSourceRecordV1 = {
   schemaVersion: typeof PREFLIGHT_SOURCE_SCHEMA_VERSION;
@@ -202,4 +206,90 @@ export function parseReleaseCandidateAttestation(
   requireString(record.issuedAt, 'issuedAt');
 
   return record as ReleaseCandidateAttestationV1;
+}
+
+export type ReleaseRehearsalAttestationV1 = {
+  schemaVersion: typeof RELEASE_REHEARSAL_ATTESTATION_SCHEMA_VERSION;
+  repository: string;
+  workflowPath: typeof RELEASE_WORKFLOW_PATH;
+  workflowRunId: number;
+  workflowRunAttempt: number;
+  dispatchRef: string;
+  workflowHeadSha: string;
+  sourceCommit: string;
+  rehearsalVersion: string;
+  rehearsal: true;
+  publicBeta: 'success';
+  publicStable: 'success';
+  issuedAt: string;
+};
+
+export function buildReleaseRehearsalAttestation(input: {
+  repository: string;
+  workflowRunId: number;
+  workflowRunAttempt: number;
+  dispatchRef: string;
+  workflowHeadSha: string;
+  sourceCommit: string;
+  rehearsalVersion: string;
+  issuedAt?: string;
+}): ReleaseRehearsalAttestationV1 {
+  if (!input.repository) throw new Error('repository is required');
+  if (!Number.isInteger(input.workflowRunId) || !Number.isInteger(input.workflowRunAttempt)) {
+    throw new Error('workflow run metadata is required');
+  }
+  requireSha(input.workflowHeadSha, 'workflowHeadSha');
+  requireSha(input.sourceCommit, 'sourceCommit');
+  if (!/^\d+\.\d+\.\d+-acceptance\.[1-9]\d*$/.test(input.rehearsalVersion)) {
+    throw new Error('rehearsalVersion must end in -acceptance.N');
+  }
+  return {
+    schemaVersion: RELEASE_REHEARSAL_ATTESTATION_SCHEMA_VERSION,
+    repository: input.repository,
+    workflowPath: RELEASE_WORKFLOW_PATH,
+    workflowRunId: input.workflowRunId,
+    workflowRunAttempt: input.workflowRunAttempt,
+    dispatchRef: input.dispatchRef,
+    workflowHeadSha: input.workflowHeadSha,
+    sourceCommit: input.sourceCommit,
+    rehearsalVersion: input.rehearsalVersion,
+    rehearsal: true,
+    publicBeta: 'success',
+    publicStable: 'success',
+    issuedAt: input.issuedAt ?? new Date().toISOString(),
+  };
+}
+
+export function parseReleaseRehearsalAttestation(
+  value: unknown,
+  expected: { repository: string; sourceCommit: string },
+): ReleaseRehearsalAttestationV1 {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error('Rehearsal attestation must be an object');
+  }
+  const record = value as Record<string, unknown>;
+  if (record.schemaVersion !== RELEASE_REHEARSAL_ATTESTATION_SCHEMA_VERSION) {
+    throw new Error('Unsupported rehearsal attestation schemaVersion');
+  }
+  if (record.repository !== expected.repository) throw new Error('Rehearsal repository mismatch');
+  if (record.workflowPath !== RELEASE_WORKFLOW_PATH)
+    throw new Error('Unexpected rehearsal workflow');
+  if (record.sourceCommit !== expected.sourceCommit) throw new Error('Rehearsal source mismatch');
+  requireSha(record.workflowHeadSha, 'workflowHeadSha');
+  if (record.rehearsal !== true) throw new Error('Attestation is not a signed rehearsal');
+  if (
+    typeof record.rehearsalVersion !== 'string' ||
+    !/^\d+\.\d+\.\d+-acceptance\.[1-9]\d*$/.test(record.rehearsalVersion)
+  ) {
+    throw new Error('Invalid rehearsalVersion');
+  }
+  if (record.publicBeta !== 'success' || record.publicStable !== 'success') {
+    throw new Error('Public beta and stable verification must succeed');
+  }
+  if (!Number.isInteger(record.workflowRunId) || !Number.isInteger(record.workflowRunAttempt)) {
+    throw new Error('Invalid rehearsal workflow metadata');
+  }
+  requireString(record.dispatchRef, 'dispatchRef');
+  requireString(record.issuedAt, 'issuedAt');
+  return record as ReleaseRehearsalAttestationV1;
 }
