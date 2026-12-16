@@ -60,6 +60,9 @@ export const enSettings: Record<string, string> = {
   aboutVersion: 'Version',
   aboutUpdateBetaChannel: 'Receive beta updates',
   aboutUpdateBetaChannelHint: 'Turn off to receive stable updates only.',
+  aboutTelemetryEnabled: 'Send anonymous usage & update stats',
+  aboutTelemetryEnabledHint:
+    'Reports app version, OS architecture, and update status only—never prompts or files.',
   aboutOfficialWebsite: 'Official website',
   aboutContactEmail: 'Contact Email',
   aboutUserManual: 'User Manual',

@@ -13,9 +13,11 @@ import {
   AppUpdateInstallOutcome,
   AppUpdateStatus,
 } from '../../../../shared/appUpdate/constants';
+import { TELEMETRY_ENABLED_STORE_KEY } from '../../../../shared/telemetry/constants';
 import { useAppUpdateState } from '../../../app/useAppUpdateState';
 import { normalizeError } from '../../../services/errorNormalization';
 import { i18nService } from '../../../services/i18n';
+import { localStore } from '../../../services/store';
 import { showAppToast } from '../../../services/toastNotification';
 import { useIsEnterpriseBuild } from '../useIsEnterpriseBuild';
 import { resolveUpdateViewModel, UpdateRetryAction, UpdateViewMode } from './updateViewModel';
@@ -42,6 +44,7 @@ export default function AboutSettingsPanel({
   const isEnterpriseBuild = useIsEnterpriseBuild();
   const [isExportingLogs, setIsExportingLogs] = useState(false);
   const [betaChannelEnabled, setBetaChannelEnabled] = useState(false);
+  const [telemetryEnabled, setTelemetryEnabled] = useState(true);
   const [isInstallStarting, setIsInstallStarting] = useState(false);
 
   useEffect(() => {
@@ -50,6 +53,10 @@ export default function AboutSettingsPanel({
       .getChannel()
       .then(channel => setBetaChannelEnabled(channel === AppUpdateChannelPreference.Beta))
       .catch(() => setBetaChannelEnabled(false));
+    void localStore
+      .getItem<boolean>(TELEMETRY_ENABLED_STORE_KEY)
+      .then(enabled => setTelemetryEnabled(enabled !== false))
+      .catch(() => setTelemetryEnabled(true));
   }, []);
 
   useEffect(() => {
@@ -234,6 +241,24 @@ export default function AboutSettingsPanel({
                     setBetaChannelEnabled(next === AppUpdateChannelPreference.Beta);
                     void window.electron.appUpdate.checkNow({ manual: true });
                   });
+                }}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
+              <div className="min-w-0">
+                <div className="text-sm text-foreground">
+                  {i18nService.t('aboutTelemetryEnabled')}
+                </div>
+                <div className="text-xs text-muted-foreground mt-0.5">
+                  {i18nService.t('aboutTelemetryEnabledHint')}
+                </div>
+              </div>
+              <Switch
+                checked={telemetryEnabled}
+                aria-label={i18nService.t('aboutTelemetryEnabled')}
+                onCheckedChange={checked => {
+                  setTelemetryEnabled(checked);
+                  void localStore.setItem(TELEMETRY_ENABLED_STORE_KEY, checked);
                 }}
               />
             </div>

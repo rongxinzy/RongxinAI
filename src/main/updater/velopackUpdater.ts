@@ -18,6 +18,7 @@ import {
   type AppUpdateInfo,
   type AppUpdateRuntimeState,
 } from '../../shared/appUpdate/constants';
+import { TelemetryEvent } from '../../shared/telemetry/constants';
 import { AppQuitOrigin, recordAppQuitOrigin } from '../appQuitOrigin';
 import type { SqliteStore } from '../sqliteStore';
 import { readChannelPreference, writeChannelPreference } from '../libs/appUpdateChannelPreference';
@@ -51,6 +52,7 @@ export interface VelopackUpdaterOptions {
   quitApp?: () => void;
   broadcastState?: (state: AppUpdateRuntimeState) => void;
   restartedUpdateVersion?: string | null;
+  onTelemetryEvent?: (event: TelemetryEvent, detail?: string) => void;
 }
 
 export interface AppUpdateCheckOptions {
@@ -197,6 +199,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   private readonly createClient: (feedUrl: string, options: UpdateOptions) => VelopackClient;
   private readonly quitApp: () => void;
   private readonly broadcastState: (state: AppUpdateRuntimeState) => void;
+  private readonly onTelemetryEvent?: (event: TelemetryEvent, detail?: string) => void;
 
   private state: AppUpdateRuntimeState = createInitialState();
   private pendingUpdateInfo: UpdateInfo | null = null;
@@ -224,6 +227,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
         app.quit();
       });
     this.broadcastState = options.broadcastState ?? defaultBroadcastState;
+    this.onTelemetryEvent = options.onTelemetryEvent;
     const restartedVersion =
       options.restartedUpdateVersion !== undefined
         ? options.restartedUpdateVersion
@@ -394,6 +398,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.warn('[VelopackUpdater] update check failed:', error);
+      this.onTelemetryEvent?.(TelemetryEvent.UpdateFailed, AppUpdateFailureStage.Check);
       this.setState({
         status: AppUpdateStatus.Error,
         source,
@@ -457,6 +462,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
         }
         const message = error instanceof Error ? error.message : String(error);
         console.warn('[VelopackUpdater] download failed:', error);
+        this.onTelemetryEvent?.(TelemetryEvent.UpdateFailed, AppUpdateFailureStage.Download);
         this.setState({
           status: AppUpdateStatus.Error,
           errorMessage: message,
@@ -528,6 +534,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error('[VelopackUpdater] failed to hand off update to Velopack:', error);
+      this.onTelemetryEvent?.(TelemetryEvent.UpdateFailed, AppUpdateFailureStage.Install);
       this.setState({
         status: AppUpdateStatus.Error,
         errorMessage: message,
