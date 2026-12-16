@@ -333,7 +333,6 @@ export function sanitizeLlamaCppServiceConfig(
   const modelsMax =
     sanitizedModelsMax === '0' ? LLAMACPP_SANITIZED_NUMERIC_DEFAULTS.modelsMax : sanitizedModelsMax;
   const modelsAutoload = config?.modelsAutoload as unknown;
-  const keepRunningOnAppQuit = config?.keepRunningOnAppQuit as unknown;
   const timeout = normalizeIntegerStringWithDefault(config?.timeout, {
     min: timeoutRange.min,
     max: timeoutRange.max,
@@ -439,9 +438,6 @@ export function sanitizeLlamaCppServiceConfig(
     if (modelsAutoload === 'false') next.modelsAutoload = false;
   } else if (modelsAutoload !== undefined) {
     next.modelsAutoload = false;
-  }
-  if (typeof keepRunningOnAppQuit === 'boolean') {
-    next.keepRunningOnAppQuit = keepRunningOnAppQuit;
   }
   if (timeout) next.timeout = timeout;
   if (threadsHttp) next.threadsHttp = threadsHttp;

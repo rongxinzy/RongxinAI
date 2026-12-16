@@ -1,3 +1,5 @@
+import { addAbortListener } from 'node:events';
+
 import type {
   LlamaCppImportModelFilesResult,
   LlamaCppInstallModelInput,
@@ -90,12 +92,16 @@ export interface LlamaCppModelHandlerContext {
   sendProgress: (progress: LlamaCppInstallProgress) => void;
   sendModelLaunchLog: Parameters<typeof createLlamaCppModelLaunchLogger>[0]['emit'];
   clearModelLaunchLog?: (modelName: string) => void;
+  isClosing?: () => boolean;
   registerImpl: (method: string, fn: (...args: never[]) => unknown) => void;
 }
 
 export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext): {
   hasActiveModelLoad: () => boolean;
-  loadModelCore: (input: LlamaCppModelLaunchInput) => Promise<LlamaCppModelLaunchResult>;
+  loadModelCore: (
+    input: LlamaCppModelLaunchInput,
+    signal?: AbortSignal,
+  ) => Promise<LlamaCppModelLaunchResult>;
   abortAll: () => void;
 } {
   const loadModelLock = new LlamaCppModelLoadLock();
@@ -174,6 +180,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
 
   const loadModelCore = async (
     input: LlamaCppModelLaunchInput,
+    signal?: AbortSignal,
   ): Promise<LlamaCppModelLaunchResult> => {
     const modelName = input.model.trim();
     const launchLogger = createLlamaCppModelLaunchLogger({
@@ -199,6 +206,10 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       modelName,
       async () => {
         const controller = new AbortController();
+        const externalAbortListener = signal
+          ? addAbortListener(signal, () => controller.abort(signal.reason))
+          : undefined;
+        if (signal?.aborted) controller.abort(signal.reason);
         activeModelLoad = { modelName, controller };
         const store = ctx.getStore();
         const serviceConfig = await resolveLlamaCppHostServiceDefaults(
@@ -278,7 +289,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             throw toUserFacingLlamaCppModelLoadError(error);
           }
 
-          let runningModels = await ctx.router.listRunningModels();
+          let runningModels = await ctx.router.listRunningModels({ signal: controller.signal });
           throwIfLlamaCppModelLoadCancelled(controller.signal);
           let loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
             modelsMax: serviceConfig.modelsMax,
@@ -346,7 +357,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel, undefined, {
                 evictedIdleModels: freedModels,
               });
-              runningModels = await ctx.router.listRunningModels();
+              runningModels = await ctx.router.listRunningModels({ signal: controller.signal });
               // Re-probe VRAM after evicted workers have exited so placement sees freed memory.
               nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
               loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
@@ -375,15 +386,18 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
               onLog: launchLogger.report,
               loadModel: async launchInput => {
-                const routerStatus = await ctx.router.ensureModel({
-                  ...launchInput,
-                  model: modelName,
-                  modelPath: targetModel.path,
-                  ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
-                });
+                const routerStatus = await ctx.router.ensureModel(
+                  {
+                    ...launchInput,
+                    model: modelName,
+                    modelPath: targetModel.path,
+                    ...(targetModel.mmprojPath ? { mmprojPath: targetModel.mmprojPath } : {}),
+                  },
+                  { signal: controller.signal },
+                );
                 return { success: true, runningModels: routerStatus.runningModels };
               },
-              listRunningModels: () => ctx.router.listRunningModels(),
+              listRunningModels: () => ctx.router.listRunningModels({ signal: controller.signal }),
               unloadModel: async unloadModelName => {
                 await ctx.router.stopModel(unloadModelName);
               },
@@ -401,8 +415,10 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             return result;
           } catch (error) {
             if (controller.signal.aborted) {
-              await ctx.router.stopModel(modelName);
-              await ctx.refreshRunningModelBindings();
+              if (!ctx.isClosing?.()) {
+                await ctx.router.stopModel(modelName);
+                await ctx.refreshRunningModelBindings();
+              }
               launchLogger.info(LlamaCppModelLaunchLogPhase.Failed, 'Model startup cancelled');
               throw new Error(t('llamacppModelLoadCancelled'));
             }
@@ -410,6 +426,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             throw toUserFacingLlamaCppModelLoadError(error);
           }
         } finally {
+          externalAbortListener?.[Symbol.dispose]();
           if (activeModelLoad?.controller === controller) {
             activeModelLoad = null;
           }

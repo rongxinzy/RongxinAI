@@ -225,27 +225,39 @@ export class LlamaCppRouterOrchestrator {
     }
   }
 
-  async listRunningModels(): Promise<LlamaCppRunningModel[]> {
-    await this.ensureStarted();
-    this.lastRunningModels = await this.fetchRunningModels();
+  async listRunningModels(options?: { signal?: AbortSignal }): Promise<LlamaCppRunningModel[]> {
+    const signal = options?.signal
+      ? AbortSignal.any([this.quitController.signal, options.signal])
+      : this.quitController.signal;
+    signal.throwIfAborted();
+    await raceWithAbort(this.ensureStarted(), signal);
+    this.lastRunningModels = await raceWithAbort(this.fetchRunningModels(), signal);
     return this.lastRunningModels;
   }
 
-  async ensureModel(input: LlamaCppModelLaunchInput): Promise<LlamaCppRouterStatus> {
-    const { signal } = this.quitController;
+  async ensureModel(
+    input: LlamaCppModelLaunchInput,
+    options?: { signal?: AbortSignal },
+  ): Promise<LlamaCppRouterStatus> {
+    const signal = options?.signal
+      ? AbortSignal.any([this.quitController.signal, options.signal])
+      : this.quitController.signal;
     const modelName = input.model.trim();
     if (!modelName) throw new Error('Model name is required.');
-    await this.ensureStarted();
+    signal.throwIfAborted();
+    await raceWithAbort(this.ensureStarted(), signal);
     const router = this.currentRouter();
     this.assertCurrentRouter(router);
 
     // Already resident: never rewrite the preset, since a changed section makes
     // the router restart a running instance (and an option-less gateway load
     // would drop the ctx/GPU options of the last explicit load).
-    const known = (await router.client.listRouterModels()).find(model => model.id === modelName);
+    const known = (await raceWithAbort(router.client.listRouterModels(), signal)).find(
+      model => model.id === modelName,
+    );
     this.assertCurrentRouter(router);
     if (known?.state === 'loaded' || known?.state === 'sleeping') {
-      this.lastRunningModels = await this.fetchRunningModels(router);
+      this.lastRunningModels = await raceWithAbort(this.fetchRunningModels(router), signal);
       return this.currentStatus();
     }
     const localModel =
@@ -403,7 +415,7 @@ export class LlamaCppRouterOrchestrator {
 
   /**
    * Router mode never leaves a resident process behind: models are unloaded
-   * and the router exits with the app (keepRunningOnAppQuit is ignored).
+   * and the router exits with the app.
    */
   async shutdownForQuit(): Promise<void> {
     this.quitController.abort(new Error('The local inference router is shutting down.'));
@@ -500,7 +512,6 @@ export class LlamaCppRouterOrchestrator {
     });
     const child = this.spawnProcess(executablePath, args, {
       ...createLlamaCppServerSpawnOptions({
-        config: { ...serviceConfig, keepRunningOnAppQuit: false },
         env: buildLlamaCppServeEnv(process.env, executablePath, process.platform),
       }),
       // A separate POSIX process group includes the model workers forked by the router.
@@ -823,4 +834,19 @@ function formatStartupFailureDetail(
 
 function waitMs(delayMs: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, delayMs));
+}
+
+async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  const aborted = Promise.withResolvers<never>();
+  const listener = addAbortListener(signal, () => {
+    aborted.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+  });
+  // Suppress unhandled rejection if the underlying promise rejects after abort wins.
+  void promise.catch((): undefined => undefined);
+  try {
+    return await Promise.race([promise, aborted.promise]);
+  } finally {
+    listener[Symbol.dispose]();
+  }
 }

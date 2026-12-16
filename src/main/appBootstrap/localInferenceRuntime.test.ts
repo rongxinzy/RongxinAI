@@ -5,16 +5,19 @@ import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 const mocks = vi.hoisted(() => {
   const release = vi.fn();
   const retainModel = vi.fn(() => release);
+  const restorePinnedModelsOnStartup = vi.fn(async () => undefined);
   const shutdownForQuit = vi.fn();
   const readModelBindings = vi.fn(async () => ({ baseUrl: null, models: [] }));
   return {
     release,
     retainModel,
+    restorePinnedModelsOnStartup,
     shutdownForQuit,
     readModelBindings,
     registerLlamaCppIpcHandlers: vi.fn(() => ({
       readModelBindings,
       retainModel,
+      restorePinnedModelsOnStartup,
       shutdownForQuit,
     })),
     registerMarketplaceIpcHandlers: vi.fn(),
@@ -83,6 +86,7 @@ test('retainLocalInferenceModelForRun returns a safe no-op before start and dele
     onLanAccessChanged: vi.fn(),
     onLanAccessTokenRegenerated: vi.fn(),
   });
+  expect(mocks.restorePinnedModelsOnStartup).toHaveBeenCalledOnce();
 
   const release = retainLocalInferenceModelForRun(`${LOCAL_GPU_MAGPIE_PROVIDER_ID}/qwen-local`);
   expect(mocks.retainModel).toHaveBeenCalledExactlyOnceWith('qwen-local');

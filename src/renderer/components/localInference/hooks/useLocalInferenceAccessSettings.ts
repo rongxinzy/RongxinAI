@@ -30,7 +30,6 @@ export function buildAccessSettingsConfig(
   config: LlamaCppServiceConfig,
   allowLanAccess: boolean,
   port = config.port,
-  keepRunningOnAppQuit = config.keepRunningOnAppQuit ?? true,
 ): LlamaCppServiceConfig {
   return {
     ...config,
@@ -39,7 +38,6 @@ export function buildAccessSettingsConfig(
     gatewayAccessMode: allowLanAccess
       ? LlamaCppGatewayAccessMode.Lan
       : LlamaCppGatewayAccessMode.Local,
-    keepRunningOnAppQuit,
   };
 }
 
@@ -57,10 +55,8 @@ type UseLocalInferenceAccessSettingsResult = {
   serviceConfig: LlamaCppServiceConfig;
   accessSettingsOpen: boolean;
   draftAllowLanAccess: boolean;
-  draftKeepRunningOnAppQuit: boolean;
   draftPort: string;
   draftLanToken: string;
-  setDraftKeepRunningOnAppQuit: (value: boolean) => void;
   setDraftPort: (value: string) => void;
   currentHost: string;
   currentPort: string;
@@ -100,7 +96,6 @@ export function useLocalInferenceAccessSettings(
   const [serviceConfig, setServiceConfig] = useState<LlamaCppServiceConfig>({});
   const [accessSettingsOpen, setAccessSettingsOpen] = useState(false);
   const [draftAllowLanAccess, setDraftAllowLanAccess] = useState(false);
-  const [draftKeepRunningOnAppQuit, setDraftKeepRunningOnAppQuit] = useState(true);
   const [draftPort, setDraftPort] = useState(LLAMACPP_DEFAULT_PORT);
   const [draftLanToken, setDraftLanToken] = useState('');
   const [lanGatewayPort, setLanGatewayPort] = useState<string | undefined>(undefined);
@@ -141,7 +136,6 @@ export function useLocalInferenceAccessSettings(
         const nextHost =
           nextConfig.listenHost?.trim() || nextConfig.host?.trim() || LLAMACPP_LOCALHOST_HOST;
         setDraftAllowLanAccess(nextHost === LLAMACPP_LAN_HOST);
-        setDraftKeepRunningOnAppQuit(nextConfig.keepRunningOnAppQuit !== false);
         setDraftPort(nextConfig.port?.trim() || LLAMACPP_DEFAULT_PORT);
         if (nextHost === LLAMACPP_LAN_HOST) {
           void refreshLanGatewayPort();
@@ -156,7 +150,6 @@ export function useLocalInferenceAccessSettings(
       })
       .catch(() => {
         setDraftAllowLanAccess(allowLanAccess);
-        setDraftKeepRunningOnAppQuit(true);
         setDraftPort(currentPort);
         setDraftLanToken('');
         setAccessSettingsOpen(true);
@@ -194,12 +187,7 @@ export function useLocalInferenceAccessSettings(
     void runAction(async () => {
       const previousConfig = await window.electron.llamacpp.getServiceConfig();
       const nextConfig = await window.electron.llamacpp.setServiceConfig(
-        buildAccessSettingsConfig(
-          previousConfig,
-          draftAllowLanAccess,
-          draftPort,
-          draftKeepRunningOnAppQuit,
-        ),
+        buildAccessSettingsConfig(previousConfig, draftAllowLanAccess, draftPort),
       );
 
       try {
@@ -218,7 +206,6 @@ export function useLocalInferenceAccessSettings(
             LLAMACPP_LAN_HOST,
         );
         setDraftPort(nextConfig.port?.trim() || LLAMACPP_DEFAULT_PORT);
-        setDraftKeepRunningOnAppQuit(nextConfig.keepRunningOnAppQuit !== false);
         await refreshLanGatewayPort();
         setAccessSettingsOpen(false);
         showToast(
@@ -235,7 +222,6 @@ export function useLocalInferenceAccessSettings(
     });
   }, [
     draftAllowLanAccess,
-    draftKeepRunningOnAppQuit,
     draftPort,
     isRunning,
     refreshLanGatewayPort,
@@ -249,10 +235,8 @@ export function useLocalInferenceAccessSettings(
     serviceConfig,
     accessSettingsOpen,
     draftAllowLanAccess,
-    draftKeepRunningOnAppQuit,
     draftPort,
     draftLanToken,
-    setDraftKeepRunningOnAppQuit,
     setDraftPort,
     currentHost,
     currentPort,

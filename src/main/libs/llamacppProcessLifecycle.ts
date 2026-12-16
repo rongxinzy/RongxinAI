@@ -1,21 +1,9 @@
 import type { SpawnOptions } from 'child_process';
 
-import type { LlamaCppServiceConfig } from '../../shared/llamacpp';
-
-export function shouldKeepLlamaCppServiceRunning(config: LlamaCppServiceConfig): boolean {
-  return config.keepRunningOnAppQuit !== false;
-}
-
-export function createLlamaCppServerSpawnOptions(input: {
-  config: LlamaCppServiceConfig;
-  env: NodeJS.ProcessEnv;
-}): SpawnOptions {
-  const keepRunningOnAppQuit = shouldKeepLlamaCppServiceRunning(input.config);
-
+export function createLlamaCppServerSpawnOptions(input: { env: NodeJS.ProcessEnv }): SpawnOptions {
   return {
-    detached: keepRunningOnAppQuit,
-    // Piped stdio would keep Electron alive after the detached service is released.
-    stdio: keepRunningOnAppQuit ? 'ignore' : ['ignore', 'pipe', 'pipe'],
+    detached: false,
+    stdio: ['ignore', 'pipe', 'pipe'],
     env: input.env,
     windowsHide: true,
   };

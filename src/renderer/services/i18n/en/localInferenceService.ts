@@ -24,7 +24,6 @@ export const enLocalInferenceService: Record<string, string> = {
   localInferenceResidencyForever: 'Keep loaded',
   localInferenceResidencySaved: 'Model keep-alive setting saved',
   localInferenceServiceConfigPortLabel: 'Port',
-  localInferenceKeepRunningOnAppQuit: 'Keep service running after app quit',
   localInferenceInstall: 'Install Engine',
   localInferenceInstallEngine: 'Install Engine',
   localInferenceRuntimeCardTitle: 'Inference Engine',

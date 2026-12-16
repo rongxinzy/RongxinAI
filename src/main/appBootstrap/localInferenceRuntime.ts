@@ -77,6 +77,7 @@ export function createLocalInferenceRuntime(getStore: () => SqliteStore) {
       });
       activeLocalInferenceRuntime = runtime;
       registerMarketplaceIpcHandlers(marketplace, catalog);
+      void runtime.restorePinnedModelsOnStartup();
       // Warm the short-lived backend cache.
       void manager.listBackends();
     },
