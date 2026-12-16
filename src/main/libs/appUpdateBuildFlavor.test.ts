@@ -42,3 +42,13 @@ test('keeps unsigned macOS builds on manual updates and disables Linux auto-upda
   expect(isDesyncAutoUpdateEnabled('darwin')).toBe(false);
   expect(isDesyncAutoUpdateEnabled('linux')).toBe(false);
 });
+
+test.each(['darwin', 'win32'] as const)(
+  'falls back to lite when package.json omits update variant on %s',
+  platform => {
+    Object.defineProperty(process, 'platform', { configurable: true, value: platform });
+    packaged.root = fs.mkdtempSync(path.join(os.tmpdir(), 'update-flavor-'));
+    fs.writeFileSync(path.join(packaged.root, 'package.json'), JSON.stringify({}));
+    expect(resolveBuildVariant()).toBe(InferenceEdition.Lite);
+  },
+);
