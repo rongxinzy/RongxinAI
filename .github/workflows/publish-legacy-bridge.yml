@@ -1,0 +1,81 @@
+name: Publish legacy v1 update bridge
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target Velopack SemVer without v prefix (leave empty to auto-detect latest)'
+        required: false
+        default: ''
+        type: string
+      channels:
+        description: 'Comma-separated legacy channels to publish (stable,beta)'
+        required: false
+        default: 'stable,beta'
+        type: string
+
+concurrency:
+  group: zhiyuan-online-update-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  R2_BUCKET: zhiyuan-releases
+
+jobs:
+  publish-bridge:
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: ./.github/actions/setup-bun-workspace
+      - name: Install AWS CLI for R2 bridge publication
+        run: pipx install 'awscli>=1.45.10,<2'
+      - name: Configure protected R2 access
+        shell: bash
+        env:
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          {
+            echo "AWS_ACCESS_KEY_ID=$R2_ACCESS_KEY_ID"
+            echo "AWS_SECRET_ACCESS_KEY=$R2_SECRET_ACCESS_KEY"
+            echo 'AWS_DEFAULT_REGION=auto'
+            echo "AWS_ENDPOINT_URL_S3=https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+          } >> "$GITHUB_ENV"
+      - name: Sign and publish legacy v1 bridge manifests
+        shell: bash
+        env:
+          BRIDGE_VERSION: ${{ inputs.version }}
+          BRIDGE_CHANNELS: ${{ inputs.channels }}
+          UPDATE_MANIFEST_KEY_ID: ${{ secrets.UPDATE_MANIFEST_KEY_ID }}
+          UPDATE_MANIFEST_PRIVATE_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PRIVATE_KEY_BASE64 }}
+          UPDATE_MANIFEST_PUBLIC_KEY_BASE64: ${{ secrets.UPDATE_MANIFEST_PUBLIC_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          args=(--bucket "$R2_BUCKET" --channels "$BRIDGE_CHANNELS")
+          if [[ -n "$BRIDGE_VERSION" ]]; then
+            args+=(--version "$BRIDGE_VERSION")
+          fi
+          bun scripts/packaging/publish-legacy-bridge.ts "${args[@]}"
+      - name: Verify live /v1/updates/latest responses
+        shell: bash
+        env:
+          BRIDGE_CHANNELS: ${{ inputs.channels }}
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra chs <<< "$BRIDGE_CHANNELS"
+          for ch in "${chs[@]}"; do
+            ch="${ch// /}"
+            for query in "platform=win32&arch=x64&variant=lite" "platform=win32&arch=x64&variant=cuda" "platform=darwin&arch=arm64&variant=cpu" "platform=darwin&arch=x64&variant=cpu"; do
+              code=$(curl -sS -o /dev/null -w "%{http_code}" "https://updates.rongxzyai.com/v1/updates/latest?channel=${ch}&${query}")
+              echo "HTTP ${code}  channel=${ch}&${query}"
+              [[ "$code" == "200" ]]
+            done
+          done
