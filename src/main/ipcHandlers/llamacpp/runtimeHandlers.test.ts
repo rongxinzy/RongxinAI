@@ -34,6 +34,12 @@ function createRuntimeHarness(overrides?: {
   const onLanAccessChanged = overrides?.onLanAccessChanged ?? vi.fn().mockResolvedValue(undefined);
   const onLanAccessTokenRegenerated =
     overrides?.onLanAccessTokenRegenerated ?? vi.fn().mockResolvedValue(undefined);
+  const abortStartupRestore = vi.fn();
+  const restart = vi.fn().mockResolvedValue({
+    status: 'running',
+    managedByApp: true,
+    checkedAt: new Date(0).toISOString(),
+  });
 
   const ctx = {
     manager: { getModelsDir: () => '/models' },
@@ -43,7 +49,7 @@ function createRuntimeHarness(overrides?: {
       regenerateLanToken,
       reconnect: vi.fn().mockResolvedValue(null),
       start: vi.fn(),
-      restart: vi.fn(),
+      restart,
     },
     residency: { reset: vi.fn() },
     serviceTransitionLock,
@@ -62,6 +68,7 @@ function createRuntimeHarness(overrides?: {
     scheduleStartupModelBindingSync: vi.fn(),
     changeModelsDir: vi.fn().mockResolvedValue(undefined),
     stopRuntime: vi.fn().mockResolvedValue(undefined),
+    abortStartupRestore,
     hasModelWork: overrides?.hasModelWork ?? (() => false),
     onLanAccessChanged,
     onLanAccessTokenRegenerated,
@@ -80,6 +87,8 @@ function createRuntimeHarness(overrides?: {
     storeData,
     applyConfigIfRunning,
     refreshRunningModelBindings,
+    abortStartupRestore,
+    restart,
     onLanAccessChanged,
     onLanAccessTokenRegenerated,
   };
@@ -150,5 +159,25 @@ describe('registerLlamaCppRuntimeHandlers', () => {
     finishFirst.resolve();
     await expect(first).resolves.toEqual({ token: 'sk-lan-rotated', lanAccessSynced: true });
     expect(onLanAccessTokenRegenerated).toHaveBeenCalledTimes(1);
+  });
+
+  test('aborts in-flight startup restore before restarting router', async () => {
+    const order: string[] = [];
+    const { invoke, abortStartupRestore, restart } = createRuntimeHarness();
+    abortStartupRestore.mockImplementation(() => {
+      order.push('abortStartupRestore');
+    });
+    restart.mockImplementation(async () => {
+      order.push('router.restart');
+      return {
+        status: 'running',
+        managedByApp: true,
+        checkedAt: new Date(0).toISOString(),
+      };
+    });
+
+    await invoke('restart');
+
+    expect(order).toEqual(['abortStartupRestore', 'router.restart']);
   });
 });

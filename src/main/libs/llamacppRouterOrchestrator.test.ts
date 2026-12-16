@@ -14,7 +14,7 @@ import {
   LlamaCppModelLoadFailureReason,
 } from './llamacppModelLoadErrors';
 import type { LlamaCppModel, LlamaCppServiceConfig } from '../../shared/llamacpp';
-import { LlamaCppRouterOrchestrator } from './llamacppRouterOrchestrator';
+import { LlamaCppRouterOrchestrator, raceWithAbort } from './llamacppRouterOrchestrator';
 import { buildLlamaCppRouterProcessArgs } from './llamacppRouterProcess';
 import { LlamaCppClient } from './llamacppClient';
 
@@ -60,6 +60,31 @@ describe('buildLlamaCppRouterProcessArgs', () => {
     expect(getArgValue(args, '--models-max')).toBe('0');
     expect(args.filter(entry => entry === '--models-max')).toHaveLength(1);
     expect(args).toContain('--no-models-autoload');
+  });
+});
+
+describe('raceWithAbort', () => {
+  test('suppresses late operation rejection when called with a pre-aborted signal', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandledRejection = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on('unhandledRejection', onUnhandledRejection);
+    try {
+      const controller = new AbortController();
+      const abortReason = new DOMException('Already aborted', 'AbortError');
+      controller.abort(abortReason);
+
+      const operation = Promise.withResolvers<string>();
+      await expect(raceWithAbort(operation.promise, controller.signal)).rejects.toBe(abortReason);
+
+      operation.reject(new Error('late operation failure'));
+      await new Promise(resolve => setTimeout(resolve, 20));
+
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandledRejection);
+    }
   });
 });
 

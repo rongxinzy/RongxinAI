@@ -836,14 +836,14 @@ function waitMs(delayMs: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, delayMs));
 }
 
-async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export async function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  // Attach before throwIfAborted so pre-aborted callers still suppress late rejections.
+  void promise.catch((): undefined => undefined);
   signal.throwIfAborted();
   const aborted = Promise.withResolvers<never>();
   const listener = addAbortListener(signal, () => {
     aborted.reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
   });
-  // Suppress unhandled rejection if the underlying promise rejects after abort wins.
-  void promise.catch((): undefined => undefined);
   try {
     return await Promise.race([promise, aborted.promise]);
   } finally {

@@ -810,6 +810,86 @@ test('stop IPC cancels in-flight startup auto-load so remaining pinned models ar
   }
 });
 
+test('restart IPC cancels in-flight startup auto-load so remaining pinned models are not loaded', async () => {
+  const harness = createStartupTestHarness({
+    preferences: {
+      'model-a': { residency: { mode: LlamaCppModelResidencyMode.Forever } },
+      'model-b': { residency: { mode: LlamaCppModelResidencyMode.Forever } },
+    },
+    localModels: [
+      { name: 'model-a', path: '/tmp/models/a.gguf' },
+      { name: 'model-b', path: '/tmp/models/b.gguf' },
+    ],
+  });
+
+  const routerReconnect = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'reconnect')
+    .mockResolvedValue(null);
+  const listRunning = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'listRunningModels')
+    .mockResolvedValue([]);
+  const restartRouter = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'restart')
+    .mockResolvedValue({
+      status: 'running',
+      managedByApp: true,
+      checkedAt: new Date(0).toISOString(),
+    });
+  const stopModel = vi.spyOn(LlamaCppRouterOrchestrator.prototype, 'stopModel').mockResolvedValue({
+    status: { status: 'stopped', managedByApp: true, checkedAt: new Date(0).toISOString() },
+    runningModels: [],
+    modelProcesses: [],
+    gatewayBaseUrl: null,
+  });
+
+  const loadEntered = Promise.withResolvers<void>();
+  let observedSignal: AbortSignal | undefined;
+  const loaded: string[] = [];
+  const ensureModel = vi
+    .spyOn(LlamaCppRouterOrchestrator.prototype, 'ensureModel')
+    .mockImplementation(async (input, options) => {
+      loaded.push(input.model);
+      observedSignal = options?.signal;
+      loadEntered.resolve();
+      await new Promise<never>((_resolve, reject) => {
+        if (options?.signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        options?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+      throw new Error('unreachable');
+    });
+
+  try {
+    const runtime = registerLlamaCppIpcHandlers(harness.manager, {
+      getStore: () => harness.store as never,
+      onModelBindingsChanged: harness.onModelBindingsChanged,
+    });
+    const restorePromise = runtime.restorePinnedModelsOnStartup();
+    await loadEntered.promise;
+
+    const restartHandler = mocks.handlers.get(LlamaCppIpcChannel.Restart)!;
+    const status = await restartHandler({});
+    await restorePromise;
+
+    expect(status).toMatchObject({ status: 'running' });
+    expect(restartRouter).toHaveBeenCalledOnce();
+    expect(observedSignal?.aborted).toBe(true);
+    expect(loaded).toEqual(['model-a']);
+  } finally {
+    routerReconnect.mockRestore();
+    listRunning.mockRestore();
+    restartRouter.mockRestore();
+    stopModel.mockRestore();
+    ensureModel.mockRestore();
+  }
+});
+
 test('llamacppContract.setServiceConfig tolerates legacy persisted keepRunningOnAppQuit', () => {
   expect(
     llamacppContract.setServiceConfig.args.safeParse([
