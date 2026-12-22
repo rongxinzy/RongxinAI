@@ -277,3 +277,23 @@ test('batch selection and replacement callbacks reach the memoized tree', async 
   expect(view.handlers.onShowScheduledTasks).not.toHaveBeenCalled();
   expect(consumeScheduledTaskCreateRequest()).toEqual({ workspaceId: workspace.id });
 });
+
+test('sidebar footer renders GitHub Star entry only when enabled and opens repository externally', async () => {
+  const openExternal = vi.fn(async () => undefined);
+  Object.defineProperty(window, 'electron', {
+    configurable: true,
+    value: {
+      ...window.electron,
+      platform: 'darwin',
+      shell: { openExternal },
+    },
+  });
+
+  const view = await mountSidebar();
+  expect(screen.queryByRole('button', { name: 'en:githubStarSidebarEntry' })).toBeNull();
+
+  view.rerender(view.element({ showGitHubStarEntry: true }));
+  const starButton = screen.getByRole('button', { name: 'en:githubStarSidebarEntry' });
+  fireEvent.click(starButton);
+  expect(openExternal).toHaveBeenCalledWith('https://github.com/rongxinzy/RongxinAI');
+});

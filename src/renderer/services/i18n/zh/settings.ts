@@ -59,6 +59,7 @@ export const zhSettings: Record<string, string> = {
   aboutTelemetryEnabled: '发送匿名使用与更新统计',
   aboutTelemetryEnabledHint: '仅上报版本号、系统架构与更新结果，不包含任何对话或文件内容。',
   aboutOfficialWebsite: '官方网站',
+  aboutStarOnGithub: '在 GitHub 上 Star 支持',
   aboutContactEmail: '联系邮箱',
   aboutUserManual: '用户手册',
   aboutUserCommunity: '用户社群',

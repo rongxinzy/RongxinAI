@@ -469,4 +469,9 @@ export const zhCommon: Record<string, string> = {
   taskFormLeave: '离开',
   taskFormStay: '继续编辑',
   addEmailInstance: '添加邮箱账号',
+  githubStarSidebarEntry: 'GitHub Star 支持',
+  githubStarBannerTitle: '觉得知远智能体有帮助吗？',
+  githubStarBannerDescription: '如果知远智能体帮到了您，欢迎在 GitHub 上点个 Star 支持开源。',
+  githubStarBannerAction: '去 GitHub 点 Star',
+  githubStarBannerDismiss: '暂不',
 };
