@@ -23,7 +23,7 @@ Please read this guide and [`AGENTS.md`](AGENTS.md) before making a code change.
 - Bun `>=1.4 <1.5` (matches `package.json` `packageManager`)
 - Electron **44.x** (desktop shell; see `devDependencies.electron` in `package.json`)
 - Pi agent stack **`@earendil-works/pi-*` 1.4.0** (execution kernel consumed by `piRuntimeAdapter.ts`)
-- Go: only for packaging. The exact SDK version pinned in `resources/magpie/upstream.json` (currently Go 1.26.8) is required by `bun run magpie:build`
+- Go: required for full desktop development (`bun run electron:dev` model service) and packaging. The exact SDK version pinned in `resources/magpie/upstream.json` (currently Go 1.26.8) is required by `bun run magpie:build`. Not required for browser UI preview (`bun run web:preview`) or UI-only Electron runs with `ZHIYUAN_SKIP_MAGPIE_CHECK=1`.
 
 Windows release builds also require PortableGit. Native dependencies such as `better-sqlite3` may require Python and a supported C/C++ build toolchain when a prebuilt binary is unavailable.
 
@@ -43,11 +43,14 @@ bun run web:preview
 
 The preview uses typed fixture data in place of the Electron preload bridge. Inspect layouts, interactions, themes, responsive states, and console output in the browser. Run `bun run web:preview:check` for a light/dark walkthrough (install Playwright Chromium first with `bunx playwright install chromium`); release preflight runs the same Playwright suite. Regenerate committed documentation screenshots under `docs/theme-previews/` with `bun run preview:doc-screenshots`. See [README.md](README.md#browser-preview-mode) for scope.
 
-Start Electron when verifying real IPC, native-window or system behavior, and affected end-to-end flows:
+Start Electron when verifying real IPC, native-window or system behavior, and affected end-to-end flows. Full desktop runs with the model service require building the pinned `magpie` gateway first (Go 1.26.8; verified automatically by `bun run dev:preflight`):
 
 ```bash
+bun run magpie:build
 bun run electron:dev
 ```
+
+For UI-only Electron work without Go or model routing, bypass the preflight check with `ZHIYUAN_SKIP_MAGPIE_CHECK=1 bun run electron:dev` (or use `bun run web:preview`).
 
 Use Bun for dependency installation and commit changes to `bun.lock` when dependencies change. Do not create or commit an npm lockfile.
 
@@ -136,7 +139,7 @@ CI also enforces these gates on every pull request:
 
 - `bun run knip` fails on unused files, exports, and dependencies. Delete dead code instead of adding ignores.
 - `node scripts/ci/check-source-line-limit.mjs` fails on hand-written source files over 1000 lines. The baseline in `scripts/ci/source-line-baseline.json` only ratchets down: CI rejects new entries, raised caps, and a raised limit. The baseline is currently empty, so split a file before it reaches the limit.
-- `bun run check:python-dead-code`, `bun run format:check`, `bun run lint`, and `bun run check:openclaw-decoupling`.
+- `bun run check:python-dead-code`, `bun run format:check`, and `bun run lint`.
 
 ## Packaging
 
@@ -148,7 +151,7 @@ Build and verify the gateway for the target, then package:
 bun run magpie:build --target win32-x64 --go /path/to/go
 bun run magpie:verify --target win32-x64
 bun run dist:win                             # lite edition, unsigned Velopack package
-bun run dist:win:cpu                         # cpu edition: bundled llama.cpp CPU + Vulkan
+bun run dist:win -- --edition cpu            # cpu edition: bundled llama.cpp CPU + Vulkan (or ZHIYUAN_UPDATE_VARIANT=cpu)
 bun run dist:win:cuda                        # cuda edition: RTX 40 / CUDA 12.4 llama.cpp + CPU fallback
 bun run dist:win:enterprise                  # generic enterprise edition (Setup.exe + offline .msi)
 node scripts/build-windows.cjs --signed      # Certum-signed build (set ZHIYUAN_UPDATE_VARIANT for cuda)

@@ -96,6 +96,8 @@ docs/*
 !docs/github-social-preview.png
 !docs/design/
 !docs/design/**
+!docs/examples/
+!docs/examples/**
 localdocs/
 docker/
 llamacpp-oss-tools/

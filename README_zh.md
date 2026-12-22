@@ -57,7 +57,7 @@
 2. **接入模型**：填入自有 API Key（DeepSeek、OpenAI、Anthropic、OpenRouter 或任意兼容接口），或启动本地 GGUF / Ollama 模型。
 3. **派任务**：选择项目目录、描述任务，查看执行过程并处理授权请求。
 
-开发者：`git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent && cd ZhiYuanAgent && bun install && bun run electron:dev`（Node 24.x、Bun 1.4.0）。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
+开发者：安装依赖后可用 `bun run web:preview` 进行纯界面预览（Node 24.x、Bun 1.4.0，无需 Go）；完整桌面开发（含模型服务）需额外安装 Go **1.26.8** 并先运行 `bun run magpie:build`。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
 
 暂未提供官方安装包的平台或本地推理版本（如 macOS Metal 本地推理、Windows CPU、Linux、麒麟 V11），请参见[从源码构建与路线图](#从源码构建与路线图)。
 
@@ -123,16 +123,23 @@
 
 ## 开发者快速开始
 
-需要 Git、Node.js **24.x** 和 [`package.json`](package.json) 指定的 Bun **1.4.0**。原生依赖无法使用预编译包时，需要 Python 与 C/C++ 构建工具；Windows 构建环境见[贡献指南](CONTRIBUTING.md)。
+需要 Git、Node.js **24.x** 和 [`package.json`](package.json) 指定的 Bun **1.4.0**。完整桌面开发（`bun run electron:dev` 含模型服务）还需要 [`resources/magpie/upstream.json`](resources/magpie/upstream.json) 锁定的 Go **1.26.8** 用于从源码构建本地 `magpie` 网关；仅使用 `bun run web:preview` 预览界面无需安装 Go。原生依赖无法使用预编译包时，需要 Python 与 C/C++ 构建工具；Windows 构建环境见[贡献指南](CONTRIBUTING.md)。
 
 ```bash
 git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
 cd ZhiYuanAgent
 bun install
+bun run web:preview
+```
+
+如需运行完整桌面端（含 IPC 与模型服务），先构建固定版本的 `magpie` 网关再启动 Electron：
+
+```bash
+bun run magpie:build
 bun run electron:dev
 ```
 
-开发启动脚本会准备消息渠道和记忆运行时，启动 Vite 与 Electron。首次准备运行时需要联网。若需要本地推理，可单独下载当前主机的推理运行时：
+开发启动脚本会准备消息渠道和记忆运行时，通过 `bun run dev:preflight` 校验 `resources/magpie/<platform>-<arch>/`，然后启动 Vite 与 Electron。仅调试 Electron 界面且不需要 Go / 模型路由时，可设置 `ZHIYUAN_SKIP_MAGPIE_CHECK=1` 跳过 `magpie` 检查。首次准备运行时需要联网。若需要本地推理，可单独下载当前主机的推理运行时：
 
 ```bash
 bun run llamacpp:runtime:download
@@ -181,7 +188,7 @@ bun run llamacpp:runtime:download
 | 目标平台 / 版本 | 状态 | 说明 |
 | --- | --- | --- |
 | **macOS Metal 本地推理构建**（`arm64` / `x64`） | 从源码构建 / 路线图 | 当前官方 macOS `.pkg` 为轻量版（仅云端/API 模型）。如需在 macOS 使用本地推理，请从源码运行并下载主机对应的 `llama.cpp` 运行时（`bun run llamacpp:runtime:download`）。 |
-| **Windows x64 CPU 本地推理构建** | 从源码构建 / 路线图 | 官方 Windows CUDA `.exe` 需兼容 NVIDIA 显卡且无 CPU 回退；如需 CPU 版本，可在本地通过 `bun run dist:win:cpu` 从源码构建。 |
+| **Windows x64 CPU 本地推理构建** | 从源码构建 / 路线图 | 官方 Windows CUDA `.exe` 需兼容 NVIDIA 显卡且无 CPU 回退；如需 CPU 版本，可在本地通过 `bun run dist:win -- --edition cpu`（或设置 `ZHIYUAN_UPDATE_VARIANT=cpu`）从源码构建。 |
 | **Linux 安装包（`.deb` / AppImage）** | 从源码构建 / 路线图 | 当前未发布官方 Linux 安装包，可在 Linux 环境从源码运行。 |
 | **麒麟 V11 安装包（`.rpm`）** | 从源码构建 / 路线图 | 当前未发布官方麒麟 V11 `.rpm` 安装包。 |
 
