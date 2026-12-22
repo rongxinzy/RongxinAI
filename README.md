@@ -7,9 +7,9 @@
 
 <h1 align="center">ZhiYuan Agent</h1>
 
-<p align="center"><strong>The open-source, local-first desktop AI agent — start free with a built-in model, run GGUF models locally, and assign tasks from WeChat, Feishu or DingTalk.</strong></p>
+<p align="center"><strong>The open-source, local-first desktop AI agent — start free with a built-in model, run GGUF models locally on Windows CUDA, and assign tasks from WeChat, Feishu or DingTalk.</strong></p>
 
-<p align="center"><sub>Repo: <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · Product: ZhiYuan Agent · Site: <a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
+<p align="center"><sub>Repo: <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · Product: ZhiYuan Agent (also distributed in English as <strong>Seriya</strong> on <a href="https://rongxzyai.com/en/">rongxzyai.com/en/</a>) · Site: <a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
 
 <p align="center">
   <a href="https://github.com/rongxinzy/RongxinAI/stargazers"><img src="https://img.shields.io/github/stars/rongxinzy/RongxinAI?style=flat&logo=github" alt="Stars"></a>
@@ -38,7 +38,7 @@
 ## Why ZhiYuan
 
 - 🆓 **Free to start** — built-in ZhiYuan free model, no third-party API key needed (network required; limits shown in app). Bring your own provider anytime.
-- 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime.
+- 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime (bundled in the **Windows x64 CUDA** installer; NVIDIA GPU required, no CPU fallback).
 - 🛠️ **Actually does the work** — reads & writes files, runs commands, operates a browser through the Playwright connector; creates PPT, Word, PDF, Excel outputs.
 - 💬 **Lives in your chat apps** — WeChat, WeCom, DingTalk, Feishu/Lark, QQ; plus an email (IMAP/SMTP) skill.
 - 🧩 **Extensible** — Experts, Skills and MCP; scheduled recurring tasks.
@@ -46,15 +46,20 @@
 
 ## Get started
 
-1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases): **Windows** x64 lite and CUDA installers (`.exe`); **macOS** Apple Silicon and Intel CPU builds (`.dmg` and `.zip`).
+1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases):
+   - **macOS Lite (`.pkg`)** (Apple Silicon & Intel) — cloud/API models only (no bundled local inference).
+   - **Windows x64 Lite (`.exe`)** — cloud/API models only (no bundled local inference).
+   - **Windows x64 CUDA (`.exe`)** — built-in local inference; NVIDIA GPU required, **no CPU fallback**.
 2. **Open the app** and chat with the built-in free model — no API key required.
 3. **Pick a project folder**, describe your task, then follow progress and approve actions as it works.
 
 Developers iterating on the UI can start with `bun run web:preview` after installation (Node 24.x, Bun 1.4.0). See [Developer quick start](#developer-quick-start) for setup and desktop development commands.
 
-The free model requires a network connection; availability and usage limits are shown in the app. For architectures or editions without a published installer, [run from source](#developer-quick-start).
+The free model requires a network connection; availability and usage limits are shown in the app. For targets without a published installer (such as macOS Metal local inference, Windows CPU, Linux, or Kylin V11), see [Building from source / Roadmap](#building-from-source--roadmap).
 
 ### Use local models
+
+Built-in local inference currently ships only in the **Windows x64 CUDA (`.exe`)** installer (NVIDIA GPU required, no CPU fallback). The shipped **macOS Lite (`.pkg`)** and **Windows x64 Lite (`.exe`)** installers do not bundle local inference and use cloud/API models instead; see [Building from source / Roadmap](#building-from-source--roadmap) for other local inference targets.
 
 Open the local inference workspace, browse the model marketplace, and choose a GGUF model and quantization suited to your hardware. Install the model and start its service. Adjust context length, GPU allocation, threads, and other options, then use a running local model for agent tasks.
 
@@ -72,9 +77,9 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Assign tasks from WeChat / Feishu / DingTalk | ✅ (also WeCom, QQ, email) | ❌ (Slack, Gmail connectors) | ❌ (Slack connector) | ❌ | ❌ |
 | Open-source desktop app | ✅ AGPL-3.0 | ❌ closed source | ❌ closed source | ✅ AGPL-3.0 | ❌ Apache-2.0 terminal app; GUI is a separate project |
-| Installers for Windows and macOS | ✅ | ❌ | ✅ | ✅ | ❌ |
-| Built-in GGUF model market (no Ollama needed) | ✅ llama.cpp runtime | ❌ cloud only | ❌ cloud only | ❌ via Ollama / LM Studio | ❌ via Ollama / LM Studio |
-| Free model + local model + fully open source | ✅ all three | ❌ free tier only (300 credits/day) | ❌ free tier only | ✅ CherryAI free (Qwen3-8B) + Ollama/LM Studio | ❌ no built-in free model |
+| Installers for Windows and macOS | ✅ (Windows `.exe`, macOS `.pkg`) | ❌ | ✅ | ✅ | ❌ |
+| Built-in GGUF model market (no Ollama needed) | ✅ llama.cpp runtime (Windows x64 CUDA) | ❌ cloud only | ❌ cloud only | ❌ via Ollama / LM Studio | ❌ via Ollama / LM Studio |
+| Free model + local model + fully open source | ✅ all three (local model on Windows CUDA) | ❌ free tier only (300 credits/day) | ❌ free tier only | ✅ CherryAI free (Qwen3-8B) + Ollama/LM Studio | ❌ no built-in free model |
 | Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | ? | ✅ (browser via QA skill) |
 
 ---
@@ -146,25 +151,36 @@ This builds `enterprise/`, loads this worktree's extension, and starts the same 
 
 Every installer bundles a pinned model gateway that is built from source with an exact Go SDK before packaging. See [CONTRIBUTING.md](CONTRIBUTING.md#packaging) for the prerequisites and build commands.
 
-#### Editions
+#### Shipped release artifacts
 
-The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides which bundled llama.cpp runtime ships. Packaging uses Velopack (`vpk 1.3.39-g8d2844f`) with deterministic L2 `.tar.zst` offline seeds; all editions remain fully offline-capable on first install.
+The edition is selected with `ZHIYUAN_UPDATE_VARIANT` and decides whether a bundled llama.cpp runtime is included. Packaging uses Velopack (`vpk 1.3.39-g8d2844f`) with deterministic L2 `.tar.zst` offline seeds; all editions remain fully offline-capable on first install.
 
-| Edition | Platforms | Bundled local inference |
+| Shipped artifact | Platforms | Bundled local inference |
 | --- | --- | --- |
-| `lite` | Windows x64 | None (no llama.cpp) |
-| `cpu` | Windows x64, macOS arm64 and x64 | llama.cpp CPU + Vulkan on Windows; Metal on macOS |
-| `cuda` | Windows x64 | llama.cpp built for RTX 40 (sm_89) with CUDA 12.4, the CUDA runtime libraries it needs, and a CPU fallback |
+| **macOS Lite (`.pkg`)** | macOS Apple Silicon (`arm64`) & Intel (`x64`) | None (cloud/API models only; no bundled `llama.cpp`) |
+| **Windows x64 Lite (`.exe`)** | Windows x64 | None (cloud/API models only; no bundled `llama.cpp`) |
+| **Windows x64 CUDA (`.exe`)** | Windows x64 | Built-in `llama.cpp` CUDA runtime — **NVIDIA GPU required, no CPU fallback** |
 
 | Command | Output |
 | --- | --- |
-| `bun run dist:win` | Unsigned Windows x64 lite Velopack release (`Setup.exe`, `*.nupkg`, `releases.*.json`, `SHA256SUMS.txt`) |
-| `bun run dist:win:cpu` / `bun run dist:win:cuda` | Same, `cpu` or `cuda` edition |
+| `bun run dist:win` | Unsigned Windows x64 Lite Velopack release (`Setup.exe`, `*.nupkg`, `releases.*.json`, `SHA256SUMS.txt`) |
+| `bun run dist:win:cuda` | Unsigned Windows x64 CUDA Velopack release (NVIDIA GPU required, no CPU fallback) |
 | `bun run dist:win:enterprise` | Generic Windows enterprise Velopack release (`Setup.exe` + offline `.msi`) |
 | `node scripts/build-windows.cjs --signed` | Certum-signed Windows build (requires `CERTUM_CERT_THUMBPRINT`, used by the release workflow) |
-| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack packages (`.pkg`, `*.nupkg`, `releases.*.json`); release builds ship the `cpu` (Metal) edition |
+| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack packages (`.pkg`, `*.nupkg`, `releases.*.json`); published releases ship the Lite edition (no local inference) |
 
 Packaging also involves platform runtimes, resources, and signing configuration; see [CONTRIBUTING.md](CONTRIBUTING.md), [RELEASING.md](RELEASING.md), and [`package.json`](package.json).
+
+### Building from source / Roadmap
+
+The following platforms and local-inference editions are **not** shipped as official release installers today. Use [Developer quick start](#developer-quick-start) to run or package from source, or track release updates on GitHub:
+
+| Target | Status | Notes |
+| --- | --- | --- |
+| **macOS Metal local inference** (`arm64` / `x64`) | Source-build / Roadmap | Shipped macOS `.pkg` releases are Lite (cloud/API models only). For local inference on macOS, run from source and download the host `llama.cpp` runtime (`bun run llamacpp:runtime:download`). |
+| **Windows x64 CPU local inference** | Source-build / Roadmap | Shipped Windows CUDA `.exe` requires an NVIDIA GPU with no CPU fallback. Build the CPU variant locally via `bun run dist:win:cpu`. |
+| **Linux (`.deb` / AppImage)** | Source-build / Roadmap | No official Linux installers are currently shipped; run from source on Linux. |
+| **Kylin V11 (`.rpm`)** | Source-build / Roadmap | No official Kylin V11 `.rpm` installer is currently shipped. |
 
 ### Project map
 
