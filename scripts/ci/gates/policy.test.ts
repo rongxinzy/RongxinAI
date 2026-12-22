@@ -239,11 +239,23 @@ test('signed rehearsal reuses release builds but never creates a production rele
 });
 
 test('stable latest waits for public feed and package verification', () => {
-  const steps = workflow('promote.yml').jobs.promote.steps;
+  const steps = workflow('promote.yml').jobs.promote.steps ?? [];
   const verify = steps.findIndex(step => step.run?.includes('verify-public-velopack.ts'));
-  const latest = steps.findIndex(step => step.name === 'Mark GitHub release as latest stable');
+  const prepare = steps.findIndex(step =>
+    step.run?.includes('github-release-notes.ts prepare-promotion'),
+  );
+  const update = steps.findIndex(
+    step =>
+      step.name === 'Update GitHub release' &&
+      step.run?.includes('gh release edit') &&
+      step.run?.includes('--latest=true'),
+  );
   expect(verify).toBeGreaterThan(-1);
-  expect(latest).toBeGreaterThan(verify);
+  expect(prepare).toBeGreaterThan(verify);
+  expect(update).toBeGreaterThan(prepare);
+  expect(steps[update]?.run).toContain('if [[ "$ACTION" == \'promote-milestone\' ]]; then');
+  expect(steps[update]?.run).toContain('--prerelease=true');
+  expect(steps[update]?.run).toContain('--latest=false');
 });
 
 test('release preflight publishes source record and packaging attestation artifacts', () => {

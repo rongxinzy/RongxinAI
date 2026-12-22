@@ -12,6 +12,16 @@ on:
         required: false
         default: false
         type: boolean
+      promote_milestone:
+        description: 'Promote GitHub release to latest stable (requires curated bilingual notes in docs/releases/v<version>.md; rejected for prerelease tags like -build.N)'
+        required: false
+        default: false
+        type: boolean
+      milestone_notes_path:
+        description: 'Optional path to curated bilingual milestone notes (defaults to docs/releases/v<version>.md)'
+        required: false
+        default: ''
+        type: string
 
 concurrency:
   group: zhiyuan-online-update-production
@@ -82,20 +92,68 @@ jobs:
           bun scripts/packaging/verify-public-velopack.ts \
             --version "$RELEASE_VERSION" \
             --channel-suffix stable
-      - name: Mark GitHub release as latest stable
+      - name: Prepare GitHub release promotion plan
+        id: release_promotion
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RELEASE_VERSION: ${{ inputs.version }}
+          PROMOTE_MILESTONE: ${{ inputs.promote_milestone }}
+          MILESTONE_NOTES_PATH: ${{ inputs.milestone_notes_path }}
         run: |
-          tag="v${{ inputs.version }}"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          set -euo pipefail
+          tag="v${RELEASE_VERSION}"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' > release-assets.txt || : > release-assets.txt
+          extra_args=()
+          if [[ -n "$MILESTONE_NOTES_PATH" ]]; then
+            extra_args=(--notes-path "$MILESTONE_NOTES_PATH")
+          fi
+          bun scripts/packaging/github-release-notes.ts prepare-promotion \
+            --version "$RELEASE_VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --promote-milestone "$PROMOTE_MILESTONE" \
+            --assets-file release-assets.txt \
+            --out release-notes.md \
+            "${extra_args[@]}"
+      - name: Update GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ACTION: ${{ steps.release_promotion.outputs.action }}
+          TAG: ${{ steps.release_promotion.outputs.tag }}
+          TITLE: ${{ steps.release_promotion.outputs.title }}
+          BODY_PATH: ${{ steps.release_promotion.outputs.body_path }}
+        run: |
+          set -euo pipefail
+          if [[ "$ACTION" == 'promote-milestone' ]]; then
+            gh release edit "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --notes-file "$BODY_PATH" \
+              --prerelease=false \
+              --latest=true
+          else
+            gh release edit "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$TITLE" \
+              --prerelease=true \
+              --latest=false
+          fi
       - name: Summarize stable promotion
         shell: bash
+        env:
+          ACTION: ${{ steps.release_promotion.outputs.action }}
         run: |
           {
             echo '### Promoted Velopack channels to stable'
             echo
             echo "- version: \`${{ inputs.version }}\`"
             echo "- rollback: \`${{ inputs.allow_rollback }}\`"
-            echo '- GitHub release marked latest (non-prerelease)'
+            if [[ "$ACTION" == 'promote-milestone' ]]; then
+              echo '- GitHub release promoted to latest (non-prerelease) with curated bilingual milestone notes'
+            else
+              echo '- GitHub release kept as prerelease (latest remains on last curated milestone)'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -293,13 +293,29 @@ jobs:
             --out release-assets \
             --version "$RELEASE_VERSION"
           ls -la release-assets
+      - name: Prepare bilingual GitHub release notes
+        id: release_notes
+        if: ${{ !inputs.rehearsal }}
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.prepare-release.outputs.version }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          bun scripts/packaging/github-release-notes.ts prepare-release \
+            --version "$RELEASE_VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --assets-dir release-assets \
+            --out release-notes.md
       - name: Create GitHub pre-release
         if: ${{ !inputs.rehearsal }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.prepare-release.outputs.version }}
-          name: 知远 ${{ needs.prepare-release.outputs.version }}
-          prerelease: true
+          tag_name: ${{ steps.release_notes.outputs.tag }}
+          name: ${{ steps.release_notes.outputs.title }}
+          body_path: ${{ steps.release_notes.outputs.body_path }}
+          prerelease: ${{ steps.release_notes.outputs.prerelease == 'true' }}
+          make_latest: ${{ steps.release_notes.outputs.make_latest }}
           generate_release_notes: true
           files: |
             release-assets/*
