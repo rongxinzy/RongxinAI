@@ -371,6 +371,14 @@ export const magpieTranslationsZh = {
   modelsZeroOrgTitle: '连接组织平台',
   modelsZeroOrgDesc: '接入企业或团队统一分配的模型权限与模型清单。',
   modelsZeroOrgAction: '配置组织平台',
+  modelsZeroFreeQuotaTitle: '内置免费模型额度已达上限',
+  modelsZeroFreeQuotaDesc:
+    '登录知远账号可获得更高免费额度，或配置其他模型服务商、切换至本机本地模型继续使用。',
+  modelsZeroFreeOutageTitle: '内置免费模型暂时不可用',
+  modelsZeroFreeOutageDesc:
+    '当前无法连接知远免费模型服务。您可以配置其他模型服务商、使用本机本地模型，或稍后重试。',
+  modelsZeroSignInAction: '登录知远账号',
+  modelsZeroAddProviderAction: '配置其他服务商',
   modelsPickerSearchPlaceholder: '搜索模型名称或服务商…',
   modelsPickerRecentGroup: '最近使用',
   modelsPickerGroupsGroup: '模型组',

@@ -3,10 +3,16 @@ import path from 'path';
 
 import { app } from 'electron';
 import { getBranding } from '../../shared/branding';
+import { COMMUNITY_FREE_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { getStore, getStoreIfOpen } from './runtimeServices';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
+import { configureCommunityAuthSession, getCommunityAuthSession } from '../communityAuthSession';
+import {
+  startCommunityModelGateway,
+  type CommunityModelGateway,
+} from '../magpie/communityModelGateway';
 import { MagpieManager } from '../magpie/manager';
 import { MAGPIE_DEFAULT_MODEL_ID_KEY, MagpieModelService } from '../magpie/modelService';
 import { isLlamaCppLanAccessEnabled } from '../magpie/lanAccess';
@@ -27,8 +33,24 @@ const getLanCredentialVault = (): LlamaCppGatewayCredentialVault => {
   return lanCredentialVault;
 };
 
+/**
+ * Resolves whether the bundled model gateway should start automatically.
+ * Fresh non-organization installs enable it by default when unset; explicit `false` is honored.
+ */
+export const isMagpieServiceEnabled = (
+  stored: boolean | undefined,
+  isOrganization: boolean,
+): boolean => {
+  if (stored === false) return false;
+  if (stored === true) return true;
+  return !isOrganization;
+};
+
 export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapshot>) => {
   let enterpriseGateway: Awaited<ReturnType<typeof startEnterpriseModelGateway>> | undefined;
+  let communityGateway: CommunityModelGateway | undefined;
+  const organization = getBranding().features.enableAISphere ? aisphereService : undefined;
+  const isOrganization = Boolean(organization);
   const manager = new MagpieManager({
     enterpriseForward: () => enterpriseGateway,
     resourcesRoot: app.isPackaged
@@ -43,7 +65,11 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
       write: port => getStore().set('magpie_gateway_port', port),
     },
     serviceEnabled: {
-      read: () => getStoreIfOpen()?.get<boolean>('magpie_service_enabled') === true,
+      read: () => {
+        const store = getStoreIfOpen();
+        if (!store) return false;
+        return isMagpieServiceEnabled(store.get<boolean>('magpie_service_enabled'), isOrganization);
+      },
       write: enabled => getStore().set('magpie_service_enabled', enabled),
     },
     subscriptionAccounts: {
@@ -63,10 +89,10 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
       },
     },
   });
-  const organization = getBranding().features.enableAISphere ? aisphereService : undefined;
   const bindings = new ManagedMagpieProviderBindings(zhiyuanManagedProviderBridge, manager, {
     organization,
     enterpriseOrigin: () => enterpriseGateway?.origin,
+    communityFreeProvider: () => communityGateway?.hostProvider(),
     readLocalModels,
   });
   const modelService = new MagpieModelService(
@@ -94,9 +120,13 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
   );
   const stopManagedGateway = async (): Promise<void> => {
     const gateway = enterpriseGateway;
+    const community = communityGateway;
     enterpriseGateway = undefined;
+    communityGateway = undefined;
     if (organization) await organization.shutdown();
-    else await gateway?.close();
+    else {
+      await Promise.all([gateway?.close(), community?.close()]);
+    }
   };
 
   return {
@@ -118,7 +148,9 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
     },
     start: async () => {
       try {
-        if (getStore().get<boolean>('magpie_service_enabled') === true) {
+        if (
+          isMagpieServiceEnabled(getStore().get<boolean>('magpie_service_enabled'), isOrganization)
+        ) {
           await manager.ensureRunning();
         } else {
           // LAN access can start the bundled gateway independently.
@@ -133,13 +165,29 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
         if (organization) {
           organization.busy = busy;
           await organization.initialize(store, startAISphereGateway);
-        } else if (enterprise) {
-          const gateway = await startEnterpriseModelGateway(zhiyuanManagedProviderBridge);
+        } else {
+          const tokenProvider =
+            getCommunityAuthSession() ?? configureCommunityAuthSession(getStore);
+          const community = await startCommunityModelGateway({
+            tokenProvider,
+            onError: message => manager.recordError(message, COMMUNITY_FREE_MAGPIE_PROVIDER_ID),
+            onSuccess: () =>
+              manager.clearRecentErrors({ providerIds: [COMMUNITY_FREE_MAGPIE_PROVIDER_ID] }),
+          });
           if (lifecycleRuntime.isQuitting) {
-            await gateway.close();
+            await community.close();
             return;
           }
-          enterpriseGateway = gateway;
+          communityGateway = community;
+          if (enterprise) {
+            const gateway = await startEnterpriseModelGateway(zhiyuanManagedProviderBridge);
+            if (lifecycleRuntime.isQuitting) {
+              await gateway.close();
+              await stopManagedGateway();
+              return;
+            }
+            enterpriseGateway = gateway;
+          }
         }
       } catch (error) {
         console.error('[Magpie] Failed to initialize the managed model transport:', error);
