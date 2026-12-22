@@ -44,6 +44,10 @@
 - 🧩 **可扩展**：专家、技能（Skills）、MCP，支持定时任务。
 - 🔒 **本地优先**：会话、配置、任务数据存本地；工具执行有授权模式。
 
+<p align="center">
+  <img src="public/readme/zhiyuan-workspace.png" alt="知远智能体桌面工作台主界面：任务输入区、模型选择与项目侧边栏" width="960">
+</p>
+
 ## 开始使用
 
 1. **下载**：从[官网](https://www.rongxzyai.com/#download)或 [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases) 获取官方安装包：
@@ -65,6 +69,13 @@
 
 本地运行模型可以减少对云端推理的依赖。联网搜索、模型下载、远程 MCP 和消息渠道仍需要对应网络服务。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/local-inference-2026-10-22-dark.png">
+    <img src="docs/theme-previews/local-inference-2026-10-22-light.png" alt="本地推理工作台：本地模型、模型市场标签页与本地设置" width="760">
+  </picture>
+</p>
+
 ### 数据与权限
 
 会话、配置和任务元数据保存在本机；本地文件由桌面执行环境访问。使用云端模型或远程工具时，请求所需内容会发送给相应服务。
@@ -80,7 +91,7 @@
 | Windows / macOS 安装包 | ✅（Windows `.exe`、macOS `.pkg`） | ❌ | ✅ | ✅ | ❌ |
 | 内置 GGUF 模型市场（无需 Ollama） | ✅ 基于 llama.cpp（Windows x64 CUDA 版） | ❌ 仅云端 | ❌ 仅云端 | ❌ 需借助 Ollama / LM Studio | ❌ 需借助 Ollama / LM Studio |
 | 本地优先 BYOK + 本地模型 + 完全开源 | ✅ BYOK + 内置 Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ 仅云端订阅 | ❌ 仅云端订阅 | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
-| 智能体：文件 + 命令 + 浏览器 | ✅ | ✅ | ✅ 仅付费版（Cowork） | ? | ✅（浏览器经 QA 技能） |
+| 智能体：文件 + 命令 + 浏览器 | ✅ | ✅ | ✅ 仅付费版（Cowork） | N/A | ✅（浏览器经 QA 技能） |
 
 ---
 

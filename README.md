@@ -44,6 +44,10 @@
 - 🧩 **Extensible** — Experts, Skills and MCP; scheduled recurring tasks.
 - 🔒 **Local first** — sessions, config and task metadata stored locally; approval modes for tool execution.
 
+<p align="center">
+  <img src="public/readme/zhiyuan-workspace.png" alt="ZhiYuan desktop workspace interface with task composer, model selector, and project sidebar" width="960">
+</p>
+
 ## Get started
 
 1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases):
@@ -65,6 +69,13 @@ Open the local inference workspace, browse the model marketplace, and choose a G
 
 Local models reduce reliance on cloud inference. Web search, model downloads, remote MCP services, and messaging channels still require their respective network services.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/local-inference-2026-10-22-dark.png">
+    <img src="docs/theme-previews/local-inference-2026-10-22-light.png" alt="Local Inference workspace with Local Models and Marketplace tabs and Local Settings" width="760">
+  </picture>
+</p>
+
 ### Data and permissions
 
 Sessions, configuration, and task metadata are stored locally. The desktop execution environment accesses local files. When you use a cloud model or remote tool, the content needed for that request is sent to the corresponding service.
@@ -80,7 +91,7 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 | Installers for Windows and macOS | ✅ (Windows `.exe`, macOS `.pkg`) | ❌ | ✅ | ✅ | ❌ |
 | Built-in GGUF model market (no Ollama needed) | ✅ llama.cpp runtime (Windows x64 CUDA) | ❌ cloud only | ❌ cloud only | ❌ via Ollama / LM Studio | ❌ via Ollama / LM Studio |
 | Local-first BYOK + local models + open source | ✅ BYOK + built-in Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ cloud subscription | ❌ cloud subscription | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
-| Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | ? | ✅ (browser via QA skill) |
+| Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | N/A | ✅ (browser via QA skill) |
 
 ---
 
