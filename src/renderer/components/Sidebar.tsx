@@ -2,7 +2,7 @@ import { AgentId } from '@shared/agent';
 import { Button } from '@shared/components/ui/button';
 import { cn } from '@shared/lib/utils';
 import { MotionConfig } from 'motion/react';
-import { PanelLeftClose, Settings } from 'lucide-react';
+import { PanelLeftClose, Settings, Star } from 'lucide-react';
 import { DestructiveConfirmDialog } from '@shared/components/ui/destructive-confirm-dialog';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -11,6 +11,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { getBranding } from '../../shared/branding';
 import { agentService } from '../services/agent';
 import { coworkService } from '../services/cowork';
+import { openGitHubRepository } from '../services/githubStarPrompt';
 import { requestScheduledTaskCreate } from './scheduledTasks/createRequest';
 import type { WorkspaceSidebarNode } from './agentSidebar/types';
 import { i18nService } from '../services/i18n';
@@ -47,6 +48,7 @@ interface SidebarProps {
   onToggleCollapse: () => void;
   updateEntry?: React.ReactNode;
   hideLogin?: boolean;
+  showGitHubStarEntry?: boolean;
   managedModelsOnly?: boolean;
   inferenceEdition?: import('../../shared/inferenceEdition').InferenceEdition;
   /** Warms the lazily loaded chunk for a view on hover/focus intent. */
@@ -71,6 +73,7 @@ const Sidebar: React.FC<SidebarProps> = ({
   onToggleCollapse,
   updateEntry,
   hideLogin,
+  showGitHubStarEntry = false,
   managedModelsOnly = false,
   inferenceEdition,
   onPrefetchView,
@@ -444,6 +447,24 @@ const Sidebar: React.FC<SidebarProps> = ({
           ) : (
             <div className="theme-sidebar-footer space-y-1">
               {updateEntry}
+              {showGitHubStarEntry && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    void openGitHubRepository();
+                  }}
+                  className="theme-action-row w-full justify-start gap-2.5"
+                >
+                  <Star
+                    data-icon="inline-start"
+                    className="size-4"
+                    strokeWidth={1.75}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{i18nService.t('githubStarSidebarEntry')}</span>
+                </Button>
+              )}
               {!hideLogin ? (
                 <LoginButton
                   settingsActive={activeView === 'settings'}

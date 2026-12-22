@@ -64,6 +64,7 @@ export const enSettings: Record<string, string> = {
   aboutTelemetryEnabledHint:
     'Reports app version, OS architecture, and update status only—never prompts or files.',
   aboutOfficialWebsite: 'Official website',
+  aboutStarOnGithub: 'Star on GitHub',
   aboutContactEmail: 'Contact Email',
   aboutUserManual: 'User Manual',
   aboutUserCommunity: 'User Community',

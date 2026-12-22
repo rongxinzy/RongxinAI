@@ -56,6 +56,8 @@ export interface MainViewCanvasProps {
   pendingPermission: CoworkPermissionRequest | null;
   isInlineAskUserQuestion: boolean;
   onRespondToPermission: (result: CoworkPermissionResult) => void | Promise<void>;
+  /** Non-blocking post-task Star prompt banner */
+  starPromptBanner?: React.ReactNode;
 }
 
 /**
@@ -93,6 +95,7 @@ export function MainViewCanvas({
   pendingPermission,
   isInlineAskUserQuestion,
   onRespondToPermission,
+  starPromptBanner,
 }: MainViewCanvasProps) {
   return (
     <div className="flex-1 min-w-0 p-2">
@@ -213,6 +216,7 @@ export function MainViewCanvas({
             )}
           </React.Suspense>
         </LazyChunkErrorBoundary>
+        {starPromptBanner}
       </div>
     </div>
   );
