@@ -11,7 +11,8 @@ import { isEnterprise } from './appEnv';
 import { getStore } from './runtimeServices';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { focusOrCreateMainWindow } from './mainWindow';
-import { COMMUNITY_AUTH_ORIGIN, configureCommunityAuthSession } from '../communityAuthSession';
+import { configureCommunityAuthSession, resolveCommunityAuthOrigin } from '../communityAuthSession';
+import { setAnySearchAuthTokenProvider } from '../libs/anysearchGateway';
 import { registerZhiyuanDeepLinkProtocol } from '../deepLinkRegistration';
 import { CommunityAuthIpc } from '../../shared/ipc/channels';
 import { providersContract } from '../../shared/ipc/providersContract';
@@ -93,7 +94,7 @@ async function completeCommunityLogin(code: string, state: string): Promise<void
   pendingCommunityLogin = null;
   if (!pending || pending.state !== state || pending.expiresAt < Date.now()) return;
   try {
-    const response = await net.fetch(`${COMMUNITY_AUTH_ORIGIN}/v1/auth/token`, {
+    const response = await net.fetch(`${resolveCommunityAuthOrigin()}/v1/auth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -133,6 +134,14 @@ async function completeCommunityLogin(code: string, state: string): Promise<void
 
 export const registerCommunityAuthIpc = (): void => {
   communityAuthSession = configureCommunityAuthSession(getStore);
+  setAnySearchAuthTokenProvider(async () => {
+    if (!communityAuthSession?.getUser()) return null;
+    try {
+      return await communityAuthSession.getAccessToken();
+    } catch {
+      return null;
+    }
+  });
 
   handleIpcContractSubset(providersContract, {
     authGetCommunityUser: async () => {
@@ -159,7 +168,8 @@ export const registerCommunityAuthIpc = (): void => {
         const verifier = crypto.randomBytes(48).toString('base64url');
         const state = crypto.randomBytes(32).toString('base64url');
         const codeChallenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-        const response = await net.fetch(`${COMMUNITY_AUTH_ORIGIN}/v1/auth/authorize`, {
+        const authOrigin = resolveCommunityAuthOrigin();
+        const response = await net.fetch(`${authOrigin}/v1/auth/authorize`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -171,7 +181,7 @@ export const registerCommunityAuthIpc = (): void => {
         });
         const payload = await readCommunityAuthPayload(response);
         const loginUrl = typeof payload?.login_url === 'string' ? payload.login_url : null;
-        if (!response.ok || !loginUrl || !loginUrl.startsWith(`${COMMUNITY_AUTH_ORIGIN}/`)) {
+        if (!response.ok || !loginUrl || !loginUrl.startsWith(`${authOrigin}/`)) {
           console.warn(
             `[CommunityAuth] login initialization returned an invalid response with status ${response.status}`,
           );

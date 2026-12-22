@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const electronMocks = vi.hoisted(() => ({
   fetch: vi.fn(),
@@ -14,7 +14,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-import { CommunityAuthSessionManager } from './communityAuthSession';
+import { CommunityAuthSessionManager, resolveCommunityAuthOrigin } from './communityAuthSession';
 
 function createStore() {
   const values = new Map<string, unknown>();
@@ -45,6 +45,10 @@ function tokenPayload(accessToken: string, refreshToken: string, expiresIn = 900
 
 beforeEach(() => {
   electronMocks.fetch.mockReset();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('CommunityAuthSessionManager', () => {
@@ -83,5 +87,31 @@ describe('CommunityAuthSessionManager', () => {
 
     await expect(manager.getAccessToken()).rejects.toThrow('status 400');
     expect(manager.getUser()).toBeNull();
+  });
+
+  test('resolves ZHIYUAN_COMMUNITY_AUTH_URL override with origin normalization and safe fallback', async () => {
+    vi.stubEnv('ZHIYUAN_COMMUNITY_AUTH_URL', '');
+    expect(resolveCommunityAuthOrigin()).toBe('https://account.rongxzyai.com');
+
+    vi.stubEnv('ZHIYUAN_COMMUNITY_AUTH_URL', 'https://auth.selfhosted.example/custom/path/');
+    expect(resolveCommunityAuthOrigin()).toBe('https://auth.selfhosted.example');
+
+    const { store } = createStore();
+    const manager = new CommunityAuthSessionManager(() => store);
+    manager.saveTokenPayload(tokenPayload('expired-access', 'refresh-1', 1), 0);
+    electronMocks.fetch.mockResolvedValue(
+      new Response(JSON.stringify(tokenPayload('access-2', 'refresh-2')), { status: 200 }),
+    );
+    await expect(manager.getAccessToken()).resolves.toBe('access-2');
+    expect(electronMocks.fetch).toHaveBeenCalledWith(
+      'https://auth.selfhosted.example/v1/auth/refresh',
+      expect.objectContaining({ method: 'POST' }),
+    );
+
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('ZHIYUAN_COMMUNITY_AUTH_URL', 'ftp://invalid.example');
+    expect(resolveCommunityAuthOrigin()).toBe('https://account.rongxzyai.com');
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    warnSpy.mockRestore();
   });
 });

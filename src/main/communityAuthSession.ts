@@ -1,6 +1,23 @@
 import { net, safeStorage } from 'electron';
 
-export const COMMUNITY_AUTH_ORIGIN = 'https://account.rongxzyai.com';
+const DEFAULT_COMMUNITY_AUTH_ORIGIN = 'https://account.rongxzyai.com';
+
+export function resolveCommunityAuthOrigin(): string {
+  const configured = process.env.ZHIYUAN_COMMUNITY_AUTH_URL?.trim();
+  if (!configured) return DEFAULT_COMMUNITY_AUTH_ORIGIN;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin;
+    }
+  } catch {
+    // Fall through to default origin warning.
+  }
+  console.warn(
+    '[CommunityAuth] Ignoring invalid ZHIYUAN_COMMUNITY_AUTH_URL; falling back to default origin',
+  );
+  return DEFAULT_COMMUNITY_AUTH_ORIGIN;
+}
 
 const COMMUNITY_AUTH_SESSION_KEY = 'community_auth_session_v1';
 const COMMUNITY_AUTH_SESSION_VERSION = 2;
@@ -200,7 +217,7 @@ export class CommunityAuthSessionManager {
   }
 
   private async refreshSession(session: CommunityAuthSession): Promise<CommunityAuthSession> {
-    const response = await net.fetch(`${COMMUNITY_AUTH_ORIGIN}/v1/auth/refresh`, {
+    const response = await net.fetch(`${resolveCommunityAuthOrigin()}/v1/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

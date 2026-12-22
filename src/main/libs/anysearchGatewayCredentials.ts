@@ -12,16 +12,37 @@ const encoded = new Uint8Array([
   134, 54, 225, 146, 15, 243, 145, 100, 149, 68, 121, 121, 76, 104, 30, 79, 136, 12, 140, 134,
 ]);
 
+const DEFAULT_ANYSEARCH_GATEWAY_URL = 'https://search.rongxzyai.com';
+
+function parseGatewayUrl(raw: string | undefined): { configured: boolean; url: string | null } {
+  const trimmed = raw?.trim();
+  if (!trimmed) return { configured: false, url: null };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return { configured: true, url: trimmed };
+    }
+  } catch {
+    // Fall through to invalid URL result.
+  }
+  return { configured: true, url: null };
+}
+
 // Capture launch overrides before app bootstrap starts any subprocesses.
 const deploymentToken = process.env.ZHIYUAN_ANYSEARCH_GATEWAY_TOKEN?.trim();
-const deploymentUrl = process.env.ZHIYUAN_ANYSEARCH_GATEWAY_URL?.trim();
+const deploymentUrlConfig = parseGatewayUrl(process.env.ZHIYUAN_ANYSEARCH_GATEWAY_URL);
 delete process.env.ZHIYUAN_ANYSEARCH_GATEWAY_TOKEN;
 delete process.env.ZHIYUAN_ANYSEARCH_GATEWAY_URL;
 
-export function resolveAnySearchGateway(): { url: string; token: string } | null {
-  if (deploymentUrl && !deploymentToken) return null;
-  const url = deploymentUrl || 'https://search.rongxzyai.com';
+export function resolveAnySearchGateway(options?: {
+  authToken?: string | null;
+}): { url: string; token: string } | null {
+  if (deploymentUrlConfig.configured && !deploymentUrlConfig.url) return null;
+  const url = deploymentUrlConfig.url || DEFAULT_ANYSEARCH_GATEWAY_URL;
   if (deploymentToken) return { url, token: deploymentToken };
+  const authToken = options?.authToken?.trim();
+  if (authToken) return { url, token: authToken };
+  if (deploymentUrlConfig.configured) return null;
   const clear = encoded.map((value, index) => value ^ mask[(index * 7 + 3) % mask.length]);
   return { url, token: new TextDecoder().decode(clear) };
 }
