@@ -7,7 +7,7 @@
 
 <h1 align="center">知远智能体</h1>
 
-<p align="center"><strong>开源、本地优先的桌面 AI 智能体：内置免费模型开箱即用，支持本地 GGUF 模型，还能在微信、飞书、钉钉里直接派活。</strong></p>
+<p align="center"><strong>开源、本地优先的桌面 AI 智能体：内置免费模型开箱即用，Windows CUDA 版支持本地 GGUF 模型，还能在微信、飞书、钉钉里直接派活。</strong></p>
 
 <p align="center"><sub>仓库：<a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · 产品：知远智能体 · 官网：<a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
 
@@ -16,7 +16,7 @@
   <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/v/release/rongxinzy/RongxinAI?include_prereleases" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rongxinzy/RongxinAI" alt="AGPL-3.0"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/rongxinzy/RongxinAI/ci.yml?branch=main&label=CI" alt="CI"></a>
-  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey" alt="平台">
+  <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS-lightgrey" alt="平台">
   <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/downloads/rongxinzy/RongxinAI/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white" alt="Electron 44">
   <img src="https://img.shields.io/badge/Bun-1.4-fbf0df?logo=bun&logoColor=black" alt="Bun 1.4">
@@ -38,7 +38,7 @@
 ## 为什么选知远
 
 - 🆓 **免费上手**：内置知远免费模型，无需第三方 API Key（需联网，额度以应用内为准），也可接入自己的模型服务。
-- 💻 **本地模型**：模型市场一键选择 GGUF 模型与量化版本，可调上下文、GPU、线程（基于 llama.cpp 运行时）。
+- 💻 **本地模型**：模型市场一键选择 GGUF 模型与量化版本，可调上下文、GPU、线程（基于 llama.cpp 运行时，随 **Windows x64 CUDA** 安装包内置，需兼容 NVIDIA 显卡与驱动，无 CPU 回退）。
 - 🛠️ **真能干活**：读写文件、运行命令，安装 Playwright 连接器后可操作浏览器；产出 PPT、Word、PDF、Excel。
 - 💬 **接入常用 IM**：微信、企业微信、钉钉、飞书/Lark、QQ（英文界面另有 Telegram、Discord），另有邮件（IMAP/SMTP）技能。
 - 🧩 **可扩展**：专家、技能（Skills）、MCP，支持定时任务。
@@ -46,15 +46,20 @@
 
 ## 开始使用
 
-1. **下载**：从[官网](https://www.rongxzyai.com/#download)或 [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases) 获取安装包：**Windows** x64 轻量版、CUDA 版（`.exe`）；**macOS** Apple Silicon 与 Intel 的 CPU 版（`.dmg` 与 `.zip`）；**Linux** x64 CUDA 版（`.deb` 与 AppImage）；**麒麟 V11** x86_64 CPU 版（`.rpm`，默认中文界面）。
+1. **下载**：从[官网](https://www.rongxzyai.com/#download)或 [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases) 获取官方安装包：
+   - **macOS 轻量版（`.pkg`）**（Apple Silicon 与 Intel）：不含本地推理，使用云端/API 模型。
+   - **Windows x64 轻量版（`.exe`）**：不含本地推理，使用云端/API 模型。
+   - **Windows x64 CUDA 版（`.exe`）**：内置本地推理，需兼容 NVIDIA 显卡与驱动，**无 CPU 回退**。
 2. **打开应用**：直接用内置免费模型对话，无需 API Key。
 3. **派任务**：选择项目目录、描述任务，查看执行过程并处理授权请求。
 
 开发者：`git clone https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent && cd ZhiYuanAgent && bun install && bun run electron:dev`（Node 24.x、Bun 1.4.0）。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
 
-免费模型需要联网，服务可用性及额度以应用内提示为准。若无对应架构或版本的安装包，可[从源码运行](#开发者快速开始)。
+免费模型需要联网，服务可用性及额度以应用内提示为准。暂未提供官方安装包的平台或本地推理版本（如 macOS Metal 本地推理、Windows CPU、Linux、麒麟 V11），请参见[从源码构建与路线图](#从源码构建与路线图)。
 
 ### 使用本地模型
+
+内置本地推理目前仅随 **Windows x64 CUDA 版（`.exe`）** 安装包发布（需兼容 NVIDIA 显卡与驱动，无 CPU 回退）。当前发布的 **macOS 轻量版（`.pkg`）** 与 **Windows x64 轻量版（`.exe`）** 不含本地推理，使用云端/API 模型；其他平台的本地推理支持见[从源码构建与路线图](#从源码构建与路线图)。
 
 在「本地推理」中浏览模型市场，选择适合设备的 GGUF 模型及量化版本，安装后启动服务。工作台提供上下文长度、GPU 分配、线程等设置，可将运行中的本地模型用于智能体任务。
 
@@ -72,9 +77,9 @@
 | --- | :-: | :-: | :-: | :-: | :-: |
 | 在微信/飞书/钉钉里直接派任务 | ✅（另有企业微信、QQ、邮箱） | ❌（连接器有 Slack、Gmail） | ❌（有 Slack 连接器） | ❌ | ❌ |
 | 开源桌面应用 | ✅ AGPL-3.0 | ❌ 闭源 | ❌ 闭源 | ✅ AGPL-3.0 | ❌ 开源（Apache-2.0）但为终端工具，图形界面是另一个项目 |
-| Windows / macOS / Linux / 麒麟 V11 安装包 | ✅ | ❌ | ✅ | ✅ | ❌ |
-| 内置 GGUF 模型市场（无需 Ollama） | ✅ 基于 llama.cpp | ❌ 仅云端 | ❌ 仅云端 | ❌ 需借助 Ollama / LM Studio | ❌ 需借助 Ollama / LM Studio |
-| 免费模型 + 本地模型 + 完全开源 | ✅ 三者兼具 | ❌ 仅免费额度（每日 300 积分） | ❌ 仅免费版 | ✅ CherryAI 免费（Qwen3-8B）+ Ollama/LM Studio | ❌ 无内置免费模型 |
+| Windows / macOS 安装包 | ✅（Windows `.exe`、macOS `.pkg`） | ❌ | ✅ | ✅ | ❌ |
+| 内置 GGUF 模型市场（无需 Ollama） | ✅ 基于 llama.cpp（Windows x64 CUDA 版） | ❌ 仅云端 | ❌ 仅云端 | ❌ 需借助 Ollama / LM Studio | ❌ 需借助 Ollama / LM Studio |
+| 免费模型 + 本地模型 + 完全开源 | ✅ 三者兼具（本地模型见 Windows CUDA 版） | ❌ 仅免费额度（每日 300 积分） | ❌ 仅免费版 | ✅ CherryAI 免费（Qwen3-8B）+ Ollama/LM Studio | ❌ 无内置免费模型 |
 | 智能体：文件 + 命令 + 浏览器 | ✅ | ✅ | ✅ 仅付费版（Cowork） | ? | ✅（浏览器经 QA 技能） |
 
 ---
@@ -138,25 +143,36 @@ bun run llamacpp:runtime:download
 
 所有安装包都内置固定版本的模型网关，打包前需用锁定版本的 Go SDK 从源码构建。前置条件与构建命令见[贡献指南](CONTRIBUTING.md#packaging)。
 
-#### 版本
+#### 已发布的安装包
 
-版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定随包内置哪种 llama.cpp 运行时。安装包统一采用 Velopack（`vpk 1.3.39-g8d2844f`）与确定性 L2 `.tar.zst` 离线种子，所有版本首装均保持完全离线可用。
+版本由 `ZHIYUAN_UPDATE_VARIANT` 选择，决定安装包是否内置 llama.cpp 运行时。安装包统一采用 Velopack（`vpk 1.3.39-g8d2844f`）与确定性 L2 `.tar.zst` 离线种子，所有版本首装均保持完全离线可用。
 
-| 版本 | 平台 | 内置本地推理 |
+| 已发布安装包 | 平台 | 内置本地推理 |
 | --- | --- | --- |
-| `lite` | Windows x64 | 无（不含 llama.cpp） |
-| `cpu` | Windows x64、macOS arm64 与 x64 | Windows 为 llama.cpp CPU + Vulkan；macOS 为 Metal |
-| `cuda` | Windows x64 | 面向 RTX 40（sm_89）、CUDA 12.4 构建的 llama.cpp，附带所需 CUDA 运行库和 CPU 回退 |
+| **macOS 轻量版（`.pkg`）** | macOS Apple Silicon（`arm64`）与 Intel（`x64`） | 无（仅使用云端/API 模型，不含 `llama.cpp`） |
+| **Windows x64 轻量版（`.exe`）** | Windows x64 | 无（仅使用云端/API 模型，不含 `llama.cpp`） |
+| **Windows x64 CUDA 版（`.exe`）** | Windows x64 | 内置 `llama.cpp` CUDA 运行时，**需兼容 NVIDIA 显卡与驱动，无 CPU 回退** |
 
 | 命令 | 产物 |
 | --- | --- |
-| `bun run dist:win` | 未签名 Windows x64 lite Velopack 产物（`Setup.exe`、`*.nupkg`、`releases.*.json`、`SHA256SUMS.txt`） |
-| `bun run dist:win:cpu` / `bun run dist:win:cuda` | 同上，`cpu` 或 `cuda` 版 |
+| `bun run dist:win` | 未签名 Windows x64 轻量版 Velopack 产物（`Setup.exe`、`*.nupkg`、`releases.*.json`、`SHA256SUMS.txt`） |
+| `bun run dist:win:cuda` | 未签名 Windows x64 CUDA 版 Velopack 产物（需兼容 NVIDIA 显卡，无 CPU 回退） |
 | `bun run dist:win:enterprise` | 企业版通用 Windows Velopack 产物（`Setup.exe` + 离线 `.msi`） |
 | `node scripts/build-windows.cjs --signed` | Certum 签名构建（需 `CERTUM_CERT_THUMBPRINT`，由发布流水线调用） |
-| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack 产物（`.pkg`、`*.nupkg`、`releases.*.json`）；发布流水线按 `cpu`（Metal）版构建 |
+| `bun run dist:mac:arm64` / `bun run dist:mac:x64` | macOS Velopack 产物（`.pkg`、`*.nupkg`、`releases.*.json`）；官方发布产物为轻量版（不含本地推理） |
 
 打包还涉及平台运行时、资源与签名配置，详见[贡献指南](CONTRIBUTING.md)、[RELEASING.md](RELEASING.md) 及 [`package.json`](package.json)。
+
+### 从源码构建与路线图
+
+以下平台与本地推理版本目前**未作为官方安装包发布**，请按[开发者快速开始](#开发者快速开始)从源码运行或自行构建，并关注后续版本路线图：
+
+| 目标平台 / 版本 | 状态 | 说明 |
+| --- | --- | --- |
+| **macOS Metal 本地推理构建**（`arm64` / `x64`） | 从源码构建 / 路线图 | 当前官方 macOS `.pkg` 为轻量版（仅云端/API 模型）。如需在 macOS 使用本地推理，请从源码运行并下载主机对应的 `llama.cpp` 运行时（`bun run llamacpp:runtime:download`）。 |
+| **Windows x64 CPU 本地推理构建** | 从源码构建 / 路线图 | 官方 Windows CUDA `.exe` 需兼容 NVIDIA 显卡且无 CPU 回退；如需 CPU 版本，可在本地通过 `bun run dist:win:cpu` 从源码构建。 |
+| **Linux 安装包（`.deb` / AppImage）** | 从源码构建 / 路线图 | 当前未发布官方 Linux 安装包，可在 Linux 环境从源码运行。 |
+| **麒麟 V11 安装包（`.rpm`）** | 从源码构建 / 路线图 | 当前未发布官方麒麟 V11 `.rpm` 安装包。 |
 
 ### 项目结构
 
