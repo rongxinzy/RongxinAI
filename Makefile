@@ -6,6 +6,7 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 ENGRAM_PIN := $(shell node -p "require('./package.json').engram.version" 2>/dev/null)
+MAGPIE_GO_PIN := $(shell node -p "require('./resources/magpie/upstream.json').goVersion" 2>/dev/null)
 
 ## help: 列出全部可用目标
 help:
@@ -89,15 +90,11 @@ dist-mac:
 dist-win:
 	bun run dist:win
 
-## dist-linux: 打包 Linux
-dist-linux:
-	bun run dist:linux
-
 ## clean: 删除构建产物（dist、dist-electron，不动 release/）
 clean:
 	rm -rf dist dist-electron
 
-## doctor: 体检开发环境（Node/Bun 版本、engram 运行时缓存、GitHub 连通性）
+## doctor: 体检开发环境（Node/Bun/Go 版本、engram/magpie 运行时、GitHub 连通性）
 doctor:
 	@fail=0; \
 	check() { if eval "$$2"; then echo "  ok    $$1"; else echo "  FAIL  $$1"; fail=1; fi; }; \
@@ -105,6 +102,13 @@ doctor:
 	check "Node $$node_ver (要求 >=24 <25)" "[ $${node_ver%%.*} -eq 24 ]"; \
 	bun_ver=$$(bun --version 2>/dev/null); \
 	check "Bun $$bun_ver (要求 >=1.4 <1.5)" "[[ $$bun_ver == 1.4.* ]]"; \
+	go_ver=$$(go version 2>/dev/null | awk '{print $$3}'); \
+	check "Go $${go_ver:-未安装} (magpie:build 要求 $(MAGPIE_GO_PIN)，仅 UI 预览可跳过)" "[ \"$$go_ver\" = \"$(MAGPIE_GO_PIN)\" ]"; \
+	if node scripts/dev-preflight.mjs >/dev/null 2>&1; then \
+		echo "  ok    magpie 运行时就绪"; \
+	else \
+		echo "  FAIL  magpie 运行时未就绪 —— 运行 bun run magpie:build（需 $(MAGPIE_GO_PIN)；仅 UI 预览可用 bun run web:preview 或 ZHIYUAN_SKIP_MAGPIE_CHECK=1）"; fail=1; \
+	fi; \
 	engram_cur=$$(node -p "try{require('./vendor/engram-runtime/current/runtime-build-info.json').version}catch{''}" 2>/dev/null); \
 	check "engram 运行时 $$engram_cur (pin: $(ENGRAM_PIN))" "[ -n \"$$engram_cur\" ] && [ \"$$engram_cur\" = \"$(ENGRAM_PIN)\" ]"; \
 	if curl -sI --connect-timeout 5 https://github.com >/dev/null 2>&1; then \
@@ -116,4 +120,4 @@ doctor:
 
 .PHONY: help install dev dev-enterprise web web-check build compile-electron \
 	lint format format-check knip test test-full test-enterprise \
-	theme-generate rebuild-native runtimes dist-mac dist-win dist-linux clean doctor
+	theme-generate rebuild-native runtimes dist-mac dist-win clean doctor

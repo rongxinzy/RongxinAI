@@ -1,4 +1,10 @@
-# 独立的 Qwen3.6-35B-A3B-APEX-I-Compact 模型包；全部挂载均位于本模型包内。
+# Example ROCm llama.cpp Compose deployment for Qwen3.6-35B-A3B-APEX-I-Compact.
+# Prerequisites (not included in this repository):
+#   1. A local `./model/Qwen3.6-35B-A3B-APEX-I-Compact.gguf/Qwen3.6-35B-A3B-APEX-I-Compact.gguf`
+#      GGUF directory placed alongside this Compose file.
+#   2. A prebuilt `llama.cpp:server-rocm` container image and ROCm-capable AMD GPUs.
+#
+# 独立的 Qwen3.6-35B-A3B-APEX-I-Compact 模型包示例；运行前需在本文件同级目录准备本地 `./model/` GGUF 权重目录与 `llama.cpp:server-rocm` 镜像。
 services:
   # llama.cpp 的 OpenAI 兼容服务，主机默认端口为 8000。
   # image 是 ROCm 版 llama.cpp；container_name 固定容器名；restart 使异常退出后自动恢复。

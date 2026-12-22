@@ -78,6 +78,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:preflight": "node scripts/dev-preflight.mjs",
     "web:preview": "vite --config vite.config.browser.ts",
     "web:preview:codegen": "node --experimental-strip-types --experimental-detect-module scripts/preview/generate-browser-mock.ts",
     "web:preview:codegen:check": "node --experimental-strip-types --experimental-detect-module scripts/preview/generate-browser-mock.ts --check",

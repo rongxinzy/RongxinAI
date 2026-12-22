@@ -8,6 +8,7 @@ import concurrently from 'concurrently';
 
 import { resolveDevPort } from './find-dev-port.mjs';
 import { describeNativeAbi, inspectNativeAbi, NativeAbiStatus } from './electron-native-abi.mjs';
+import { runMagpiePreflight } from './dev-preflight.mjs';
 
 const require = createRequire(import.meta.url);
 const { ensureWindowsJobRunner } = require('./python-runtime/ensure-job-runner.cjs');
@@ -76,6 +77,14 @@ async function main() {
   const nativeAbi = await inspectNativeAbi(projectRoot);
   if (nativeAbi !== NativeAbiStatus.Compatible) {
     console.error(describeNativeAbi(nativeAbi));
+    process.exit(1);
+  }
+
+  // Model routing loads `resources/magpie/<platform>-<arch>/` in unpacked dev
+  // mode and never downloads binaries at startup; fail fast with build steps
+  // unless ZHIYUAN_SKIP_MAGPIE_CHECK=1 is explicitly set.
+  const magpiePreflight = runMagpiePreflight({ projectRoot });
+  if (!magpiePreflight.ok) {
     process.exit(1);
   }
 

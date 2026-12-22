@@ -123,7 +123,7 @@ To add another bundled theme later, start with the [theme authoring guide](src/r
 
 ## Developer quick start
 
-Install Git, Node.js **24.x**, and Bun **1.4.0**, as pinned in [`package.json`](package.json). Native dependencies may require Python and a C/C++ toolchain when prebuilt binaries are unavailable. See the [contributing guide](CONTRIBUTING.md) for Windows build requirements.
+Install Git, Node.js **24.x**, and Bun **1.4.0**, as pinned in [`package.json`](package.json). Full desktop development (`bun run electron:dev` with the model service) also requires Go **1.26.8** (pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json)) to build the local `magpie` gateway from source; `bun run web:preview` needs no Go. Native dependencies may require Python and a C/C++ toolchain when prebuilt binaries are unavailable. See the [contributing guide](CONTRIBUTING.md) for Windows build requirements.
 
 ```bash
 git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
@@ -132,7 +132,14 @@ bun install
 bun run web:preview
 ```
 
-Open the Vite URL in a browser to iterate on the renderer with hot reload, without starting Electron. To verify real desktop and IPC flows, run `bun run electron:dev`; it prepares the channel and memory runtimes, then starts Vite and Electron. Initial runtime preparation requires network access. Development runs use an isolated `ZhiYuanAgentDev` (enterprise: `ZhiYuanAgentEnterpriseDev`) profile so a running dev instance never holds the installed build's single-instance lock; set `ZHIYUAN_DEV_SHARED_USER_DATA=1` to reuse the installed profile instead (the two builds then exclude each other). To use local inference, download the inference runtime for your host separately:
+Open the Vite URL in a browser to iterate on the renderer with hot reload, without starting Electron or installing Go. To verify real desktop, IPC, and model service flows, build the pinned `magpie` gateway first and then launch Electron:
+
+```bash
+bun run magpie:build
+bun run electron:dev
+```
+
+`bun run electron:dev` prepares the channel and memory runtimes, runs `bun run dev:preflight` to verify `resources/magpie/<platform>-<arch>/`, and then starts Vite and Electron. For UI-only Electron work without Go, set `ZHIYUAN_SKIP_MAGPIE_CHECK=1` to bypass the `magpie` preflight check. Initial runtime preparation requires network access. Development runs use an isolated `ZhiYuanAgentDev` (enterprise: `ZhiYuanAgentEnterpriseDev`) profile so a running dev instance never holds the installed build's single-instance lock; set `ZHIYUAN_DEV_SHARED_USER_DATA=1` to reuse the installed profile instead (the two builds then exclude each other). To use local inference, download the inference runtime for your host separately:
 
 ```bash
 bun run llamacpp:runtime:download
@@ -189,7 +196,7 @@ The following platforms and local-inference editions are **not** shipped as offi
 | Target | Status | Notes |
 | --- | --- | --- |
 | **macOS Metal local inference** (`arm64` / `x64`) | Source-build / Roadmap | Shipped macOS `.pkg` releases are Lite (cloud/API models only). For local inference on macOS, run from source and download the host `llama.cpp` runtime (`bun run llamacpp:runtime:download`). |
-| **Windows x64 CPU local inference** | Source-build / Roadmap | Shipped Windows CUDA `.exe` requires an NVIDIA GPU with no CPU fallback. Build the CPU variant locally via `bun run dist:win:cpu`. |
+| **Windows x64 CPU local inference** | Source-build / Roadmap | Shipped Windows CUDA `.exe` requires an NVIDIA GPU with no CPU fallback. Build the CPU variant locally via `bun run dist:win -- --edition cpu` (or set `ZHIYUAN_UPDATE_VARIANT=cpu`). |
 | **Linux (`.deb` / AppImage)** | Source-build / Roadmap | No official Linux installers are currently shipped; run from source on Linux. |
 | **Kylin V11 (`.rpm`)** | Source-build / Roadmap | No official Kylin V11 `.rpm` installer is currently shipped. |
 
