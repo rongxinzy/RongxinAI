@@ -7,7 +7,7 @@
 
 <h1 align="center">ZhiYuan Agent</h1>
 
-<p align="center"><strong>The open-source, local-first desktop AI agent — start free with a built-in model, run GGUF models locally on Windows CUDA, and assign tasks from WeChat, Feishu or DingTalk.</strong></p>
+<p align="center"><strong>The open-source, local-first desktop AI agent — bring your own API key (BYOK), run GGUF models locally on Windows CUDA or via Ollama, and assign tasks from WeChat, Feishu or DingTalk.</strong></p>
 
 <p align="center"><sub>Repo: <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · Product: ZhiYuan Agent (also distributed in English as <strong>Seriya</strong> on <a href="https://rongxzyai.com/en/">rongxzyai.com/en/</a>) · Site: <a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
 
@@ -37,8 +37,8 @@
 
 ## Why ZhiYuan
 
-- 🆓 **Free to start** — built-in ZhiYuan free model, no third-party API key needed (network required; limits shown in app). Bring your own provider anytime.
-- 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime (bundled in the **Windows x64 CUDA** installer; NVIDIA GPU required, no CPU fallback).
+- 🔑 **Bring Your Own API Key (BYOK)** — connect DeepSeek, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible API endpoint; keys stay encrypted locally in your OS keychain.
+- 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime (bundled in the **Windows x64 CUDA** installer; NVIDIA GPU required, no CPU fallback), or connect Ollama / any local OpenAI-compatible server.
 - 🛠️ **Actually does the work** — reads & writes files, runs commands, operates a browser through the Playwright connector; creates PPT, Word, PDF, Excel outputs.
 - 💬 **Lives in your chat apps** — WeChat, WeCom, DingTalk, Feishu/Lark, QQ; plus an email (IMAP/SMTP) skill.
 - 🧩 **Extensible** — Experts, Skills and MCP; scheduled recurring tasks.
@@ -50,12 +50,12 @@
    - **macOS Lite (`.pkg`)** (Apple Silicon & Intel) — cloud/API models only (no bundled local inference).
    - **Windows x64 Lite (`.exe`)** — cloud/API models only (no bundled local inference).
    - **Windows x64 CUDA (`.exe`)** — built-in local inference; NVIDIA GPU required, **no CPU fallback**.
-2. **Open the app** and chat with the built-in free model — no API key required.
+2. **Connect a model** — paste your own API key (DeepSeek, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible endpoint) or run a local GGUF / Ollama model.
 3. **Pick a project folder**, describe your task, then follow progress and approve actions as it works.
 
 Developers iterating on the UI can start with `bun run web:preview` after installation (Node 24.x, Bun 1.4.0). See [Developer quick start](#developer-quick-start) for setup and desktop development commands.
 
-The free model requires a network connection; availability and usage limits are shown in the app. For targets without a published installer (such as macOS Metal local inference, Windows CPU, Linux, or Kylin V11), see [Building from source / Roadmap](#building-from-source--roadmap).
+For targets without a published installer (such as macOS Metal local inference, Windows CPU, Linux, or Kylin V11), see [Building from source / Roadmap](#building-from-source--roadmap).
 
 ### Use local models
 
@@ -79,7 +79,7 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 | Open-source desktop app | ✅ AGPL-3.0 | ❌ closed source | ❌ closed source | ✅ AGPL-3.0 | ❌ Apache-2.0 terminal app; GUI is a separate project |
 | Installers for Windows and macOS | ✅ (Windows `.exe`, macOS `.pkg`) | ❌ | ✅ | ✅ | ❌ |
 | Built-in GGUF model market (no Ollama needed) | ✅ llama.cpp runtime (Windows x64 CUDA) | ❌ cloud only | ❌ cloud only | ❌ via Ollama / LM Studio | ❌ via Ollama / LM Studio |
-| Free model + local model + fully open source | ✅ all three (local model on Windows CUDA) | ❌ free tier only (300 credits/day) | ❌ free tier only | ✅ CherryAI free (Qwen3-8B) + Ollama/LM Studio | ❌ no built-in free model |
+| Local-first BYOK + local models + open source | ✅ BYOK + built-in Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ cloud subscription | ❌ cloud subscription | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
 | Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | ? | ✅ (browser via QA skill) |
 
 ---

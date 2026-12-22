@@ -3,16 +3,10 @@ import path from 'path';
 
 import { app } from 'electron';
 import { getBranding } from '../../shared/branding';
-import { COMMUNITY_FREE_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 
 import { lifecycleRuntime } from './lifecycleRuntimeState';
 import { getStore, getStoreIfOpen } from './runtimeServices';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
-import { configureCommunityAuthSession, getCommunityAuthSession } from '../communityAuthSession';
-import {
-  startCommunityModelGateway,
-  type CommunityModelGateway,
-} from '../magpie/communityModelGateway';
 import { MagpieManager } from '../magpie/manager';
 import { MAGPIE_DEFAULT_MODEL_ID_KEY, MagpieModelService } from '../magpie/modelService';
 import { isLlamaCppLanAccessEnabled } from '../magpie/lanAccess';
@@ -48,7 +42,6 @@ export const isMagpieServiceEnabled = (
 
 export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapshot>) => {
   let enterpriseGateway: Awaited<ReturnType<typeof startEnterpriseModelGateway>> | undefined;
-  let communityGateway: CommunityModelGateway | undefined;
   const organization = getBranding().features.enableAISphere ? aisphereService : undefined;
   const isOrganization = Boolean(organization);
   const manager = new MagpieManager({
@@ -92,7 +85,6 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
   const bindings = new ManagedMagpieProviderBindings(zhiyuanManagedProviderBridge, manager, {
     organization,
     enterpriseOrigin: () => enterpriseGateway?.origin,
-    communityFreeProvider: () => communityGateway?.hostProvider(),
     readLocalModels,
   });
   const modelService = new MagpieModelService(
@@ -120,13 +112,9 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
   );
   const stopManagedGateway = async (): Promise<void> => {
     const gateway = enterpriseGateway;
-    const community = communityGateway;
     enterpriseGateway = undefined;
-    communityGateway = undefined;
     if (organization) await organization.shutdown();
-    else {
-      await Promise.all([gateway?.close(), community?.close()]);
-    }
+    else await gateway?.close();
   };
 
   return {
@@ -165,29 +153,14 @@ export const setupMagpieRuntime = (readLocalModels: () => Promise<LocalGpuSnapsh
         if (organization) {
           organization.busy = busy;
           await organization.initialize(store, startAISphereGateway);
-        } else {
-          const tokenProvider =
-            getCommunityAuthSession() ?? configureCommunityAuthSession(getStore);
-          const community = await startCommunityModelGateway({
-            tokenProvider,
-            onError: message => manager.recordError(message, COMMUNITY_FREE_MAGPIE_PROVIDER_ID),
-            onSuccess: () =>
-              manager.clearRecentErrors({ providerIds: [COMMUNITY_FREE_MAGPIE_PROVIDER_ID] }),
-          });
+        } else if (enterprise) {
+          const gateway = await startEnterpriseModelGateway(zhiyuanManagedProviderBridge);
           if (lifecycleRuntime.isQuitting) {
-            await community.close();
+            await gateway.close();
+            await stopManagedGateway();
             return;
           }
-          communityGateway = community;
-          if (enterprise) {
-            const gateway = await startEnterpriseModelGateway(zhiyuanManagedProviderBridge);
-            if (lifecycleRuntime.isQuitting) {
-              await gateway.close();
-              await stopManagedGateway();
-              return;
-            }
-            enterpriseGateway = gateway;
-          }
+          enterpriseGateway = gateway;
         }
       } catch (error) {
         console.error('[Magpie] Failed to initialize the managed model transport:', error);

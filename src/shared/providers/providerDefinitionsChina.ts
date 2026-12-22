@@ -1,12 +1,10 @@
 /**
  * Provider definitions — China region (registry order part 1).
  *
- * ZhiYuan first, then China providers, then the built-in local runtime.
+ * China providers, then the built-in local runtime.
  * Array order = Chinese UI display order; providerDefinitions.ts
  * concatenates this list with the Global list to build registry order.
  */
-
-import { ZhiyuanModelPool } from '../modelPool/constants';
 
 import {
   AgentProviderId,
@@ -21,32 +19,6 @@ import {
 } from './providerDefinitionTypes';
 
 export const CHINA_PROVIDER_DEFINITIONS = [
-  {
-    id: ProviderName.Zhiyuan,
-    label: 'ZhiYuan',
-    website: 'https://www.rongxzyai.com',
-    apiKeyUrl: 'https://account.rongxzyai.com',
-    agentProviderId: AgentProviderId.Zhiyuan,
-    defaultBaseUrl: ZhiyuanModelPool.ProductionBaseUrl,
-    defaultApiFormat: ApiFormat.OpenAI,
-    codingPlanSupported: false,
-    region: 'china',
-    enPriority: 0,
-    defaultModels: [
-      {
-        id: ZhiyuanModelPool.FreeModelId,
-        name: 'ZhiYuan Free',
-        supportsImage: false,
-        contextWindow: 131_072,
-        maxTokens: 32_768,
-        capabilities: {
-          toolCalling: ModelCapabilityStatus.Supported,
-          imageInput: ModelCapabilityStatus.Unsupported,
-          reasoning: ModelCapabilityStatus.Supported,
-        },
-      },
-    ],
-  },
   // ── China ──
   {
     id: ProviderName.DeepSeek,

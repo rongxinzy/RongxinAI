@@ -160,74 +160,37 @@ describe('ModelsPage', () => {
     });
   });
 
-  test('renders guided zero state when no models or providers exist', async () => {
+  test('renders dual-path BYOK and local models zero state when no models or providers exist', async () => {
     const onOpenLocalModels = vi.fn();
     render(<ModelsPage onOpenLocalModels={onOpenLocalModels} />);
 
     await waitFor(() => expect(screen.getByText('modelsZeroTitle')).toBeInTheDocument());
+    expect(screen.getByText('modelsZeroByokTitle')).toBeInTheDocument();
+    expect(screen.getByText('modelsZeroByokDesc')).toBeInTheDocument();
     expect(screen.getByText('DeepSeek')).toBeInTheDocument();
+    expect(screen.getByText('OpenAI')).toBeInTheDocument();
+    expect(screen.getByText('Anthropic Claude')).toBeInTheDocument();
+    expect(screen.getByText('modelsZeroLocalSectionTitle')).toBeInTheDocument();
+    expect(screen.getByText('modelsZeroLocalServerTitle')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'modelsZeroLocalAction' }));
     expect(onOpenLocalModels).toHaveBeenCalledOnce();
-  });
 
-  test('renders structured quota notice with sign-in, provider, and local model actions on 429', async () => {
-    const onOpenLocalModels = vi.fn();
-    const communityLogin = vi.fn().mockResolvedValue({ success: true });
-    (window.electron as unknown as { auth?: { communityLogin: () => Promise<unknown> } }).auth = {
-      communityLogin,
-    };
-    mockStatus.mockResolvedValue({
-      state: 'running',
-      version: '1.0.0',
-      diagnostics: {
-        activeProviderCount: 1,
-        recentErrors: [
-          {
-            timestamp: Date.now(),
-            providerId: 'zhiyuan-host-community-free',
-            message: 'zhiyuan_free_quota: HTTP 429 guest free model quota limit reached.',
-          },
-        ],
-      },
-    });
-
-    render(<ModelsPage onOpenLocalModels={onOpenLocalModels} />);
-
-    expect(await screen.findByText('modelsZeroFreeQuotaTitle')).toBeInTheDocument();
-    expect(screen.getByText('modelsZeroFreeQuotaDesc')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroSignInAction' }));
-    await waitFor(() => expect(communityLogin).toHaveBeenCalledOnce());
-
-    const localButtons = screen.getAllByRole('button', { name: 'modelsZeroLocalAction' });
-    fireEvent.click(localButtons[0]);
-    expect(onOpenLocalModels).toHaveBeenCalledOnce();
-
-    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroAddProviderAction' }));
+    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroLocalServerAction' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  test('renders structured outage notice in zero state when free model service is unreachable', async () => {
-    mockStatus.mockResolvedValue({
-      state: 'running',
-      version: '1.0.0',
-      diagnostics: {
-        activeProviderCount: 0,
-        recentErrors: [
-          {
-            timestamp: Date.now(),
-            providerId: 'zhiyuan-host-community-free',
-            message: 'zhiyuan_free_unavailable: account.rongxzyai.com unreachable',
-          },
-        ],
-      },
-    });
+  test('keeps Ollama / local server option available when built-in local models entry is hidden', async () => {
+    render(<ModelsPage showLocalModelsEntry={false} />);
 
-    render(<ModelsPage />);
+    await waitFor(() =>
+      expect(screen.getByText('modelsZeroLocalSectionTitle')).toBeInTheDocument(),
+    );
+    expect(screen.queryByRole('button', { name: 'modelsZeroLocalAction' })).not.toBeInTheDocument();
 
-    expect(await screen.findByText('modelsZeroFreeOutageTitle')).toBeInTheDocument();
-    expect(screen.getByText('modelsZeroFreeOutageDesc')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroLocalServerAction' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
   test('renders organization banner, paused personal provider badge, and supports disconnect', async () => {

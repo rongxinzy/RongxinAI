@@ -383,14 +383,23 @@ export const magpieTranslationsEn = {
   providerConcurrencyLabel: 'Max concurrent requests',
 
   // Models zero-state & single-page sections
-  modelsZeroTitle: 'Connect an AI model to get started',
+  modelsZeroTitle: 'Connect a model to get started',
   modelsZeroSubtitle:
-    'Pick a popular provider and paste an API key, or use a local model or organization platform.',
-  modelsZeroPopularTitle: 'Popular providers',
+    'Bring your own API key from a cloud provider, or run models locally on your hardware.',
+  modelsZeroByokTitle: 'Bring Your Own API Key (BYOK)',
+  modelsZeroByokDesc:
+    'Connect DeepSeek, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible API endpoint.',
+  modelsZeroLocalSectionTitle: 'Local Models',
+  modelsZeroLocalSectionDesc:
+    'Run GGUF models locally on Windows CUDA or connect Ollama and other local servers.',
   modelsZeroOtherOptions: 'Other ways to connect',
-  modelsZeroLocalTitle: 'Run a local model',
-  modelsZeroLocalDesc: 'Runs completely offline on your hardware with no API key required.',
+  modelsZeroLocalTitle: 'Run local GGUF models',
+  modelsZeroLocalDesc: 'Runs completely offline on Windows CUDA hardware with no API key required.',
   modelsZeroLocalAction: 'Manage local models',
+  modelsZeroLocalServerTitle: 'Connect Ollama or local server',
+  modelsZeroLocalServerDesc:
+    'Connect Ollama, LM Studio, or any local OpenAI-compatible API endpoint.',
+  modelsZeroLocalServerAction: 'Configure local server',
   modelsZeroSubsTitle: 'Import local subscriptions',
   modelsZeroSubsDesc:
     'Reuse signed-in Claude Code, Codex, or Copilot subscriptions from this Mac/PC.',
@@ -398,14 +407,6 @@ export const magpieTranslationsEn = {
   modelsZeroOrgTitle: 'Connect organization platform',
   modelsZeroOrgDesc: 'Use models and policies managed by your organization.',
   modelsZeroOrgAction: 'Connect organization',
-  modelsZeroFreeQuotaTitle: 'Built-in free model quota reached',
-  modelsZeroFreeQuotaDesc:
-    'Sign in to your ZhiYuan account for higher quota, configure another API provider, or switch to a local GGUF model.',
-  modelsZeroFreeOutageTitle: 'Built-in free model is temporarily unavailable',
-  modelsZeroFreeOutageDesc:
-    'Unable to reach the ZhiYuan free model service right now. Configure another API provider, switch to a local GGUF model, or sign in later.',
-  modelsZeroSignInAction: 'Sign in to ZhiYuan',
-  modelsZeroAddProviderAction: 'Add API provider',
   modelsPickerSearchPlaceholder: 'Search models or providers…',
   modelsPickerRecentGroup: 'Recent',
   modelsPickerGroupsGroup: 'Model groups',

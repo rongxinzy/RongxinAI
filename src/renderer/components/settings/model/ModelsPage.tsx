@@ -31,11 +31,7 @@ import type { RootState } from '../../../store';
 import { AddProviderWizard } from './AddProviderWizard';
 import { ConfiguredProvidersSection } from './ConfiguredProvidersSection';
 import { EditProviderDialog } from './EditProviderDialog';
-import {
-  CommunityFreeNoticeBanner,
-  ModelsZeroState,
-  resolveCommunityFreeNotice,
-} from './ModelsZeroState';
+import { ModelsZeroState } from './ModelsZeroState';
 import { OrgPlatformBanner, OrgPlatformConnectDialog } from './OrgPlatformBanner';
 import { ScenarioModelsSection } from './ScenarioModelsSection';
 import { useMagpiePreferences } from './useMagpiePreferences';
@@ -107,31 +103,12 @@ export function ModelsPage({
   const orgConnected = Boolean(
     orgSnapshot?.address && orgSnapshot.status !== AISphereStatus.Unconfigured,
   );
-  const communityFreeNotice = useMemo(
-    () => (orgConnected ? null : resolveCommunityFreeNotice(status?.diagnostics?.recentErrors)),
-    [orgConnected, status?.diagnostics?.recentErrors],
-  );
   const isZeroState =
     !orgConnected &&
     personalProviders.length === 0 &&
     availableModels.length === 0 &&
     !status?.subscriptionAccountsEnabled &&
     !isStarting;
-
-  const handleSignInCommunity = async () => {
-    try {
-      const result = await window.electron?.auth?.communityLogin?.();
-      if (result && !result.success && result.error) {
-        showAppToast({ message: result.error, isError: true });
-      }
-    } catch (error) {
-      showAppToast({
-        message:
-          error instanceof Error ? neutralRuntimeName(error.message) : i18nService.t('saveFailed'),
-        isError: true,
-      });
-    }
-  };
 
   const handleSaveNewProvider = async (
     input: MagpieSaveProviderInput,
@@ -343,8 +320,6 @@ export function ModelsPage({
         <ModelsZeroState
           showLocalModelsOption={showLocalModelsEntry}
           enablingSubscriptions={subsBusy}
-          communityFreeNotice={communityFreeNotice}
-          onSignInCommunity={() => void handleSignInCommunity()}
           onSelectPreset={selected => {
             setWizardPreset(selected);
             setWizardOpen(true);
@@ -359,17 +334,6 @@ export function ModelsPage({
         />
       ) : (
         <>
-          {communityFreeNotice && (
-            <CommunityFreeNoticeBanner
-              notice={communityFreeNotice}
-              onSignInCommunity={() => void handleSignInCommunity()}
-              onOpenCustomWizard={() => {
-                setWizardPreset(null);
-                setWizardOpen(true);
-              }}
-              onOpenLocalModels={showLocalModelsEntry ? onOpenLocalModels : undefined}
-            />
-          )}
           <section className="space-y-4">
             <div>
               <h2 className="text-base font-semibold text-foreground">

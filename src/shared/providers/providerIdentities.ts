@@ -10,11 +10,8 @@
  * modeled after src/scheduledTask/constants.ts.
  */
 
-import { ZhiyuanModelPool } from '../modelPool/constants';
-
 // providerName identifies the ZhiYuanAgent internal provider (config key).
 export const ProviderName = {
-  Zhiyuan: ZhiyuanModelPool.ProviderId,
   OpenAI: 'openai',
   Gemini: 'gemini',
   Anthropic: 'anthropic',
@@ -57,7 +54,6 @@ export const AgentProviderId = {
   Copilot: 'github-copilot',
   ZhiyuanCopilot: 'zhiyuan-copilot',
   LlamaCpp: 'llamacpp',
-  Zhiyuan: 'zhiyuan',
 } as const;
 export type AgentProviderId = (typeof AgentProviderId)[keyof typeof AgentProviderId];
 

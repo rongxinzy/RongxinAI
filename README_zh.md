@@ -7,7 +7,7 @@
 
 <h1 align="center">知远智能体</h1>
 
-<p align="center"><strong>开源、本地优先的桌面 AI 智能体：内置免费模型开箱即用，Windows CUDA 版支持本地 GGUF 模型，还能在微信、飞书、钉钉里直接派活。</strong></p>
+<p align="center"><strong>开源、本地优先的桌面 AI 智能体：支持自有 API Key（BYOK）、Windows CUDA 本地 GGUF 模型与 Ollama 接入，还能在微信、飞书、钉钉里直接派活。</strong></p>
 
 <p align="center"><sub>仓库：<a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · 产品：知远智能体 · 官网：<a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
 
@@ -37,8 +37,8 @@
 
 ## 为什么选知远
 
-- 🆓 **免费上手**：内置知远免费模型，无需第三方 API Key（需联网，额度以应用内为准），也可接入自己的模型服务。
-- 💻 **本地模型**：模型市场一键选择 GGUF 模型与量化版本，可调上下文、GPU、线程（基于 llama.cpp 运行时，随 **Windows x64 CUDA** 安装包内置，需兼容 NVIDIA 显卡与驱动，无 CPU 回退）。
+- 🔑 **自带密钥（BYOK）**：自由接入 DeepSeek、OpenAI、Anthropic、OpenRouter 或任意 OpenAI 兼容接口，密钥仅加密保存在本机系统钥匙串。
+- 💻 **本地模型**：模型市场一键选择 GGUF 模型与量化版本，可调上下文、GPU、线程（基于 llama.cpp 运行时，随 **Windows x64 CUDA** 安装包内置，需兼容 NVIDIA 显卡与驱动，无 CPU 回退）；也支持接入 Ollama 等本地 OpenAI 兼容服务。
 - 🛠️ **真能干活**：读写文件、运行命令，安装 Playwright 连接器后可操作浏览器；产出 PPT、Word、PDF、Excel。
 - 💬 **接入常用 IM**：微信、企业微信、钉钉、飞书/Lark、QQ（英文界面另有 Telegram、Discord），另有邮件（IMAP/SMTP）技能。
 - 🧩 **可扩展**：专家、技能（Skills）、MCP，支持定时任务。
@@ -50,12 +50,12 @@
    - **macOS 轻量版（`.pkg`）**（Apple Silicon 与 Intel）：不含本地推理，使用云端/API 模型。
    - **Windows x64 轻量版（`.exe`）**：不含本地推理，使用云端/API 模型。
    - **Windows x64 CUDA 版（`.exe`）**：内置本地推理，需兼容 NVIDIA 显卡与驱动，**无 CPU 回退**。
-2. **打开应用**：直接用内置免费模型对话，无需 API Key。
+2. **接入模型**：填入自有 API Key（DeepSeek、OpenAI、Anthropic、OpenRouter 或任意兼容接口），或启动本地 GGUF / Ollama 模型。
 3. **派任务**：选择项目目录、描述任务，查看执行过程并处理授权请求。
 
 开发者：`git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent && cd ZhiYuanAgent && bun install && bun run electron:dev`（Node 24.x、Bun 1.4.0）。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
 
-免费模型需要联网，服务可用性及额度以应用内提示为准。暂未提供官方安装包的平台或本地推理版本（如 macOS Metal 本地推理、Windows CPU、Linux、麒麟 V11），请参见[从源码构建与路线图](#从源码构建与路线图)。
+暂未提供官方安装包的平台或本地推理版本（如 macOS Metal 本地推理、Windows CPU、Linux、麒麟 V11），请参见[从源码构建与路线图](#从源码构建与路线图)。
 
 ### 使用本地模型
 
@@ -79,7 +79,7 @@
 | 开源桌面应用 | ✅ AGPL-3.0 | ❌ 闭源 | ❌ 闭源 | ✅ AGPL-3.0 | ❌ 开源（Apache-2.0）但为终端工具，图形界面是另一个项目 |
 | Windows / macOS 安装包 | ✅（Windows `.exe`、macOS `.pkg`） | ❌ | ✅ | ✅ | ❌ |
 | 内置 GGUF 模型市场（无需 Ollama） | ✅ 基于 llama.cpp（Windows x64 CUDA 版） | ❌ 仅云端 | ❌ 仅云端 | ❌ 需借助 Ollama / LM Studio | ❌ 需借助 Ollama / LM Studio |
-| 免费模型 + 本地模型 + 完全开源 | ✅ 三者兼具（本地模型见 Windows CUDA 版） | ❌ 仅免费额度（每日 300 积分） | ❌ 仅免费版 | ✅ CherryAI 免费（Qwen3-8B）+ Ollama/LM Studio | ❌ 无内置免费模型 |
+| 本地优先 BYOK + 本地模型 + 完全开源 | ✅ BYOK + 内置 Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ 仅云端订阅 | ❌ 仅云端订阅 | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
 | 智能体：文件 + 命令 + 浏览器 | ✅ | ✅ | ✅ 仅付费版（Cowork） | ? | ✅（浏览器经 QA 技能） |
 
 ---

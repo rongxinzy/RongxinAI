@@ -21,7 +21,6 @@ export const zhiyuanBranding: ProductBrandingConfig = {
   },
   features: {
     enableCommunityAuth: true,
-    enableCommunityFreeModels: true,
     enableOnlineUpdate: true,
     enableAISphere: false,
   },

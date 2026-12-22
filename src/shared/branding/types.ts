@@ -38,12 +38,6 @@ export interface ProductBrandingConfig {
     /** Whether to enable upstream community authentication and cloud sync */
     enableCommunityAuth: boolean;
 
-    /**
-     * Whether to enable upstream community free models (知远免费模型 / model pool).
-     * Rule: Free models are exclusive to the official upstream brand, disabled in custom editions.
-     */
-    enableCommunityFreeModels: boolean;
-
     /** Whether to enable upstream online auto-updates */
     enableOnlineUpdate: boolean;
 

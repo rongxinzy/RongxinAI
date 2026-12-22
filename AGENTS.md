@@ -127,7 +127,7 @@ bun run dist:mac|dist:win
 
 - **流式链路（红线）**：改动 translator / coalescer / `piUiForwarder` / `LiveTextStore` / `streamingMarkdownResponse` / 相关 IPC 前，**必须先读 [docs/architecture/streaming.md](docs/architecture/streaming.md)**。禁止发送端拼全文再 diff、禁止第二层发送端节流、禁止 IPC 常规推送全文快照（守护测试：`tests/streamingGuards.test.ts`）。
 - **IPC 入口**：通道常量在 `src/shared/ipc/channels.ts`，Cowork 契约在 `src/shared/ipc/coworkContract.ts`；`cowork:stream:*`（`runState` / `contentPatch` / `runtimeSnapshots` / `uiEvent` / `resync`）承载 Work/Chat，Channel/Cron run 以只读 activity 投影暴露；执行模式 `CoworkExecutionMode`：`auto` / `local`。
-- **认证**：社区账号登录在 `src/main/appBootstrap/communityAuth.ts` 与 `src/main/communityAuthSession.ts`，经 `zhiyuan://auth/callback` 换取 token（剩余 <5 分钟刷新；未登录为免费模型签发访客 token）。
+- **认证**：社区账号登录在 `src/main/appBootstrap/communityAuth.ts` 与 `src/main/communityAuthSession.ts`，经 `zhiyuan://auth/callback` 换取 token（剩余 <5 分钟刷新）。
 
 ### 托管 Python 运行时
 

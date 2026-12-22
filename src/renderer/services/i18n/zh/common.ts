@@ -29,7 +29,6 @@ export const zhCommon: Record<string, string> = {
   accountSignInHint: '同步任务与设置',
   accountSignedInHint: '任务与设置已同步',
   communityAccount: '知远账号',
-  zhiyuanFreeModel: '知远免费模型',
   enterpriseAccount: '企业账号',
   accountLoginZhiyuan: '登录知远',
   accountOpeningLogin: '正在打开登录页…',
