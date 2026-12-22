@@ -1,9 +1,6 @@
 name: Auto Merge
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main, 'release/**']
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -14,61 +11,16 @@ permissions:
   checks: read
 
 concurrency:
-  group: auto-merge-${{ github.event.pull_request.number || github.event.workflow_run.head_branch || github.ref }}
+  group: auto-merge-${{ github.event.workflow_run.head_branch || github.ref }}
   cancel-in-progress: false
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
-  enable-auto-merge:
-    name: Auto-merge (PR)
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Enable auto-merge or merge when checks already passed
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-
-          if output=$(gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash 2>&1); then
-            echo "$output"
-            exit 0
-          fi
-
-          echo "Could not enable GitHub native auto-merge: $output"
-
-          # Only fall back to direct squash merge if ci-gate has already succeeded
-          # for this exact commit and no other checks are pending or failing.
-          check_runs=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs?filter=latest&per_page=100" | jq -s '[.[].check_runs[]]')
-          ready=$(jq -n --argjson runs "$check_runs" '
-            ($runs | map(select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")) | length > 0)
-            and
-            ($runs | map(select(
-              .name != "Auto-merge (PR)" and
-              .name != "Auto-merge (after CI)" and
-              (.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))
-            )) | length == 0)
-          ')
-
-          if [ "$ready" = "true" ]; then
-            echo "All checks including ci-gate succeeded for $HEAD_SHA; falling back to direct squash merge."
-            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --squash --match-head-commit "$HEAD_SHA"
-          else
-            echo "Checks have not all completed successfully yet; deferring merge until CI workflow completes."
-          fi
-
   merge-after-ci:
     name: Auto-merge (after CI)
     if: >-
-      github.event_name == 'workflow_run' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository
@@ -116,7 +68,6 @@ jobs:
             ($runs | map(select(.name == "ci-gate" and .status == "completed" and .conclusion == "success")) | length > 0)
             and
             ($runs | map(select(
-              .name != "Auto-merge (PR)" and
               .name != "Auto-merge (after CI)" and
               (.status != "completed" or (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral"))
             )) | length == 0)
