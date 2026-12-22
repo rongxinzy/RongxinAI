@@ -53,7 +53,7 @@
 2. **打开应用**：直接用内置免费模型对话，无需 API Key。
 3. **派任务**：选择项目目录、描述任务，查看执行过程并处理授权请求。
 
-开发者：`git clone https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent && cd ZhiYuanAgent && bun install && bun run electron:dev`（Node 24.x、Bun 1.4.0）。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
+开发者：`git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent && cd ZhiYuanAgent && bun install && bun run electron:dev`（Node 24.x、Bun 1.4.0）。前置条件与更多命令见[开发者快速开始](#开发者快速开始)。
 
 免费模型需要联网，服务可用性及额度以应用内提示为准。暂未提供官方安装包的平台或本地推理版本（如 macOS Metal 本地推理、Windows CPU、Linux、麒麟 V11），请参见[从源码构建与路线图](#从源码构建与路线图)。
 
@@ -115,7 +115,7 @@
 需要 Git、Node.js **24.x** 和 [`package.json`](package.json) 指定的 Bun **1.4.0**。原生依赖无法使用预编译包时，需要 Python 与 C/C++ 构建工具；Windows 构建环境见[贡献指南](CONTRIBUTING.md)。
 
 ```bash
-git clone https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
+git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
 cd ZhiYuanAgent
 bun install
 bun run electron:dev

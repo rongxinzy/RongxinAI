@@ -30,7 +30,7 @@ Windows release builds also require PortableGit. Native dependencies such as `be
 ### Install and Run
 
 ```bash
-git clone https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
+git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
 cd ZhiYuanAgent
 bun install
 ```
