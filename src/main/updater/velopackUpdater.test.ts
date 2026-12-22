@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UpdateInfo, UpdateOptions, VelopackAsset } from 'velopack';
 
 import {
@@ -301,5 +301,50 @@ describe('VelopackUpdateCoordinator', () => {
     expect(result.success).toBe(true);
     expect(seenTotals).toEqual([5_000_000, 5_000_000, 5_000_000]);
     expect(result.state.progress?.total).toBe(5_000_000);
+  });
+
+  describe('runtime feed URL overrides', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    test('supports ZHIYUAN_VELOPACK_FEED_BASE_URL and ZHIYUAN_VELOPACK_FEED_URL with validation', () => {
+      vi.stubEnv(
+        'ZHIYUAN_VELOPACK_FEED_BASE_URL',
+        'https://updates.selfhosted.example/velopack///',
+      );
+      expect(
+        buildVelopackFeedUrl({
+          platform: 'darwin',
+          arch: 'arm64',
+          edition: 'lite',
+          channel: AppUpdateChannelPreference.Stable,
+        }),
+      ).toBe('https://updates.selfhosted.example/velopack/osx-arm64-lite-stable');
+
+      vi.stubEnv('ZHIYUAN_VELOPACK_FEED_URL', 'https://cdn.selfhosted.example/custom-channel///');
+      expect(
+        buildVelopackFeedUrl({
+          platform: 'darwin',
+          arch: 'arm64',
+          edition: 'lite',
+          channel: AppUpdateChannelPreference.Stable,
+        }),
+      ).toBe('https://cdn.selfhosted.example/custom-channel');
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.stubEnv('ZHIYUAN_VELOPACK_FEED_URL', 'not-a-valid-url');
+      vi.stubEnv('ZHIYUAN_VELOPACK_FEED_BASE_URL', 'file:///tmp/updates');
+      expect(
+        buildVelopackFeedUrl({
+          platform: 'win32',
+          arch: 'x64',
+          edition: 'lite',
+          channel: AppUpdateChannelPreference.Beta,
+        }),
+      ).toBe('https://updates.rongxzyai.com/v2/velopack/win-x64-lite-beta');
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      warnSpy.mockRestore();
+    });
   });
 });

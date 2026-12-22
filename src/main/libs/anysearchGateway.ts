@@ -3,6 +3,14 @@ import { resolveAnySearchGateway } from './anysearchGatewayCredentials';
 
 const MAX_RESPONSE_BYTES = 128 * 1024;
 
+type GatewayAuthTokenProvider = () => Promise<string | null>;
+
+let authTokenProvider: GatewayAuthTokenProvider | null = null;
+
+export function setAnySearchAuthTokenProvider(provider: GatewayAuthTokenProvider | null): void {
+  authTokenProvider = provider;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -53,7 +61,15 @@ export async function searchAnySearchGateway(
   const timeout = AbortSignal.timeout(25_000);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   requestSignal.throwIfAborted();
-  const gateway = resolveAnySearchGateway();
+  let authToken: string | null = null;
+  if (authTokenProvider) {
+    try {
+      authToken = await authTokenProvider();
+    } catch {
+      authToken = null;
+    }
+  }
+  const gateway = resolveAnySearchGateway(authToken ? { authToken } : undefined);
   if (!gateway) throw new Error(t('webSearchConnectionFailed'));
   const response = await fetch(`${gateway.url.replace(/\/+$/, '')}/v1/search`, {
     method: 'POST',

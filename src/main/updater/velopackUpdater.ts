@@ -29,6 +29,28 @@ const VELOPACK_FEED_BASE_URL = 'https://updates.rongxzyai.com/v2/velopack';
 const SUPPORTED_VELOPACK_PLATFORMS = new Set<NodeJS.Platform>(['win32', 'darwin']);
 const MAX_DELTAS_BEFORE_FALLBACK = 10;
 
+function parseHttpUrl(raw: string | undefined, envName: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return trimmed.replace(/\/+$/, '');
+    }
+  } catch {
+    // Fall through to warning.
+  }
+  console.warn(`[VelopackUpdater] Ignoring invalid ${envName}; falling back to default feed`);
+  return null;
+}
+
+function resolveVelopackFeedBaseUrl(): string {
+  return (
+    parseHttpUrl(process.env.ZHIYUAN_VELOPACK_FEED_BASE_URL, 'ZHIYUAN_VELOPACK_FEED_BASE_URL') ??
+    VELOPACK_FEED_BASE_URL
+  );
+}
+
 export interface VelopackClient {
   getCurrentVersion(): string;
   getUpdatePendingRestart(): VelopackAsset | null;
@@ -128,9 +150,12 @@ export function buildVelopackFeedUrl(
     edition: string;
     channel: AppUpdateChannelPreference;
   },
-  baseUrl: string = VELOPACK_FEED_BASE_URL,
+  baseUrl: string = resolveVelopackFeedBaseUrl(),
 ): string {
-  const envOverride = process.env.ZHIYUAN_VELOPACK_FEED_URL?.trim();
+  const envOverride = parseHttpUrl(
+    process.env.ZHIYUAN_VELOPACK_FEED_URL,
+    'ZHIYUAN_VELOPACK_FEED_URL',
+  );
   if (envOverride) return envOverride;
   return `${baseUrl.replace(/\/+$/, '')}/${buildVelopackChannelName(options)}`;
 }
@@ -213,7 +238,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   constructor(store: SqliteStore, options: VelopackUpdaterOptions = {}) {
     this.store = store;
     this.enterpriseBuild = options.enterpriseBuild ?? false;
-    this.feedBaseUrl = options.feedBaseUrl ?? VELOPACK_FEED_BASE_URL;
+    this.feedBaseUrl = options.feedBaseUrl ?? resolveVelopackFeedBaseUrl();
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? process.arch;
     this.edition = options.edition ?? resolveBuildVariant();
