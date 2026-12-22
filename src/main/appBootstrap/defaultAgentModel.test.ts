@@ -1,21 +1,26 @@
 import { expect, test, vi } from 'vitest';
-import { COMMUNITY_FREE_MAGPIE_MODEL_REF } from '../../shared/magpie/constants';
-import { RETIRED_STRATA_HOST_PROVIDER_ID } from '../magpie/hostProviders';
+import {
+  RETIRED_COMMUNITY_FREE_HOST_PROVIDER_ID,
+  RETIRED_STRATA_HOST_PROVIDER_ID,
+} from '../magpie/hostProviders';
 import { resolveDefaultAgentModelRef } from './defaultAgentModel';
 
 const { read } = vi.hoisted(() => ({ read: vi.fn<() => string | undefined>() }));
 vi.mock('./runtimeServices', () => ({ getStore: () => ({ get: read }) }));
 
-test('selects the built-in free model when no user default is stored', () => {
+test('leaves the default unset when no user default is stored', () => {
   read.mockReturnValue(undefined);
-  expect(resolveDefaultAgentModelRef()).toBe(COMMUNITY_FREE_MAGPIE_MODEL_REF);
+  expect(resolveDefaultAgentModelRef()).toBe('');
 
   read.mockReturnValue('   ');
-  expect(resolveDefaultAgentModelRef()).toBe(COMMUNITY_FREE_MAGPIE_MODEL_REF);
+  expect(resolveDefaultAgentModelRef()).toBe('');
 });
 
 test('leaves a retired model default unset without selecting another provider', () => {
   read.mockReturnValue(` ${RETIRED_STRATA_HOST_PROVIDER_ID}/old-model `);
+  expect(resolveDefaultAgentModelRef()).toBe('');
+
+  read.mockReturnValue(` ${RETIRED_COMMUNITY_FREE_HOST_PROVIDER_ID}/zhiyuan-free `);
   expect(resolveDefaultAgentModelRef()).toBe('');
 });
 

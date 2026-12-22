@@ -19,7 +19,6 @@ import {
   CATALOG_TOOL_CALLING_MODEL_IDS,
 } from './providerCatalogCapabilities';
 import {
-  AgentProviderId,
   ApiFormat,
   ModelCapabilityStatus,
   type ModelCapabilities,
@@ -73,9 +72,7 @@ class ProviderRegistryImpl {
   }
 
   getAgentProviderId(providerName: string): string {
-    return (
-      this.idIndex.get(providerName)?.agentProviderId ?? providerName ?? AgentProviderId.Zhiyuan
-    );
+    return this.idIndex.get(providerName)?.agentProviderId ?? providerName;
   }
 
   /** Resolve a runtime provider ID back to its application configuration key. */

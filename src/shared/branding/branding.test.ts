@@ -24,7 +24,6 @@ describe('Product Branding Resolver', () => {
     expect(branding.shortName).toBe('知远');
     expect(branding.englishName).toBe('ZhiYuan Agent');
     expect(branding.dataDirName).toBe('ZhiYuanAgent');
-    expect(branding.features.enableCommunityFreeModels).toBe(true);
     expect(branding.features.enableCommunityAuth).toBe(true);
     expect(branding.features.enableAISphere).toBe(false);
   });
@@ -37,7 +36,6 @@ describe('Product Branding Resolver', () => {
     expect(brandingFromArg.englishName).toBe('XiaoRuan AI Agent');
     expect(brandingFromArg.dataDirName).toBe('XiaoRuanAIAgent');
     expect(brandingFromArg.defaultTheme).toBe('xiaoruan-light');
-    expect(brandingFromArg.features.enableCommunityFreeModels).toBe(false);
     expect(brandingFromArg.features.enableCommunityAuth).toBe(false);
     expect(brandingFromArg.features.enableAISphere).toBe(true);
 

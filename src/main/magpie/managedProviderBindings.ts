@@ -23,7 +23,6 @@ export class ManagedMagpieProviderBindings {
     private readonly sources: {
       organization?: Pick<AISphereService, 'hostProvider' | 'allowedModel'>;
       enterpriseOrigin?: () => string | undefined;
-      communityFreeProvider?: () => MagpieHostProvider | null | undefined;
       readLocalModels?: () => Promise<LocalGpuSnapshot & { transient?: boolean }>;
     } = {},
   ) {}
@@ -91,15 +90,10 @@ export class ManagedMagpieProviderBindings {
   }
   async synchronize(owner?: AbortSignal): Promise<void> {
     owner?.throwIfAborted();
-    const { organization, enterpriseOrigin, communityFreeProvider } = this.sources;
-    const communityProvider = !organization ? communityFreeProvider?.() : null;
+    const { organization, enterpriseOrigin } = this.sources;
     const providers = organization
       ? [organization.hostProvider()].filter(provider => provider !== null)
-      : [
-          ...(communityProvider ? [communityProvider] : []),
-          ...this.enterprise.hostProviders(enterpriseOrigin?.()),
-          ...(this.gpu ? [this.gpu] : []),
-        ];
+      : [...this.enterprise.hostProviders(enterpriseOrigin?.()), ...(this.gpu ? [this.gpu] : [])];
     await this.sink.syncHostProviders(providers, owner);
   }
   allowedModel(modelRef: string, owner?: string): boolean {

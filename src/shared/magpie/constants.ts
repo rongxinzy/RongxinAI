@@ -1,5 +1,3 @@
-import { ZhiyuanModelPool } from '../modelPool/constants';
-
 /** Magpie upstream agent ids exposed in the product UI (aliases map to canonical ids). */
 export const MagpieExternalAgentId = {
   ClaudeCode: 'claude-code',
@@ -42,9 +40,3 @@ export const MAGPIE_EXTERNAL_AGENT_CATALOG: ReadonlyArray<{
 
 /** Host provider id under which the running local GPU (llama.cpp) models are registered. */
 export const LOCAL_GPU_MAGPIE_PROVIDER_ID = 'zhiyuan-host-local-gpu';
-
-/** Host provider id under which the built-in ZhiYuan free model bridge is registered. */
-export const COMMUNITY_FREE_MAGPIE_PROVIDER_ID = 'zhiyuan-host-community-free';
-
-/** Canonical Magpie catalog model reference for the built-in ZhiYuan free model. */
-export const COMMUNITY_FREE_MAGPIE_MODEL_REF = `${COMMUNITY_FREE_MAGPIE_PROVIDER_ID}/${ZhiyuanModelPool.FreeModelId}`;

@@ -20,8 +20,6 @@ export const xiaoruanBranding: ProductBrandingConfig = {
   },
   features: {
     enableCommunityAuth: false,
-    // 免费模型为官方主品牌独占功能，定制版本不启用
-    enableCommunityFreeModels: false,
     enableOnlineUpdate: false,
     enableAISphere: true,
   },

@@ -29,7 +29,6 @@ export const enCommon: Record<string, string> = {
   accountSignInHint: 'Sync tasks and settings',
   accountSignedInHint: 'Tasks and settings synced',
   communityAccount: 'Zhiyuan Account',
-  zhiyuanFreeModel: 'ZhiYuan Free',
   enterpriseAccount: 'Enterprise Account',
   accountLoginZhiyuan: 'Sign in to Zhiyuan',
   accountOpeningLogin: 'Opening sign-in page…',

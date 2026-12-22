@@ -1,11 +1,12 @@
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
-  ZhiyuanModelPool,
   ZhiyuanModelPoolHeader,
   ZhiyuanModelPoolWorkload,
 } from '../../src/shared/modelPool/constants';
+
+const ZHIYUAN_INTRANET_BASE_URL = 'http://172.18.5.188:3000';
+const ZHIYUAN_INTRANET_MODEL_ID = 'GLM-5.3-Flash';
 import {
   attributePiWorkRequest,
   type PiWorkRequestByteAttribution,
@@ -57,36 +58,15 @@ export async function provider(): Promise<Provider> {
     const apiKey = process.env.PI_AB_API_KEY?.trim();
     if (!apiKey) throw new Error('Set PI_AB_API_KEY for the ZhiYuan intranet gateway.');
     return {
-      baseUrl: `${ZhiyuanModelPool.IntranetBaseUrl}/v1`,
+      baseUrl: `${ZHIYUAN_INTRANET_BASE_URL}/v1`,
       apiKey,
-      model: ZhiyuanModelPool.IntranetModelId,
-      contextWindow,
-      maxTokens,
-    };
-  }
-  if (process.env.PI_AB_USE_ZHIYUAN_FREE === '1') {
-    const response = await fetch('https://account.rongxzyai.com/v1/auth/guest', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ installation_id: randomUUID() }),
-      signal: AbortSignal.timeout(15000),
-      redirect: 'error',
-    });
-    const payload = (await response.json().catch((): null => null)) as {
-      access_token?: string;
-    } | null;
-    if (!response.ok || !payload?.access_token)
-      throw new Error(`Guest authorization failed (HTTP ${response.status}).`);
-    return {
-      baseUrl: `${ZhiyuanModelPool.ProductionBaseUrl}/v1`,
-      apiKey: payload.access_token,
-      model: ZhiyuanModelPool.FreeModelId,
+      model: ZHIYUAN_INTRANET_MODEL_ID,
       contextWindow,
       maxTokens,
     };
   }
   if (!process.env.PI_AB_BASE_URL || !process.env.PI_AB_MODEL)
-    throw new Error('Set PI_AB_BASE_URL and PI_AB_MODEL, or PI_AB_USE_ZHIYUAN_FREE=1.');
+    throw new Error('Set PI_AB_BASE_URL and PI_AB_MODEL, or PI_AB_USE_ZHIYUAN_INTRANET=1.');
   const baseUrl = new URL(process.env.PI_AB_BASE_URL);
   if (
     !['http:', 'https:'].includes(baseUrl.protocol) ||

@@ -1,9 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { ManagedMagpieProviderBindings } from './managedProviderBindings';
-import {
-  COMMUNITY_FREE_MAGPIE_PROVIDER_ID,
-  LOCAL_GPU_MAGPIE_PROVIDER_ID,
-} from '../../shared/magpie/constants';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 import { ZhiyuanManagedProviderBridge } from '../enterpriseExtension/managedProviderBridge';
 import { buildLlamaCppRunningModelBinding } from '../libs/llamacppAgentBinding';
 const model = buildLlamaCppRunningModelBinding({
@@ -185,24 +182,11 @@ test('preserves active local GPU snapshot across transient router probe timeouts
   expect(bindings.localGpuEligibility(model.id)).toBeUndefined();
 });
 
-test('registers zhiyuan-host-community-free when organization mode is inactive and omits it in organization mode', async () => {
-  const communityProvider = {
-    id: COMMUNITY_FREE_MAGPIE_PROVIDER_ID,
-    name: 'ZhiYuan',
-    api: 'openai-completions' as const,
-    baseUrl: 'http://127.0.0.1:4567/v1',
-    apiKey: 'a'.repeat(64),
-    models: [{ id: 'zhiyuan-free', name: 'ZhiYuan Free' }],
-  };
-
+test('syncs empty host providers on clean startup and registers only organization provider in organization mode', async () => {
   const sink = { syncHostProviders: vi.fn(async () => {}) };
-  const communityBindings = new ManagedMagpieProviderBindings(
-    new ZhiyuanManagedProviderBridge(),
-    sink,
-    { communityFreeProvider: () => communityProvider },
-  );
-  await communityBindings.synchronize();
-  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([communityProvider], undefined);
+  const cleanBindings = new ManagedMagpieProviderBindings(new ZhiyuanManagedProviderBridge(), sink);
+  await cleanBindings.synchronize();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([], undefined);
 
   const orgProvider = {
     id: 'zhiyuan-host-aisphere-org',
@@ -220,7 +204,6 @@ test('registers zhiyuan-host-community-free when organization mode is inactive a
         hostProvider: () => orgProvider,
         allowedModel: () => true,
       },
-      communityFreeProvider: () => communityProvider,
     },
   );
   await orgBindings.synchronize();
