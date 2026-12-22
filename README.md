@@ -115,7 +115,7 @@ To add another bundled theme later, start with the [theme authoring guide](src/r
 Install Git, Node.js **24.x**, and Bun **1.4.0**, as pinned in [`package.json`](package.json). Native dependencies may require Python and a C/C++ toolchain when prebuilt binaries are unavailable. See the [contributing guide](CONTRIBUTING.md) for Windows build requirements.
 
 ```bash
-git clone https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
+git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
 cd ZhiYuanAgent
 bun install
 bun run web:preview

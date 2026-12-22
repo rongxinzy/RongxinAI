@@ -51,7 +51,7 @@ function changedPaths() {
   if (base && head && /^[a-f0-9]{40}$/.test(base) && /^[a-f0-9]{40}$/.test(head)) {
     return execFileSync(
       'git',
-      ['diff', '--name-only', '--diff-filter=AM', '-z', `${base}...${head}`],
+      ['diff', '--name-only', '--diff-filter=AM', '--no-renames', '-z', `${base}...${head}`],
       {
         cwd: root,
         encoding: 'utf8',
@@ -63,7 +63,7 @@ function changedPaths() {
   if (process.env.GITHUB_EVENT_NAME === 'push') {
     return execFileSync(
       'git',
-      ['show', '--name-only', '--pretty=format:', '-z', '--diff-filter=AM', 'HEAD'],
+      ['show', '--name-only', '--pretty=format:', '-z', '--diff-filter=AM', '--no-renames', 'HEAD'],
       {
         cwd: root,
         encoding: 'utf8',
@@ -77,8 +77,9 @@ function changedPaths() {
     .filter(Boolean);
 }
 
+const paths = changedPaths();
 const violations = [];
-for (const relative of changedPaths()) {
+for (const relative of paths) {
   const absolute = path.join(root, relative);
   let size;
   try {
@@ -104,4 +105,4 @@ if (violations.length) {
   process.exit(1);
 }
 
-console.log(`Large-file check passed (${changedPaths().length} path(s) scanned).`);
+console.log(`Large-file check passed (${paths.length} path(s) scanned).`);
