@@ -286,6 +286,10 @@ export class CommunityAuthSessionManager {
 
 let configuredSessionManager: CommunityAuthSessionManager | null = null;
 
+export function getCommunityAuthSession(): CommunityAuthSessionManager | null {
+  return configuredSessionManager;
+}
+
 export function configureCommunityAuthSession(
   getStore: () => CommunityAuthStore,
 ): CommunityAuthSessionManager {

@@ -171,6 +171,65 @@ describe('ModelsPage', () => {
     expect(onOpenLocalModels).toHaveBeenCalledOnce();
   });
 
+  test('renders structured quota notice with sign-in, provider, and local model actions on 429', async () => {
+    const onOpenLocalModels = vi.fn();
+    const communityLogin = vi.fn().mockResolvedValue({ success: true });
+    (window.electron as unknown as { auth?: { communityLogin: () => Promise<unknown> } }).auth = {
+      communityLogin,
+    };
+    mockStatus.mockResolvedValue({
+      state: 'running',
+      version: '1.0.0',
+      diagnostics: {
+        activeProviderCount: 1,
+        recentErrors: [
+          {
+            timestamp: Date.now(),
+            providerId: 'zhiyuan-host-community-free',
+            message: 'zhiyuan_free_quota: HTTP 429 guest free model quota limit reached.',
+          },
+        ],
+      },
+    });
+
+    render(<ModelsPage onOpenLocalModels={onOpenLocalModels} />);
+
+    expect(await screen.findByText('modelsZeroFreeQuotaTitle')).toBeInTheDocument();
+    expect(screen.getByText('modelsZeroFreeQuotaDesc')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroSignInAction' }));
+    await waitFor(() => expect(communityLogin).toHaveBeenCalledOnce());
+
+    const localButtons = screen.getAllByRole('button', { name: 'modelsZeroLocalAction' });
+    fireEvent.click(localButtons[0]);
+    expect(onOpenLocalModels).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: 'modelsZeroAddProviderAction' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  test('renders structured outage notice in zero state when free model service is unreachable', async () => {
+    mockStatus.mockResolvedValue({
+      state: 'running',
+      version: '1.0.0',
+      diagnostics: {
+        activeProviderCount: 0,
+        recentErrors: [
+          {
+            timestamp: Date.now(),
+            providerId: 'zhiyuan-host-community-free',
+            message: 'zhiyuan_free_unavailable: account.rongxzyai.com unreachable',
+          },
+        ],
+      },
+    });
+
+    render(<ModelsPage />);
+
+    expect(await screen.findByText('modelsZeroFreeOutageTitle')).toBeInTheDocument();
+    expect(screen.getByText('modelsZeroFreeOutageDesc')).toBeInTheDocument();
+  });
+
   test('renders organization banner, paused personal provider badge, and supports disconnect', async () => {
     mockAvailableModels = [{ id: 'org-gpt', name: 'Org GPT', providerKey: 'aisphere' }];
     mockDefaultSelectedModel = mockAvailableModels[0];

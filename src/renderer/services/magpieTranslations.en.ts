@@ -398,6 +398,14 @@ export const magpieTranslationsEn = {
   modelsZeroOrgTitle: 'Connect organization platform',
   modelsZeroOrgDesc: 'Use models and policies managed by your organization.',
   modelsZeroOrgAction: 'Connect organization',
+  modelsZeroFreeQuotaTitle: 'Built-in free model quota reached',
+  modelsZeroFreeQuotaDesc:
+    'Sign in to your ZhiYuan account for higher quota, configure another API provider, or switch to a local GGUF model.',
+  modelsZeroFreeOutageTitle: 'Built-in free model is temporarily unavailable',
+  modelsZeroFreeOutageDesc:
+    'Unable to reach the ZhiYuan free model service right now. Configure another API provider, switch to a local GGUF model, or sign in later.',
+  modelsZeroSignInAction: 'Sign in to ZhiYuan',
+  modelsZeroAddProviderAction: 'Add API provider',
   modelsPickerSearchPlaceholder: 'Search models or providers…',
   modelsPickerRecentGroup: 'Recent',
   modelsPickerGroupsGroup: 'Model groups',

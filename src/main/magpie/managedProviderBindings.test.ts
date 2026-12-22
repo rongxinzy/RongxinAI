@@ -1,6 +1,9 @@
 import { expect, test, vi } from 'vitest';
 import { ManagedMagpieProviderBindings } from './managedProviderBindings';
-import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
+import {
+  COMMUNITY_FREE_MAGPIE_PROVIDER_ID,
+  LOCAL_GPU_MAGPIE_PROVIDER_ID,
+} from '../../shared/magpie/constants';
 import { ZhiyuanManagedProviderBridge } from '../enterpriseExtension/managedProviderBridge';
 import { buildLlamaCppRunningModelBinding } from '../libs/llamacppAgentBinding';
 const model = buildLlamaCppRunningModelBinding({
@@ -180,4 +183,46 @@ test('preserves active local GPU snapshot across transient router probe timeouts
   await bindings.beforeCatalog();
   expect(sink.syncHostProviders).toHaveBeenLastCalledWith([], undefined);
   expect(bindings.localGpuEligibility(model.id)).toBeUndefined();
+});
+
+test('registers zhiyuan-host-community-free when organization mode is inactive and omits it in organization mode', async () => {
+  const communityProvider = {
+    id: COMMUNITY_FREE_MAGPIE_PROVIDER_ID,
+    name: 'ZhiYuan',
+    api: 'openai-completions' as const,
+    baseUrl: 'http://127.0.0.1:4567/v1',
+    apiKey: 'a'.repeat(64),
+    models: [{ id: 'zhiyuan-free', name: 'ZhiYuan Free' }],
+  };
+
+  const sink = { syncHostProviders: vi.fn(async () => {}) };
+  const communityBindings = new ManagedMagpieProviderBindings(
+    new ZhiyuanManagedProviderBridge(),
+    sink,
+    { communityFreeProvider: () => communityProvider },
+  );
+  await communityBindings.synchronize();
+  expect(sink.syncHostProviders).toHaveBeenLastCalledWith([communityProvider], undefined);
+
+  const orgProvider = {
+    id: 'zhiyuan-host-aisphere-org',
+    name: 'AISphere',
+    api: 'openai-completions' as const,
+    baseUrl: 'http://127.0.0.1:5678/v1',
+    models: [{ id: 'org-model' }],
+  };
+  const orgSink = { syncHostProviders: vi.fn(async () => {}) };
+  const orgBindings = new ManagedMagpieProviderBindings(
+    new ZhiyuanManagedProviderBridge(),
+    orgSink,
+    {
+      organization: {
+        hostProvider: () => orgProvider,
+        allowedModel: () => true,
+      },
+      communityFreeProvider: () => communityProvider,
+    },
+  );
+  await orgBindings.synchronize();
+  expect(orgSink.syncHostProviders).toHaveBeenLastCalledWith([orgProvider], undefined);
 });
