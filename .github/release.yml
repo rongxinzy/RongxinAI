@@ -7,17 +7,26 @@ changelog:
       - duplicate
       - invalid
       - wontfix
+      - chore
+      - ci
     authors:
       - dependabot[bot]
   categories:
     - title: Features
       labels:
+        - feat
         - enhancement
-    - title: Bug Fixes
+    - title: Fixes
       labels:
+        - fix
         - bug
-    - title: Documentation
+    - title: Performance
       labels:
+        - perf
+        - performance
+    - title: Docs
+      labels:
+        - docs
         - documentation
         - "area: docs"
     - title: Dependencies
