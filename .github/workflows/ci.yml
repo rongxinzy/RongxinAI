@@ -64,6 +64,8 @@ jobs:
         run: bun run format:check
       - name: Lint
         run: bun run lint
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
       - name: Fail on unused TypeScript files, exports, and dependencies
         run: bun run knip
       - name: Fail on production files reachable only from tests
@@ -106,6 +108,9 @@ jobs:
           save-cache: ${{ matrix.shard == 1 && 'true' || 'false' }}
       - name: Run unit tests without building the application
         run: bun run test:unit -- --shard=${{ matrix.shard }}/4
+      - name: Run model-chain mutation tests
+        if: matrix.shard == 3
+        run: bun run test:model-chain-mutations
       - name: Run enterprise unit tests
         if: matrix.shard == 4
         run: bun run test:enterprise
