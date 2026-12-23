@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3';
 
 import { MemoryLifecycleStatus } from '../../shared/memory';
 import { runMigrations } from '../sqliteMigrations';
+import { isOutboxLeaseActive, releaseOutboxLease } from './memoryOutboxClaim';
 import type { FinalizeSessionPayload } from './memoryOutboxPayloads';
 import { MemoryOutboxOperation, MemoryOutboxStatus } from './constants';
 
@@ -153,20 +154,35 @@ function queueSessionFinalizations(
         !pendingSessionWriteAvailableAt(db, input.sessionId)
       )
         continue;
+      const existingPendingIntent =
+        previous?.status === MemoryOutboxStatus.Completed
+          ? (db
+              .prepare(
+                `SELECT runtime_session_id FROM memory_session_finalizations
+                 WHERE local_session_id = ? AND status = ? AND runtime_session_id LIKE 'pending:%'
+                 ORDER BY created_at ASC, rowid ASC
+                 LIMIT 1`,
+              )
+              .get(input.sessionId, MemoryOutboxStatus.Pending) as
+              | { runtime_session_id: string }
+              | undefined)
+          : undefined;
       const intentKey =
         previous?.status === MemoryOutboxStatus.Completed
-          ? `pending:${randomUUID()}`
+          ? (existingPendingIntent?.runtime_session_id ?? `pending:${randomUUID()}`)
           : runtimeSessionId;
-      const linkId =
-        previous?.status === MemoryOutboxStatus.Completed
-          ? `finalize:${intentKey}`
-          : `finalize:${runtimeSessionId}`;
+      const linkId = `finalize:${intentKey}`;
       const inserted = db
         .prepare(
           `INSERT INTO memory_session_finalizations (
-          runtime_session_id, local_session_id, project_id, summary, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(runtime_session_id) DO NOTHING`,
+            runtime_session_id, local_session_id, project_id, summary, status, error, created_at
+          ) VALUES (?, ?, ?, ?, ?, NULL, ?)
+          ON CONFLICT(runtime_session_id) DO UPDATE SET
+            project_id = excluded.project_id,
+            summary = excluded.summary,
+            status = excluded.status,
+            error = NULL
+          WHERE memory_session_finalizations.status <> ?`,
         )
         .run(
           intentKey,
@@ -175,28 +191,52 @@ function queueSessionFinalizations(
           input.summary,
           MemoryOutboxStatus.Pending,
           now,
+          MemoryOutboxStatus.Completed,
         );
       if (
-        (!previous || previous.status === MemoryOutboxStatus.Completed) &&
+        (!previous ||
+          (previous.status === MemoryOutboxStatus.Completed && !existingPendingIntent)) &&
         inserted.changes !== 1
       ) {
         throw new Error('Session close intent was not persisted.');
       }
-      const existing =
-        previous?.status === MemoryOutboxStatus.Completed
-          ? undefined
-          : (db
-              .prepare('SELECT id FROM memory_outbox WHERE link_id = ? AND operation = ?')
-              .get(linkId, MemoryOutboxOperation.FinalizeSession) as { id: string } | undefined);
+      const existing = db
+        .prepare(
+          `SELECT id, status FROM memory_outbox
+           WHERE link_id = ? AND operation = ? AND status <> ?
+           ORDER BY created_at DESC, rowid DESC
+           LIMIT 1`,
+        )
+        .get(linkId, MemoryOutboxOperation.FinalizeSession, MemoryOutboxStatus.Completed) as
+        | { id: string; status: string }
+        | undefined;
       const payload = JSON.stringify({
         sessionId: input.sessionId,
         runtimeSessionId,
       });
       if (existing) {
-        db.prepare(
-          `UPDATE memory_outbox SET status = ?, payload_json = ?, available_at = ?, last_error = NULL
-           WHERE id = ?`,
-        ).run(MemoryOutboxStatus.Pending, payload, now, existing.id);
+        if (
+          existing.status === MemoryOutboxStatus.Pending &&
+          isOutboxLeaseActive(db, existing.id, now)
+        ) {
+          db.prepare('UPDATE memory_outbox SET payload_json = ? WHERE id = ? AND status = ?').run(
+            payload,
+            existing.id,
+            MemoryOutboxStatus.Pending,
+          );
+        } else {
+          db.prepare(
+            `UPDATE memory_outbox
+             SET status = ?, payload_json = ?, available_at = ?, last_error = NULL
+             WHERE id = ? AND status <> ?`,
+          ).run(
+            MemoryOutboxStatus.Pending,
+            payload,
+            now,
+            existing.id,
+            MemoryOutboxStatus.Completed,
+          );
+        }
       } else {
         db.prepare(
           `INSERT INTO memory_outbox (
@@ -212,9 +252,6 @@ function queueSessionFinalizations(
           now,
         );
       }
-      db.prepare(
-        'UPDATE memory_session_finalizations SET status = ?, error = NULL WHERE runtime_session_id = ?',
-      ).run(MemoryOutboxStatus.Pending, intentKey);
     }
     return inputs.map(input => input.sessionId);
   })();
@@ -253,74 +290,135 @@ function resolveSessionFinalization(
   const intent = getSessionFinalization(db, intentKey);
   if (!intent || intent.localSessionId !== localSessionId || !intent.projectId || !intent.summary)
     return null;
-  const runtimeSessionId = getRuntimeSessionId(db, localSessionId) ?? payload.runtimeSessionId;
+  const isPendingIntent = intentKey.startsWith('pending:');
+  const isUnboundFallback = payload.runtimeSessionId === localSessionId;
+  const runtimeSessionId =
+    isPendingIntent || isUnboundFallback
+      ? (getRuntimeSessionId(db, localSessionId) ?? payload.runtimeSessionId)
+      : payload.runtimeSessionId;
   const delivery = { runtimeSessionId, projectId: intent.projectId, summary: intent.summary };
-  if (runtimeSessionId === payload.runtimeSessionId) return delivery;
-  db.transaction(() => {
+  if (runtimeSessionId === intentKey && runtimeSessionId === payload.runtimeSessionId) {
+    return delivery;
+  }
+  const resolved = db.transaction(() => {
     const target = db
       .prepare(
-        'SELECT local_session_id FROM memory_session_finalizations WHERE runtime_session_id = ?',
+        'SELECT local_session_id, status FROM memory_session_finalizations WHERE runtime_session_id = ?',
       )
-      .get(runtimeSessionId) as { local_session_id: string } | undefined;
+      .get(runtimeSessionId) as { local_session_id: string; status: string } | undefined;
+    const targetLinkId = `finalize:${runtimeSessionId}`;
+    const existingTargetOutbox = db
+      .prepare(
+        `SELECT id, status FROM memory_outbox
+         WHERE link_id = ? AND operation = ? AND id <> ?
+         ORDER BY CASE status WHEN ? THEN 0 ELSE 1 END, created_at ASC, rowid ASC
+         LIMIT 1`,
+      )
+      .get(
+        targetLinkId,
+        MemoryOutboxOperation.FinalizeSession,
+        outboxId,
+        MemoryOutboxStatus.Completed,
+      ) as { id: string; status: string } | undefined;
+    if (
+      target?.status === MemoryOutboxStatus.Completed ||
+      existingTargetOutbox?.status === MemoryOutboxStatus.Completed ||
+      existingTargetOutbox?.status === MemoryOutboxStatus.Pending
+    ) {
+      if (intentKey !== runtimeSessionId) {
+        db.prepare('DELETE FROM memory_session_finalizations WHERE runtime_session_id = ?').run(
+          intentKey,
+        );
+      }
+      db.prepare(
+        `UPDATE memory_outbox
+         SET status = ?, completed_at = ?, last_error = NULL
+         WHERE id = ? AND status = ?`,
+      ).run(
+        MemoryOutboxStatus.Completed,
+        new Date().toISOString(),
+        outboxId,
+        MemoryOutboxStatus.Pending,
+      );
+      releaseOutboxLease(db, outboxId);
+      return false;
+    }
     if (target) {
       if (target.local_session_id !== localSessionId) {
         throw new Error('Finalization continuation belongs to a different local session.');
       }
-      db.prepare('DELETE FROM memory_session_finalizations WHERE runtime_session_id = ?').run(
-        intentKey,
-      );
+      if (intentKey !== runtimeSessionId) {
+        db.prepare('DELETE FROM memory_session_finalizations WHERE runtime_session_id = ?').run(
+          intentKey,
+        );
+      }
       db.prepare(
-        `INSERT INTO memory_session_finalizations (
-          runtime_session_id, local_session_id, project_id, summary, status, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(runtime_session_id) DO UPDATE SET
-          local_session_id = excluded.local_session_id,
-          project_id = excluded.project_id,
-          summary = excluded.summary`,
+        `UPDATE memory_session_finalizations
+         SET project_id = ?, summary = ?, status = ?, error = NULL
+         WHERE runtime_session_id = ? AND status <> ?`,
       ).run(
-        runtimeSessionId,
-        localSessionId,
         intent.projectId,
         intent.summary,
         MemoryOutboxStatus.Pending,
-        new Date().toISOString(),
+        runtimeSessionId,
+        MemoryOutboxStatus.Completed,
       );
     } else {
       db.prepare(
         'UPDATE memory_session_finalizations SET runtime_session_id = ? WHERE runtime_session_id = ?',
       ).run(runtimeSessionId, intentKey);
     }
-    db.prepare('UPDATE memory_outbox SET link_id = ?, payload_json = ? WHERE id = ?').run(
-      `finalize:${runtimeSessionId}`,
+    db.prepare(
+      'UPDATE memory_outbox SET link_id = ?, payload_json = ? WHERE id = ? AND status = ?',
+    ).run(
+      targetLinkId,
       JSON.stringify({ ...payload, runtimeSessionId }),
       outboxId,
+      MemoryOutboxStatus.Pending,
     );
+    return true;
   })();
-  return delivery;
+  return resolved ? delivery : null;
 }
 
 function deferSessionFinalization(
   db: Database.Database,
   outboxId: string,
   localSessionId: string,
+  expectedAvailableAt?: string,
 ): boolean {
   const nextAvailableAt = pendingSessionWriteAvailableAt(db, localSessionId);
   if (!nextAvailableAt) return false;
-  db.transaction(() => {
+  const nowMs = Date.now();
+  const pendingMs = Date.parse(nextAvailableAt);
+  const deferredAt = new Date(
+    Math.max(Number.isFinite(pendingMs) ? pendingMs + 1_000 : nowMs + 1_000, nowMs + 1_000),
+  ).toISOString();
+  return db.transaction(() => {
     const message = 'Waiting for earlier session writes.';
-    db.prepare('UPDATE memory_outbox SET available_at = ?, last_error = ? WHERE id = ?').run(
-      nextAvailableAt,
-      message,
-      outboxId,
-    );
+    const result = expectedAvailableAt
+      ? db
+          .prepare(
+            `UPDATE memory_outbox SET available_at = ?, last_error = ?
+             WHERE id = ? AND status = ? AND available_at = ?`,
+          )
+          .run(deferredAt, message, outboxId, MemoryOutboxStatus.Pending, expectedAvailableAt)
+      : db
+          .prepare(
+            `UPDATE memory_outbox SET available_at = ?, last_error = ?
+             WHERE id = ? AND status = ?`,
+          )
+          .run(deferredAt, message, outboxId, MemoryOutboxStatus.Pending);
+    if (result.changes !== 1) return false;
+    releaseOutboxLease(db, outboxId, expectedAvailableAt);
     db.prepare(
       `UPDATE memory_session_finalizations SET status = ?, error = ?
        WHERE runtime_session_id = (
          SELECT substr(link_id, 10) FROM memory_outbox WHERE id = ?
        )`,
     ).run(MemoryOutboxStatus.Pending, message, outboxId);
+    return true;
   })();
-  return true;
 }
 
 function getSessionFinalization(
@@ -365,25 +463,51 @@ function updateSessionFinalization(
   outboxId: string,
   status: string,
   error: string | null,
-): void {
-  db.transaction(() => {
-    if (status === MemoryOutboxStatus.Completed) {
-      db.prepare(
-        'UPDATE memory_outbox SET status = ?, completed_at = ?, last_error = NULL WHERE id = ?',
-      ).run(status, new Date().toISOString(), outboxId);
-    } else {
-      db.prepare('UPDATE memory_outbox SET status = ?, last_error = ? WHERE id = ?').run(
-        status,
-        error,
-        outboxId,
-      );
-    }
+  expectedAvailableAt?: string,
+): boolean {
+  return db.transaction(() => {
+    const now = new Date().toISOString();
+    const result =
+      status === MemoryOutboxStatus.Completed
+        ? expectedAvailableAt
+          ? db
+              .prepare(
+                `UPDATE memory_outbox
+                 SET status = ?, completed_at = ?, last_error = NULL
+                 WHERE id = ? AND status = ? AND available_at = ?`,
+              )
+              .run(status, now, outboxId, MemoryOutboxStatus.Pending, expectedAvailableAt)
+          : db
+              .prepare(
+                `UPDATE memory_outbox
+                 SET status = ?, completed_at = ?, last_error = NULL
+                 WHERE id = ? AND status = ?`,
+              )
+              .run(status, now, outboxId, MemoryOutboxStatus.Pending)
+        : expectedAvailableAt
+          ? db
+              .prepare(
+                `UPDATE memory_outbox
+                 SET status = ?, last_error = ?
+                 WHERE id = ? AND status = ? AND available_at = ?`,
+              )
+              .run(status, error, outboxId, MemoryOutboxStatus.Pending, expectedAvailableAt)
+          : db
+              .prepare(
+                `UPDATE memory_outbox
+                 SET status = ?, last_error = ?
+                 WHERE id = ? AND status = ?`,
+              )
+              .run(status, error, outboxId, MemoryOutboxStatus.Pending);
+    if (result.changes !== 1) return false;
+    releaseOutboxLease(db, outboxId, expectedAvailableAt);
     db.prepare(
       `UPDATE memory_session_finalizations SET status = ?, error = ?
        WHERE runtime_session_id = (
          SELECT substr(link_id, 10) FROM memory_outbox WHERE id = ?
        )`,
     ).run(status, error, outboxId);
+    return true;
   })();
 }
 
@@ -398,6 +522,17 @@ export class SessionLifecycleStore {
 
   getLocalSessionIdByRuntimeId(runtimeSessionId: string): string | null {
     return getLocalSessionIdByRuntimeId(this.db, runtimeSessionId);
+  }
+
+  hasCompletedSessionFinalization(localSessionId: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT 1 FROM memory_session_finalizations
+         WHERE local_session_id = ? AND status = ?
+         LIMIT 1`,
+      )
+      .get(localSessionId, MemoryOutboxStatus.Completed);
+    return Boolean(row);
   }
 
   saveRuntimeSessionId(input: RuntimeSessionIdentityInput): void {
@@ -418,25 +553,53 @@ export class SessionLifecycleStore {
     return resolveSessionFinalization(this.db, outboxId, linkId, payload);
   }
 
-  deferSessionFinalization(outboxId: string, localSessionId: string): boolean {
-    return deferSessionFinalization(this.db, outboxId, localSessionId);
+  deferSessionFinalization(
+    outboxId: string,
+    localSessionId: string,
+    expectedAvailableAt?: string,
+  ): boolean {
+    return deferSessionFinalization(this.db, outboxId, localSessionId, expectedAvailableAt);
   }
 
-  completeSessionFinalization(outboxId: string): void {
-    updateSessionFinalization(this.db, outboxId, MemoryOutboxStatus.Completed, null);
+  completeSessionFinalization(outboxId: string, expectedAvailableAt?: string): boolean {
+    return updateSessionFinalization(
+      this.db,
+      outboxId,
+      MemoryOutboxStatus.Completed,
+      null,
+      expectedAvailableAt,
+    );
   }
 
-  failSessionFinalization(outboxId: string, error: string): void {
-    updateSessionFinalization(this.db, outboxId, MemoryOutboxStatus.Failed, error);
+  failSessionFinalization(outboxId: string, error: string, expectedAvailableAt?: string): boolean {
+    return updateSessionFinalization(
+      this.db,
+      outboxId,
+      MemoryOutboxStatus.Failed,
+      error,
+      expectedAvailableAt,
+    );
   }
 
   hasOtherObservationReferences(memoryId: number, excludedLinkId: string): boolean {
+    const now = new Date().toISOString();
     const row = this.db
       .prepare(
         `SELECT 1 FROM memory_links
-         WHERE memory_id = ? AND id <> ? AND status <> ? LIMIT 1`,
+         WHERE memory_id = ? AND id <> ?
+           AND (
+             (status = ? AND (expires_at IS NULL OR expires_at > ?))
+             OR status = ?
+           )
+         LIMIT 1`,
       )
-      .get(memoryId, excludedLinkId, MemoryLifecycleStatus.Deleted);
+      .get(
+        memoryId,
+        excludedLinkId,
+        MemoryLifecycleStatus.Active,
+        now,
+        MemoryLifecycleStatus.Archived,
+      );
     return Boolean(row);
   }
 }

@@ -71,6 +71,15 @@ test('assertCanSupersede rejects an inactive target', () => {
   ).toThrow('Superseded memory must be active.');
 });
 
+test('assertCanSupersede rejects self-supersession', () => {
+  expect(() =>
+    assertCanSupersede(
+      { id: 'link-1', scope: MemoryScope.Project, projectId: 'project-a', sessionId: 'session-1' },
+      link({ id: 'link-1' }),
+    ),
+  ).toThrow('A memory cannot supersede itself.');
+});
+
 test('assertCanSupersede rejects a target in another scope or project', () => {
   const replacement = { scope: MemoryScope.Project, projectId: 'project-a', sessionId: 's' };
   expect(() => assertCanSupersede(replacement, link({ scope: MemoryScope.Personal }))).toThrow(

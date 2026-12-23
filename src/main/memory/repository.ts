@@ -10,14 +10,25 @@ import {
   type MemoryKind,
 } from '../../shared/memory';
 import {
+  MemoryOutboxOperation,
   MemoryOutboxStatus,
   MemoryRecordStorageKind,
   SessionCheckpointSyncState,
-  type MemoryOutboxOperation,
+  type MemoryOutboxOperation as MemoryOutboxOperationValue,
   type MemoryRecordStorageKind as MemoryRecordStorageKindValue,
   type MemorySourceKind,
 } from './constants';
-import { claimMemoryOutboxItem } from './memoryOutboxClaim';
+import {
+  assertMemoryStatusTransition,
+  canSupersedeMemoryId,
+  canTransitionMemoryStatus,
+  isTerminalMemoryStatus,
+} from './memoryLifecycleFsm';
+import {
+  claimMemoryOutboxItem,
+  getActiveOutboxLeases,
+  releaseOutboxLease,
+} from './memoryOutboxClaim';
 import {
   commitMemoryForgetCompletion,
   commitMemoryOutboxConfirmation,
@@ -272,22 +283,54 @@ export class MemoryRepository {
     id: string,
     input: Pick<MemoryProjectionInput, 'title' | 'content' | 'kind' | 'sensitivity'>,
   ): ManagedMemoryRecord | null {
-    const result = this.db
-      .prepare(
-        `UPDATE memory_candidates
-         SET title = ?, content = ?, kind = ?, sensitivity = ?, updated_at = ?
-         WHERE id = ? AND status = ?`,
-      )
-      .run(
-        input.title,
-        input.content,
-        input.kind,
-        input.sensitivity ?? MemorySensitivity.Normal,
-        new Date().toISOString(),
-        id,
-        MemoryLifecycleStatus.NeedsReview,
-      );
-    return result.changes > 0 ? this.getCandidate(id) : null;
+    return this.db.transaction(() => {
+      const sensitivity = input.sensitivity ?? MemorySensitivity.Normal;
+      const result = this.db
+        .prepare(
+          `UPDATE memory_candidates
+           SET title = ?, content = ?, kind = ?, sensitivity = ?, updated_at = ?
+           WHERE id = ? AND status = ?`,
+        )
+        .run(
+          input.title,
+          input.content,
+          input.kind,
+          sensitivity,
+          new Date().toISOString(),
+          id,
+          MemoryLifecycleStatus.NeedsReview,
+        );
+      if (result.changes === 0) return null;
+      const pendingRows = this.db
+        .prepare(
+          `SELECT id, payload_json FROM memory_outbox
+           WHERE link_id = ? AND status = ? AND operation IN (?, ?)`,
+        )
+        .all(
+          id,
+          MemoryOutboxStatus.Pending,
+          MemoryOutboxOperation.Confirm,
+          MemoryOutboxOperation.Supersede,
+        ) as Array<{ id: string; payload_json: string }>;
+      for (const row of pendingRows) {
+        try {
+          const payload = JSON.parse(row.payload_json) as Record<string, unknown>;
+          payload.title = input.title;
+          payload.content = input.content;
+          payload.type = input.kind;
+          payload.sensitivity = sensitivity;
+          this.db
+            .prepare('UPDATE memory_outbox SET payload_json = ? WHERE id = ? AND status = ?')
+            .run(JSON.stringify(payload), row.id, MemoryOutboxStatus.Pending);
+        } catch {
+          this.db
+            .prepare('DELETE FROM memory_outbox WHERE id = ? AND status = ?')
+            .run(row.id, MemoryOutboxStatus.Pending);
+          releaseOutboxLease(this.db, row.id);
+        }
+      }
+      return this.getCandidate(id);
+    })();
   }
 
   getCandidateDetails(id: string): {
@@ -327,6 +370,7 @@ export class MemoryRepository {
   }
 
   getLink(id: string): ManagedMemoryRecord | null {
+    this.expireDue();
     const row = this.db.prepare('SELECT * FROM memory_links WHERE id = ?').get(id) as
       | SqlRow
       | undefined;
@@ -357,9 +401,15 @@ export class MemoryRepository {
   }
 
   findLinkByMemoryId(memoryId: number): ManagedMemoryRecord | null {
+    this.expireDue();
     const row = this.db
-      .prepare('SELECT * FROM memory_links WHERE memory_id = ? ORDER BY updated_at DESC LIMIT 1')
-      .get(memoryId) as SqlRow | undefined;
+      .prepare(
+        `SELECT * FROM memory_links
+         WHERE memory_id = ?
+         ORDER BY CASE status WHEN ? THEN 0 ELSE 1 END, updated_at DESC, rowid DESC
+         LIMIT 1`,
+      )
+      .get(memoryId, MemoryLifecycleStatus.Active) as SqlRow | undefined;
     return row ? mapLink(row, this.getDelivery(String(row.id))) : null;
   }
 
@@ -371,22 +421,72 @@ export class MemoryRepository {
     return readConfirmedSessionCheckpointSequence(this.db, sessionId);
   }
 
-  deleteCandidate(id: string): void {
+  cancelPendingWriteOutboxForLink(linkId: string, options?: { excludeOutboxId?: string }): number {
+    return this.db.transaction(() => {
+      const rows = options?.excludeOutboxId
+        ? (this.db
+            .prepare(
+              `SELECT id FROM memory_outbox
+               WHERE link_id = ? AND status = ? AND operation IN (?, ?, ?) AND id <> ?`,
+            )
+            .all(
+              linkId,
+              MemoryOutboxStatus.Pending,
+              MemoryOutboxOperation.Confirm,
+              MemoryOutboxOperation.Supersede,
+              MemoryOutboxOperation.SessionSummary,
+              options.excludeOutboxId,
+            ) as Array<{ id: string }>)
+        : (this.db
+            .prepare(
+              `SELECT id FROM memory_outbox
+               WHERE link_id = ? AND status = ? AND operation IN (?, ?, ?)`,
+            )
+            .all(
+              linkId,
+              MemoryOutboxStatus.Pending,
+              MemoryOutboxOperation.Confirm,
+              MemoryOutboxOperation.Supersede,
+              MemoryOutboxOperation.SessionSummary,
+            ) as Array<{ id: string }>);
+      if (rows.length === 0) return 0;
+      const placeholders = rows.map(() => '?').join(', ');
+      const result = this.db
+        .prepare(`DELETE FROM memory_outbox WHERE id IN (${placeholders})`)
+        .run(...rows.map(row => row.id));
+      for (const row of rows) {
+        releaseOutboxLease(this.db, row.id);
+      }
+      return result.changes;
+    })();
+  }
+
+  deleteCandidate(id: string, options?: { excludeOutboxId?: string }): void {
     this.db.transaction(() => {
-      this.db
-        .prepare('DELETE FROM memory_outbox WHERE link_id = ? AND status = ?')
-        .run(id, MemoryOutboxStatus.Pending);
+      const rows = options?.excludeOutboxId
+        ? (this.db
+            .prepare('SELECT id FROM memory_outbox WHERE link_id = ? AND status = ? AND id <> ?')
+            .all(id, MemoryOutboxStatus.Pending, options.excludeOutboxId) as Array<{ id: string }>)
+        : (this.db
+            .prepare('SELECT id FROM memory_outbox WHERE link_id = ? AND status = ?')
+            .all(id, MemoryOutboxStatus.Pending) as Array<{ id: string }>);
+      if (rows.length > 0) {
+        const placeholders = rows.map(() => '?').join(', ');
+        this.db
+          .prepare(`DELETE FROM memory_outbox WHERE id IN (${placeholders})`)
+          .run(...rows.map(row => row.id));
+        for (const row of rows) {
+          releaseOutboxLease(this.db, row.id);
+        }
+      }
       this.db.prepare('DELETE FROM memory_candidates WHERE id = ?').run(id);
     })();
   }
 
   rejectCandidate(id: string): void {
     this.db.transaction(() => {
-      this.db
-        .prepare('DELETE FROM memory_outbox WHERE link_id = ? AND status = ?')
-        .run(id, MemoryOutboxStatus.Pending);
+      this.deleteCandidate(id);
       this.recordImportRejection(id);
-      this.db.prepare('DELETE FROM memory_candidates WHERE id = ?').run(id);
     })();
   }
 
@@ -409,7 +509,7 @@ export class MemoryRepository {
   }
 
   enqueue(
-    operation: MemoryOutboxOperation,
+    operation: MemoryOutboxOperationValue,
     payload: Record<string, unknown>,
     linkId?: string,
   ): string {
@@ -437,10 +537,15 @@ export class MemoryRepository {
         `SELECT id, link_id, operation, payload_json, status, attempts, available_at, last_error
          FROM memory_outbox
          WHERE status = ? AND available_at <= ?
-         ORDER BY created_at ASC, rowid ASC
+         ORDER BY CASE operation WHEN ? THEN 1 ELSE 0 END, created_at ASC, rowid ASC
          LIMIT ?`,
       )
-      .all(MemoryOutboxStatus.Pending, new Date().toISOString(), limit) as MemoryOutboxRow[];
+      .all(
+        MemoryOutboxStatus.Pending,
+        new Date().toISOString(),
+        MemoryOutboxOperation.FinalizeSession,
+        limit,
+      ) as MemoryOutboxRow[];
     return rows.map(mapOutbox);
   }
 
@@ -451,7 +556,10 @@ export class MemoryRepository {
     return row.available_at;
   }
 
-  findPendingByLinkId(linkId: string, operation: MemoryOutboxOperation): MemoryOutboxItem | null {
+  findPendingByLinkId(
+    linkId: string,
+    operation: MemoryOutboxOperationValue,
+  ): MemoryOutboxItem | null {
     const row = this.db
       .prepare(
         `SELECT id, link_id, operation, payload_json, status, attempts, available_at, last_error
@@ -464,46 +572,87 @@ export class MemoryRepository {
     return row ? mapOutbox(row) : null;
   }
 
-  markCompleted(id: string): void {
-    this.db.transaction(() => {
-      this.db
-        .prepare(
-          `UPDATE memory_outbox
-           SET status = ?, completed_at = ?, last_error = NULL
-           WHERE id = ?`,
-        )
-        .run(MemoryOutboxStatus.Completed, new Date().toISOString(), id);
-      updateSessionCheckpointDelivery(this.db, id, MemoryOutboxStatus.Completed, null);
-    })();
+  markCompleted(id: string, expectedAvailableAt?: string): boolean {
+    return this.updateOutboxFenced(
+      id,
+      expectedAvailableAt,
+      'status = ?, completed_at = ?, last_error = NULL',
+      [MemoryOutboxStatus.Completed, new Date().toISOString()],
+      MemoryOutboxStatus.Completed,
+      null,
+    );
   }
 
-  markSuperseded(id: string): void {
-    this.db.transaction(() => {
-      this.db
-        .prepare('UPDATE memory_outbox SET status = ?, last_error = NULL WHERE id = ?')
-        .run(MemoryOutboxStatus.Completed, id);
-      updateSessionCheckpointDelivery(this.db, id, SessionCheckpointSyncState.Superseded, null);
-    })();
+  markSuperseded(id: string, expectedAvailableAt?: string): boolean {
+    return this.updateOutboxFenced(
+      id,
+      expectedAvailableAt,
+      'status = ?, last_error = NULL',
+      [MemoryOutboxStatus.Completed],
+      SessionCheckpointSyncState.Superseded,
+      null,
+    );
   }
 
-  markRetry(id: string, attempts: number, error: string): void {
+  markRetry(id: string, attempts: number, error: string, expectedAvailableAt?: string): boolean {
     const nextAttemptAt = new Date(Date.now() + Math.min(60_000, 1_000 * 2 ** attempts));
-    this.db.transaction(() => {
-      this.db
-        .prepare(
-          `UPDATE memory_outbox
-           SET attempts = ?, available_at = ?, last_error = ?
-           WHERE id = ?`,
-        )
-        .run(attempts, nextAttemptAt.toISOString(), error, id);
-      updateSessionCheckpointDelivery(this.db, id, MemoryOutboxStatus.Pending, error);
+    return this.updateOutboxFenced(
+      id,
+      expectedAvailableAt,
+      'attempts = ?, available_at = ?, last_error = ?',
+      [attempts, nextAttemptAt.toISOString(), error],
+      MemoryOutboxStatus.Pending,
+      error,
+    );
+  }
+
+  markFailed(id: string, error: string, expectedAvailableAt?: string): boolean {
+    return this.updateOutboxFenced(
+      id,
+      expectedAvailableAt,
+      'status = ?, last_error = ?',
+      [MemoryOutboxStatus.Failed, error],
+      MemoryOutboxStatus.Failed,
+      error,
+    );
+  }
+
+  private updateOutboxFenced(
+    id: string,
+    expectedAvailableAt: string | undefined,
+    setClause: string,
+    setParams: unknown[],
+    checkpointStatus: string,
+    checkpointError: string | null,
+  ): boolean {
+    return this.db.transaction(() => {
+      const sql = expectedAvailableAt
+        ? `UPDATE memory_outbox SET ${setClause} WHERE id = ? AND status = ? AND available_at = ?`
+        : `UPDATE memory_outbox SET ${setClause} WHERE id = ? AND status = ?`;
+      const params = expectedAvailableAt
+        ? [...setParams, id, MemoryOutboxStatus.Pending, expectedAvailableAt]
+        : [...setParams, id, MemoryOutboxStatus.Pending];
+      const result = this.db.prepare(sql).run(...params);
+      if (result.changes !== 1) return false;
+      releaseOutboxLease(this.db, id, expectedAvailableAt);
+      updateSessionCheckpointDelivery(this.db, id, checkpointStatus, checkpointError);
+      return true;
     })();
   }
 
   makePendingAvailable(): void {
+    const now = new Date().toISOString();
+    const activeLeases = getActiveOutboxLeases(this.db, now);
+    if (activeLeases.length === 0) {
+      this.db
+        .prepare('UPDATE memory_outbox SET available_at = ? WHERE status = ?')
+        .run(now, MemoryOutboxStatus.Pending);
+      return;
+    }
+    const guards = activeLeases.map(() => 'NOT (id = ? AND available_at = ?)').join(' AND ');
     this.db
-      .prepare('UPDATE memory_outbox SET available_at = ? WHERE status = ?')
-      .run(new Date().toISOString(), MemoryOutboxStatus.Pending);
+      .prepare(`UPDATE memory_outbox SET available_at = ? WHERE status = ? AND ${guards}`)
+      .run(now, MemoryOutboxStatus.Pending, ...activeLeases.flat());
   }
 
   listManaged(input: ManagedMemoryQuery = {}): ManagedMemoryRecord[] {
@@ -632,13 +781,39 @@ export class MemoryRepository {
   }
 
   setLinkStatus(id: string, status: MemoryLifecycleStatus, supersededBy?: string): void {
-    this.db
-      .prepare(
-        `UPDATE memory_links
-         SET status = ?, superseded_by = ?, updated_at = ?
-         WHERE id = ?`,
-      )
-      .run(status, supersededBy ?? null, new Date().toISOString(), id);
+    this.db.transaction(() => {
+      this.expireDue();
+      const current = this.db
+        .prepare('SELECT status, superseded_by FROM memory_links WHERE id = ?')
+        .get(id) as { status: MemoryLifecycleStatus; superseded_by: string | null } | undefined;
+      if (!current) return;
+      if (isTerminalMemoryStatus(current.status) && status === MemoryLifecycleStatus.Deleted) {
+        this.cancelPendingWriteOutboxForLink(id);
+        this.db.prepare('DELETE FROM memory_checkpoints WHERE id = ?').run(id);
+        return;
+      }
+      assertMemoryStatusTransition(current.status, status);
+      if (status === MemoryLifecycleStatus.Superseded && !canSupersedeMemoryId(supersededBy, id)) {
+        throw new Error('A memory cannot supersede itself.');
+      }
+      const nextSupersededBy =
+        status === MemoryLifecycleStatus.Superseded
+          ? (supersededBy ?? null)
+          : status === MemoryLifecycleStatus.Deleted
+            ? current.superseded_by
+            : null;
+      this.db
+        .prepare(
+          `UPDATE memory_links
+           SET status = ?, superseded_by = ?, updated_at = ?
+           WHERE id = ? AND status = ?`,
+        )
+        .run(status, nextSupersededBy, new Date().toISOString(), id, current.status);
+      if (status === MemoryLifecycleStatus.Deleted) {
+        this.cancelPendingWriteOutboxForLink(id);
+        this.db.prepare('DELETE FROM memory_checkpoints WHERE id = ?').run(id);
+      }
+    })();
   }
 
   supersedeActiveTopic(
@@ -666,6 +841,13 @@ export class MemoryRepository {
   }
 
   restoreLink(id: string): void {
+    this.expireDue();
+    const current = this.db.prepare('SELECT status FROM memory_links WHERE id = ?').get(id) as
+      | { status: MemoryLifecycleStatus }
+      | undefined;
+    if (!current || !canTransitionMemoryStatus(current.status, MemoryLifecycleStatus.Active)) {
+      return;
+    }
     this.db
       .prepare(
         `UPDATE memory_links
@@ -682,7 +864,44 @@ export class MemoryRepository {
   }
 
   deleteLink(id: string): void {
-    this.db.prepare('DELETE FROM memory_links WHERE id = ?').run(id);
+    this.db.transaction(() => {
+      this.cancelPendingWriteOutboxForLink(id);
+      this.db.prepare('DELETE FROM memory_checkpoints WHERE id = ?').run(id);
+      this.db.prepare('DELETE FROM memory_links WHERE id = ?').run(id);
+    })();
+  }
+
+  deleteSessionMemoryData(sessionIds: readonly string[]): void {
+    if (sessionIds.length === 0) return;
+    const placeholders = sessionIds.map(() => '?').join(', ');
+    this.db.transaction(() => {
+      const pendingRows = this.db
+        .prepare(
+          `SELECT id FROM memory_outbox
+           WHERE status = ? AND operation = ?
+             AND json_extract(payload_json, '$.sessionId') IN (${placeholders})`,
+        )
+        .all(
+          MemoryOutboxStatus.Pending,
+          MemoryOutboxOperation.SessionSummary,
+          ...sessionIds,
+        ) as Array<{ id: string }>;
+      if (pendingRows.length > 0) {
+        const outboxPlaceholders = pendingRows.map(() => '?').join(', ');
+        this.db
+          .prepare(`DELETE FROM memory_outbox WHERE id IN (${outboxPlaceholders})`)
+          .run(...pendingRows.map(row => row.id));
+        for (const row of pendingRows) {
+          releaseOutboxLease(this.db, row.id);
+        }
+      }
+      this.db
+        .prepare(`DELETE FROM memory_checkpoints WHERE session_id IN (${placeholders})`)
+        .run(...sessionIds);
+      this.db
+        .prepare(`DELETE FROM memory_links WHERE session_id IN (${placeholders}) AND scope = ?`)
+        .run(...sessionIds, MemoryScope.Session);
+    })();
   }
 
   countLinks(projectId: string): number {
