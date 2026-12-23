@@ -28,7 +28,10 @@ const CoworkPermissionModal: React.FC<CoworkPermissionModalProps> = ({ permissio
   };
 
   const { level, reasonText } = useMemo(() => {
-    if (permission.toolName !== 'Bash') return PermissionDangerSafe;
+    const normalizedToolName = permission.toolName.toLowerCase();
+    if (normalizedToolName !== 'bash' && normalizedToolName !== 'powershell') {
+      return PermissionDangerSafe;
+    }
     return detectPermissionDanger(permission.toolInput ?? null);
   }, [permission.toolName, permission.toolInput]);
 

@@ -27,12 +27,44 @@ import {
 import type { PiContinueOptions } from './piRuntimeTypes';
 import type { PiRuntimeAdapterHost } from './piRuntimeAdapterHost';
 import { collectImagePathReferences, type ImagePromptPreparation } from './piImageInputFallback';
+import {
+  canAcceptQueueAdmission,
+  PiQueueAdmissionKind,
+  PiQueueRejectReason,
+} from './piSessionOwnershipFsm';
 import { resolvePiSkillRoots } from './piSkillRoots';
 import { resolveZhiyuanSkillDirs } from './piRuntimeSkillDirs';
 
 const ScheduledInputError =
   'Interactive messages are unavailable while the scheduled task is running.';
 const FollowUpEndedError = 'The Work turn ended before Pi accepted this follow-up.';
+const PendingInteractionError =
+  'Resolve the pending permission or question prompt before sending another message.';
+
+function queueRejectionError(
+  reason: PiQueueRejectReason | undefined,
+  kind: PiQueueAdmissionKind,
+): string {
+  switch (reason) {
+    case PiQueueRejectReason.NotWorkSession:
+      return kind === PiQueueAdmissionKind.Steer
+        ? 'Steering requires a Work session and message text.'
+        : 'Pending message queue is only available in Work sessions.';
+    case PiQueueRejectReason.NotRunning:
+      return 'The Work session is not running.';
+    case PiQueueRejectReason.ScheduledReserved:
+      return ScheduledInputError;
+    case PiQueueRejectReason.TurnFailed:
+      return FollowUpEndedError;
+    case PiQueueRejectReason.PendingInteraction:
+      return PendingInteractionError;
+    case PiQueueRejectReason.NotStreaming:
+      return 'The Work session is not actively streaming.';
+    case PiQueueRejectReason.Settling:
+    default:
+      return FollowUpEndedError;
+  }
+}
 
 type QueuedInput = { itemId: string; images: ImagePromptPreparation } | { steerText: string };
 
@@ -48,7 +80,10 @@ export class PiRuntimeQueueController {
     onQueued: (message: NonNullable<PiEvent['message']>) => void;
   }>();
 
-  constructor(private readonly host: PiRuntimeAdapterHost) {}
+  constructor(
+    private readonly host: PiRuntimeAdapterHost,
+    private readonly hasPendingInteraction?: (sessionId: string) => boolean,
+  ) {}
 
   private ensureAgentQueueHook(piSession: PiSession): void {
     const agent = piSession.agent;
@@ -74,6 +109,40 @@ export class PiRuntimeQueueController {
   }
 
   discardRecreatedSessionFollowUps(sessionId: string): void {
+    this.failPendingSidecarItems(
+      sessionId,
+      'The session changed before Pi delivered this follow-up.',
+    );
+  }
+
+  /**
+   * Fails queued follow-ups and empties Pi's native queue on unrecoverable turn
+   * failure (non-retryable error, retry exhaustion, or output-truncation breaker)
+   * so Pi never drains follow-ups into an errored session or leaks them to Turn 2.
+   */
+  failPendingFollowUps(sessionId: string, active: ActivePiSession, reason: string): void {
+    try {
+      active.piSession.clearQueue?.();
+    } catch (error) {
+      console.warn(`[PiRuntime] Failed to clear Pi queue for ${sessionId}:`, error);
+    }
+    this.failPendingSidecarItems(sessionId, reason);
+  }
+
+  /**
+   * Reconciles stray native or sidecar queued items at the agent_settled boundary
+   * so an idle session never retains stuck Pending items or leaks them across turns.
+   */
+  reconcileOnTurnSettled(sessionId: string, active: ActivePiSession): void {
+    const hasStrayNative = (active.piSession.pendingMessageCount ?? 0) > 0;
+    const hasStraySidecar = this.pendingMessageQueue
+      .list(sessionId)
+      .some(item => item.status === CoworkQueueItemStatus.Pending);
+    if (!hasStrayNative && !hasStraySidecar) return;
+    this.failPendingFollowUps(sessionId, active, FollowUpEndedError);
+  }
+
+  private failPendingSidecarItems(sessionId: string, error: string): void {
     this.resetNativeDispatch(sessionId);
     const pending = this.pendingMessageQueue
       .list(sessionId)
@@ -81,7 +150,7 @@ export class PiRuntimeQueueController {
     for (const item of pending) {
       this.pendingMessageQueue.restore(sessionId, {
         ...item,
-        error: 'The session changed before Pi delivered this follow-up.',
+        error,
       });
     }
     if (pending.length > 0) this.emitQueueUpdated(sessionId);
@@ -169,7 +238,9 @@ export class PiRuntimeQueueController {
     const actions = this.queuedControlActions.get(sessionId) ?? [];
     actions.push(action);
     this.queuedControlActions.set(sessionId, actions);
-    if (!active.isRunning) void this.flushControlActions(sessionId, active);
+    if (!active.isRunning && !active.continuingSession && !active.revalidatingModelScope) {
+      void this.flushControlActions(sessionId, active);
+    }
     return { success: true };
   }
 
@@ -181,14 +252,29 @@ export class PiRuntimeQueueController {
     skillIds?: string[],
   ): Promise<{ success: boolean; item?: CoworkPendingMessage; error?: string }> {
     const active = this.host.activeSessions.get(sessionId);
-    if (!this.isWorkSession(sessionId, active)) {
-      return { success: false, error: 'Pending message queue is only available in Work sessions.' };
+    const admission = canAcceptQueueAdmission({
+      hasActiveSession: Boolean(active),
+      isWorkSession: this.isWorkSession(sessionId, active),
+      isRunning: Boolean(active?.isRunning && this.host.isSessionRunning(sessionId)),
+      aborted: Boolean(active?.aborted),
+      revalidatingModelScope: Boolean(active?.revalidatingModelScope),
+      continuingSession: Boolean(active?.continuingSession),
+      isCompacting: Boolean(active?.piSession.isCompacting),
+      turnFailed: Boolean(active?.turnFailed),
+      errorSurfaced: Boolean(active?.errorSurfaced),
+      unattendedReserved: Boolean(active?.unattended && active?.onSettled),
+      hasPendingInteraction: Boolean(this.hasPendingInteraction?.(sessionId)),
+      nativeStreaming: active?.piSession.isStreaming,
+      turnAgentStarted: Boolean(active?.turnAgentStarted),
+      kind: PiQueueAdmissionKind.FollowUp,
+    });
+    if (!admission.allowed) {
+      return {
+        success: false,
+        error: queueRejectionError(admission.reason, PiQueueAdmissionKind.FollowUp),
+      };
     }
-    if (!active || !this.host.isSessionRunning(sessionId)) {
-      return { success: false, error: 'The Work session is not running.' };
-    }
-    if (active.unattended && active.onSettled)
-      return { success: false, error: ScheduledInputError };
+    if (!active) return { success: false, error: 'The Work session is not running.' };
     const normalizedText = text.trim();
     if (!hasVisiblePromptContent(normalizedText))
       return { success: false, error: 'Message text is required.' };
@@ -199,6 +285,9 @@ export class PiRuntimeQueueController {
       active.submissionToken === submissionToken &&
       active.isRunning &&
       !active.aborted &&
+      !active.turnFailed &&
+      !active.errorSurfaced &&
+      !(active.turnAgentStarted && active.piSession.isStreaming === false) &&
       !signal.aborted;
     const previous = this.pendingImageAdmissions.get(sessionId);
     if (!previous && !imageAttachments?.length) {
@@ -346,12 +435,29 @@ export class PiRuntimeQueueController {
   /** A new explicit input goes straight to Pi; accepted inputs are never rebuilt. */
   async steerInput(sessionId: string, text: string): Promise<{ success: boolean; error?: string }> {
     const active = this.host.activeSessions.get(sessionId);
-    if (!active || active.aborted || !this.host.isSessionRunning(sessionId)) {
-      return { success: false, error: 'The Work session is not running.' };
+    const admission = canAcceptQueueAdmission({
+      hasActiveSession: Boolean(active),
+      isWorkSession: this.isWorkSession(sessionId, active),
+      isRunning: Boolean(active?.isRunning && this.host.isSessionRunning(sessionId)),
+      aborted: Boolean(active?.aborted),
+      revalidatingModelScope: Boolean(active?.revalidatingModelScope),
+      continuingSession: Boolean(active?.continuingSession),
+      isCompacting: Boolean(active?.piSession.isCompacting),
+      turnFailed: Boolean(active?.turnFailed),
+      errorSurfaced: Boolean(active?.errorSurfaced),
+      unattendedReserved: Boolean(active?.unattended && active?.onSettled),
+      hasPendingInteraction: Boolean(this.hasPendingInteraction?.(sessionId)),
+      nativeStreaming: active?.piSession.isStreaming,
+      turnAgentStarted: Boolean(active?.turnAgentStarted),
+      kind: PiQueueAdmissionKind.Steer,
+    });
+    if (!admission.allowed) {
+      return {
+        success: false,
+        error: queueRejectionError(admission.reason, PiQueueAdmissionKind.Steer),
+      };
     }
-    if (active.unattended && active.onSettled)
-      return { success: false, error: ScheduledInputError };
-    if (active.resourceState.chatMode || !hasVisiblePromptContent(text)) {
+    if (!active || !hasVisiblePromptContent(text)) {
       return { success: false, error: 'Steering requires a Work session and message text.' };
     }
     try {
@@ -361,7 +467,14 @@ export class PiRuntimeQueueController {
       const onQueued = (message: NonNullable<PiEvent['message']>) => {
         if (settled) return;
         settled = true;
-        if (this.nativeInputs.get(sessionId) !== inputs || !active.isRunning) {
+        if (
+          this.nativeInputs.get(sessionId) !== inputs ||
+          !active.isRunning ||
+          active.aborted ||
+          active.turnFailed ||
+          active.errorSurfaced ||
+          active.piSession.isStreaming === false
+        ) {
           throw new Error('The Work session ended before Pi accepted the steering input.');
         }
         inputs.set(message, { steerText: text });

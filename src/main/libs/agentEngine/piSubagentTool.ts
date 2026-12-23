@@ -89,6 +89,7 @@ export interface PiSubagentToolDeps {
     cwd: string,
     systemPrompt: string,
     maxOutputTokens: number,
+    signal?: AbortSignal,
   ): Promise<unknown>;
   onChildToolActivity?: (event: PiSubagentChildToolEvent) => void;
 }
@@ -225,6 +226,13 @@ async function runSubagent(
 ): Promise<SubagentRunResult> {
   const startedAt = Date.now();
   let subSession: PiSubagentSubSession | null = null;
+  const subagentAbortController = new AbortController();
+  const onParentAbort = () => subagentAbortController.abort(signal?.reason);
+  if (signal?.aborted) {
+    subagentAbortController.abort(signal.reason);
+  } else {
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+  }
   try {
     signal?.throwIfAborted();
     const pi = await getPiSubagentModules();
@@ -243,10 +251,13 @@ async function runSubagent(
     const isReadOnlyProfile =
       profile.id === PiSubagentProfileId.Reviewer ||
       profile.id === PiSubagentProfileId.Planner ||
-      profile.id === PiSubagentProfileId.Scout;
+      profile.id === PiSubagentProfileId.Scout ||
+      profile.id === PiSubagentProfileId.Researcher;
     const researcher = profile.id === PiSubagentProfileId.Researcher;
     if (isReadOnlyProfile) {
-      subOptions.tools = ['read', 'grep', 'find', 'ls'];
+      subOptions.tools = researcher
+        ? ['read', 'grep', 'find', 'ls', PiWebSearchToolName]
+        : ['read', 'grep', 'find', 'ls'];
     } else if (process.platform === 'win32') {
       subOptions.excludeTools = ['bash'];
     }
@@ -260,7 +271,12 @@ async function runSubagent(
     const systemPrompt = researcher
       ? `${profile.systemPrompt}\n\nUse ${PiWebSearchToolName} to retrieve sources before reporting current web claims.`
       : profile.systemPrompt;
-    const resourceLoader = await deps.createPiResourceLoader(cwd, systemPrompt, maxOutputTokens);
+    const resourceLoader = await deps.createPiResourceLoader(
+      cwd,
+      systemPrompt,
+      maxOutputTokens,
+      subagentAbortController.signal,
+    );
     subOptions.resourceLoader = resourceLoader;
     if (
       resourceLoader &&
@@ -276,7 +292,7 @@ async function runSubagent(
     subSession = session;
     signal?.throwIfAborted();
     const result = await runPiSubagent(session, task, {
-      signal,
+      signal: subagentAbortController.signal,
       parentToolCallId,
       onChildToolEvent: event => {
         deps.onChildToolActivity?.(event);
@@ -317,6 +333,10 @@ async function runSubagent(
       },
     };
   } finally {
+    // Abort subagent-scoped approvals before awaiting subSession.abort() so Pi's
+    // waitForIdle() does not block until the 10-minute permission gate timeout.
+    subagentAbortController.abort();
+    signal?.removeEventListener('abort', onParentAbort);
     if (subSession) {
       try {
         await subSession.abort();

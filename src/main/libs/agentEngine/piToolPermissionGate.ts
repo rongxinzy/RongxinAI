@@ -41,6 +41,7 @@ export interface PiToolAuthorizationInput {
   toolInput: Record<string, unknown>;
   approvalMode: WorkbenchApprovalMode;
   annotations?: ToolAnnotations;
+  workspaceRoot?: string;
   signal?: AbortSignal;
   timeoutMs?: number;
 }
@@ -83,7 +84,12 @@ export class PiToolPermissionGate {
   constructor(private readonly host: PiToolPermissionGateHost) {}
 
   async authorizeToolCall(input: PiToolAuthorizationInput): Promise<PiToolAuthorizationResult> {
-    const riskLevel = classifyWorkbenchToolRisk(input.toolName, input.toolInput, input.annotations);
+    const riskLevel = classifyWorkbenchToolRisk(
+      input.toolName,
+      input.toolInput,
+      input.annotations,
+      input.workspaceRoot,
+    );
     const promptRequired = requiresToolPermissionPrompt(input.approvalMode, riskLevel);
     const requestId = randomUUID();
 
@@ -183,13 +189,16 @@ export class PiToolPermissionGate {
   }
 
   resolvePermission(requestId: string, result: PiPermissionResult): void {
-    const denied = result.behavior === 'deny';
-    const reason = denied ? result.message || 'The user denied this action.' : undefined;
+    const allowed = result?.behavior === 'allow';
+    const reason = allowed
+      ? undefined
+      : (result && 'message' in result && typeof result.message === 'string' && result.message) ||
+        'The user denied this action.';
     this.settlePendingApproval(
       requestId,
-      denied ? 'deny' : 'allow',
-      denied ? { allow: false, reason } : { allow: true },
-      denied ? WorkbenchApprovalDecision.Denied : WorkbenchApprovalDecision.Approved,
+      allowed ? 'allow' : 'deny',
+      allowed ? { allow: true } : { allow: false, reason },
+      allowed ? WorkbenchApprovalDecision.Approved : WorkbenchApprovalDecision.Denied,
     );
   }
 

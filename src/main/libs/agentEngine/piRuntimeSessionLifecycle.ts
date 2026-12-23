@@ -99,13 +99,20 @@ export function stopActivePiRuntimeSession(
       );
     }
     host.clearToolPermissionsBySession(sessionId);
+    host.queue.clear(sessionId);
     if (cause && (initializing || !host.retainedSessionIds.has(sessionId))) {
       recordSessionInterruption(host, sessionId, cause);
     }
     if (initializing) host.emit('sessionStopped', sessionId);
     return;
   }
-  if (!active.isRunning && active.aborted) return;
+  if (
+    !active.isRunning &&
+    !active.continuingSession &&
+    !active.revalidatingModelScope &&
+    active.aborted
+  )
+    return;
 
   const transcriptErrors: unknown[] = [];
   if (persistTranscript) {
@@ -122,6 +129,9 @@ export function stopActivePiRuntimeSession(
   // session object, which may be in an inconsistent state after abort.
   active.aborted = true;
   active.isRunning = false;
+  active.continuingSession = false;
+  active.revalidatingModelScope = false;
+  active.turnAgentStarted = false;
   active.turnFailed = false;
   const onSettled = active.onSettled;
   active.onSettled = undefined;
@@ -137,7 +147,6 @@ export function stopActivePiRuntimeSession(
   // Drop the Pi session after the turn is aborted. IM routing still treats the
   // session as active via retainedSessionIds, and the next turn rebuilds from SQLite.
   host.stopNativeSession(sessionId, active);
-  host.queue.resetNativeDispatch(sessionId);
   const { workbenchRunId } = active;
   if (workbenchRunId) {
     observeWorkbench(sessionId, () =>
@@ -145,6 +154,9 @@ export function stopActivePiRuntimeSession(
     );
   }
   host.clearToolPermissionsBySession(sessionId);
+  // Clear queued messages before emitting sessionStopped so observers never see
+  // stale pending items or have a synchronous restart's queue wiped afterwards.
+  host.queue.clear(sessionId);
   onSettled?.({ ok: false, error: reason });
   host.emit('sessionStopped', sessionId);
   if (cause) {
@@ -172,7 +184,6 @@ export function stopActivePiRuntimeSession(
     [...host.activeSessions.values()].filter(session => session.isRunning).length,
     { failed: true, reason },
   );
-  host.queue.clear(sessionId);
   if (transcriptErrors.length === 1) throw transcriptErrors[0];
   if (transcriptErrors.length > 1) {
     throw new AggregateError(
@@ -265,7 +276,8 @@ export async function onPiSessionDeleted(
 export function evictIdlePiRuntimeSessions(host: PiRuntimeAdapterHost, now = Date.now()): void {
   const allIdle = [...host.activeSessions.values()]
     .filter(session => {
-      if (session.isRunning || session.revalidatingModelScope) return false;
+      if (session.isRunning || session.revalidatingModelScope || session.continuingSession)
+        return false;
       if (session.artifactRecorder?.pendingFinalCapture) return false;
       if (host.queue.hasPendingFollowUp(session.sessionId)) return false;
       if (host.queue.hasQueuedControlActions(session.sessionId)) return false;

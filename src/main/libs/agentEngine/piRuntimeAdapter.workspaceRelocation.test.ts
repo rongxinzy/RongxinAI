@@ -21,6 +21,11 @@ setupPiRuntimeAdapterSuite();
 let adapter: PiRuntimeAdapter;
 afterEach(() => adapter.stopAllSessions());
 
+const settleTurn = () =>
+  (mockSession.subscribe.mock.calls.at(-1)?.[0] as ((e: { type: string }) => void) | undefined)?.({
+    type: 'agent_settled',
+  });
+
 test.each(Object.values(CoworkSessionMode))(
   'recreates a %s session when its workspace changes',
   async sessionMode => {
@@ -37,6 +42,7 @@ test.each(Object.values(CoworkSessionMode))(
     const unsubscribe = vi.fn();
     previous.unsubscribe = unsubscribe;
     const sessionFile = seedPersistedPiSession(root, sessionId);
+    settleTurn();
 
     await adapter.continueSession(sessionId, 'Only the new prompt', {
       workspaceRoot: workspaceB,
@@ -74,6 +80,7 @@ test.each([false, true])(
     const workspaceRoot = createTemporaryWorkspace();
     adapter = createTestPiRuntime();
     await adapter.startSession('unchanged', 'First prompt', { workspaceRoot });
+    settleTurn();
     const previous = adapter.activeSessions.get('unchanged');
 
     await adapter.continueSession('unchanged', 'Next prompt', omit ? {} : { workspaceRoot });
@@ -97,6 +104,7 @@ test.each([false, true])('preserves skip-user-message semantics on relocation (%
   await adapter.startSession('skip-user', 'First prompt', {
     workspaceRoot: createTemporaryWorkspace(),
   });
+  settleTurn();
   addMessage.mockClear();
 
   await adapter.continueSession('skip-user', 'Next prompt', {
@@ -123,6 +131,7 @@ test('rebinds project memory to the new workspace', async () => {
     } as unknown as ProjectMemoryService,
   });
   await adapter.startSession('memory-relocation', 'First prompt', { workspaceRoot: workspaceA });
+  settleTurn();
 
   await adapter.continueSession('memory-relocation', 'Next prompt', { workspaceRoot: workspaceB });
 

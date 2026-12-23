@@ -77,6 +77,7 @@ import {
 } from './piRuntimeSessionLifecycle';
 import { PiRuntimeTurnEvents, type PiSummaryOmission } from './piRuntimeTurnEvents';
 import { PiRuntimeTurnRecovery } from './piRuntimeTurnRecovery';
+import { isSessionBusyForOwnership } from './piSessionOwnershipFsm';
 import { recordCheckpointFallback } from '../../memory/sessionCheckpointService';
 import { HarnessActivationType } from '../../../shared/harness/constants';
 import { invalidatePiSessionDir } from './piSessionStore';
@@ -149,7 +150,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   readonly getScheduledTaskDeliveryForSession: PiRuntimeDependencies['getScheduledTaskDeliveryForSession'];
 
-  readonly queue = new PiRuntimeQueueController(this);
+  readonly queue = new PiRuntimeQueueController(this, sessionId =>
+    this.hasPendingInteraction(sessionId),
+  );
   readonly sessionMemory = new PiRuntimeSessionMemory();
 
   readonly turnEvents = new PiRuntimeTurnEvents({
@@ -170,6 +173,10 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     flushControlActions: (sessionId, active) => this.queue.flushControlActions(sessionId, active),
     onPiUserMessageStart: (sessionId, active, message) =>
       this.queue.onNativeUserMessageStart(sessionId, active, message),
+    failPendingFollowUps: (sessionId, active, reason) =>
+      this.queue.failPendingFollowUps(sessionId, active, reason),
+    reconcileQueueOnTurnSettled: (sessionId, active) =>
+      this.queue.reconcileOnTurnSettled(sessionId, active),
     flushPendingError: (sessionId, active) => this.recovery.flushPendingError(sessionId, active),
     createSessionMemoryCompletion: active => this.sessionMemory.createCompletion(active),
     recordSummaryOmission: (sessionId, turn, artifacts) =>
@@ -718,10 +725,22 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
 
   isSessionRunning(sessionId: string): boolean {
     const active = this.activeSessions.get(sessionId);
-    return (
-      this.initializingSessions.has(sessionId) ||
-      Boolean(active && active.isRunning && !active.aborted)
-    );
+    return isSessionBusyForOwnership({
+      initializing: this.initializingSessions.has(sessionId),
+      hasActiveSession: Boolean(active),
+      aborted: Boolean(active?.aborted),
+      isRunning: Boolean(active?.isRunning),
+      revalidatingModelScope: Boolean(active?.revalidatingModelScope),
+      continuingSession: Boolean(active?.continuingSession),
+    });
+  }
+
+  private hasPendingInteraction(sessionId: string): boolean {
+    if (this.permissionGate.firstPendingApproval(id => id === sessionId)) return true;
+    for (const question of this.pendingAskUserQuestions.values()) {
+      if (question.sessionId === sessionId) return true;
+    }
+    return false;
   }
 
   isSessionCompacting(sessionId: string): boolean {
@@ -784,7 +803,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
   hasRunningSessions(): boolean {
     return (
       this.initializingSessions.size > 0 ||
-      [...this.activeSessions.values()].some(session => session.isRunning && !session.aborted)
+      [...this.activeSessions.values()].some(
+        session =>
+          !session.aborted &&
+          (session.isRunning || session.revalidatingModelScope || session.continuingSession),
+      )
     );
   }
 
@@ -794,7 +817,9 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     const active = this.activeSessions.get(sessionId);
     if (!active || active.aborted || isPiCompanionChatSession(sessionId))
       throw new Error('The local coding session is not active.');
-    if (active.isRunning) throw new Error('The local coding session is still running.');
+    if (this.isSessionRunning(sessionId)) {
+      throw new Error('The local coding session is still running.');
+    }
     if (!active.piSession.compact) throw new Error('Context compaction is unavailable.');
     const result = await this.trackTurnSubmission(sessionId, () =>
       this.runWithLocalModelLease(sessionId, undefined, () => active.piSession.compact!()),

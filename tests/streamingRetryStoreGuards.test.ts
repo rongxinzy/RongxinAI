@@ -42,6 +42,8 @@ describe('streaming retry store guards', () => {
         },
       });
       listener!({ type: 'turn_end' });
+      listener!({ type: 'agent_end' });
+      listener!({ type: 'agent_settled' });
 
       const afterError = store.getSession('a9-session', null, {
         includeArtifacts: false,

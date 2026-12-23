@@ -906,3 +906,84 @@ test('closes a started run when existing-session setup fails before runtime exec
 
   handler.destroy();
 });
+
+test('denies concurrent unshown permission without hijacking active IM prompt', async () => {
+  const runtime = new FakeRuntime();
+  const coworkStore = new FakeCoworkStore();
+  vi.spyOn(runtime, 'isSessionActive').mockReturnValue(true);
+  const respond = vi.spyOn(runtime, 'respondToPermission');
+  const handler = new IMCoworkHandler({
+    coworkRuntime: runtime,
+    coworkStore,
+    imStore: new FakeIMStore(),
+  });
+  try {
+    const t1 = handler.processMessage(createMessage({ content: '执行' }), undefined, 'workspace-1');
+    await vi.waitFor(() => expect(runtime.continueCalls).toHaveLength(1));
+    runtime.emit('permissionRequest', 'session-1', {
+      requestId: 'req-write',
+      toolName: 'write',
+      toolInput: { path: 'notes.txt', content: 'safe' },
+    });
+    await expect(t1).resolves.toContain('工具: write');
+    runtime.emit('permissionRequest', 'session-1', {
+      requestId: 'req-bash',
+      toolName: 'bash',
+      toolInput: { command: 'echo hijacked' },
+    });
+    expect(respond).toHaveBeenCalledWith('req-bash', {
+      behavior: 'deny',
+      message: 'Another approval is already pending; cannot prompt concurrently.',
+    });
+    const ok = handler.processMessage(createMessage({ content: '允许' }));
+    expect(respond).toHaveBeenLastCalledWith(
+      'req-write',
+      expect.objectContaining({ behavior: 'allow' }),
+    );
+    coworkStore.addMessage('session-1', {
+      id: 'a1',
+      type: 'assistant',
+      content: '已完成',
+      timestamp: Date.now(),
+    });
+    runtime.emit('complete', 'session-1');
+    await expect(ok).resolves.toBe('已完成');
+  } finally {
+    handler.destroy();
+  }
+});
+
+test('stops active turn when IM user replies deny without duplicate terminal events', async () => {
+  const runtime = new FakeRuntime();
+  const statuses: unknown[] = [];
+  vi.spyOn(runtime, 'isSessionActive').mockReturnValue(true);
+  const respond = vi.spyOn(runtime, 'respondToPermission');
+  const handler = new IMCoworkHandler({
+    coworkRuntime: runtime,
+    coworkStore: new FakeCoworkStore(),
+    imStore: new FakeIMStore(),
+    activityService: { recordChannelRun: run => (statuses.push(run.status), null) },
+  });
+  try {
+    const t1 = handler.processMessage(createMessage({ content: '运行' }), undefined, 'workspace-1');
+    await vi.waitFor(() => expect(runtime.continueCalls).toHaveLength(1));
+    runtime.emit('permissionRequest', 'session-1', {
+      requestId: 'req-1',
+      toolName: 'bash',
+      toolInput: { command: 'rm -rf tmp' },
+    });
+    await expect(t1).resolves.toContain('工具: bash');
+    await expect(handler.processMessage(createMessage({ content: '拒绝' }))).resolves.toBe(
+      '已拒绝本次操作，任务未继续执行。',
+    );
+    expect(respond).toHaveBeenCalledWith('req-1', {
+      behavior: 'deny',
+      message: 'Operation denied by IM user confirmation.',
+    });
+    expect(runtime.stopCalls).toEqual(['session-1']);
+    runtime.emit('sessionStopped', 'session-1');
+    expect(statuses).toEqual([ActivityStatus.Running, ActivityStatus.Failed]);
+  } finally {
+    handler.destroy();
+  }
+});
