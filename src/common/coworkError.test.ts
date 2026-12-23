@@ -193,6 +193,10 @@ test('max_tokens parameter-range 400 errors are NOT misclassified as InputTooLon
     'Range of max_tokens should be [1, 8192]',
     'max_completion_tokens is too large: 121904. This model supports at most 16384 completion tokens.',
     '400 Bad Request: max_tokens: 65536 > 8192, which is the maximum allowed number of output tokens',
+    "max_tokens exceeds model's maximum output tokens (8192)",
+    "Requested max_tokens (32768) exceeds model's max output tokens (8192)",
+    '参数 max_tokens 超出最大输出长度限制，最大允许 8192',
+    'max_tokens exceeds 1024',
   ]) {
     expect(classifyCoworkError(raw).kind, raw).not.toBe(CoworkErrorKind.InputTooLong);
   }
@@ -203,6 +207,77 @@ test('max_tokens parameter-range 400 errors are NOT misclassified as InputTooLon
       "This model's maximum context length is 8192 tokens. However, you requested 9000 tokens (7000 in the messages, 2000 in max_tokens).",
     ).kind,
   ).toBe(CoworkErrorKind.InputTooLong);
+});
+
+test('context overflow recovery & compaction exhaustion classify as InputTooLong', () => {
+  for (const raw of [
+    'Context overflow recovery failed after one compact-and-retry attempt. Try reducing context or switching to a larger-context model.',
+    'Summary instructions leave no room for source text in the model context',
+    'Summarization did not reduce the oversized history',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.InputTooLong);
+  }
+});
+
+test('HTTP 429 quota/billing errors classify as BudgetExceeded while Gemini RESOURCE_EXHAUSTED stays RateLimited', () => {
+  for (const raw of [
+    '429: {"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota"}',
+    '429 {"error":{"message":"Insufficient balance","code":"insufficient_balance"}}',
+    '429 {"error":{"code":"1308","message":"Usage limit reached"}}',
+    'Zhipu 1308 usage limit reached',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.BudgetExceeded);
+  }
+  expect(classifyCoworkError('RESOURCE_EXHAUSTED: quota exceeded').kind).toBe(
+    CoworkErrorKind.RateLimited,
+  );
+  expect(classifyCoworkError('529 Service busy, try again later')).toMatchObject({
+    kind: CoworkErrorKind.RateLimited,
+    statusCode: 529,
+  });
+});
+
+test('budgeted thinking floor classifies as ModelCapabilityUnsupported', () => {
+  expect(
+    classifyCoworkError(
+      'Budgeted thinking requires at least 2048 max output tokens, but model "claude" only allows 1500',
+    ).kind,
+  ).toBe(CoworkErrorKind.ModelCapabilityUnsupported);
+});
+
+test('Anthropic refusal/sensitive and Zhipu 1301 moderation classify as ContentFiltered', () => {
+  for (const raw of [
+    'The model refused to complete the request',
+    'Provider stopped with: sensitive',
+    '系统检测到输入或生成内容可能包含不安全或敏感内容',
+    '400 {"error":{"code":"1301","message":"sensitive content detected"}}',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.ContentFiltered);
+  }
+});
+
+test('expanded 5xx server codes and tightened EngineNotReady matching', () => {
+  for (const [raw, statusCode] of [
+    ['504 Gateway Time-out', 504],
+    ['520 Web Server Returned an Unknown Error', 520],
+    ['522 Connection Timed Out', 522],
+    ['524 A timeout occurred', 524],
+  ] as const) {
+    expect(classifyCoworkError(raw), raw).toMatchObject({
+      kind: CoworkErrorKind.ServerError,
+      statusCode,
+    });
+  }
+  expect(classifyCoworkError('400 The requested model endpoint is not running').kind).not.toBe(
+    CoworkErrorKind.EngineNotReady,
+  );
+  for (const raw of [
+    'Agent engine Gateway is not running.',
+    'The model service is not running.',
+    'Channel runtime is not running.',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.EngineNotReady);
+  }
 });
 
 // ─── Empty response vs genuine stream interruption ─────────────────────────
@@ -231,6 +306,11 @@ test('genuine network / SSE interruptions still classify as StreamInterrupted', 
     'premature close',
     'The operation was aborted',
     'stream was interrupted',
+    'Stream ended without finish_reason',
+    'Anthropic stream ended before message_stop',
+    'Anthropic stream ended without a stop reason',
+    'OpenAI Responses stream ended before a terminal response event',
+    'Error reading response: malformed server-sent event JSON.',
   ]) {
     expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.StreamInterrupted);
   }

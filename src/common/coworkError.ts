@@ -96,6 +96,8 @@ export interface CoworkError {
 interface ErrorRule {
   kind: CoworkErrorKind;
   pattern: RegExp;
+  /** Exclude false-positive matches without loosening the primary pattern */
+  exclude?: RegExp;
   /** Extract metadata like statusCode from the error string */
   extract?: (error: string) => Partial<CoworkError>;
 }
@@ -117,19 +119,24 @@ const RULES: ErrorRule[] = [
     extract: () => ({ statusCode: 401 }),
   },
 
-  // ── Rate limit (must precede budget — "RESOURCE_EXHAUSTED: quota exceeded" is rate-limit, not billing) ──
-  {
-    kind: CoworkErrorKind.RateLimited,
-    pattern: /\b429\b|rate[_\s]limit|too many requests|overloaded|RESOURCE_EXHAUSTED/i,
-    extract: () => ({ statusCode: 429 }),
-  },
-
-  // ── Budget ──────────────────────────────────────────────────────────────
+  // ── Budget (before RateLimited so 429 insufficient_quota/1308 isn't masked;
+  // Gemini RESOURCE_EXHAUSTED stays RateLimited via exclude) ──────────────
   {
     kind: CoworkErrorKind.BudgetExceeded,
     pattern:
-      /insufficient.*(?:balance|quota|credits)|billing|quota[_\s]exceeded|Arrearage|account.*not.*in.*good.*standing|余额不足|\b402\b/i,
+      /insufficient.*(?:balance|quota|credits)|exceeded your current quota|billing|quota[_\s]exceeded|Arrearage|account.*not.*in.*good.*standing|余额不足|\b402\b|"code"\s*:\s*"?1308(?![0-9])|\b1308\b.*usage\s+limit|usage\s+limit\s+reached/i,
+    exclude: /RESOURCE_EXHAUSTED/i,
     extract: () => ({ statusCode: 402 }),
+  },
+
+  // ── Rate limit ──────────────────────────────────────────────────────────
+  {
+    kind: CoworkErrorKind.RateLimited,
+    pattern: /\b429\b|\b529\b|rate[_\s]limit|too many requests|overloaded|RESOURCE_EXHAUSTED/i,
+    extract: (error: string) => {
+      const m = error.match(/\b(429|529)\b/);
+      return { statusCode: m ? parseInt(m[1], 10) : 429 };
+    },
   },
 
   // ── Output token limit (before input/context limits) ───────────────────
@@ -143,7 +150,9 @@ const RULES: ErrorRule[] = [
   {
     kind: CoworkErrorKind.InputTooLong,
     pattern:
-      /input.*too.*long|prompt.*too.*long|context.*length.*exceeded|range of input length|\b413\b|payload.*too.*large|request.*entity.*too.*large|max[_\s]tokens\s+exceed(?:ed|s)?|exceed(?:ed|s)?\s+max[_\s]tokens|exceed.*context|context.*(?:size|window|limit|length).*exceed|exceed_context_size_error|context_overflow|maximum context length|is longer than the model'?s context length|prompt token.*exceed|token.*limit.*exceed|exceed.*token.*limit|reduce the length of the messages|prompt exceeds max length|larger than the maximum context length|超出.*(?:上下文|长度)|(?:上下文|输入).*(?:超限|过长|超出)|model requires context size/i,
+      /input.*too.*long|prompt.*too.*long|context.*length.*exceeded|range of input length|\b413\b|payload.*too.*large|request.*entity.*too.*large|max[_\s]tokens\s+exceed(?:ed|s)?|exceed(?:ed|s)?\s+max[_\s]tokens|exceed.*context|context.*(?:size|window|limit|length).*exceed|exceed_context_size_error|context_overflow|context overflow(?: recovery failed)?|summary instructions leave no room|summarization did not reduce the oversized history|maximum context length|is longer than the model'?s context length|prompt token.*exceed|token.*limit.*exceed|exceed.*token.*limit|reduce the length of the messages|prompt exceeds max length|larger than the maximum context length|超出.*(?:上下文|长度)|(?:上下文|输入).*(?:超限|过长|超出)|model requires context size/i,
+    exclude:
+      /^(?![\s\S]*(?:\bcontext\b|\bprompt\b|\binput\b|上下文|输入))[\s\S]*\bmax_(?:completion_|output_)?tokens\b[^\n]*(?:exceeds?\s+(?:(?:the\s+|model'?s\s+)?(?:max(?:imum)?\s+)?(?:output|completion|limit\b)|\d+)|最大输出|输出长度)/i,
     extract: (error: string) => {
       const m = error.match(/\b(400|413)\b/);
       const code = m ? parseInt(m[1], 10) : 400;
@@ -168,7 +177,7 @@ const RULES: ErrorRule[] = [
   {
     kind: CoworkErrorKind.ContentFiltered,
     pattern:
-      /DataInspectionFailed|content.*(?:review|filter)|审核未通过|未通过.*审核|inappropriate.*content|\b451\b|flagged.*input/i,
+      /DataInspectionFailed|content.*(?:review|filter)|审核未通过|未通过.*审核|inappropriate.*content|\b451\b|flagged.*input|model refused to complete the request|provider stopped with:\s*sensitive|不安全或敏感内容|\b1301\b.*(?:敏感|安全|sensitive)/i,
     extract: () => ({ statusCode: 451 }),
   },
 
@@ -212,7 +221,7 @@ const RULES: ErrorRule[] = [
     // A bare "mmproj" mention is not a capability verdict (logs mention the
     // projector when loading it, too) — only failure wording after it counts.
     pattern:
-      /image input is not supported|mmproj[^"\n]*(?:missing|not\s+\w+|fail\w*|unsupported)|does not support (?:image|vision|audio|video)(?: input)?|modality not supported/i,
+      /image input is not supported|mmproj[^"\n]*(?:missing|not\s+\w+|fail\w*|unsupported)|does not support (?:image|vision|audio|video)(?: input)?|modality not supported|budgeted thinking requires at least/i,
     extract: (error: string) => {
       const m = error.match(/\b([45]\d{2})\b/);
       return m ? { statusCode: parseInt(m[1], 10) } : {};
@@ -222,9 +231,10 @@ const RULES: ErrorRule[] = [
   // ── Server ──────────────────────────────────────────────────────────────
   {
     kind: CoworkErrorKind.ServerError,
-    pattern: /internal.server.error|bad.gateway|service.unavailable|\b50[023]\b/i,
+    pattern:
+      /internal.server.error|bad.gateway|service.unavailable|gateway.time-?out|\b50[0234]\b|\b52[024]\b/i,
     extract: (error: string) => {
-      const m = error.match(/\b(50[023])\b/);
+      const m = error.match(/\b(50[0234]|52[024])\b/);
       return m ? { statusCode: parseInt(m[1], 10) } : {};
     },
   },
@@ -241,7 +251,7 @@ const RULES: ErrorRule[] = [
     // An abort or a dropped stream. Deliberately narrow: matching a bare
     // "terminated" would swallow unrelated upstream wording.
     pattern:
-      /\baborted\b|operation was aborted|socket hang up|premature close|stream (?:was )?(?:closed|interrupted)|ECONNRESET/i,
+      /\baborted\b|operation was aborted|socket hang up|premature close|stream (?:was )?(?:closed|interrupted)|stream ended (?:without (?:finish_reason|a stop reason)|before (?:message_stop|a terminal response event))|malformed server-sent event json|ECONNRESET/i,
   },
 
   // ── Empty response (HTTP 200 stop without visible text) ─────────────────
@@ -285,7 +295,8 @@ const RULES: ErrorRule[] = [
   // ── Engine not ready ────────────────────────────────────────────────────
   {
     kind: CoworkErrorKind.EngineNotReady,
-    pattern: /engine.*not.*ready|gateway.*not.*ready|not.*running/i,
+    pattern:
+      /engine.*not.*ready|gateway.*not.*ready|(?:engine|gateway|service|runtime).*not.*running/i,
   },
 
   // ── Unknown (catch-all from upstream wrappers) ──────────────────────────
@@ -304,7 +315,7 @@ const RULES: ErrorRule[] = [
 export function classifyCoworkError(rawError: string): CoworkError {
   // Find first matching rule
   for (const rule of RULES) {
-    if (rule.pattern.test(rawError)) {
+    if (rule.pattern.test(rawError) && !rule.exclude?.test(rawError)) {
       const extracted = rule.extract ? rule.extract(rawError) : {};
       const statusCode = extracted.statusCode ?? extracted.status;
       return {

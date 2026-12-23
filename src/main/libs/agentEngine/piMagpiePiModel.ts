@@ -23,7 +23,7 @@ import {
 import { t } from '../../i18n';
 import { magpieImageInput } from '../../magpie/catalog';
 import { resolveMagpieModelCompat, resolveMagpieModelLimits } from './piMagpieModelCompat';
-import { wrapMagpieNativeApi } from './piMagpieApiGuard';
+import { getLearnedMagpieMaxOutputTokens, wrapMagpieNativeApi } from './piMagpieApiGuard';
 import type { PiModelRuntime, PiModules, PiResolvedModel } from './piRuntimeSessionState';
 
 type MagpieNativeApi = 'openai-responses' | 'anthropic-messages' | 'openai-completions';
@@ -88,7 +88,9 @@ function buildMagpiePiModel(
         }),
       )
     : undefined;
-  const { contextWindow, maxTokens } = resolveMagpieModelLimits(selected);
+  const { contextWindow, maxTokens: resolvedMaxTokens } = resolveMagpieModelLimits(selected);
+  const learnedMaxTokens = getLearnedMagpieMaxOutputTokens(`${gatewayUrl}|${selected.id}`);
+  const maxTokens = Math.min(resolvedMaxTokens, learnedMaxTokens ?? resolvedMaxTokens);
   const baseUrl = api === 'anthropic-messages' ? url.origin : `${url.origin}/v1`;
   const imageInput = magpieImageInput(selected);
   const supportsImage = imageInput === ModelCapabilityStatus.Supported;
@@ -160,6 +162,7 @@ export async function resolvePiModel(
       throw new Error(t('coworkErrorModelNotFound'));
     const key = () =>
       isCurrentGateway() ? (requiresScope ? scopeKey?.() : MAGPIE_RUNTIME_API_KEY) : undefined;
+    const ceilingCacheKey = `${resolution.gatewayUrl}|${resolution.gatewayModel.id}`;
     const nativeApi = wrapMagpieNativeApi(
       api === 'openai-responses'
         ? pi.openAIResponsesApi()
@@ -167,7 +170,17 @@ export async function resolvePiModel(
           ? pi.anthropicMessagesApi()
           : pi.openAICompletionsApi(),
       pi.createAssistantMessageEventStream,
-      { isLocalModel },
+      {
+        isLocalModel,
+        ceilingCacheKey,
+        onCeilingLearned: ceiling => {
+          // ModelRuntime.prepareRequest shallow-clones model when overriding baseUrl;
+          // sync customModel directly so AgentSession's isRecoverableLength sees the learned cap.
+          if (ceiling < customModel.maxTokens) {
+            customModel.maxTokens = ceiling;
+          }
+        },
+      },
     );
     modelRuntime.registerNativeProvider(
       pi.createProvider({

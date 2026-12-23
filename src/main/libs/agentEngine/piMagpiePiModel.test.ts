@@ -201,3 +201,94 @@ test('large context_window with explicit max_output_tokens preserves wire max_to
   expect(requestBodies).toHaveLength(1);
   expect(requestBodies[0]?.max_tokens).toBe(131_072);
 });
+
+test('resolvePiModel shares learned max_tokens ceiling across sessions on the same gatewayUrl and modelId', async () => {
+  const gatewayUrl = 'http://127.0.0.1:43991/';
+  const gatewayModel: MagpieModel = {
+    id: 'deepseek/shared-ceiling-8k',
+    owned_by: 'deepseek',
+    context_window: 128_000,
+    reasoning: false,
+    native_endpoints: ['/v1/chat/completions'],
+  };
+  const requestBodies: Array<Record<string, unknown>> = [];
+  const mockFetch = vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    requestBodies.push(body);
+    if (Number(body.max_tokens) > 8192) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: 'Invalid max_tokens value, the valid range of max_tokens is [1, 8192]',
+          },
+        }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    const chunk = {
+      id: 'chatcmpl-shared',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: gatewayModel.id,
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+    };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+
+  const makeMagpie = () =>
+    ({
+      resolve: vi.fn(async () => ({
+        gatewayUrl,
+        isCurrentGateway: () => true,
+        isCurrentRoute: () => true,
+        gatewayModel,
+        provider: {
+          id: 'deepseek',
+          name: 'DeepSeek',
+          api: 'openai-completions',
+          baseUrl: 'https://api.deepseek.com/v1',
+          models: ['shared-ceiling-8k'],
+          off: false,
+          hasKey: true,
+        },
+      })),
+    }) as unknown as MagpieModelService;
+
+  const runSession = async () => {
+    const modelRuntime = { registerNativeProvider: vi.fn(), completeSimple: vi.fn() };
+    const pi = {
+      ...createStubPiModules(),
+      openAICompletionsApi: vi.fn(() => openAICompletionsApi()),
+      createAssistantMessageEventStream,
+      ModelRuntime: { create: vi.fn(async () => modelRuntime) },
+    };
+    const resolved = await resolvePiModel(pi, makeMagpie(), gatewayModel.id);
+    const provider = modelRuntime.registerNativeProvider.mock.calls[0]?.[0] as unknown as {
+      api: { streamSimple: typeof streamSimple };
+    };
+    const result = await provider.api
+      .streamSimple(
+        resolved.model,
+        normalizeContext({ messages: [{ role: 'user', content: 'Hello', timestamp: 0 }] }),
+        { apiKey: 'test-key', fetch: mockFetch },
+      )
+      .result();
+    return { resolved, result };
+  };
+
+  // Session 1 learns 8192 via 400 adaptation and syncs resolved.model.maxTokens.
+  const first = await runSession();
+  expect(first.result.stopReason).toBe('stop');
+  expect(first.resolved.model.maxTokens).toBe(8192);
+  expect(requestBodies.map(b => b.max_tokens)).toEqual([32768, 8192]);
+
+  // Session 2 starts pre-clamped to 8192 and sends 8192 directly with zero 400s.
+  const second = await runSession();
+  expect(second.result.stopReason).toBe('stop');
+  expect(second.resolved.model.maxTokens).toBe(8192);
+  expect(second.resolved.maxOutputTokens).toBe(8192);
+  expect(requestBodies.map(b => b.max_tokens)).toEqual([32768, 8192, 8192]);
+});

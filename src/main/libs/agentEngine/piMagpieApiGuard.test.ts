@@ -10,8 +10,10 @@ import { anthropicMessagesApi, isContextOverflow } from '@earendil-works/pi-ai/c
 import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import {
   clampMagpieMaxTokensToContext,
+  getLearnedMagpieMaxOutputTokens,
   normalizeContextOverflowErrorMessage,
   parseMaxTokensCeilingFromErrorBody,
+  recordLearnedMagpieMaxOutputTokens,
   wrapMagpieNativeApi,
 } from './piMagpieApiGuard';
 import * as httpIdleTimeout from './piHttpIdleTimeout';
@@ -388,6 +390,55 @@ test.each([
     }),
     8192,
   ],
+  [
+    'FastAPI Pydantic array detail with ctx.le',
+    JSON.stringify({
+      detail: [
+        {
+          loc: ['body', 'max_tokens'],
+          msg: 'Input should be less than or equal to 8192',
+          ctx: { le: 8192 },
+        },
+      ],
+    }),
+    8192,
+  ],
+  [
+    'FastAPI Pydantic array detail msg only',
+    JSON.stringify({
+      detail: [
+        {
+          loc: ['body', 'max_completion_tokens'],
+          msg: 'Input should be less than or equal to 16384',
+        },
+      ],
+    }),
+    16384,
+  ],
+  [
+    'Chinese max_tokens limit phrasing',
+    JSON.stringify({ error: { message: '参数 max_tokens 超出限制，最大允许 8192' } }),
+    8192,
+  ],
+  [
+    'Chinese max_tokens output length phrasing',
+    JSON.stringify({ error: { message: '参数 max_tokens 超出最大输出长度限制，最大允许 8192' } }),
+    8192,
+  ],
+  [
+    'English parenthesized max output tokens',
+    JSON.stringify({
+      error: { message: "Requested max_tokens (32768) exceeds model's max output tokens (8192)" },
+    }),
+    8192,
+  ],
+  [
+    'English maximum output tokens parenthesized',
+    JSON.stringify({
+      error: { message: "max_tokens exceeds model's maximum output tokens (8192)" },
+    }),
+    8192,
+  ],
 ])('parseMaxTokensCeilingFromErrorBody extracts ceiling for %s', (_label, body, expected) => {
   expect(parseMaxTokensCeilingFromErrorBody(body)).toBe(expected);
 });
@@ -426,6 +477,10 @@ test.each([
   ],
   ['Unrelated lower-bound error', JSON.stringify({ error: { message: 'max_tokens must be > 0' } })],
   ['Zero ceiling', JSON.stringify({ error: { message: 'max_tokens cannot exceed 0' } })],
+  [
+    'Chinese context length overflow',
+    JSON.stringify({ error: { message: '上下文长度超出限制，max_tokens 最大允许 8192' } }),
+  ],
 ])('parseMaxTokensCeilingFromErrorBody returns undefined for %s', (_label, body) => {
   expect(parseMaxTokensCeilingFromErrorBody(body)).toBeUndefined();
 });
@@ -600,4 +655,269 @@ test('wrapMagpieNativeApi adjusts Anthropic thinking.budget_tokens on ceiling cl
     .result();
   expect(tinyResult.errorMessage).toBe('400');
   expect(tinyCapFetch).toHaveBeenCalledTimes(1);
+});
+
+test('wrapMagpieNativeApi rewrites HTTP 200 JSON error envelopes and leaves normal JSON/SSE untouched', async () => {
+  const cases = [
+    {
+      name: 'auth invalid_api_key',
+      body: JSON.stringify({ error: { message: 'Invalid API key', code: 'invalid_api_key' } }),
+      contentType: 'application/json',
+      expectedStatus: 401,
+    },
+    {
+      name: 'anthropic authentication_error',
+      body: JSON.stringify({
+        type: 'error',
+        error: { type: 'authentication_error', message: 'Invalid x-api-key' },
+      }),
+      contentType: 'application/json; charset=utf-8',
+      expectedStatus: 401,
+    },
+    {
+      name: 'insufficient_quota',
+      body: JSON.stringify({
+        error: { message: 'Insufficient quota', code: 'insufficient_quota' },
+      }),
+      contentType: 'application/json',
+      expectedStatus: 402,
+    },
+    {
+      name: 'rate_limit',
+      body: JSON.stringify({ error: { message: 'Rate limit exceeded', code: 'rate_limit' } }),
+      contentType: 'application/json',
+      expectedStatus: 429,
+    },
+    {
+      name: 'generic JSON error',
+      body: JSON.stringify({ error: { message: 'Invalid model parameter' } }),
+      contentType: 'application/json',
+      expectedStatus: 400,
+    },
+    {
+      name: 'normal JSON success',
+      body: JSON.stringify({ id: 'chatcmpl-1', choices: [], error: null }),
+      contentType: 'application/json',
+      expectedStatus: 200,
+    },
+    {
+      name: 'empty error object ignored',
+      body: JSON.stringify({ ok: true, error: {} }),
+      contentType: 'application/json',
+      expectedStatus: 200,
+    },
+    {
+      name: 'SSE stream untouched',
+      body: 'data: {"error":{"message":"in sse"}}\n\n',
+      contentType: 'text/event-stream',
+      expectedStatus: 200,
+    },
+  ];
+
+  for (const c of cases) {
+    let observedStatus = 0;
+    let observedBody = '';
+    const wrapped = wrapMagpieNativeApi({
+      stream: vi.fn((_m, _ctx, opts) => {
+        const s = createAssistantMessageEventStream();
+        void (async () => {
+          const res = await opts!.fetch!('http://127.0.0.1/v1/chat/completions', {
+            method: 'POST',
+            body: JSON.stringify({ model: 'm', max_tokens: 4096 }),
+          });
+          observedStatus = res.status;
+          observedBody = await res.text();
+          s.end(makeAssistantError('done'));
+        })();
+        return s;
+      }),
+      streamSimple: vi.fn(),
+    });
+    const mockFetch = vi.fn(
+      async () =>
+        new Response(c.body, {
+          status: 200,
+          headers: { 'content-type': c.contentType },
+        }),
+    );
+    await wrapped
+      .stream(makeModel(32768), makeContext('hi'), { fetch: mockFetch as typeof fetch })
+      .result();
+    expect(observedStatus, c.name).toBe(c.expectedStatus);
+    expect(observedBody, c.name).toBe(c.body);
+  }
+});
+
+test('wrapMagpieNativeApi shares learned ceiling by cacheKey, syncs model.maxTokens, and enforces <2048 thinking floor', async () => {
+  const cacheKey = 'http://127.0.0.1:59901/|anthropic/claude-strict-1500';
+  expect(getLearnedMagpieMaxOutputTokens(cacheKey)).toBeUndefined();
+
+  const sentBodies: Array<Record<string, unknown>> = [];
+  const mockFetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    sentBodies.push(body);
+    if (Number(body.max_tokens) > 1500) {
+      return new Response(
+        JSON.stringify({
+          detail: [
+            {
+              loc: ['body', 'max_tokens'],
+              msg: 'Input should be less than or equal to 1500',
+              ctx: { le: 1500 },
+            },
+          ],
+        }),
+        { status: 422, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+
+  const wrapped1 = wrapMagpieNativeApi(anthropicMessagesApi(), createAssistantMessageEventStream, {
+    ceilingCacheKey: cacheKey,
+  });
+  const model1: Model<'anthropic-messages'> = {
+    id: 'anthropic/claude-strict-1500',
+    name: 'Claude Strict 1500',
+    api: 'anthropic-messages',
+    provider: 'magpie',
+    baseUrl: 'http://127.0.0.1:59901',
+    input: ['text'],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    reasoning: true,
+    contextWindow: 8192,
+    maxTokens: 8192,
+  };
+
+  // Turn 1 (thinking off): 422 Pydantic array adapts to 1500 and syncs live model.maxTokens.
+  await wrapped1
+    .streamSimple(model1, makeContext('hello'), {
+      apiKey: 'test-key',
+      fetch: mockFetch as unknown as typeof fetch,
+    })
+    .result();
+  expect(sentBodies.map(b => b.max_tokens)).toEqual([6961, 1500]);
+  expect(model1.maxTokens).toBe(1500);
+  expect(getLearnedMagpieMaxOutputTokens(cacheKey)).toBe(1500);
+
+  // Turn 2 on a fresh wrapped API sharing cacheKey with thinking enabled must fail before fetch.
+  const wrapped2 = wrapMagpieNativeApi(anthropicMessagesApi(), createAssistantMessageEventStream, {
+    ceilingCacheKey: cacheKey,
+  });
+  const model2: Model<'anthropic-messages'> = { ...model1, maxTokens: 8192 };
+  const callsBefore = mockFetch.mock.calls.length;
+  const thinkResult = await wrapped2
+    .streamSimple(model2, makeContext('think now'), {
+      apiKey: 'test-key',
+      reasoning: 'low',
+      fetch: mockFetch as unknown as typeof fetch,
+    })
+    .result();
+  expect(mockFetch).toHaveBeenCalledTimes(callsBefore);
+  expect(model2.maxTokens).toBe(1500);
+  expect(thinkResult.stopReason).toBe('error');
+  expect(thinkResult.errorMessage).toContain('Budgeted thinking requires at least 2048');
+  expect(thinkResult.errorMessage).toContain('1500');
+
+  // Cache is bounded to 256 entries and keeps the tightest recorded ceiling.
+  expect(recordLearnedMagpieMaxOutputTokens(cacheKey, 2000)).toBe(1500);
+  expect(recordLearnedMagpieMaxOutputTokens(cacheKey, 1200)).toBe(1200);
+  expect(getLearnedMagpieMaxOutputTokens(cacheKey)).toBe(1200);
+});
+
+test('wrapMagpieNativeApi adapts 422/400 ceiling for Uint8Array, Buffer, ArrayBuffer, and Request fetch bodies', async () => {
+  const payload = JSON.stringify({ model: 'ds', max_tokens: 32768 });
+  const encoded = new TextEncoder().encode(payload);
+  const bodyVariants: Array<{
+    name: string;
+    invoke: (f: typeof fetch) => Promise<Response>;
+  }> = [
+    {
+      name: 'Uint8Array',
+      invoke: f =>
+        f('http://127.0.0.1/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: encoded,
+        }),
+    },
+    {
+      name: 'Buffer',
+      invoke: f =>
+        f('http://127.0.0.1/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: Buffer.from(payload, 'utf8'),
+        }),
+    },
+    {
+      name: 'ArrayBuffer',
+      invoke: f =>
+        f('http://127.0.0.1/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength),
+        }),
+    },
+    {
+      name: 'Request',
+      invoke: f =>
+        f(
+          new Request('http://127.0.0.1/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: payload,
+          }),
+        ),
+    },
+  ];
+
+  for (const variant of bodyVariants) {
+    const observedMaxTokens: number[] = [];
+    const mockFetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const text =
+        typeof init?.body === 'string'
+          ? init.body
+          : init?.body instanceof ArrayBuffer
+            ? new TextDecoder().decode(new Uint8Array(init.body))
+            : ArrayBuffer.isView(init?.body)
+              ? new TextDecoder().decode(init.body)
+              : input instanceof Request
+                ? await input.text()
+                : '{}';
+      const parsed = JSON.parse(text) as { max_tokens?: number };
+      observedMaxTokens.push(Number(parsed.max_tokens));
+      if (Number(parsed.max_tokens) > 8192) {
+        return new Response(JSON.stringify({ detail: 'max_tokens must be <= 8192' }), {
+          status: 422,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+
+    const wrapped = wrapMagpieNativeApi({
+      stream: vi.fn((_m, _ctx, opts) => {
+        const s = createAssistantMessageEventStream();
+        void (async () => {
+          const res = await variant.invoke(opts!.fetch!);
+          s.end(makeAssistantError(String(res.status)));
+        })();
+        return s;
+      }),
+      streamSimple: vi.fn(),
+    });
+
+    const res = await wrapped
+      .stream(makeModel(131072, 32768), makeContext('hi'), { fetch: mockFetch as typeof fetch })
+      .result();
+    expect(res.errorMessage, variant.name).toBe('200');
+    expect(observedMaxTokens, variant.name).toEqual([32768, 8192]);
+  }
 });
