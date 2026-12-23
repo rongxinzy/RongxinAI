@@ -72,6 +72,24 @@ jobs:
         run: bun run knip:production
       - name: Fail on dead Python under scripts/
         run: bun run check:python-dead-code
+      - name: Restore cached TLA+ model checker
+        id: tla2tools-cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/tla2tools
+          key: tla2tools-${{ runner.os }}-v1.8.0
+      - name: Install checksum-pinned TLA+ model checker
+        if: steps.tla2tools-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$HOME/.cache/tla2tools"
+          curl --fail --location --retry 3 --max-time 120 \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar \
+            -o "$HOME/.cache/tla2tools/tla2tools.jar"
+          echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
+      - name: Verify TLA+ formal models with TLC
+        run: |
+          echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
+          bun run test:formal
 
   typecheck:
     runs-on: ubuntu-latest

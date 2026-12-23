@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 
-import { CoworkErrorKind } from '../../../common/coworkError';
+import { CoworkErrorKind, makeCoworkError } from '../../../common/coworkError';
 import { handlePiCompactionEvent } from './piCompactionEvents';
 import type { ActivePiSession } from './piRuntimeSessionState';
 import { PiAgentEventType, PiCompactionReason } from './piStreamConstants';
@@ -148,3 +148,57 @@ test('does not classify unrecognized overflow compaction failure as OutputTrunca
     warnSpy.mockRestore();
   }
 });
+
+test.each([
+  {
+    priorKind: CoworkErrorKind.InputTooLong,
+    errorMessage:
+      'Context overflow recovery failed after one compact-and-retry attempt. Try reducing context or switching to a larger-context model.',
+  },
+  {
+    priorKind: CoworkErrorKind.InputTooLong,
+    errorMessage: 'Summary instructions leave no room for source text in the model context',
+  },
+  {
+    priorKind: CoworkErrorKind.AuthExpired,
+    errorMessage: 'Summarization returned an empty summary',
+  },
+  {
+    priorKind: CoworkErrorKind.BudgetExceeded,
+    errorMessage: 'Unrecognized compaction recovery failure.',
+  },
+])(
+  'preserves prior $priorKind root cause when overflow compaction fails with unrecognized error',
+  ({ priorKind, errorMessage }) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const active = {
+        pendingError: {
+          message: 'Prior turn failure',
+          classified: makeCoworkError(priorKind, 'Prior turn failure'),
+        },
+        errorSurfaced: false,
+        turnFailed: true,
+        lastAssistantMessage: {
+          role: 'assistant',
+          content: [],
+          stopReason: PiAssistantStopReason.Error,
+        },
+      } as ActivePiSession;
+
+      const handled = handlePiCompactionEvent('session-preserve-prior', active, {
+        type: PiAgentEventType.CompactionEnd,
+        reason: PiCompactionReason.Overflow,
+        aborted: false,
+        errorMessage,
+      });
+
+      expect(handled).toBe(true);
+      expect(active.turnFailed).toBe(true);
+      expect(active.pendingError?.message).toBe(errorMessage);
+      expect(active.pendingError?.classified.kind).toBe(priorKind);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  },
+);

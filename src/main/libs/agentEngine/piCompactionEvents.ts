@@ -3,6 +3,7 @@ import { classifyCoworkError, CoworkErrorKind, makeCoworkError } from '../../../
 import { PiAgentEventType, PiCompactionReason } from './piStreamConstants';
 import { isPiFinalResponse } from './piFinalResponse';
 import { PiAssistantStopReason } from './piToolConstants';
+import { resolvePiCompactionFailureError } from './piTurnRecoveryFsm';
 import type { ActivePiSession, PiEvent } from './piRuntimeSessionState';
 
 export function handlePiCompactionEvent(
@@ -47,9 +48,15 @@ export function handlePiCompactionEvent(
         active.lastAssistantMessage?.stopReason === PiAssistantStopReason.Length
           ? makeCoworkError(CoworkErrorKind.OutputTruncated, errorMessage)
           : classified;
+      const finalResolved = resolvePiCompactionFailureError({
+        priorError: active.pendingError?.classified,
+        compactionReason: event.reason,
+        errorMessage,
+        classified: resolved,
+      });
       active.pendingError = {
         message: errorMessage,
-        classified: resolved,
+        classified: finalResolved,
       };
       active.turnFailed = true;
     }

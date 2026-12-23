@@ -243,6 +243,9 @@ function buildSummaryTurns(
   return turns;
 }
 
+const MIN_SPLITTABLE_SUMMARY_TOKENS = 128;
+const MAX_CONSECUTIVE_OVERFLOW_REJECTIONS = 8;
+
 async function completeBoundedSummary(
   model: { contextWindow: number; maxTokens: number },
   source: SummarySource,
@@ -253,6 +256,7 @@ async function completeBoundedSummary(
 ): Promise<AssistantMessage> {
   const { isContextOverflow } = await loadPiAi();
   let usage: Usage | undefined;
+  let consecutiveOverflows = 0;
   const summarize = async (source: SummarySource, part = false): Promise<AssistantMessage> => {
     signal?.throwIfAborted();
     const prefix = part
@@ -281,6 +285,7 @@ async function completeBoundedSummary(
       usage = usage ? combineUsageTotals(usage, response.usage) : response.usage;
       signal?.throwIfAborted();
       if (!isContextOverflow(response)) {
+        consecutiveOverflows = 0;
         const failure = getSummarizationFailure(response, label);
         if (failure) throw new Error(failure);
         if (response.content.some(block => block.type === 'toolCall')) {
@@ -293,6 +298,15 @@ async function completeBoundedSummary(
           throw new Error(`${label} returned an empty summary`);
         }
         return response;
+      }
+      consecutiveOverflows += 1;
+      // Stop bisecting once the chunk is already minimal or upstream rejects
+      // repeated shrunk summaries with overflow.
+      if (
+        consecutiveOverflows >= MAX_CONSECUTIVE_OVERFLOW_REJECTIONS ||
+        estimateWeightedTokens(source.text) <= MIN_SPLITTABLE_SUMMARY_TOKENS
+      ) {
+        throw new Error('Summary instructions leave no room for source text in the model context');
       }
     }
     const split = source.split();

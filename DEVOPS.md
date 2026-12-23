@@ -9,7 +9,7 @@
 - 默认分支不要求正式 GitHub approval；`ci-gate` 通过后作者或 agent 可自行 squash 合并。独立 AI 可辅助审查；权限/密钥、不可逆迁移或删除、生产发布策略等高影响变更建议维护者确认。
 - AI review 在 PR 记录 reviewer、提交 SHA、结论和未解决事项；权限/密钥、不可逆迁移或删除、生产发布策略等高影响变更需维护者确认。
 - CI、门禁脚本及触发配置变更需维护者检查 diff 与适用工作流是否一致；绿色 CI 不能替代这项 review。
-- 核心模型、错误处理与流式路径（`src/main/magpie/**`、`src/main/libs/agentEngine/**`、`src/common/coworkError*.ts`、`tests/modelChain*.test.ts`、`tests/streamingGuards.test.ts`）：保持零人工 approval 与 `Auto Merge` 的高速 Agent 自治迭代，质量由 `ci-gate` 全自动机器门禁兜底——编译期 SSOT（`COWORK_ERROR_SPECS` / `coworkErrorI18n`）、AST lint 门禁（`check-error-ssot`、`check-contract-ratchet`）、零 mock 的真实 Pi 协议契约矩阵（`tests/modelChain*.test.ts`）及定向变异测试（`test:model-chain-mutations`）；CI 机械阻断删除/弱化受保护契约测试、跳过用例或在模型链路契约测试中引入 `vi.mock`。
+- 核心模型、错误处理与流式路径（`src/main/magpie/**`、`src/main/libs/agentEngine/**`、`src/common/coworkError*.ts`、`tests/modelChain*.test.ts`、`tests/streamingGuards.test.ts`）：保持零人工 approval 与 `Auto Merge` 的高速 Agent 自治迭代，质量由 `ci-gate` 全自动机器门禁兜底——编译期 SSOT（`COWORK_ERROR_SPECS` / `coworkErrorI18n`）、AST lint 门禁（`check-error-ssot`、`check-contract-ratchet`）、零 mock 的真实 Pi 协议契约矩阵（`tests/modelChain*.test.ts`）、定向变异测试（`test:model-chain-mutations`）及 TLA+ 形式化模型检验（`tests/formal/*.tla`）；CI 机械阻断删除/弱化受保护契约测试、跳过用例或在模型链路契约测试中引入 `vi.mock`。
 - 合并前相关检查及现有必需 CI 通过、阻断意见已处理、说明与最终 diff 一致；默认 squash，已有合并策略优先。新增实质修改后复核相关变化。
 - 跨仓变更链接依赖 PR，并在需要时说明兼容和发布顺序。合并、构建、部署、业务验收分别记录，不能相互代替。
 - 紧急生产修复保留 PR、最小验证与回滚说明，通过必需 CI 后合并；下一工作日补充完整验证，不绕过分支保护和安全/发布门。

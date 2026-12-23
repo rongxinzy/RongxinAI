@@ -88,6 +88,7 @@
     "web:preview:stream-replay:codegen:check": "node --experimental-strip-types --experimental-detect-module scripts/preview/generate-stream-replay.ts --check",
     "test:streaming-mutations": "python3 scripts/ci/run-streaming-mutations.py --ci-gate",
     "test:model-chain-mutations": "node scripts/ci/run-model-chain-mutations.mjs --ci-gate",
+    "test:formal": "node scripts/ci/check-formal-models.mjs",
     "web:preview:contract": "node --experimental-strip-types --experimental-detect-module scripts/preview/verify-preload-mock-contract.ts",
     "build": "bun run build:tsc && bun run build:vite && bun run check:electron-runtime-dependencies",
     "build:tsc": "tsc",

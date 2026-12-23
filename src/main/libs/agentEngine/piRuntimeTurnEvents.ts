@@ -7,12 +7,20 @@
 
 import { observeWorkbench } from '../../workbenchTask/observe';
 
-import { classifyCoworkError, shouldTriggerMagpieRecovery } from '../../../common/coworkError';
+import {
+  classifyCoworkError,
+  CoworkErrorKind,
+  makeCoworkError,
+  shouldTriggerMagpieRecovery,
+} from '../../../common/coworkError';
+import { t } from '../../i18n';
 import { CoworkSessionStatus } from '../../../shared/cowork/constants';
 import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import { handlePiCompactionEvent } from './piCompactionEvents';
 import { PiAssistantEventType } from './piStreamConstants';
+import { PiAssistantStopReason } from './piToolConstants';
+import { evaluateTruncatedToolCallStreak } from './piTurnRecoveryFsm';
 import {
   formatPiInvalidFinalResponseDiagnostic,
   invalidatesPiFinalResponse,
@@ -200,6 +208,7 @@ export class PiRuntimeTurnEvents {
 
       case 'message_start':
         if (event.message?.role === 'user') {
+          active.consecutiveTruncatedToolCalls = 0;
           this.host.onPiUserMessageStart?.(sessionId, active, event.message);
         }
         active.requestStartedAt = Date.now();
@@ -417,12 +426,21 @@ export class PiRuntimeTurnEvents {
             return;
           }
 
-          // A successful assistant message after failed attempts means the retry
-          // recovered — drop the deferred error so it is never surfaced, and
-          // clear the flag so agent_end still finalizes and completes the turn.
-          active.errorSurfaced = false;
-          active.pendingError = null;
-          active.turnFailed = false;
+          const isAbortedMessage = event.message.stopReason === PiAssistantStopReason.Aborted;
+          if (!isAbortedMessage) {
+            // A successful assistant message after failed attempts means the retry
+            // recovered — drop the deferred error so it is never surfaced, and
+            // clear the flag so agent_end still finalizes and completes the turn.
+            active.errorSurfaced = false;
+            active.pendingError = null;
+            active.turnFailed = false;
+          }
+
+          const { nextStreak, shouldTripBreaker } = evaluateTruncatedToolCallStreak(
+            active.consecutiveTruncatedToolCalls ?? 0,
+            event.message,
+          );
+          active.consecutiveTruncatedToolCalls = nextStreak;
 
           const { text, thinking } = active.streamAccumulator.reconcile(
             clonePiStreamMessage(event.message),
@@ -483,6 +501,31 @@ export class PiRuntimeTurnEvents {
           active.answerText = '';
           active.thinkingText = '';
           active.streamAccumulator.reset();
+
+          if (shouldTripBreaker) {
+            const truncatedMessage = t('coworkErrorOutputTruncated');
+            console.warn(
+              `[PiRuntime] Tripped truncated tool-call breaker for ${sessionId} after ${nextStreak} consecutive length-truncated tool calls`,
+            );
+            active.pendingError = {
+              message: truncatedMessage,
+              classified: makeCoworkError(CoworkErrorKind.OutputTruncated, truncatedMessage),
+            };
+            active.turnFailed = true;
+            try {
+              void active.piSession?.abort?.()?.catch(error => {
+                console.warn(
+                  `[PiRuntime] Truncated tool-call breaker abort failed for ${sessionId}:`,
+                  error,
+                );
+              });
+            } catch (error) {
+              console.warn(
+                `[PiRuntime] Truncated tool-call breaker abort threw for ${sessionId}:`,
+                error,
+              );
+            }
+          }
         }
         break;
       }
@@ -597,6 +640,7 @@ export class PiRuntimeTurnEvents {
    */
   private handleTurnSettled(sessionId: string, active: ActivePiSession): void {
     active.isRunning = false;
+    active.consecutiveTruncatedToolCalls = 0;
     const onSettled = active.onSettled;
     active.onSettled = undefined;
     // Flush artifact capture before completion: the final diff anchors to the
