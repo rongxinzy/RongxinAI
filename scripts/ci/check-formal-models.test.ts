@@ -75,6 +75,7 @@ describe('discoverFormalModels', () => {
     expect(models.map(model => model.name)).toEqual([
       'ModelTurnRecovery',
       'SessionLifecycle',
+      'SessionQueueApproval',
       'Streaming',
       'Updater',
     ]);
