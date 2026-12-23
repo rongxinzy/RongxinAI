@@ -96,3 +96,18 @@ test('supersede passes the replacement project as the owner assertion on delete'
   expect(deletes[0].pathname).toBe('/observations/5');
   expect(deletes[0].searchParams.get('expected_project')).toBe('project-a');
 });
+
+test('forget treats HTTP 404 as already forgotten', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response('{"error":"not found"}', {
+          status: 404,
+          headers: { 'content-type': 'application/json' },
+        }),
+    ),
+  );
+  const adapter = new ZhiYuanEngramAdapter(stubManager());
+  await expect(adapter.forget(7, true, 'workspace-abc')).resolves.toBe(true);
+});

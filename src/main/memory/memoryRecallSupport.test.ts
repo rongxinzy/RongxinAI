@@ -46,3 +46,25 @@ test('does not swallow other runtime failures as empty recall results', async ()
     }),
   ).rejects.toThrow('HTTP 500');
 });
+
+test('deduplicates duplicate observation ids by keeping the newer updated_at revision', async () => {
+  const adapter = {
+    recall: vi.fn(async () => [
+      { id: 10, title: 'DB', content: 'NEW v2', updated_at: '2026-12-02T00:00:00.000Z' },
+      { id: 10, title: 'DB', content: 'STALE v1', updated_at: '2026-12-01T00:00:00.000Z' },
+    ]),
+    recent: vi.fn(),
+  };
+  const repository = {
+    filterRecallableMemoryIds: vi.fn(() => new Set([10])),
+    getRecallMetadata: vi.fn(() => new Map()),
+  };
+
+  const results = await recallMemoryScope(repository as never, adapter as never, {
+    query: 'DB',
+    projectId: 'workspace-a',
+    scope: MemoryScope.Project,
+  });
+  expect(results).toHaveLength(1);
+  expect(results[0]?.content).toBe('NEW v2');
+});

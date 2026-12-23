@@ -72,15 +72,34 @@ export async function recallMemoryScope(
     if (isUnknownProject(error)) return [];
     throw error;
   }
-  const unique = [
-    ...new Map(observations.map(observation => [observation.id, observation])).values(),
-  ];
+  const uniqueById = new Map<number, (typeof observations)[number]>();
+  for (const observation of observations) {
+    const existing = uniqueById.get(observation.id);
+    if (!existing || isNewerObservation(observation, existing)) {
+      uniqueById.set(observation.id, observation);
+    }
+  }
+  const unique = [...uniqueById.values()];
   if (unique.length === 0) return [];
   const metadata = repository.getRecallMetadata(
     input.projectId,
     unique.map(observation => observation.id),
   );
   return rankRecallResults(plan.broadQuery ?? plan.exactQuery, unique, metadata).slice(0, limit);
+}
+
+function isNewerObservation(
+  candidate: { updated_at?: string },
+  existing: { updated_at?: string },
+): boolean {
+  const candidateTime = candidate.updated_at ? Date.parse(candidate.updated_at) : Number.NaN;
+  const existingTime = existing.updated_at ? Date.parse(existing.updated_at) : Number.NaN;
+  if (!Number.isNaN(candidateTime) && !Number.isNaN(existingTime)) {
+    return candidateTime > existingTime;
+  }
+  if (!Number.isNaN(candidateTime)) return true;
+  if (!Number.isNaN(existingTime)) return false;
+  return (candidate.updated_at ?? '') > (existing.updated_at ?? '');
 }
 
 function filterRecallable<T extends { id: number; type?: string; session_id?: string }>(

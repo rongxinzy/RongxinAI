@@ -60,12 +60,27 @@ export class MemoryInjectionDedup {
     const thisWindow = this.injectedBySessionId.get(sessionId);
     if (!recall) return thisWindow ? renderMemory(thisWindow.values()) : null;
 
-    const records = thisWindow ?? new Map<string, MemoryRecord>();
+    const incoming = new Map<string, MemoryRecord>();
     for (const [key, record] of parseRecall(recall)) {
-      records.set(key, record);
+      incoming.set(key, record);
     }
-    if (records.size > 0) this.injectedBySessionId.set(sessionId, records);
-    return renderMemory(records.values());
+    const next = new Map<string, MemoryRecord>();
+    if (thisWindow) {
+      // Preserve prior insertion order for surviving keys so reordering stays cache-stable.
+      for (const key of thisWindow.keys()) {
+        const updated = incoming.get(key);
+        if (updated) next.set(key, updated);
+      }
+    }
+    for (const [key, record] of incoming) {
+      if (!next.has(key)) next.set(key, record);
+    }
+    if (next.size > 0) {
+      this.injectedBySessionId.set(sessionId, next);
+    } else {
+      this.injectedBySessionId.delete(sessionId);
+    }
+    return renderMemory(next.values());
   }
 
   /**
@@ -76,14 +91,18 @@ export class MemoryInjectionDedup {
     if (!recall) return null;
 
     const records = this.injectedBySessionId.get(sessionId) ?? new Map<string, MemoryRecord>();
-    const delta: MemoryRecord[] = [];
+    const incoming = new Map<string, MemoryRecord>();
     for (const [key, record] of parseRecall(recall)) {
+      incoming.set(key, record);
+    }
+    const delta = new Map<string, MemoryRecord>();
+    for (const [key, record] of incoming) {
       if (records.get(key)?.text === record.text) continue;
       records.set(key, record);
-      delta.push(record);
+      delta.set(key, record);
     }
     if (records.size > 0) this.injectedBySessionId.set(sessionId, records);
-    return delta.length > 0 ? renderMemory(delta) : null;
+    return delta.size > 0 ? renderMemory(delta.values()) : null;
   }
 
   /** Forget a session whose transcript was dropped, compacted, or deleted. */

@@ -29,7 +29,11 @@ export class MemoryOutboxScheduler {
       })
       .finally(() => {
         this.running = null;
-        this.scheduleNext();
+        try {
+          this.scheduleNext();
+        } catch (error) {
+          this.options.onError(error);
+        }
       });
   }
 

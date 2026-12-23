@@ -144,7 +144,7 @@ export class ZhiYuanEngramAdapter {
       });
       return saved.id;
     } catch (error) {
-      if (!isTimeoutError(error)) throw error;
+      if (!isRecoverableTransportError(error)) throw error;
       const recovered = await this.recoverObservation(connection, operationId);
       if (recovered?.runtimeSessionId) onRuntimeSession?.(recovered.runtimeSessionId, true);
       return recovered?.id ?? null;
@@ -239,9 +239,15 @@ export class ZhiYuanEngramAdapter {
     if (!connection) return false;
     const owner = expectedProject?.trim();
     const query = owner ? `&expected_project=${encodeURIComponent(owner)}` : '';
-    await this.request(connection, `/observations/${observationId}?hard=${hardDelete}${query}`, {
-      method: 'DELETE',
-    });
+    try {
+      await this.request(connection, `/observations/${observationId}?hard=${hardDelete}${query}`, {
+        method: 'DELETE',
+      });
+    } catch (error) {
+      // Idempotent delete: 404 means the observation is already absent in Engram.
+      if (error instanceof EngramRequestError && error.status === 404) return true;
+      throw error;
+    }
     return true;
   }
 
@@ -249,20 +255,30 @@ export class ZhiYuanEngramAdapter {
     connection: EngramConnection,
     operationId: string,
   ): Promise<{ id: number; runtimeSessionId?: string } | null> {
+    let recovered: { id: number; session_id?: string };
     try {
-      const recovered = await this.request<{ id: number; session_id?: string }>(
+      recovered = await this.request<{ id: number; session_id?: string }>(
         connection,
         `/observations/save-result?operation_id=${encodeURIComponent(operationId)}`,
       );
-      const observation = recovered.session_id
-        ? null
-        : await this.request<EngramObservation>(connection, `/observations/${recovered.id}`);
-      return {
-        id: recovered.id,
-        runtimeSessionId: recovered.session_id ?? observation?.session_id,
-      };
     } catch (error) {
       if (error instanceof EngramRequestError && error.status === 404) return null;
+      throw error;
+    }
+    if (recovered.session_id) {
+      return { id: recovered.id, runtimeSessionId: recovered.session_id };
+    }
+    try {
+      const observation = await this.request<EngramObservation>(
+        connection,
+        `/observations/${recovered.id}`,
+      );
+      return { id: recovered.id, runtimeSessionId: observation?.session_id };
+    } catch (error) {
+      // Commit is already confirmed by save-result; secondary 404 means deleted/pruned later.
+      if (error instanceof EngramRequestError && error.status === 404) {
+        return { id: recovered.id };
+      }
       throw error;
     }
   }
@@ -353,10 +369,32 @@ export function redactPrivateBlocks(value: string): string {
   return value.replace(/<private>[\s\S]*?<\/private>/gi, '[REDACTED]');
 }
 
-function isTimeoutError(error: unknown): boolean {
+const RECOVERABLE_TRANSPORT_CODES = new Set([
+  'ECONNRESET',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'EPIPE',
+  'ETIMEDOUT',
+  'UND_ERR_SOCKET',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_CLOSED',
+]);
+
+export function isRecoverableTransportError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  return (
-    error.name === 'AbortError' ||
-    /abort|timeout|timed out|network|socket|ECONNRESET|ETIMEDOUT/i.test(error.message)
+  if (error instanceof EngramRequestError) return false;
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  if (error instanceof TypeError && /fetch failed/i.test(error.message)) return true;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string' && RECOVERABLE_TRANSPORT_CODES.has(code)) return true;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === 'object') {
+    const causeCode = (cause as { code?: unknown }).code;
+    if (typeof causeCode === 'string' && RECOVERABLE_TRANSPORT_CODES.has(causeCode)) return true;
+  }
+  return /abort|timeout|timed out|network|socket|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EPIPE/i.test(
+    error.message,
   );
 }
