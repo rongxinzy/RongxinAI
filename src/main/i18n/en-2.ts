@@ -1,16 +1,10 @@
+import { enCoworkErrorI18n } from '../../common/coworkErrorI18n';
+
 export const enMain2 = {
-  coworkErrorOutputTruncated:
-    'The response reached the maximum output length before completion. Increase the model max output tokens or shorten the generation, then try again.',
+  ...enCoworkErrorI18n,
   coworkSessionNotFound: 'This conversation no longer exists.',
   coworkWorkContextWindowTooSmall:
     'Model "{model}" context window ({current} tokens) is below the minimum {required} required for Work mode. Choose a model with a larger context window or switch to Chat mode.',
-  coworkErrorGatewayDraining: 'AI engine is restarting. Please wait a moment and try again.',
-  coworkErrorNetworkError: 'Network connection failed. Please check your network settings.',
-  coworkErrorRateLimit: 'Too many requests. Please try again later.',
-  coworkErrorContentFiltered:
-    'Content did not pass the safety review. Please modify and try again.',
-  coworkErrorServerError: 'Server error occurred. Please try again later.',
-  coworkErrorEngineNotReady: 'AI engine is starting up. Please wait a few seconds and try again.',
   coworkLlamaCppModelNotRunning:
     'This Local Inference model is not running. Load it from Local Inference first or choose another model.',
   coworkLlamaCppContextWindowUnknown:
@@ -70,10 +64,6 @@ export const enMain2 = {
   localInferenceImportRuntimeDialogTitle: 'Select Local Inference runtime',
   localInferenceImportRuntimeDialogMessage:
     'Select a Local Inference runtime archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. ZhiYuan Agent will validate the platform and runtime type before importing it.',
-  coworkErrorEmptyResponse:
-    'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
-  coworkErrorUnknown:
-    'Task failed due to an unexpected error. Please retry. If the issue persists, check your model configuration.',
   imErrorPrefix: 'Error processing message',
   // IM error replies (differentiated by error kind)
   imErrorAuthExpired:
@@ -96,7 +86,7 @@ export const enMain2 = {
   imErrorStreamInterrupted:
     'The connection to the model was interrupted and this task was stopped. Please send your message again.',
   imErrorOutputTruncated:
-    'The model reached its maximum output length before completing. Increase the max output setting or ask for smaller chunks, then retry.',
+    'The model reached its maximum output length before completing. Shorten the request, ask for smaller chunks, or switch to a model with a higher output limit in the app, then retry.',
   imErrorEmptyResponse:
     'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   imErrorUnknown: 'Error processing message: {error}. Please try again.',

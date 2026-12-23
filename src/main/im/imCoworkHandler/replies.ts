@@ -3,7 +3,7 @@
  * error replies and media-formatted message content.
  */
 
-import { type CoworkError, CoworkErrorKind } from '../../../common/coworkError';
+import { type CoworkError, getImErrorI18nKey } from '../../../common/coworkError';
 import type { CoworkMessage } from '../../coworkStore';
 import { t } from '../../i18n';
 import { readIMScheduledTaskReceipts } from '../imScheduledTaskReceipts';
@@ -37,42 +37,9 @@ export function formatIMReply(messages: CoworkMessage[]): string {
  * know whether to wait, retry, or take action.
  */
 export function formatIMErrorReply(error: CoworkError): string {
-  switch (error.kind) {
-    case CoworkErrorKind.AuthExpired:
-      return t('imErrorAuthExpired');
-    case CoworkErrorKind.RateLimited:
-      return t('imErrorRateLimited');
-    case CoworkErrorKind.BudgetExceeded:
-      return t('imErrorBudgetExceeded');
-    case CoworkErrorKind.EngineNotReady:
-      return t('imErrorEngineNotReady');
-    case CoworkErrorKind.GatewayStartFailed:
-      return t('imErrorGatewayStartFailed');
-    case CoworkErrorKind.NetworkError:
-    case CoworkErrorKind.ServerError:
-    case CoworkErrorKind.GatewayDisconnected:
-    case CoworkErrorKind.ServiceRestart:
-      return t('imErrorTransient', { error: error.message });
-    case CoworkErrorKind.ContentFiltered:
-      return t('imErrorContentFiltered');
-    case CoworkErrorKind.InputTooLong:
-      return t('imErrorInputTooLong');
-    case CoworkErrorKind.ToolTimeout:
-    case CoworkErrorKind.MaxIterations:
-      return t('imErrorExecutionLimit');
-    case CoworkErrorKind.ModelCapabilityUnsupported:
-      return t('imErrorModelCapabilityUnsupported');
-    case CoworkErrorKind.ProviderUnavailable:
-      return t('imErrorProviderUnavailable');
-    case CoworkErrorKind.StreamInterrupted:
-      return t('imErrorStreamInterrupted');
-    case CoworkErrorKind.OutputTruncated:
-      return t('imErrorOutputTruncated');
-    case CoworkErrorKind.EmptyResponse:
-      return t('imErrorEmptyResponse');
-    default:
-      return t('imErrorUnknown', { error: error.message });
-  }
+  const key = getImErrorI18nKey(error.kind);
+  if (key === null) return t('imErrorUnknown', { error: error.message });
+  return key === 'imErrorTransient' ? t(key, { error: error.message }) : t(key);
 }
 
 /**

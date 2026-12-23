@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest';
+import { CoworkErrorKind } from '../../../common/coworkError';
+import { t } from '../../i18n';
 import {
   formatPiInvalidFinalResponseDiagnostic,
   invalidatesPiFinalResponse,
   isPiEmptyStopResponse,
   isPiFinalResponse,
+  resolvePiInvalidFinalResponseError,
 } from './piFinalResponse';
 import { PiAssistantStopReason, PiContentBlockType } from './piToolConstants';
 
@@ -131,3 +134,71 @@ test('formatPiInvalidFinalResponseDiagnostic summarizes stop reason, usage, and 
   );
   expect(line).not.toContain('secret thought');
 });
+
+test.each([
+  {
+    label: 'length truncation',
+    message: {
+      stopReason: PiAssistantStopReason.Length,
+      content: [{ type: PiContentBlockType.Text, text: 'Partial' }],
+    },
+    expectedKind: CoworkErrorKind.OutputTruncated,
+    expectedMessage: t('coworkErrorOutputTruncated'),
+  },
+  {
+    label: 'stop with thinking-only content',
+    message: {
+      stopReason: PiAssistantStopReason.Stop,
+      content: [{ type: PiContentBlockType.Thinking, thinking: 'Still thinking.' }],
+    },
+    expectedKind: CoworkErrorKind.EmptyResponse,
+    expectedMessage: t('taskThinkingOnly'),
+  },
+  {
+    label: 'stop with empty content',
+    message: {
+      stopReason: PiAssistantStopReason.Stop,
+      content: [{ type: PiContentBlockType.Text, text: '   ' }],
+    },
+    expectedKind: CoworkErrorKind.EmptyResponse,
+    expectedMessage: t('coworkErrorEmptyResponse'),
+  },
+  {
+    label: 'aborted response',
+    message: {
+      stopReason: PiAssistantStopReason.Aborted,
+      content: [],
+    },
+    expectedKind: CoworkErrorKind.StreamInterrupted,
+    expectedMessage: t('modelPoolStreamInterrupted'),
+  },
+  {
+    label: 'error response',
+    message: {
+      stopReason: PiAssistantStopReason.Error,
+      content: [],
+    },
+    expectedKind: CoworkErrorKind.StreamInterrupted,
+    expectedMessage: t('modelPoolStreamInterrupted'),
+  },
+  {
+    label: 'toolUse without completion',
+    message: {
+      stopReason: PiAssistantStopReason.ToolUse,
+      content: [{ type: PiContentBlockType.ToolCall, name: 'read' }],
+    },
+    expectedKind: CoworkErrorKind.StreamInterrupted,
+    expectedMessage: t('modelPoolStreamInterrupted'),
+  },
+])(
+  'resolvePiInvalidFinalResponseError classifies $label',
+  ({ message, expectedKind, expectedMessage }) => {
+    const resolved = resolvePiInvalidFinalResponseError(message);
+    expect(resolved.kind).toBe(expectedKind);
+    expect(resolved.message).toBe(expectedMessage);
+    expect(resolved.classified).toEqual({
+      kind: expectedKind,
+      message: expectedMessage,
+    });
+  },
+);

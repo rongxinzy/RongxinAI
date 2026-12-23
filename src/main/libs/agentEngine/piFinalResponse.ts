@@ -1,3 +1,5 @@
+import { CoworkErrorKind, makeCoworkError, type CoworkError } from '../../../common/coworkError';
+import { t } from '../../i18n';
 import { PiAssistantStopReason, PiContentBlockType } from './piToolConstants';
 import type { PiUsage } from './piRuntimeSessionState';
 
@@ -26,7 +28,7 @@ const hasPiVisibleText = (message: { content?: unknown }): boolean => {
   );
 };
 
-export const isPiThinkingOnlyResponse = (message: { content?: unknown }): boolean =>
+const isPiThinkingOnlyResponse = (message: { content?: unknown }): boolean =>
   Array.isArray(message.content) &&
   message.content.some(block => block?.type === PiContentBlockType.Thinking) &&
   !hasToolCall(message) &&
@@ -55,6 +57,31 @@ export const invalidatesPiFinalResponse = (message: {
   message.stopReason === PiAssistantStopReason.ToolUse ||
   (message.stopReason === PiAssistantStopReason.Stop && !hasPiVisibleText(message)) ||
   hasToolCall(message);
+
+export function resolvePiInvalidFinalResponseError(assistantMessage: {
+  stopReason?: string;
+  content?: unknown;
+}): { kind: CoworkErrorKind; message: string; classified: CoworkError } {
+  const isOutputTruncated = assistantMessage.stopReason === PiAssistantStopReason.Length;
+  const emptyStop = isPiEmptyStopResponse(assistantMessage);
+  const message = isOutputTruncated
+    ? t('coworkErrorOutputTruncated')
+    : emptyStop
+      ? isPiThinkingOnlyResponse(assistantMessage)
+        ? t('taskThinkingOnly')
+        : t('coworkErrorEmptyResponse')
+      : t('modelPoolStreamInterrupted');
+  const kind = isOutputTruncated
+    ? CoworkErrorKind.OutputTruncated
+    : emptyStop
+      ? CoworkErrorKind.EmptyResponse
+      : CoworkErrorKind.StreamInterrupted;
+  return {
+    kind,
+    message,
+    classified: makeCoworkError(kind, message),
+  };
+}
 
 export function formatPiInvalidFinalResponseDiagnostic(
   sessionId: string,

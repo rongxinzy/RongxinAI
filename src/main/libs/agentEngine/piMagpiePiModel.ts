@@ -22,11 +22,10 @@ import {
 } from '../../magpie/modelService';
 import { t } from '../../i18n';
 import { magpieImageInput } from '../../magpie/catalog';
-import { resolveMagpieFallbackMaxTokens, resolveMagpieModelCompat } from './piMagpieModelCompat';
+import { resolveMagpieModelCompat, resolveMagpieModelLimits } from './piMagpieModelCompat';
 import { wrapMagpieNativeApi } from './piMagpieApiGuard';
 import type { PiModelRuntime, PiModules, PiResolvedModel } from './piRuntimeSessionState';
 
-export const DEFAULT_PI_LOCAL_MAX_TOKENS = 8192;
 type MagpieNativeApi = 'openai-responses' | 'anthropic-messages' | 'openai-completions';
 
 export interface ModelPoolRequestContext {
@@ -89,8 +88,7 @@ function buildMagpiePiModel(
         }),
       )
     : undefined;
-  const contextWindow = selected.context_window ?? 32768;
-  const maxTokens = resolveMagpieFallbackMaxTokens(selected, contextWindow);
+  const { contextWindow, maxTokens } = resolveMagpieModelLimits(selected);
   const baseUrl = api === 'anthropic-messages' ? url.origin : `${url.origin}/v1`;
   const imageInput = magpieImageInput(selected);
   const supportsImage = imageInput === ModelCapabilityStatus.Supported;

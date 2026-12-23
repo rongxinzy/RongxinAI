@@ -7,6 +7,9 @@
  * 2. Normalization of llama.cpp "Context size has been exceeded." HTTP/SSE
  *    errors (and rewriting 5xx overflow statuses to 400) so Pi's native
  *    isContextOverflow() recognizes them without wasting retries.
+ * 3. Single-retry adaptive clamping for HTTP 400 server-stated max-output
+ *    ceiling rejections (e.g. strict 8K/16K DeepSeek/DashScope/OpenAI/Anthropic
+ *    endpoints), remembering the learned ceiling per wrapped API instance.
  */
 
 import type {
@@ -39,6 +42,32 @@ const DEFAULT_THINKING_BUDGETS = {
 } as const;
 const CHARS_PER_TOKEN = 3.5;
 const ESTIMATED_IMAGE_CHARS = 4800;
+const MAX_OUTPUT_TOKEN_FIELDS = [
+  'max_tokens',
+  'max_completion_tokens',
+  'max_output_tokens',
+] as const;
+
+const CONTEXT_OVERFLOW_EXCLUSION_RE =
+  /(?:\bmaximum\s+context\s+length\b|\bcontext\s+(?:length|window|size)\b|\bprompt\s+is\s+too\s+long\b|\binput\s+is\s+too\s+long\b|\btoo\s+many\s+(?:input\s+)?tokens\s+in\s+(?:your\s+)?(?:messages|prompt)\b|\bexceeds?\s+(?:the\s+)?(?:available\s+|remaining\s+)?context\b|\b(?:input|prompt)\s+tokens?\s*\+|\+\s*max_(?:completion_|output_)?tokens\b)/i;
+
+const MAX_TOKENS_CEILING_PATTERNS: readonly RegExp[] = [
+  // DeepSeek / DashScope / Qwen: "valid range of max_tokens is [1, 8192]", "Range of max_tokens should be [1, 16384]"
+  /\b(?:valid\s+)?range\s+of\s+max_(?:completion_|output_)?tokens\s+(?:is|should\s+be|must\s+be)\s*\[\s*\d+\s*,\s*(\d+)\s*\]/i,
+  // Generic range: "max_tokens must be in [1, 8192]" or "max_tokens must be between 1 and 8192"
+  /\bmax_(?:completion_|output_)?tokens\b[^.\n]{0,40}?(?:\[\s*\d+\s*,\s*(\d+)\s*\]|\bbetween\s+\d+\s+and\s+(\d+)\b)/i,
+  // OpenAI / proxies: "max_completion_tokens is too large: 32768. This model supports at most 16384 completion tokens."
+  /\bmax_(?:completion_|output_)?tokens\b[^.\n]*?\btoo\s+large\b[^.\n]*\.\s*[^.\n]*?\bsupports?\s+at\s+most\s+(\d+)\s+(?:completion|output)\s+tokens?\b/i,
+  // Anthropic / proxies: "max_tokens: 32768 > 8192, which is the maximum allowed number of output tokens"
+  /\bmax_(?:completion_|output_)?tokens\s*[:=]?\s*\d+\s*>\s*(\d+)\b/i,
+  // Explicit upper-bound comparator: "max_tokens must be <= 16384", "max_tokens cannot exceed 8192"
+  /\bmax_(?:completion_|output_)?tokens\b(?:\s*\(?\d+\)?)?\s*(?:(?:must|should)\s+be\s*(?:<=|less\s+than\s+or\s+equal\s+to|at\s+most)|<=|(?:cannot|can\s*not|must\s+not|should\s+not|may\s+not)\s+exceed|exceeds?(?:\s+(?:the\s+)?(?:maximum|max|limit)(?:\s+of)?)?)\s*(\d+)\b/i,
+];
+
+interface LearnedMaxOutputTokensState {
+  get(): number | undefined;
+  set(limit: number): void;
+}
 
 export type MagpieNativeApiSurface = {
   stream: ApiStreamFunction;
@@ -47,6 +76,63 @@ export type MagpieNativeApiSurface = {
 
 export function normalizeContextOverflowErrorMessage(message: string): string {
   return normalizeLlamaCppOverflowMessage(message);
+}
+
+function extractErrorMessageText(bodyText: string): { text: string; isContextLengthCode: boolean } {
+  const trimmed = bodyText.trim();
+  if (!trimmed.startsWith('{')) return { text: bodyText, isContextLengthCode: false };
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      code?: unknown;
+      error?: string | { message?: unknown; detail?: unknown; code?: unknown };
+      message?: unknown;
+      detail?: unknown;
+    };
+    const code =
+      typeof parsed.error === 'object' &&
+      parsed.error !== null &&
+      typeof parsed.error.code === 'string'
+        ? parsed.error.code
+        : typeof parsed.code === 'string'
+          ? parsed.code
+          : '';
+    const isContextLengthCode = code.toLowerCase() === 'context_length_exceeded';
+    const parts: string[] = [];
+    if (typeof parsed.error === 'string') {
+      parts.push(parsed.error);
+    } else if (parsed.error && typeof parsed.error === 'object') {
+      if (typeof parsed.error.message === 'string') parts.push(parsed.error.message);
+      if (typeof parsed.error.detail === 'string') parts.push(parsed.error.detail);
+    }
+    if (typeof parsed.message === 'string') parts.push(parsed.message);
+    if (typeof parsed.detail === 'string') parts.push(parsed.detail);
+    return { text: parts.length > 0 ? parts.join('\n') : bodyText, isContextLengthCode };
+  } catch {
+    return { text: bodyText, isContextLengthCode: false };
+  }
+}
+
+/**
+ * Extracts a positive integer max-output ceiling ONLY from explicit HTTP 400
+ * max-output parameter limit rejections. Returns `undefined` for context-length
+ * or prompt-length overflow errors so Pi handles compaction normally.
+ */
+export function parseMaxTokensCeilingFromErrorBody(bodyText: string): number | undefined {
+  if (!bodyText) return undefined;
+  const { text, isContextLengthCode } = extractErrorMessageText(bodyText);
+  if (!text || isContextLengthCode || CONTEXT_OVERFLOW_EXCLUSION_RE.test(text)) {
+    return undefined;
+  }
+  for (const pattern of MAX_TOKENS_CEILING_PATTERNS) {
+    const match = pattern.exec(text);
+    const raw = match?.[1] ?? match?.[2];
+    if (!raw) continue;
+    const parsed = Number.parseInt(raw, 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
 }
 
 function safeJsonStringify(value: unknown): string {
@@ -335,11 +421,86 @@ function createImmediateOverflowErrorStream(
   return stream;
 }
 
+function tryParseJsonPostBody(
+  input: Parameters<typeof fetch>[0],
+  init?: RequestInit,
+): Record<string, unknown> | undefined {
+  const method =
+    init?.method ??
+    (typeof Request !== 'undefined' && input instanceof Request ? input.method : 'GET');
+  if (method.toUpperCase() !== 'POST') return undefined;
+  if (typeof init?.body !== 'string') return undefined;
+  const trimmed = init.body.trimStart();
+  if (!trimmed.startsWith('{')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    return parsed as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
+function clampJsonMaxOutputTokensBody(
+  payload: Record<string, unknown>,
+  ceiling: number,
+): Record<string, unknown> | undefined {
+  if (!Number.isSafeInteger(ceiling) || ceiling <= 0) return undefined;
+  const sentFields: Array<readonly [(typeof MAX_OUTPUT_TOKEN_FIELDS)[number], number]> = [];
+  for (const field of MAX_OUTPUT_TOKEN_FIELDS) {
+    const value = payload[field];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      sentFields.push([field, value]);
+    }
+  }
+  if (sentFields.length === 0) return undefined;
+  const sentMax = Math.max(...sentFields.map(([, value]) => value));
+  if (ceiling >= sentMax) return undefined;
+
+  const thinking =
+    payload.thinking && typeof payload.thinking === 'object' && !Array.isArray(payload.thinking)
+      ? (payload.thinking as Record<string, unknown>)
+      : undefined;
+  const budgetTokens =
+    typeof thinking?.budget_tokens === 'number' && Number.isFinite(thinking.budget_tokens)
+      ? thinking.budget_tokens
+      : undefined;
+  if (budgetTokens !== undefined && ceiling < MIN_ANTHROPIC_BUDGETED_THINKING_MAX_TOKENS) {
+    return undefined;
+  }
+
+  const nextPayload: Record<string, unknown> = { ...payload };
+  for (const [field, value] of sentFields) {
+    if (value > ceiling) {
+      nextPayload[field] = ceiling;
+    }
+  }
+  if (budgetTokens !== undefined && budgetTokens >= ceiling) {
+    nextPayload.thinking = {
+      ...thinking,
+      budget_tokens: Math.max(MIN_ANTHROPIC_THINKING_BUDGET, ceiling - MIN_ANTHROPIC_ANSWER_TOKENS),
+    };
+  }
+  return nextPayload;
+}
+
+function withJsonBody(
+  init: RequestInit | undefined,
+  payload: Record<string, unknown>,
+): RequestInit {
+  const body = JSON.stringify(payload);
+  if (!init?.headers) return { ...init, body };
+  const headers = new Headers(init.headers);
+  if (!headers.has('content-length')) return { ...init, body };
+  headers.delete('content-length');
+  return { ...init, headers, body };
+}
+
 function wrapFetchWithOverflowNormalization(
   baseFetch: typeof fetch = globalThis.fetch,
+  ceilingState?: LearnedMaxOutputTokensState,
 ): typeof fetch {
-  return async (input, init) => {
-    const response = await baseFetch(input, init);
+  const normalizeLlamaCpp5xx = async (response: Response): Promise<Response> => {
     if (response.ok || response.status < 500) {
       return response;
     }
@@ -356,6 +517,46 @@ function wrapFetchWithOverflowNormalization(
       statusText: 'Bad Request',
       headers,
     });
+  };
+
+  return async (input, init) => {
+    let effectiveInit = init;
+    let requestPayload = ceilingState ? tryParseJsonPostBody(input, init) : undefined;
+    if (requestPayload && ceilingState) {
+      const learned = ceilingState.get();
+      if (learned !== undefined) {
+        const clamped = clampJsonMaxOutputTokensBody(requestPayload, learned);
+        if (clamped) {
+          requestPayload = clamped;
+          effectiveInit = withJsonBody(init, clamped);
+        }
+      }
+    }
+
+    const response = await baseFetch(input, effectiveInit);
+    if (
+      response.status === 400 &&
+      requestPayload &&
+      ceilingState &&
+      !effectiveInit?.signal?.aborted
+    ) {
+      const bodyText = await response.clone().text();
+      if (effectiveInit?.signal?.aborted) {
+        return response;
+      }
+      const ceiling = parseMaxTokensCeilingFromErrorBody(bodyText);
+      if (ceiling !== undefined) {
+        const clamped = clampJsonMaxOutputTokensBody(requestPayload, ceiling);
+        if (clamped) {
+          ceilingState.set(ceiling);
+          void response.body?.cancel().catch(() => {});
+          const retryResponse = await baseFetch(input, withJsonBody(effectiveInit, clamped));
+          return normalizeLlamaCpp5xx(retryResponse);
+        }
+      }
+    }
+
+    return normalizeLlamaCpp5xx(response);
   };
 }
 
@@ -407,12 +608,20 @@ export function wrapMagpieNativeApi<TApi extends MagpieNativeApiSurface>(
   apiOptions?: { isLocalModel?: boolean },
 ): TApi {
   if (!nativeApi) return nativeApi;
+  let learnedMaxOutputTokens: number | undefined;
+  const ceilingState: LearnedMaxOutputTokensState = {
+    get: () => learnedMaxOutputTokens,
+    set: limit => {
+      learnedMaxOutputTokens =
+        learnedMaxOutputTokens === undefined ? limit : Math.min(learnedMaxOutputTokens, limit);
+    },
+  };
   return {
     ...nativeApi,
     stream: (model, context, options) => {
       const baseFetch =
         options?.fetch ?? (apiOptions?.isLocalModel ? getLocalHttpIdleFetch() : undefined);
-      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch);
+      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch, ceilingState);
       const nextOptions = options ? { ...options, fetch: guardedFetch } : { fetch: guardedFetch };
       return wrapStreamWithOverflowNormalization(
         model,
@@ -485,7 +694,7 @@ export function wrapMagpieNativeApi<TApi extends MagpieNativeApiSurface>(
         : model;
       const baseFetch =
         options?.fetch ?? (apiOptions?.isLocalModel ? getLocalHttpIdleFetch() : undefined);
-      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch);
+      const guardedFetch = wrapFetchWithOverflowNormalization(baseFetch, ceilingState);
       const upstreamOptions = {
         ...options,
         maxTokens: safeMaxTokens,

@@ -180,14 +180,6 @@ export const enMain1 = {
     'Credential validation failed. Please check your App ID and App Secret.',
   feishuVerifyFailed: 'Verification failed',
 
-  // Cowork error messages
-  coworkErrorAuthInvalid: 'Invalid or expired API key. Please check your configuration.',
-  coworkErrorInsufficientBalance: 'Insufficient API balance. Please top up and try again.',
-  coworkErrorInputTooLong: 'Input too long, exceeding model context limit.',
-  coworkErrorCouldNotProcessPdf: 'Unable to process the PDF file.',
-  coworkErrorModelNotFound: 'The requested model does not exist or is unavailable.',
+  // Cowork error messages (model-specific; CoworkErrorKind copy lives in src/common/coworkErrorI18n.ts)
   coworkErrorModelTextUnsupported: 'The selected model does not support text conversation.',
-  coworkErrorGatewayStartFailed: 'Gateway failed to start. Please restart the app and try again.',
-  coworkErrorGatewayDisconnected: 'AI engine connection lost. Please retry.',
-  coworkErrorServiceRestart: 'AI engine is restarting. Please try again later.',
 };

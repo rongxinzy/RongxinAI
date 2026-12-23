@@ -160,7 +160,7 @@ export class MagpieModelService {
       }
     }
     const publishedModels = await this.backend.models();
-    const allowedModels = publishedModels.filter(model =>
+    const models = publishedModels.filter(model =>
       routingGroupAllowed(model, groupsById, this.options.allowedModel),
     );
     let providers: MagpieProviderSummary[] = [];
@@ -171,7 +171,6 @@ export class MagpieModelService {
         /* provider metadata is optional for catalog reads */
       }
     }
-    const models = allowedModels;
     const current = this.backend.status();
     if (!this.ownsCatalog(owner, current))
       throw new Error('Model service changed while reading its catalog. Try again.');

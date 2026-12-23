@@ -1,12 +1,21 @@
 import { expect, test } from 'vitest';
 
+import { setLanguage, t } from '../main/i18n';
+import { enMain2 } from '../main/i18n/en-2';
+import { zhMain2 } from '../main/i18n/zh-2';
+import { enCowork } from '../renderer/services/i18n/en/cowork';
+import { zhCowork } from '../renderer/services/i18n/zh/cowork';
 import {
   classifyCoworkError,
+  COWORK_ERROR_SPECS,
   CoworkErrorKind,
   getErrorLogLevel,
+  getImErrorI18nKey,
   getUserErrorI18nKey,
   isTransient,
+  shouldTriggerMagpieRecovery,
 } from './coworkError';
+import { enCoworkErrorI18n, zhCoworkErrorI18n } from './coworkErrorI18n';
 
 // ─── Model capability unsupported (Fix: deterministic capability errors) ────
 
@@ -178,6 +187,24 @@ test('extracts 413 status code for standard payload too large errors', () => {
   expect(result.status).toBe(413);
 });
 
+test('max_tokens parameter-range 400 errors are NOT misclassified as InputTooLong', () => {
+  for (const raw of [
+    'Invalid max_tokens value, the valid range of max_tokens is [1, 8192]',
+    'Range of max_tokens should be [1, 8192]',
+    'max_completion_tokens is too large: 121904. This model supports at most 16384 completion tokens.',
+    '400 Bad Request: max_tokens: 65536 > 8192, which is the maximum allowed number of output tokens',
+  ]) {
+    expect(classifyCoworkError(raw).kind, raw).not.toBe(CoworkErrorKind.InputTooLong);
+  }
+
+  expect(classifyCoworkError('max_tokens exceeded').kind).toBe(CoworkErrorKind.InputTooLong);
+  expect(
+    classifyCoworkError(
+      "This model's maximum context length is 8192 tokens. However, you requested 9000 tokens (7000 in the messages, 2000 in max_tokens).",
+    ).kind,
+  ).toBe(CoworkErrorKind.InputTooLong);
+});
+
 // ─── Empty response vs genuine stream interruption ─────────────────────────
 
 test('empty / thinking-only completion wording classifies as EmptyResponse, not StreamInterrupted', () => {
@@ -213,13 +240,79 @@ test('genuine network / SSE interruptions still classify as StreamInterrupted', 
 });
 
 test('output token limit wording classifies as OutputTruncated, not StreamInterrupted or InputTooLong', () => {
+  expect(zhCowork.coworkErrorOutputTruncated).toBe(zhMain2.coworkErrorOutputTruncated);
+  expect(enCowork.coworkErrorOutputTruncated).toBe(enMain2.coworkErrorOutputTruncated);
+
   for (const raw of [
-    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
-    'The response reached the maximum output length before completion.',
+    'Truncated response recovery failed after one compact-and-retry attempt.',
+    'Pi background completion reached its output token limit.',
+    zhMain2.coworkErrorOutputTruncated,
+    enMain2.coworkErrorOutputTruncated,
+    zhMain2.imErrorOutputTruncated,
+    enMain2.imErrorOutputTruncated,
   ]) {
-    expect(classifyCoworkError(raw).kind).toBe(CoworkErrorKind.OutputTruncated);
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.OutputTruncated);
   }
+  expect(
+    classifyCoworkError(
+      'Context overflow recovery failed after one compact-and-retry attempt. Try reducing context or switching to a larger-context model.',
+    ).kind,
+  ).not.toBe(CoworkErrorKind.OutputTruncated);
   expect(isTransient(CoworkErrorKind.OutputTruncated)).toBe(false);
   expect(getErrorLogLevel(CoworkErrorKind.OutputTruncated)).toBe('warn');
   expect(getUserErrorI18nKey(CoworkErrorKind.OutputTruncated)).toBe('coworkErrorOutputTruncated');
+});
+
+// ─── Single metadata table (COWORK_ERROR_SPECS) & i18n SSOT ────────────────
+
+test('COWORK_ERROR_SPECS covers every CoworkErrorKind and backs all metadata helpers', () => {
+  const allKinds = Object.values(CoworkErrorKind);
+  expect(Object.keys(COWORK_ERROR_SPECS).sort()).toEqual([...allKinds].sort());
+
+  for (const kind of allKinds) {
+    const spec = COWORK_ERROR_SPECS[kind];
+    expect(getErrorLogLevel(kind)).toBe(spec.logLevel);
+    expect(isTransient(kind)).toBe(spec.transient);
+    expect(getUserErrorI18nKey(kind)).toBe(spec.uiI18nKey);
+    expect(getImErrorI18nKey(kind)).toBe(spec.imI18nKey);
+    expect(shouldTriggerMagpieRecovery(kind)).toBe(spec.magpieRecovery);
+  }
+
+  const magpieRecoveryKinds = allKinds.filter(kind => shouldTriggerMagpieRecovery(kind)).sort();
+  expect(magpieRecoveryKinds).toEqual(
+    [
+      CoworkErrorKind.NetworkError,
+      CoworkErrorKind.GatewayDisconnected,
+      CoworkErrorKind.GatewayDraining,
+      CoworkErrorKind.StreamInterrupted,
+    ].sort(),
+  );
+
+  // Unknown runtime strings fall back safely without throwing.
+  const bogus = 'not_a_real_kind' as CoworkErrorKind;
+  expect(getErrorLogLevel(bogus)).toBe('error');
+  expect(isTransient(bogus)).toBe(false);
+  expect(getUserErrorI18nKey(bogus)).toBe('coworkErrorUnknown');
+  expect(getImErrorI18nKey(bogus)).toBeNull();
+  expect(shouldTriggerMagpieRecovery(bogus)).toBe(false);
+});
+
+test('every CoworkErrorKind uiI18nKey is unified across main and renderer zh/en bundles', () => {
+  try {
+    for (const kind of Object.values(CoworkErrorKind)) {
+      const key = getUserErrorI18nKey(kind);
+      expect(zhCoworkErrorI18n[key], `zh SSOT: ${key}`).toBeTruthy();
+      expect(enCoworkErrorI18n[key], `en SSOT: ${key}`).toBeTruthy();
+
+      expect(zhCowork[key], `zh renderer: ${key}`).toBe(zhCoworkErrorI18n[key]);
+      expect(enCowork[key], `en renderer: ${key}`).toBe(enCoworkErrorI18n[key]);
+
+      setLanguage('zh');
+      expect(t(key), `zh main: ${key}`).toBe(zhCoworkErrorI18n[key]);
+      setLanguage('en');
+      expect(t(key), `en main: ${key}`).toBe(enCoworkErrorI18n[key]);
+    }
+  } finally {
+    setLanguage('zh');
+  }
 });

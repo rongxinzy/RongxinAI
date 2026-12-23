@@ -1,3 +1,5 @@
+import { zhCoworkErrorI18n } from '../../../../common/coworkErrorI18n';
+
 // Cowork 会话
 export const zhCowork: Record<string, string> = {
   coworkConversationTurns: '对话轮次',
@@ -249,34 +251,8 @@ export const zhCowork: Record<string, string> = {
   coworkAttachmentRemove: '移除',
   coworkSelectFolderFirst: '请选择任务目录后再提交',
   coworkOpenFolder: '打开文件夹',
-  // Cowork 错误消息
-  coworkErrorAuthInvalid: '模型服务认证失败，请在模型设置中检查账号或 API 密钥。',
-  coworkErrorInsufficientBalance: 'API 余额不足，请充值后重试。',
-  coworkErrorInputTooLong: '对话超出模型的长度限制，请压缩上下文或新建对话。',
-  coworkErrorCouldNotProcessPdf: '无法读取这份 PDF，请转为文本后重新发送。',
-  coworkErrorModelNotFound: '请求的模型不存在或不可用，请在设置中检查模型配置。',
-  coworkErrorModelCapabilityUnsupported:
-    '当前模型不支持图像输入（服务端缺少视觉组件）。系统已尝试自动关闭该模型的图像输入能力，请重试；若仍失败请检查模型配置。',
-  coworkErrorProviderUnavailable:
-    '该会话使用的模型供应商已停用或模型已被移除。请到设置中重新启用供应商或切换其他模型后重试。',
-  coworkErrorGatewayStartFailed: '网关启动失败，建议重启应用后再试。',
-  coworkErrorGatewayDisconnected: '模型服务连接中断，请重试。仍无法连接时可重启应用。',
-  coworkErrorServiceRestart: '模型服务正在重启，请稍后重试。',
-  coworkErrorGatewayDraining: '模型服务正在重启，请稍后重试。',
-  coworkErrorNetworkError: '网络连接失败，请检查网络设置后重试。',
-  coworkErrorRateLimit: '请求过于频繁，请稍后再试。',
-  coworkErrorContentFiltered: '内容未通过安全审核，请修改后重试。',
-  coworkErrorServerError: '模型服务出错，请稍后重试。',
-  coworkErrorStreamInterrupted: '与模型的连接中断，本次任务已停止。请重试。',
-  coworkErrorOutputTruncated:
-    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
-  coworkErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
-  coworkErrorTurnTimeout: '模型长时间没有响应，本次任务已中断。请重试，或减少同时运行的任务数。',
-  coworkErrorToolTimeout: '工具执行超时，请重试。',
-  coworkErrorToolPermissionDenied: '工具操作未获授权，请检查权限后重试。',
-  coworkErrorMaxIterations: '本轮已达到执行步数上限。请继续任务或缩小范围。',
-  coworkErrorFileWriteTruncated:
-    '文件内容被截断，未能完整写入。请让模型分块写入或减少单次写入长度。',
+  // Cowork 错误消息（CoworkErrorKind 文案共享自 src/common/coworkErrorI18n.ts）
+  ...zhCoworkErrorI18n,
   coworkErrorSessionStartFailed: '会话启动失败：{error}',
   coworkErrorSessionContinueFailed: '发送消息失败：{error}',
   coworkModelSwitchFailed: '模型切换失败，请稍后重试。',
@@ -293,8 +269,6 @@ export const zhCowork: Record<string, string> = {
   coworkSlashCompactNotNeeded: '当前会话内容不足，无需压缩。',
   coworkSlashCompactFailed: '会话上下文压缩失败，请稍后再试。',
   coworkSlashSkillActivated: '已激活技能',
-  coworkErrorEngineNotReady: '模型服务正在启动，请稍后重试。',
-  coworkErrorUnknown: '任务执行出错，请重试。如果问题持续出现，请检查模型配置。',
   coworkIntermediateProcess: '正在工作',
   coworkExecutionCompletedSummary: '{thinking} 次思考 · {tools} 次工具调用',
   coworkExecutionCompletedThinkingSummary: '{thinking} 次思考',

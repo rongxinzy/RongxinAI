@@ -11,6 +11,7 @@ import { estimateContextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import {
   clampMagpieMaxTokensToContext,
   normalizeContextOverflowErrorMessage,
+  parseMaxTokensCeilingFromErrorBody,
   wrapMagpieNativeApi,
 } from './piMagpieApiGuard';
 import * as httpIdleTimeout from './piHttpIdleTimeout';
@@ -349,4 +350,254 @@ test('wrapMagpieNativeApi attaches scoped local idle fetch only for local models
     globalThis.fetch = originalGlobalFetch;
     getLocalFetchSpy.mockRestore();
   }
+});
+
+test.each([
+  [
+    'DeepSeek range',
+    JSON.stringify({
+      error: { message: 'Invalid max_tokens value, the valid range of max_tokens is [1, 8192]' },
+    }),
+    8192,
+  ],
+  [
+    'DashScope / Qwen range',
+    JSON.stringify({ error: { message: 'Range of max_tokens should be [1, 16384]' } }),
+    16384,
+  ],
+  [
+    'OpenAI max_completion_tokens',
+    JSON.stringify({
+      error: {
+        message:
+          'max_completion_tokens is too large: 32768. This model supports at most 16384 completion tokens.',
+      },
+    }),
+    16384,
+  ],
+  ['Proxy <=', JSON.stringify({ error: { message: 'max_tokens must be <= 16384' } }), 16384],
+  ['Proxy cannot exceed', 'max_tokens cannot exceed 8192', 8192],
+  [
+    'Anthropic max_tokens > limit',
+    JSON.stringify({
+      type: 'error',
+      error: {
+        type: 'invalid_request_error',
+        message: 'max_tokens: 32768 > 8192, which is the maximum allowed number of output tokens',
+      },
+    }),
+    8192,
+  ],
+])('parseMaxTokensCeilingFromErrorBody extracts ceiling for %s', (_label, body, expected) => {
+  expect(parseMaxTokensCeilingFromErrorBody(body)).toBe(expected);
+});
+
+test.each([
+  [
+    'OpenAI context length overflow',
+    JSON.stringify({
+      error: {
+        message:
+          "This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens.",
+      },
+    }),
+  ],
+  [
+    'Anthropic prompt too long',
+    JSON.stringify({
+      type: 'error',
+      error: {
+        type: 'invalid_request_error',
+        message: 'prompt is too long: 213462 tokens > 200000 maximum',
+      },
+    }),
+  ],
+  [
+    'Combined input + max_tokens overflow',
+    JSON.stringify({
+      error: { message: 'input tokens + max_tokens exceeds context length 8192' },
+    }),
+  ],
+  [
+    'context_length_exceeded code',
+    JSON.stringify({
+      error: { code: 'context_length_exceeded', message: 'max_tokens cannot exceed 8192' },
+    }),
+  ],
+  ['Unrelated lower-bound error', JSON.stringify({ error: { message: 'max_tokens must be > 0' } })],
+  ['Zero ceiling', JSON.stringify({ error: { message: 'max_tokens cannot exceed 0' } })],
+])('parseMaxTokensCeilingFromErrorBody returns undefined for %s', (_label, body) => {
+  expect(parseMaxTokensCeilingFromErrorBody(body)).toBeUndefined();
+});
+
+test('wrapMagpieNativeApi adapts to 400 max_tokens ceiling once, clamps turns 2..N, and never loops', async () => {
+  const sentBodies: Array<Record<string, unknown>> = [];
+  const mockFetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    sentBodies.push(body);
+    if (Number(body.max_tokens) > 8192) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            message: 'Invalid max_tokens value, the valid range of max_tokens is [1, 8192]',
+          },
+        }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  });
+
+  const wrapped = wrapMagpieNativeApi({
+    stream: vi.fn((_m, _ctx, opts) => {
+      const s = createAssistantMessageEventStream();
+      void (async () => {
+        const res = await opts!.fetch!('http://127.0.0.1/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'content-length': '999' },
+          body: JSON.stringify({ model: 'ds', max_tokens: 32768 }),
+        });
+        s.end(makeAssistantError(String(res.status)));
+      })();
+      return s;
+    }),
+    streamSimple: vi.fn(),
+  });
+
+  // Turn 1: 32768 -> 400 -> single retry with 8192 -> 200.
+  const turn1 = await wrapped
+    .stream(makeModel(131072, 32768), makeContext('turn 1'), { fetch: mockFetch as typeof fetch })
+    .result();
+  expect(turn1.errorMessage).toBe('200');
+  expect(sentBodies.map(b => b.max_tokens)).toEqual([32768, 8192]);
+
+  // Turn 2: learned ceiling clamps before first attempt -> zero 400 roundtrips.
+  const turn2 = await wrapped
+    .stream(makeModel(131072, 32768), makeContext('turn 2'), { fetch: mockFetch as typeof fetch })
+    .result();
+  expect(turn2.errorMessage).toBe('200');
+  expect(sentBodies.map(b => b.max_tokens)).toEqual([32768, 8192, 8192]);
+
+  // Single-retry bound: if upstream still rejects with a lower ceiling on the retry, never loop.
+  const loopingFetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+    const nextCap = Math.max(1024, Math.floor(Number(body.max_tokens) / 2));
+    return new Response(
+      JSON.stringify({ error: { message: `max_tokens cannot exceed ${nextCap}` } }),
+      { status: 400, headers: { 'content-type': 'application/json' } },
+    );
+  });
+  const freshWrapped = wrapMagpieNativeApi({
+    stream: vi.fn((_m, _ctx, opts) => {
+      const s = createAssistantMessageEventStream();
+      void (async () => {
+        const res = await opts!.fetch!('http://127.0.0.1/v1/chat/completions', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'loop', max_tokens: 32768 }),
+        });
+        s.end(makeAssistantError(String(res.status)));
+      })();
+      return s;
+    }),
+    streamSimple: vi.fn(),
+  });
+  const loopRes = await freshWrapped
+    .stream(makeModel(131072, 32768), makeContext('loop'), {
+      fetch: loopingFetch as typeof fetch,
+    })
+    .result();
+  expect(loopRes.errorMessage).toBe('400');
+  expect(loopingFetch).toHaveBeenCalledTimes(2);
+});
+
+test('wrapMagpieNativeApi adjusts Anthropic thinking.budget_tokens on ceiling clamp and skips invalid <2048 ceilings', async () => {
+  const sentBodies: Array<{ max_tokens?: number; thinking?: { budget_tokens?: number } }> = [];
+  const anthropicFetch = vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as {
+      max_tokens?: number;
+      thinking?: { budget_tokens?: number };
+    };
+    sentBodies.push(body);
+    if ((body.max_tokens ?? 0) > 8192) {
+      return new Response(
+        JSON.stringify({
+          type: 'error',
+          error: {
+            type: 'invalid_request_error',
+            message:
+              'max_tokens: 32768 > 8192, which is the maximum allowed number of output tokens',
+          },
+        }),
+        { status: 400, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  });
+
+  const wrapped = wrapMagpieNativeApi({
+    stream: vi.fn((_m, _ctx, opts) => {
+      const s = createAssistantMessageEventStream();
+      void (async () => {
+        const res = await opts!.fetch!('http://127.0.0.1/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            model: 'claude',
+            max_tokens: 32768,
+            thinking: { type: 'enabled', budget_tokens: 16384 },
+          }),
+        });
+        s.end(makeAssistantError(String(res.status)));
+      })();
+      return s;
+    }),
+    streamSimple: vi.fn(),
+  });
+
+  const res = await wrapped
+    .stream(makeModel(200000, 32768), makeContext('think'), {
+      fetch: anthropicFetch as typeof fetch,
+    })
+    .result();
+  expect(res.errorMessage).toBe('200');
+  expect(sentBodies).toEqual([
+    { model: 'claude', max_tokens: 32768, thinking: { type: 'enabled', budget_tokens: 16384 } },
+    { model: 'claude', max_tokens: 8192, thinking: { type: 'enabled', budget_tokens: 7168 } },
+  ]);
+
+  // Ceiling < 2048 with budgeted thinking must NOT retry with an invalid thinking budget.
+  const tinyCapFetch = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({ error: { message: 'max_tokens: 32768 > 1024, max output tokens' } }),
+        { status: 400 },
+      ),
+  );
+  const tinyWrapped = wrapMagpieNativeApi({
+    stream: vi.fn((_m, _ctx, opts) => {
+      const s = createAssistantMessageEventStream();
+      void (async () => {
+        const tinyRes = await opts!.fetch!('http://127.0.0.1/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({
+            model: 'claude',
+            max_tokens: 32768,
+            thinking: { type: 'enabled', budget_tokens: 2048 },
+          }),
+        });
+        s.end(makeAssistantError(String(tinyRes.status)));
+      })();
+      return s;
+    }),
+    streamSimple: vi.fn(),
+  });
+  const tinyResult = await tinyWrapped
+    .stream(makeModel(200000, 32768), makeContext('think'), {
+      fetch: tinyCapFetch as typeof fetch,
+    })
+    .result();
+  expect(tinyResult.errorMessage).toBe('400');
+  expect(tinyCapFetch).toHaveBeenCalledTimes(1);
 });

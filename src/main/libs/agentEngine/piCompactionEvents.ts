@@ -1,7 +1,8 @@
 /** Preserve native compaction diagnostics without taking over recovery. */
-import { classifyCoworkError } from '../../../common/coworkError';
+import { classifyCoworkError, CoworkErrorKind, makeCoworkError } from '../../../common/coworkError';
 import { PiAgentEventType, PiCompactionReason } from './piStreamConstants';
 import { isPiFinalResponse } from './piFinalResponse';
+import { PiAssistantStopReason } from './piToolConstants';
 import type { ActivePiSession, PiEvent } from './piRuntimeSessionState';
 
 export function handlePiCompactionEvent(
@@ -35,9 +36,20 @@ export function handlePiCompactionEvent(
       !active.errorSurfaced &&
       unfinished
     ) {
+      const classified = classifyCoworkError(errorMessage);
+      // Structurally fall back to OutputTruncated when overflow compaction after
+      // a length-truncated assistant turn fails with an unrecognized message, so
+      // rephrased SDK copy cannot degrade to Unknown while specific upstream
+      // causes (e.g. 401/429) remain intact.
+      const resolved =
+        classified.kind === CoworkErrorKind.Unknown &&
+        event.reason === PiCompactionReason.Overflow &&
+        active.lastAssistantMessage?.stopReason === PiAssistantStopReason.Length
+          ? makeCoworkError(CoworkErrorKind.OutputTruncated, errorMessage)
+          : classified;
       active.pendingError = {
         message: errorMessage,
-        classified: classifyCoworkError(errorMessage),
+        classified: resolved,
       };
       active.turnFailed = true;
     }
