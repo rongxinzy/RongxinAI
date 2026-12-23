@@ -73,6 +73,7 @@ describe('discoverFormalModels', () => {
     const { models, errors } = discoverFormalModels(formalDir);
     expect(errors).toEqual([]);
     expect(models.map(model => model.name)).toEqual([
+      'MemoryOutboxLifecycle',
       'ModelTurnRecovery',
       'SessionLifecycle',
       'SessionQueueApproval',
