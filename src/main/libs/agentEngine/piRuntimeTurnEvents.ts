@@ -9,7 +9,12 @@ import { observeWorkbench } from '../../workbenchTask/observe';
 
 import { randomUUID } from 'crypto';
 
-import { classifyCoworkError, CoworkErrorKind, makeCoworkError } from '../../../common/coworkError';
+import {
+  classifyCoworkError,
+  CoworkErrorKind,
+  makeCoworkError,
+  shouldTriggerMagpieRecovery,
+} from '../../../common/coworkError';
 import type { CoworkMessage } from '../../coworkStore';
 import { t } from '../../i18n';
 import { CoworkSessionStatus } from '../../../shared/cowork/constants';
@@ -81,13 +86,6 @@ export interface PiRuntimeTurnHost {
     artifacts: readonly CoworkPersistedArtifact[],
   ): Promise<void>;
 }
-
-const MAGPIE_RECOVERY_ERROR_KINDS = new Set<CoworkErrorKind>([
-  CoworkErrorKind.NetworkError,
-  CoworkErrorKind.GatewayDisconnected,
-  CoworkErrorKind.GatewayDraining,
-  CoworkErrorKind.StreamInterrupted,
-]);
 
 export class PiRuntimeTurnEvents {
   constructor(private readonly host: PiRuntimeTurnHost) {}
@@ -685,7 +683,7 @@ export class PiRuntimeTurnEvents {
         // recovery now so Pi's retry backoff can connect to the healthy gateway.
         if (
           active.pendingError !== null &&
-          MAGPIE_RECOVERY_ERROR_KINDS.has(active.pendingError.classified.kind) &&
+          shouldTriggerMagpieRecovery(active.pendingError.classified.kind) &&
           active.harnessModelProfile?.provider === ProviderName.Magpie
         ) {
           void this.host

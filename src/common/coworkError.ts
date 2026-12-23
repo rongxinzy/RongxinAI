@@ -143,7 +143,7 @@ const RULES: ErrorRule[] = [
   {
     kind: CoworkErrorKind.InputTooLong,
     pattern:
-      /input.*too.*long|prompt.*too.*long|context.*length.*exceeded|range of input length|\b413\b|payload.*too.*large|request.*entity.*too.*large|max[_\s]tokens|exceed.*context|context.*(?:size|window|limit|length).*exceed|exceed_context_size_error|context_overflow|maximum context length|is longer than the model'?s context length|prompt token.*exceed|token.*limit.*exceed|exceed.*token.*limit|reduce the length of the messages|prompt exceeds max length|larger than the maximum context length|超出.*(?:上下文|长度)|(?:上下文|输入).*(?:超限|过长|超出)|model requires context size/i,
+      /input.*too.*long|prompt.*too.*long|context.*length.*exceeded|range of input length|\b413\b|payload.*too.*large|request.*entity.*too.*large|max[_\s]tokens\s+exceed(?:ed|s)?|exceed(?:ed|s)?\s+max[_\s]tokens|exceed.*context|context.*(?:size|window|limit|length).*exceed|exceed_context_size_error|context_overflow|maximum context length|is longer than the model'?s context length|prompt token.*exceed|token.*limit.*exceed|exceed.*token.*limit|reduce the length of the messages|prompt exceeds max length|larger than the maximum context length|超出.*(?:上下文|长度)|(?:上下文|输入).*(?:超限|过长|超出)|model requires context size/i,
     extract: (error: string) => {
       const m = error.match(/\b(400|413)\b/);
       const code = m ? parseInt(m[1], 10) : 400;
@@ -343,142 +343,235 @@ export function makeCoworkError(
   };
 }
 
-// ─── Log Level ──────────────────────────────────────────────────────────────
+// ─── Error Metadata Specs (Single Source of Truth) ──────────────────────────
 
 export type ErrorLogLevel = 'error' | 'warn' | 'info' | 'debug';
 
-/**
- * Map each error kind to the appropriate log level.
- *
- * Analogous to OpenHuman's rpc_handler error category → log level mapping:
- *   - expected_user_state → info
- *   - param_validation → warn
- *   - session_expired → info
- *   - transient_message_failure → debug
- *   - actionable → error + Sentry
- */
-export function getErrorLogLevel(kind: CoworkErrorKind): ErrorLogLevel {
-  switch (kind) {
-    // User-actionable — user must fix something
-    case CoworkErrorKind.AuthExpired:
-    case CoworkErrorKind.BudgetExceeded:
-    case CoworkErrorKind.InputTooLong:
-    case CoworkErrorKind.ModelNotFound:
-    case CoworkErrorKind.ModelCapabilityUnsupported:
-    case CoworkErrorKind.ProviderUnavailable:
-    case CoworkErrorKind.ContentFiltered:
-    case CoworkErrorKind.GatewayStartFailed:
-    case CoworkErrorKind.CouldNotProcessPdf:
-      return 'error';
-
-    // Transient — auto-recoverable, warn level
-    case CoworkErrorKind.RateLimited:
-    case CoworkErrorKind.NetworkError:
-    case CoworkErrorKind.ServerError:
-    case CoworkErrorKind.GatewayDisconnected:
-    case CoworkErrorKind.GatewayDraining:
-    case CoworkErrorKind.ServiceRestart:
-    case CoworkErrorKind.ToolTimeout:
-    case CoworkErrorKind.EmptyResponse:
-      return 'warn';
-
-    // Deterministic output limit — non-transient, warn level
-    case CoworkErrorKind.OutputTruncated:
-      return 'warn';
-
-    // Expected states — informational
-    case CoworkErrorKind.EngineNotReady:
-    case CoworkErrorKind.MaxIterations:
-      return 'info';
-
-    // Debug-level noise
-    case CoworkErrorKind.ToolPermissionDenied:
-      return 'debug';
-
-    default:
-      return 'error';
-  }
+export interface CoworkErrorSpec {
+  readonly logLevel: ErrorLogLevel;
+  readonly transient: boolean;
+  readonly uiI18nKey: string;
+  readonly imI18nKey: string | null;
+  readonly magpieRecovery: boolean;
 }
 
-// ─── Transience ─────────────────────────────────────────────────────────────
+// Explicit `: null` avoids TS7018 under electron-tsconfig (strictNullChecks: false, noImplicitAny: true).
+const NO_IM_ERROR_KEY: null = null;
+
+/**
+ * Compile-time exhaustive metadata table for every CoworkErrorKind.
+ *
+ * Adding a new CoworkErrorKind without adding its entry here fails compilation;
+ * CoworkErrorUserI18nKey derives from this table so zh/en i18n bundles also
+ * fail compilation if a key is missing.
+ */
+export const COWORK_ERROR_SPECS = {
+  [CoworkErrorKind.AuthExpired]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorAuthInvalid',
+    imI18nKey: 'imErrorAuthExpired',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.RateLimited]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorRateLimit',
+    imI18nKey: 'imErrorRateLimited',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.BudgetExceeded]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorInsufficientBalance',
+    imI18nKey: 'imErrorBudgetExceeded',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.InputTooLong]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorInputTooLong',
+    imI18nKey: 'imErrorInputTooLong',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ModelNotFound]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorModelNotFound',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ModelCapabilityUnsupported]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorModelCapabilityUnsupported',
+    imI18nKey: 'imErrorModelCapabilityUnsupported',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ProviderUnavailable]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorProviderUnavailable',
+    imI18nKey: 'imErrorProviderUnavailable',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ContentFiltered]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorContentFiltered',
+    imI18nKey: 'imErrorContentFiltered',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.GatewayStartFailed]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorGatewayStartFailed',
+    imI18nKey: 'imErrorGatewayStartFailed',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.GatewayDisconnected]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorGatewayDisconnected',
+    imI18nKey: 'imErrorTransient',
+    magpieRecovery: true,
+  },
+  [CoworkErrorKind.GatewayDraining]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorGatewayDraining',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: true,
+  },
+  [CoworkErrorKind.EngineNotReady]: {
+    logLevel: 'info',
+    transient: false,
+    uiI18nKey: 'coworkErrorEngineNotReady',
+    imI18nKey: 'imErrorEngineNotReady',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.NetworkError]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorNetworkError',
+    imI18nKey: 'imErrorTransient',
+    magpieRecovery: true,
+  },
+  [CoworkErrorKind.ServerError]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorServerError',
+    imI18nKey: 'imErrorTransient',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.StreamInterrupted]: {
+    logLevel: 'error',
+    transient: true,
+    uiI18nKey: 'coworkErrorStreamInterrupted',
+    imI18nKey: 'imErrorStreamInterrupted',
+    magpieRecovery: true,
+  },
+  [CoworkErrorKind.OutputTruncated]: {
+    logLevel: 'warn',
+    transient: false,
+    uiI18nKey: 'coworkErrorOutputTruncated',
+    imI18nKey: 'imErrorOutputTruncated',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.EmptyResponse]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorEmptyResponse',
+    imI18nKey: 'imErrorEmptyResponse',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.TurnTimeout]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorTurnTimeout',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.FileWriteTruncated]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorFileWriteTruncated',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ToolTimeout]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorToolTimeout',
+    imI18nKey: 'imErrorExecutionLimit',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ToolPermissionDenied]: {
+    logLevel: 'debug',
+    transient: false,
+    uiI18nKey: 'coworkErrorToolPermissionDenied',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.MaxIterations]: {
+    logLevel: 'info',
+    transient: false,
+    uiI18nKey: 'coworkErrorMaxIterations',
+    imI18nKey: 'imErrorExecutionLimit',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.ServiceRestart]: {
+    logLevel: 'warn',
+    transient: true,
+    uiI18nKey: 'coworkErrorServiceRestart',
+    imI18nKey: 'imErrorTransient',
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.CouldNotProcessPdf]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorCouldNotProcessPdf',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+  [CoworkErrorKind.Unknown]: {
+    logLevel: 'error',
+    transient: false,
+    uiI18nKey: 'coworkErrorUnknown',
+    imI18nKey: NO_IM_ERROR_KEY,
+    magpieRecovery: false,
+  },
+} as const satisfies Record<CoworkErrorKind, CoworkErrorSpec>;
+
+export type CoworkErrorUserI18nKey = (typeof COWORK_ERROR_SPECS)[CoworkErrorKind]['uiI18nKey'];
+export type CoworkErrorImI18nKey = Exclude<
+  (typeof COWORK_ERROR_SPECS)[CoworkErrorKind]['imI18nKey'],
+  null
+>;
+
+/** Map each error kind to the appropriate log level. */
+export function getErrorLogLevel(kind: CoworkErrorKind): ErrorLogLevel {
+  return COWORK_ERROR_SPECS[kind]?.logLevel ?? 'error';
+}
 
 /** Whether the error kind is transient and should be auto-retried. */
 export function isTransient(kind: CoworkErrorKind): boolean {
-  switch (kind) {
-    case CoworkErrorKind.RateLimited:
-    case CoworkErrorKind.NetworkError:
-    case CoworkErrorKind.ServerError:
-    case CoworkErrorKind.GatewayDisconnected:
-    case CoworkErrorKind.GatewayDraining:
-    case CoworkErrorKind.ServiceRestart:
-    case CoworkErrorKind.ToolTimeout:
-    case CoworkErrorKind.StreamInterrupted:
-    case CoworkErrorKind.EmptyResponse:
-      return true;
-
-    default:
-      return false;
-  }
+  return COWORK_ERROR_SPECS[kind]?.transient ?? false;
 }
 
-// ─── User-facing i18n key ───────────────────────────────────────────────────
-
 /** Map error kind to the i18n key for user-facing error messages. */
-export function getUserErrorI18nKey(kind: CoworkErrorKind): string {
-  switch (kind) {
-    case CoworkErrorKind.AuthExpired:
-      return 'coworkErrorAuthInvalid';
-    case CoworkErrorKind.RateLimited:
-      return 'coworkErrorRateLimit';
-    case CoworkErrorKind.BudgetExceeded:
-      return 'coworkErrorInsufficientBalance';
-    case CoworkErrorKind.InputTooLong:
-      return 'coworkErrorInputTooLong';
-    case CoworkErrorKind.ModelNotFound:
-      return 'coworkErrorModelNotFound';
-    case CoworkErrorKind.ModelCapabilityUnsupported:
-      return 'coworkErrorModelCapabilityUnsupported';
-    case CoworkErrorKind.ProviderUnavailable:
-      return 'coworkErrorProviderUnavailable';
-    case CoworkErrorKind.ContentFiltered:
-      return 'coworkErrorContentFiltered';
-    case CoworkErrorKind.GatewayStartFailed:
-      return 'coworkErrorGatewayStartFailed';
-    case CoworkErrorKind.GatewayDisconnected:
-      return 'coworkErrorGatewayDisconnected';
-    case CoworkErrorKind.GatewayDraining:
-      return 'coworkErrorGatewayDraining';
-    case CoworkErrorKind.EngineNotReady:
-      return 'coworkErrorEngineNotReady';
-    case CoworkErrorKind.NetworkError:
-      return 'coworkErrorNetworkError';
-    case CoworkErrorKind.ServerError:
-      return 'coworkErrorServerError';
-    case CoworkErrorKind.StreamInterrupted:
-      return 'coworkErrorStreamInterrupted';
-    case CoworkErrorKind.OutputTruncated:
-      return 'coworkErrorOutputTruncated';
-    case CoworkErrorKind.EmptyResponse:
-      return 'coworkErrorEmptyResponse';
-    case CoworkErrorKind.TurnTimeout:
-      return 'coworkErrorTurnTimeout';
-    case CoworkErrorKind.FileWriteTruncated:
-      return 'coworkErrorFileWriteTruncated';
-    case CoworkErrorKind.ToolTimeout:
-      return 'coworkErrorToolTimeout';
-    case CoworkErrorKind.ToolPermissionDenied:
-      return 'coworkErrorToolPermissionDenied';
-    case CoworkErrorKind.MaxIterations:
-      return 'coworkErrorMaxIterations';
-    case CoworkErrorKind.ServiceRestart:
-      return 'coworkErrorServiceRestart';
-    case CoworkErrorKind.CouldNotProcessPdf:
-      return 'coworkErrorCouldNotProcessPdf';
-    case CoworkErrorKind.Unknown:
-      return 'coworkErrorUnknown';
-    default:
-      return 'coworkErrorUnknown';
-  }
+export function getUserErrorI18nKey(kind: CoworkErrorKind): CoworkErrorUserI18nKey {
+  return COWORK_ERROR_SPECS[kind]?.uiI18nKey ?? 'coworkErrorUnknown';
+}
+
+/** Map error kind to its dedicated IM reply i18n key, or null to fall back to imErrorUnknown. */
+export function getImErrorI18nKey(kind: CoworkErrorKind): CoworkErrorImI18nKey | null {
+  return COWORK_ERROR_SPECS[kind]?.imI18nKey ?? null;
+}
+
+/** Whether an auto-retry of this error kind should kick Magpie gateway recovery. */
+export function shouldTriggerMagpieRecovery(kind: CoworkErrorKind): boolean {
+  return COWORK_ERROR_SPECS[kind]?.magpieRecovery ?? false;
 }
 
 // ─── Constants ──────────────────────────────────────────────────────────────

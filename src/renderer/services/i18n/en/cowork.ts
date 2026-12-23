@@ -1,3 +1,5 @@
+import { enCoworkErrorI18n } from '../../../../common/coworkErrorI18n';
+
 // Cowork sessions
 export const enCowork: Record<string, string> = {
   coworkConversationTurns: 'Conversation turns',
@@ -310,44 +312,8 @@ export const enCowork: Record<string, string> = {
   coworkAttachmentRemove: 'Remove',
   coworkSelectFolderFirst: 'Please select a task folder before submitting',
   coworkOpenFolder: 'Open folder',
-  // Cowork error messages
-  coworkErrorAuthInvalid:
-    'Model authentication failed. Check the account or API key in Model Settings.',
-  coworkErrorInsufficientBalance: 'Insufficient API balance. Please top up and try again.',
-  coworkErrorInputTooLong:
-    'This conversation exceeds the model limit. Compact the context or start a new conversation.',
-  coworkErrorCouldNotProcessPdf: 'Unable to read this PDF. Convert it to text and send it again.',
-  coworkErrorModelNotFound:
-    'The requested model does not exist or is unavailable. Please check the model configuration in settings.',
-  coworkErrorModelCapabilityUnsupported:
-    'The current model does not support image input (the server is missing the vision component). Image input has been automatically disabled for this model — please try again; if it still fails, check the model configuration.',
-  coworkErrorProviderUnavailable:
-    'The model provider used by this session is disabled or the model has been removed. Re-enable the provider or switch to another model in Settings, then try again.',
-  coworkErrorGatewayStartFailed: 'Gateway failed to start. Please restart the app and try again.',
-  coworkErrorGatewayDisconnected:
-    'The model service disconnected. Try again, or restart the app if it stays disconnected.',
-  coworkErrorServiceRestart: 'The model service is restarting. Try again shortly.',
-  coworkErrorGatewayDraining: 'The model service is restarting. Try again shortly.',
-  coworkErrorNetworkError:
-    'Network connection failed. Please check your network settings and try again.',
-  coworkErrorRateLimit: 'Too many requests. Please try again later.',
-  coworkErrorContentFiltered:
-    'Content did not pass the safety review. Please modify and try again.',
-  coworkErrorServerError: 'The model service failed. Try again later.',
-  coworkErrorStreamInterrupted:
-    'The model connection was interrupted. This task has stopped. Please retry.',
-  coworkErrorOutputTruncated:
-    'The response reached the maximum output length before completion. Shorten the request, ask to generate in steps or chunks, or switch to a model with a higher output limit and try again.',
-  coworkErrorEmptyResponse:
-    'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
-  coworkErrorTurnTimeout: 'The model stopped responding. Please retry or reduce concurrent tasks.',
-  coworkErrorToolTimeout: 'The tool timed out. Please retry.',
-  coworkErrorToolPermissionDenied:
-    'This tool action was not authorized. Check permissions and retry.',
-  coworkErrorMaxIterations:
-    'This run reached its step limit. Continue the task or narrow its scope.',
-  coworkErrorFileWriteTruncated:
-    'The file content was truncated. Ask the model to write smaller chunks.',
+  // Cowork error messages (CoworkErrorKind copy shared via src/common/coworkErrorI18n.ts)
+  ...enCoworkErrorI18n,
   coworkErrorSessionStartFailed: 'Failed to start session: {error}',
   coworkErrorSessionContinueFailed: 'Failed to send message: {error}',
   coworkModelSwitchFailed: 'Failed to switch model. Please try again later.',
@@ -364,7 +330,4 @@ export const enCowork: Record<string, string> = {
   coworkSlashCompactNotNeeded: 'This session is too small to compact.',
   coworkSlashCompactFailed: 'Session context compaction failed. Try again later.',
   coworkSlashSkillActivated: 'Skill activated',
-  coworkErrorEngineNotReady: 'The model service is starting. Try again shortly.',
-  coworkErrorUnknown:
-    'Task failed due to an unexpected error. Please retry. If the issue persists, check your model configuration.',
 };

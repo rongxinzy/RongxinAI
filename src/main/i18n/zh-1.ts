@@ -158,22 +158,8 @@ export const zhMain1 = {
   feishuVerifyCredentialsFailed: '凭证验证失败，请检查 App ID 和 App Secret 是否正确',
   feishuVerifyFailed: '验证失败',
 
-  // Cowork error messages (shared with renderer via classifyErrorKey)
-  coworkErrorAuthInvalid: 'API 密钥无效或已过期，请检查配置。',
-  coworkErrorInsufficientBalance: 'API 余额不足，请充值后重试。',
-  coworkErrorInputTooLong: '输入内容过长，超出模型上下文限制。',
-  coworkErrorCouldNotProcessPdf: '无法处理 PDF 文件。',
-  coworkErrorModelNotFound: '请求的模型不存在或不可用。',
+  // Cowork error messages (model-specific; CoworkErrorKind copy lives in src/common/coworkErrorI18n.ts)
   coworkErrorModelTextUnsupported: '所选模型不支持文字对话。',
-  coworkErrorGatewayStartFailed: '网关启动失败，建议重启应用后再试。',
-  coworkErrorGatewayDisconnected: 'AI 引擎连接中断，请重试。',
-  coworkErrorServiceRestart: 'AI 引擎正在重启，请稍后重试。',
-  coworkErrorGatewayDraining: 'AI 引擎正在重启中，请稍等片刻后重试。',
-  coworkErrorNetworkError: '网络连接失败，请检查网络设置。',
-  coworkErrorRateLimit: '请求过于频繁，请稍后再试。',
-  coworkErrorContentFiltered: '内容未通过安全审核，请修改后重试。',
-  coworkErrorServerError: '服务端出现错误，请稍后重试。',
-  coworkErrorEngineNotReady: 'AI 引擎正在启动中，请稍等几秒后重试。',
   coworkLlamaCppModelNotRunning:
     '该本地推理模型当前未运行。请先到本地推理页加载模型，或改选其他模型。',
   coworkLlamaCppContextWindowUnknown:

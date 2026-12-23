@@ -1,6 +1,7 @@
+import { zhCoworkErrorI18n } from '../../common/coworkErrorI18n';
+
 export const zhMain2 = {
-  coworkErrorOutputTruncated:
-    '回复达到最大输出长度，未能完整生成。请缩短单次请求、要求分步或分段输出，或切换到输出上限更高的模型后重试。',
+  ...zhCoworkErrorI18n,
   coworkSessionNotFound: '此会话已不存在。',
   coworkWorkContextWindowTooSmall:
     '模型「{model}」的上下文长度为 {current} tokens，工作模式至少需要 {required} tokens。请选择上下文更长的模型，或切换到聊天模式。',
@@ -51,8 +52,6 @@ export const zhMain2 = {
   localInferenceImportRuntimeDialogTitle: '选择本地推理引擎',
   localInferenceImportRuntimeDialogMessage:
     '请选择本地推理引擎主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。知远智能体将校验平台与版本类型后导入。',
-  coworkErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
-  coworkErrorUnknown: '任务执行出错，请重试。如果问题持续出现，请检查模型配置。',
   imErrorPrefix: '处理消息时出错',
 
   // IM error replies (differentiated by error kind)
