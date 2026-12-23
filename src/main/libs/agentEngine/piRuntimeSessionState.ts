@@ -257,6 +257,8 @@ export interface ActivePiSession {
   submissionToken: symbol;
   /** Latest assistant message payload from Pi, including stopReason. */
   lastAssistantMessage?: PiEvent['message'];
+  /** Consecutive `stopReason === 'length'` assistant replies containing tool calls. */
+  consecutiveTruncatedToolCalls?: number;
   /**
    * Set once a settled turn's error was shown, preventing duplicate reporting.
    */

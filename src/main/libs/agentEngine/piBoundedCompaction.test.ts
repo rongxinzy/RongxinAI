@@ -352,7 +352,17 @@ test('compaction rejects incomplete generation and stops when an irreducible exc
   await expect(runSummaryProbe(messages, complete)).rejects.toThrow(
     'Summary instructions leave no room for source text in the model context',
   );
-  expect(complete.mock.calls.length).toBeLessThan(8);
+  expect(complete.mock.calls.length).toBe(1);
+
+  const smallAlwaysOverflow = vi.fn(contextOverflow);
+  await expect(
+    runSummaryProbe(
+      [{ role: 'user' as const, content: 'Trigger persistent overflow.', timestamp: 1 }],
+      smallAlwaysOverflow,
+      { model: makeModel(128_000, 4096) },
+    ),
+  ).rejects.toThrow('Summary instructions leave no room for source text in the model context');
+  expect(smallAlwaysOverflow.mock.calls.length).toBe(1);
 });
 
 test('getCompactionSettings avoids full-conversation scan until keepRecentTokens is accessed and caches by leaf', () => {
