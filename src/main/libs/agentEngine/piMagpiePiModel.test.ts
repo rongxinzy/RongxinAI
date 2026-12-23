@@ -2,6 +2,7 @@ import { createAssistantMessageEventStream, normalizeContext } from '@earendil-w
 import { openAICompletionsApi, streamSimple } from '@earendil-works/pi-ai/compat';
 import { expect, test, vi } from 'vitest';
 import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
+import type { MagpieModel } from '../../../shared/magpie/types';
 import type { MagpieModelService } from '../../magpie/modelService';
 import { resolvePiModel } from './piMagpiePiModel';
 import type { PiModules } from './piRuntimeSessionState';
@@ -91,7 +92,7 @@ test.each([
   },
 );
 
-test('unenriched model metadata sends max_tokens above 8192 in the HTTP request body', async () => {
+async function captureStreamSimpleRequest(gatewayModel: MagpieModel) {
   const requestBodies: Array<Record<string, unknown>> = [];
   const mockFetch = vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
     requestBodies.push(JSON.parse(String(init?.body)));
@@ -99,7 +100,7 @@ test('unenriched model metadata sends max_tokens above 8192 in the HTTP request 
       id: 'chatcmpl-test',
       object: 'chat.completion.chunk',
       created: 1,
-      model: 'custom/k3.2-flash',
+      model: gatewayModel.id,
       choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
     };
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
@@ -119,12 +120,7 @@ test('unenriched model metadata sends max_tokens above 8192 in the HTTP request 
       gatewayUrl: 'http://127.0.0.1:43123/',
       isCurrentGateway: () => true,
       isCurrentRoute: () => true,
-      gatewayModel: {
-        id: 'custom/k3.2-flash',
-        owned_by: 'custom',
-        reasoning: false,
-        native_endpoints: ['/v1/chat/completions'],
-      },
+      gatewayModel,
       provider: {
         id: 'custom',
         name: 'Custom NewAPI',
@@ -137,54 +133,71 @@ test('unenriched model metadata sends max_tokens above 8192 in the HTTP request 
     })),
   } as unknown as MagpieModelService;
 
-  const resolved = await resolvePiModel(pi, magpieService, 'custom/k3.2-flash');
-  expect(resolved.model.contextWindow).toBe(32768);
-  expect(resolved.maxOutputTokens).toBe(32768);
-
+  const resolved = await resolvePiModel(pi, magpieService, gatewayModel.id);
   const provider = modelRuntime.registerNativeProvider.mock.calls[0]?.[0] as unknown as {
     api: { streamSimple: typeof streamSimple };
   };
+  // Omit options.maxTokens to match pi-agent-core's real runtime call path.
   const result = await provider.api
     .streamSimple(
       resolved.model,
       normalizeContext({
         messages: [{ role: 'user', content: 'Draw a pelican', timestamp: 0 }],
       }),
-      { apiKey: 'test-key', maxTokens: resolved.maxOutputTokens, fetch: mockFetch },
+      { apiKey: 'test-key', fetch: mockFetch },
     )
     .result();
+  return { resolved, result, requestBodies };
+}
+
+test('unenriched model metadata sends max_tokens above 8192 when options.maxTokens is omitted', async () => {
+  const { resolved, result, requestBodies } = await captureStreamSimpleRequest({
+    id: 'custom/k3.2-flash',
+    owned_by: 'custom',
+    reasoning: false,
+    native_endpoints: ['/v1/chat/completions'],
+  });
+
+  expect(resolved.model.contextWindow).toBe(32768);
+  expect(resolved.model.maxTokens).toBe(32768);
+  expect(resolved.maxOutputTokens).toBe(32768);
   expect(result.stopReason).toBe('stop');
   expect(requestBodies).toHaveLength(1);
   expect(Number(requestBodies[0]?.max_tokens)).toBeGreaterThan(8192);
+  expect(Number(requestBodies[0]?.max_tokens)).toBeLessThanOrEqual(32768);
 });
 
-test('enriched gateway context and max output values are preserved for Pi sessions', async () => {
-  const magpieService = {
-    resolve: vi.fn(async () => ({
-      gatewayUrl: 'http://127.0.0.1:43123/',
-      isCurrentGateway: () => true,
-      isCurrentRoute: () => true,
-      gatewayModel: {
-        id: 'custom/k3.2-flash',
-        owned_by: 'custom',
-        context_window: 1_048_576,
-        max_output_tokens: 131_072,
-        reasoning: true,
-        native_endpoints: ['/v1/chat/completions'],
-      },
-      provider: {
-        id: 'custom',
-        name: 'Custom NewAPI',
-        api: 'openai-completions',
-        baseUrl: 'http://172.18.5.188:3000/v1',
-        models: ['k3.2-flash'],
-        off: false,
-        hasKey: true,
-      },
-    })),
-  } as unknown as MagpieModelService;
+test('large context_window without max_output_tokens bounds wire max_tokens safely', async () => {
+  const { resolved, result, requestBodies } = await captureStreamSimpleRequest({
+    id: 'custom/k3.2-flash',
+    owned_by: 'custom',
+    context_window: 1_048_576,
+    reasoning: true,
+    native_endpoints: ['/v1/chat/completions'],
+  });
 
-  const resolved = await resolvePiModel(createStubPiModules(), magpieService, 'custom/k3.2-flash');
   expect(resolved.model.contextWindow).toBe(1_048_576);
+  expect(resolved.model.maxTokens).toBe(32768);
+  expect(resolved.maxOutputTokens).toBe(32768);
+  expect(result.stopReason).toBe('stop');
+  expect(requestBodies).toHaveLength(1);
+  expect(requestBodies[0]?.max_tokens).toBe(32768);
+});
+
+test('large context_window with explicit max_output_tokens preserves wire max_tokens', async () => {
+  const { resolved, result, requestBodies } = await captureStreamSimpleRequest({
+    id: 'custom/k3.2-flash',
+    owned_by: 'custom',
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    reasoning: true,
+    native_endpoints: ['/v1/chat/completions'],
+  });
+
+  expect(resolved.model.contextWindow).toBe(1_048_576);
+  expect(resolved.model.maxTokens).toBe(131_072);
   expect(resolved.maxOutputTokens).toBe(131_072);
+  expect(result.stopReason).toBe('stop');
+  expect(requestBodies).toHaveLength(1);
+  expect(requestBodies[0]?.max_tokens).toBe(131_072);
 });

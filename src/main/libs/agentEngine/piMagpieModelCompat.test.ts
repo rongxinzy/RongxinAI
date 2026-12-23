@@ -311,20 +311,28 @@ describe('resolveMagpieModelCompat', () => {
 });
 
 describe('resolveMagpieFallbackMaxTokens', () => {
-  it('prefers explicit max_output_tokens clamped to contextWindow', () => {
+  it('prefers explicit max_output_tokens clamped to positive contextWindow', () => {
     expect(resolveMagpieFallbackMaxTokens(model('a', { max_output_tokens: 4096 }), 32768)).toBe(
       4096,
     );
     expect(resolveMagpieFallbackMaxTokens(model('a', { max_output_tokens: 65536 }), 32768)).toBe(
       32768,
     );
+    expect(
+      resolveMagpieFallbackMaxTokens(model('a', { max_output_tokens: 131_072 }), 1_048_576),
+    ).toBe(131_072);
+    expect(resolveMagpieFallbackMaxTokens(model('a', { max_output_tokens: 4096 }), 0)).toBe(1);
+    expect(resolveMagpieFallbackMaxTokens(model('a', { max_output_tokens: 4096 }), -100)).toBe(1);
   });
 
-  it('falls back to contextWindow when max_output_tokens is unknown so context guard sets budget', () => {
+  it('caps unknown max_output_tokens at 32768 clamped to positive contextWindow', () => {
+    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 16384)).toBe(16384);
     expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 32768)).toBe(32768);
     expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: true }), 32768)).toBe(32768);
-    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 131072)).toBe(131072);
-    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: true }), 262144)).toBe(262144);
+    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 131072)).toBe(32768);
+    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: true }), 262144)).toBe(32768);
+    expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 1_048_576)).toBe(32768);
     expect(resolveMagpieFallbackMaxTokens(model('a', {}), 0)).toBe(1);
+    expect(resolveMagpieFallbackMaxTokens(model('a', {}), -10)).toBe(1);
   });
 });

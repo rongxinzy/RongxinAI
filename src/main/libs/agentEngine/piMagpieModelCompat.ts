@@ -255,16 +255,24 @@ export function resolveMagpieModelCompat(
   };
 }
 
+const DEFAULT_FALLBACK_MAX_OUTPUT_TOKENS = 32768;
+
 /**
- * Use the catalog output ceiling when known; otherwise let the transport's
- * context-budget guard size the request instead of imposing a fixed small cap.
+ * Use the catalog output ceiling when known; otherwise cap unknown output
+ * budgets at 32K clamped to `contextWindow` so unenriched models avoid 8192
+ * truncation without sending ~1M `max_tokens` or skewing length-recovery checks.
  */
 export function resolveMagpieFallbackMaxTokens(
   selected: MagpieModel,
   contextWindow: number,
 ): number {
-  if (typeof selected.max_output_tokens === 'number' && selected.max_output_tokens > 0) {
-    return Math.min(selected.max_output_tokens, contextWindow);
+  const safeContextWindow = Math.max(1, contextWindow);
+  if (
+    typeof selected.max_output_tokens === 'number' &&
+    Number.isFinite(selected.max_output_tokens) &&
+    selected.max_output_tokens > 0
+  ) {
+    return Math.max(1, Math.min(selected.max_output_tokens, safeContextWindow));
   }
-  return Math.max(1, contextWindow);
+  return Math.min(DEFAULT_FALLBACK_MAX_OUTPUT_TOKENS, safeContextWindow);
 }
