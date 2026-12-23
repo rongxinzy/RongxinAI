@@ -50,7 +50,8 @@ import {
   installPiSessionManagerGuards,
   installPiSingleUserCompactionGuard,
 } from './piBoundedCompaction';
-import { DEFAULT_PI_LOCAL_MAX_TOKENS, resolvePiModel } from './piMagpiePiModel';
+import { DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS } from './piMagpieModelCompat';
+import { resolvePiModel } from './piMagpiePiModel';
 import { PiSkillRuntimeCapabilitiesToolName } from './piSkillRuntimeCapabilitiesTool';
 import { PiSkillScriptToolName } from './piSkillScriptTool';
 import { createPiSettingsManager } from './piRuntimeSettingsOverrides';
@@ -242,7 +243,7 @@ export async function startPiRuntimeSession(
       companionChat: companionChat || undefined,
       systemPrompt: basePrompt,
       skillIds: effectiveSkillIds,
-      maxOutputTokens: DEFAULT_PI_LOCAL_MAX_TOKENS,
+      maxOutputTokens: DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS,
       fileToolsEnabled: confirmationMode !== 'text',
       unattended: options.unattended === true,
       chatMode,

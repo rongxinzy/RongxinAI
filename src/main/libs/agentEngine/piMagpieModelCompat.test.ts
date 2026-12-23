@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { MagpieModel, MagpieProviderSummary } from '../../../shared/magpie/types';
-import { resolveMagpieFallbackMaxTokens, resolveMagpieModelCompat } from './piMagpieModelCompat';
+import {
+  DEFAULT_MAGPIE_CONTEXT_WINDOW,
+  DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS,
+  resolveMagpieFallbackMaxTokens,
+  resolveMagpieModelCompat,
+  resolveMagpieModelLimits,
+} from './piMagpieModelCompat';
 
 const provider = (id: string, baseUrl: string, models: string[] = []): MagpieProviderSummary => ({
   id,
@@ -334,5 +340,44 @@ describe('resolveMagpieFallbackMaxTokens', () => {
     expect(resolveMagpieFallbackMaxTokens(model('a', { reasoning: false }), 1_048_576)).toBe(32768);
     expect(resolveMagpieFallbackMaxTokens(model('a', {}), 0)).toBe(1);
     expect(resolveMagpieFallbackMaxTokens(model('a', {}), -10)).toBe(1);
+  });
+});
+
+describe('resolveMagpieModelLimits', () => {
+  it('consolidates default contextWindow and maxTokens for unenriched models', () => {
+    expect(resolveMagpieModelLimits(model('a'))).toEqual({
+      contextWindow: DEFAULT_MAGPIE_CONTEXT_WINDOW,
+      maxTokens: DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS,
+      hasExplicitMaxOutputTokens: false,
+    });
+    expect(resolveMagpieModelLimits(model('a', { context_window: 0 }))).toEqual({
+      contextWindow: DEFAULT_MAGPIE_CONTEXT_WINDOW,
+      maxTokens: DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS,
+      hasExplicitMaxOutputTokens: false,
+    });
+  });
+
+  it('tracks explicit vs fallback max_output_tokens and clamps to contextWindow', () => {
+    expect(
+      resolveMagpieModelLimits(
+        model('a', { context_window: 1_048_576, max_output_tokens: 131_072 }),
+      ),
+    ).toEqual({
+      contextWindow: 1_048_576,
+      maxTokens: 131_072,
+      hasExplicitMaxOutputTokens: true,
+    });
+    expect(resolveMagpieModelLimits(model('a', { context_window: 1_048_576 }))).toEqual({
+      contextWindow: 1_048_576,
+      maxTokens: 32768,
+      hasExplicitMaxOutputTokens: false,
+    });
+    expect(
+      resolveMagpieModelLimits(model('a', { context_window: 16384, max_output_tokens: 65536 })),
+    ).toEqual({
+      contextWindow: 16384,
+      maxTokens: 16384,
+      hasExplicitMaxOutputTokens: true,
+    });
   });
 });

@@ -255,24 +255,54 @@ export function resolveMagpieModelCompat(
   };
 }
 
-const DEFAULT_FALLBACK_MAX_OUTPUT_TOKENS = 32768;
+export const DEFAULT_MAGPIE_CONTEXT_WINDOW = 32768;
+export const DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS = 32768;
+
+export interface MagpieModelLimits {
+  contextWindow: number;
+  maxTokens: number;
+  hasExplicitMaxOutputTokens: boolean;
+}
+
+function clampMagpieMaxOutputTokens(
+  selected: MagpieModel,
+  contextWindow: number,
+): { maxTokens: number; hasExplicitMaxOutputTokens: boolean } {
+  const safeContextWindow = Math.max(1, contextWindow);
+  const hasExplicitMaxOutputTokens =
+    typeof selected.max_output_tokens === 'number' &&
+    Number.isFinite(selected.max_output_tokens) &&
+    selected.max_output_tokens > 0;
+  const maxTokens = hasExplicitMaxOutputTokens
+    ? Math.max(1, Math.min(selected.max_output_tokens!, safeContextWindow))
+    : Math.min(DEFAULT_MAGPIE_FALLBACK_MAX_OUTPUT_TOKENS, safeContextWindow);
+  return { maxTokens, hasExplicitMaxOutputTokens };
+}
 
 /**
- * Use the catalog output ceiling when known; otherwise cap unknown output
- * budgets at 32K clamped to `contextWindow` so unenriched models avoid 8192
- * truncation without sending ~1M `max_tokens` or skewing length-recovery checks.
+ * Single source of truth for Magpie model context and output token budgets.
+ *
+ * Uses catalog limits when valid; otherwise defaults `contextWindow` to 32K
+ * and caps unknown output budgets at 32K clamped to `contextWindow` so
+ * unenriched models avoid 8192 truncation without sending ~1M `max_tokens`.
  */
+export function resolveMagpieModelLimits(selected: MagpieModel): MagpieModelLimits {
+  const contextWindow =
+    typeof selected.context_window === 'number' &&
+    Number.isFinite(selected.context_window) &&
+    selected.context_window > 0
+      ? selected.context_window
+      : DEFAULT_MAGPIE_CONTEXT_WINDOW;
+  const { maxTokens, hasExplicitMaxOutputTokens } = clampMagpieMaxOutputTokens(
+    selected,
+    contextWindow,
+  );
+  return { contextWindow, maxTokens, hasExplicitMaxOutputTokens };
+}
+
 export function resolveMagpieFallbackMaxTokens(
   selected: MagpieModel,
   contextWindow: number,
 ): number {
-  const safeContextWindow = Math.max(1, contextWindow);
-  if (
-    typeof selected.max_output_tokens === 'number' &&
-    Number.isFinite(selected.max_output_tokens) &&
-    selected.max_output_tokens > 0
-  ) {
-    return Math.max(1, Math.min(selected.max_output_tokens, safeContextWindow));
-  }
-  return Math.min(DEFAULT_FALLBACK_MAX_OUTPUT_TOKENS, safeContextWindow);
+  return clampMagpieMaxOutputTokens(selected, contextWindow).maxTokens;
 }
