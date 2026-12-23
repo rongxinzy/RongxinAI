@@ -253,6 +253,7 @@ describe('buildPiSubagentTool', () => {
         '/tmp/workspace',
         expect.stringContaining('research subagent'),
         4096,
+        expect.any(AbortSignal),
       );
     });
 
@@ -267,14 +268,17 @@ describe('buildPiSubagentTool', () => {
       try {
         const { tool, deps } = buildTool();
         await tool.execute('call-1', { agent: 'researcher', task: 'find primary sources' });
-        const { customTools } = hoisted.mockCreateAgentSession.mock.calls[0][0] as {
+        const { customTools, tools } = hoisted.mockCreateAgentSession.mock.calls[0][0] as {
           customTools: ReturnType<typeof buildPiWebSearchTool>[];
+          tools: string[];
         };
+        expect(tools).toEqual(['read', 'grep', 'find', 'ls', 'web_search']);
         expect(customTools.map(tool => tool.name)).toEqual(['web_search']);
         expect(deps.createPiResourceLoader).toHaveBeenCalledWith(
           '/tmp/workspace',
           expect.stringContaining('Use web_search to retrieve sources'),
           4096,
+          expect.any(AbortSignal),
         );
         await expect(
           customTools[0].execute('search', { query: 'project docs', maxResults: 2 }),
@@ -307,12 +311,14 @@ describe('buildPiSubagentTool', () => {
         '/tmp/workspace',
         expect.stringContaining('You are the team researcher override.'),
         4096,
+        expect.any(AbortSignal),
       );
       await tool.execute('call-2', { agent: 'custom-member', task: 'help out' });
       expect(deps.createPiResourceLoader).toHaveBeenCalledWith(
         '/tmp/workspace',
         'You are a custom team member.',
         4096,
+        expect.any(AbortSignal),
       );
     });
   });
@@ -341,6 +347,7 @@ describe('buildPiSubagentTool', () => {
         '/tmp/workspace',
         expect.any(String),
         4096,
+        expect.any(AbortSignal),
       );
     });
 
@@ -356,6 +363,7 @@ describe('buildPiSubagentTool', () => {
         '/tmp/workspace',
         expect.stringContaining('code review subagent'),
         4096,
+        expect.any(AbortSignal),
       );
     });
 
@@ -550,6 +558,33 @@ describe('buildPiSubagentTool', () => {
             u.details?.parentToolCallId === 'parent-call-id',
         ),
       ).toBe(true);
+    });
+
+    it('aborts subagent-scoped resource loader signal before awaiting subSession.abort() on idle timeout', async () => {
+      vi.useFakeTimers();
+      let capturedSignal: AbortSignal | undefined;
+      let signalAbortedBeforeSessionAbort = false;
+      hoisted.mockCreateAgentSession.mockImplementationOnce(async () => {
+        const session = createManualSession();
+        session.abort.mockImplementation(async () => {
+          signalAbortedBeforeSessionAbort = Boolean(capturedSignal?.aborted);
+        });
+        return { session };
+      });
+      const { tool } = buildTool({
+        createPiResourceLoader: vi.fn(async (_cwd, _prompt, _max, signal) => {
+          capturedSignal = signal;
+          return {};
+        }),
+      });
+
+      const pending = tool.execute('call-timeout', { agent: 'scout', task: 'stalled task' });
+      await vi.advanceTimersByTimeAsync(180_000);
+      const result = await pending;
+
+      expect(result.content[0].text).toContain('timed out');
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(signalAbortedBeforeSessionAbort).toBe(true);
     });
   });
 });

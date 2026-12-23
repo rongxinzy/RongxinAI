@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { expect, test } from 'vitest';
 
 import { WorkbenchApprovalRiskLevel } from '../../shared/workbenchTask';
@@ -125,4 +128,73 @@ test('classifies memory actions and keeps python execution/install sensitive eve
       { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     ),
   ).toBe(WorkbenchApprovalRiskLevel.Unknown);
+});
+
+test('blocks rg command-execution flags, quote-smuggled filter flags, and find/git exec flags', () => {
+  expect(isSafeShellCommand('rg --pre sh x ./payload.sh')).toBe(false);
+  expect(isSafeShellCommand('rg "--pre" sh x ./payload.sh')).toBe(false);
+  expect(isSafeShellCommand("rg '--pre' sh x ./payload.sh")).toBe(false);
+  expect(isSafeShellCommand('rg --pre-glob *.sh x .')).toBe(false);
+  expect(isSafeShellCommand('rg --hostname-bin sh x .')).toBe(false);
+  expect(isSafeShellCommand('ls | sort "-o" out.txt')).toBe(false);
+  expect(isSafeShellCommand('sort "--compress-program" sh a.txt')).toBe(false);
+  expect(isSafeShellCommand('find . -exec sh -c id {} ;')).toBe(false);
+  expect(isSafeShellCommand('find . -execdir sh {} +')).toBe(false);
+  expect(isSafeShellCommand('find . -ok rm {} ;')).toBe(false);
+  expect(isSafeShellCommand('git -c core.sshCommand=sh status')).toBe(false);
+  expect(isSafeShellCommand('git --upload-pack=sh fetch')).toBe(false);
+  expect(isSafeShellCommand('git --exec-path=/tmp status')).toBe(false);
+
+  expect(classifyWorkbenchToolRisk('bash', { command: 'rg --pre sh x ./payload.sh' })).toBe(
+    WorkbenchApprovalRiskLevel.Unknown,
+  );
+  // Normal read-only rg/ls/cat remain ReadOnly.
+  expect(isSafeShellCommand('rg -n "needle" src')).toBe(true);
+  expect(isSafeShellCommand('ls -la src')).toBe(true);
+  expect(isSafeShellCommand('cat "README.md" | head -n 5')).toBe(true);
+});
+
+test('classifies out-of-workspace write and edit as Unknown while keeping in-workspace Reversible', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'risk-ws-'));
+  const outside = mkdtempSync(path.join(tmpdir(), 'risk-out-'));
+  try {
+    symlinkSync(outside, path.join(root, 'escape-link'));
+
+    expect(classifyWorkbenchToolRisk('write', { path: 'notes.txt' }, undefined, root)).toBe(
+      WorkbenchApprovalRiskLevel.Reversible,
+    );
+    expect(
+      classifyWorkbenchToolRisk('edit', { path: path.join(root, 'sub/a.ts') }, undefined, root),
+    ).toBe(WorkbenchApprovalRiskLevel.Reversible);
+    expect(
+      classifyWorkbenchToolRisk(
+        'write',
+        { path: 'notes.txt' },
+        { readOnlyHint: false, destructiveHint: false },
+        root,
+      ),
+    ).toBe(WorkbenchApprovalRiskLevel.Reversible);
+
+    for (const escapedPath of [
+      path.join(outside, 'pwn.txt'),
+      '../pwn.txt',
+      '~/pwn.txt',
+      `@${path.join(outside, 'at-pwn.txt')}`,
+      'escape-link/via-symlink.txt',
+    ]) {
+      expect(classifyWorkbenchToolRisk('write', { path: escapedPath }, undefined, root)).toBe(
+        WorkbenchApprovalRiskLevel.Unknown,
+      );
+      expect(classifyWorkbenchToolRisk('edit', { file_path: escapedPath }, undefined, root)).toBe(
+        WorkbenchApprovalRiskLevel.Unknown,
+      );
+    }
+    // Missing path fails closed when workspaceRoot is enforced.
+    expect(classifyWorkbenchToolRisk('write', {}, undefined, root)).toBe(
+      WorkbenchApprovalRiskLevel.Unknown,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
 });

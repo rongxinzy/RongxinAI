@@ -57,6 +57,8 @@ export interface PiResourceLoaderApprovalContext {
   getApprovalMode: () => WorkbenchApprovalMode;
   /** True for ephemeral subagent sessions; skips parent turn memory/plan injection. */
   isSubagent?: boolean;
+  /** Optional subagent-scoped cancellation signal combined with the parent session abort signal. */
+  signal?: AbortSignal;
   /** Register the pi 1.0 codemode + tool_search extensions (work sessions). */
   enableCodemode?: boolean;
   /** Explicit MCP server IDs bound to the active session expert. */
@@ -279,9 +281,20 @@ export async function createPiRuntimeResourceLoader(
       ...(approvalContext
         ? [
             (extensionApi: PiExtensionApi) => {
+              // Pin this resource loader to one ActivePiSession instance so stale
+              // handlers fail closed after stop/delete/replacement.
+              let boundActive = approvalContext.isSubagent
+                ? (host.activeSessions.get(approvalContext.sessionId) ?? null)
+                : undefined;
+
               extensionApi.on(PiExtensionEventType.BeforeAgentStart, event => {
                 const active = host.activeSessions.get(approvalContext.sessionId);
-                if (!active) return undefined;
+                if (!active || active.aborted) return undefined;
+                if (boundActive === undefined) {
+                  boundActive = active;
+                } else if (active !== boundActive) {
+                  return undefined;
+                }
 
                 if (active.scheduledTaskRun) {
                   event.systemPromptOptions.sections.scheduled_task_result =
@@ -351,17 +364,40 @@ export async function createPiRuntimeResourceLoader(
               });
 
               extensionApi.on(PiExtensionEventType.ToolCall, async event => {
+                const active = host.activeSessions.get(approvalContext.sessionId);
+                if (!active || active.aborted || active.abortController.signal.aborted) {
+                  return {
+                    block: true as const,
+                    reason: 'Session is no longer active.',
+                  };
+                }
+                if (boundActive === undefined) {
+                  boundActive = active;
+                } else if (active !== boundActive) {
+                  return {
+                    block: true as const,
+                    reason: 'Session is no longer active.',
+                  };
+                }
+                if (approvalContext.signal?.aborted) {
+                  return {
+                    block: true as const,
+                    reason: 'The tool authorization was cancelled.',
+                  };
+                }
                 const runId = approvalContext.getRunId();
                 const toolInput =
                   event.input && typeof event.input === 'object'
                     ? (event.input as Record<string, unknown>)
                     : {};
-                const active = host.activeSessions.get(approvalContext.sessionId);
                 const toolDef = (
-                  active?.piSession as
+                  active.piSession as
                     | { getToolDefinition?: (name: string) => { annotations?: ToolAnnotations } }
                     | undefined
                 )?.getToolDefinition?.(event.toolName);
+                const signal = approvalContext.signal
+                  ? AbortSignal.any([active.abortController.signal, approvalContext.signal])
+                  : active.abortController.signal;
                 const authorization = await host.authorizeToolCall({
                   sessionId: approvalContext.sessionId,
                   runId,
@@ -370,7 +406,8 @@ export async function createPiRuntimeResourceLoader(
                   toolInput,
                   approvalMode: approvalContext.getApprovalMode(),
                   annotations: toolDef?.annotations,
-                  signal: active?.abortController.signal,
+                  workspaceRoot: active.workspaceRoot || cwd,
+                  signal,
                 });
                 if (authorization.allow) return undefined;
                 return {

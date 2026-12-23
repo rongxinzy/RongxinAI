@@ -22,3 +22,40 @@ test('restores the fallback mode when a session override is removed', () => {
     ),
   ).toEqual([['session-a', CoworkPermissionMode.Ask]]);
 });
+
+test('detects global AllowAll -> Ask downgrades for active sessions inheriting the default', () => {
+  expect(
+    getChangedSessionPermissionModes(
+      {},
+      {},
+      CoworkPermissionMode.AllowAll,
+      CoworkPermissionMode.Ask,
+      ['active-1', 'active-2'],
+    ),
+  ).toEqual([
+    ['active-1', CoworkPermissionMode.Ask],
+    ['active-2', CoworkPermissionMode.Ask],
+  ]);
+
+  // Explicit per-session mode matching next fallback still detects transition from previous fallback.
+  expect(
+    getChangedSessionPermissionModes(
+      {},
+      { 'active-1': CoworkPermissionMode.Ask },
+      CoworkPermissionMode.AllowAll,
+      CoworkPermissionMode.Ask,
+      ['active-1'],
+    ),
+  ).toEqual([['active-1', CoworkPermissionMode.Ask]]);
+
+  // Explicit per-session AllowAll override is preserved when global changes.
+  expect(
+    getChangedSessionPermissionModes(
+      { 'pinned-allow': CoworkPermissionMode.AllowAll },
+      { 'pinned-allow': CoworkPermissionMode.AllowAll },
+      CoworkPermissionMode.AllowAll,
+      CoworkPermissionMode.Ask,
+      ['pinned-allow', 'inherited'],
+    ),
+  ).toEqual([['inherited', CoworkPermissionMode.Ask]]);
+});

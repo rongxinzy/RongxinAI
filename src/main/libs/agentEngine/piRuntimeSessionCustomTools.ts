@@ -307,7 +307,7 @@ export async function buildPiSessionCustomTools(
             if (removeActivity) host.emit('toolActivity', sessionId, removeActivity);
           }
         },
-        createPiResourceLoader: (cwd, systemPrompt, maxOutputTokens) =>
+        createPiResourceLoader: (cwd, systemPrompt, maxOutputTokens, signal) =>
           createPiRuntimeResourceLoader(
             host,
             pi,
@@ -326,6 +326,7 @@ export async function buildPiSessionCustomTools(
             {
               sessionId,
               isSubagent: true,
+              signal,
               isLocalModel:
                 host.activeSessions.get(sessionId)?.isLocalModel ?? resolvedModel.isLocalModel,
               getRunId: () => host.activeSessions.get(sessionId)?.workbenchRunId ?? workbenchRunId,

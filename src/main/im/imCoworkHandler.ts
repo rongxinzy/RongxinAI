@@ -260,6 +260,8 @@ export class IMCoworkHandler extends EventEmitter {
         behavior: 'deny',
         message: 'Operation denied by IM user confirmation.',
       });
+      // Stop the active turn so Pi cannot silently issue a second unprompted tool call.
+      this.coworkRuntime.stopSession(pending.sessionId);
       this.messageAccumulators.emitRunEvent(
         pending.sessionId,
         pending.runId,
@@ -295,20 +297,22 @@ export class IMCoworkHandler extends EventEmitter {
     const key = createIMConversationKey(conversation.conversationId, conversation.platform);
     const accumulator = this.messageAccumulators.get(sessionId);
     const pending = this.permissions.get(key);
-    const runId = accumulator?.runId ?? (pending?.sessionId === sessionId ? pending.runId : null);
-    if (!runId) return;
-    const existingPending = this.permissions.clearByKey(key);
-    if (existingPending) {
-      this.coworkRuntime.respondToPermission(existingPending.request.requestId, {
-        behavior: 'deny',
-        message: 'Superseded by a newer permission request.',
-      });
+    if (pending) {
+      // Never replace an active user prompt with an unshown concurrent request.
+      if (pending.sessionId === sessionId || accumulator) {
+        this.coworkRuntime.respondToPermission(request.requestId, {
+          behavior: 'deny',
+          message: 'Another approval is already pending; cannot prompt concurrently.',
+        });
+      }
+      return;
     }
+    if (!accumulator) return;
 
     this.permissions.track(
       {
         key,
-        runId,
+        runId: accumulator.runId,
         sessionId,
         request,
         conversationId: conversation.conversationId,
@@ -319,6 +323,7 @@ export class IMCoworkHandler extends EventEmitter {
           behavior: 'deny',
           message: 'Permission request timed out after 60s',
         });
+        this.coworkRuntime.stopSession(currentPending.sessionId);
         this.messageAccumulators.emitRunEvent(
           currentPending.sessionId,
           currentPending.runId,
@@ -329,11 +334,9 @@ export class IMCoworkHandler extends EventEmitter {
       },
     );
 
-    if (accumulator) {
-      const confirmationPrompt = buildIMPermissionPrompt(request);
-      this.messageAccumulators.cleanup(sessionId);
-      accumulator.resolve?.(confirmationPrompt);
-    }
+    const confirmationPrompt = buildIMPermissionPrompt(request);
+    this.messageAccumulators.cleanup(sessionId);
+    accumulator.resolve?.(confirmationPrompt);
   }
 
   /**

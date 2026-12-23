@@ -102,15 +102,21 @@ export const registerCoworkConfigIpc = (deps: CoworkConfigIpcDeps): void => {
         const previousConfig = deps.getCoworkStore().getConfig();
         const previousWorkingDir = previousConfig.workingDirectory;
         deps.getCoworkStore().setConfig(normalizedConfig);
-        if (normalizedPermissionModeBySession !== undefined) {
+        if (
+          normalizedPermissionMode !== undefined ||
+          normalizedPermissionModeBySession !== undefined
+        ) {
+          const adapter = deps.getPiRuntimeAdapter();
+          const previousModes = previousConfig.permissionModeBySession ?? {};
+          const nextModes = normalizedPermissionModeBySession ?? previousModes;
           for (const [sessionId, mode] of getChangedSessionPermissionModes(
-            previousConfig.permissionModeBySession ?? {},
-            normalizedPermissionModeBySession,
+            previousModes,
+            nextModes,
+            previousConfig.permissionMode,
             normalizedPermissionMode ?? previousConfig.permissionMode,
+            adapter.activeSessions?.keys() ?? [],
           )) {
-            deps
-              .getPiRuntimeAdapter()
-              .setApprovalModeForSession(sessionId, resolveCoworkApprovalMode(mode));
+            adapter.setApprovalModeForSession(sessionId, resolveCoworkApprovalMode(mode));
           }
         }
         if (
