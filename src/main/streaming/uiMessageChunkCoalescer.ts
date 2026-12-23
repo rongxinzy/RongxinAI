@@ -124,7 +124,7 @@ export class UiMessageChunkCoalescer {
     }
     if (!this.pending) return;
     const { sessionId, messageId, chunk } = this.pending;
-    this.emit({ sessionId, messageId, chunk });
     this.pending = null;
+    this.emit({ sessionId, messageId, chunk });
   }
 }

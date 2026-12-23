@@ -1,6 +1,6 @@
 import { getCoworkStreamMetadata } from './coworkStreamMetadata';
 import { CoworkRunPolicy, type CoworkContentPatch } from '../shared/cowork/runState';
-import { snapshotToContentPatches } from './piUiStreamGateway';
+import { sliceUtf16Safe, snapshotToContentPatches } from './piUiStreamGateway';
 
 /**
  * Snapshot-only content patches for large messages (no prefix diff). Patches
@@ -19,8 +19,10 @@ export class CoworkContentProjection {
     metadata?: Record<string, unknown>,
   ): Promise<CoworkContentPatch[]> {
     metadata = getCoworkStreamMetadata(metadata);
-    const visible = content.slice(0, CoworkRunPolicy.MaximumContentCharacters);
     const truncated = content.length > CoworkRunPolicy.MaximumContentCharacters;
+    const visible = truncated
+      ? sliceUtf16Safe(content, CoworkRunPolicy.MaximumContentCharacters)
+      : content;
     const revision = ++this.revision;
     this.lengths.set(messageId, visible.length);
     let characters = 0;

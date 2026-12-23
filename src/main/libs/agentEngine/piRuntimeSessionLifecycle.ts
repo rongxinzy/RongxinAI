@@ -154,22 +154,9 @@ export function stopActivePiRuntimeSession(
     );
   }
   host.clearToolPermissionsBySession(sessionId);
-  // Clear queued messages before emitting sessionStopped so observers never see
-  // stale pending items or have a synchronous restart's queue wiped afterwards.
-  host.queue.clear(sessionId);
-  onSettled?.({ ok: false, error: reason });
-  host.emit('sessionStopped', sessionId);
-  if (cause) {
-    try {
-      recordSessionInterruption(host, sessionId, cause);
-    } catch (error) {
-      transcriptErrors.push(error);
-    }
-  }
-
-  // Stopping closes idle placeholders so a partial answer bubble with
-  // isStreaming metadata cannot stay in flight after the run is gone; any
-  // partial body it persists is bounded by the checkpoint policy.
+  // Finalize or remove idle/partial streaming placeholders BEFORE emitting
+  // sessionStopped / sessionInterrupted so Stopped is strictly terminal and
+  // the renderer commits the latest body before clearing LiveTextStore.
   if (persistTranscript) {
     try {
       host.transcript.closeIdlePlaceholders(sessionId, active);
@@ -177,6 +164,18 @@ export function stopActivePiRuntimeSession(
       transcriptErrors.push(error);
     }
   }
+  // Clear queued messages before emitting sessionStopped so observers never see
+  // stale pending items or have a synchronous restart's queue wiped afterwards.
+  host.queue.clear(sessionId);
+  onSettled?.({ ok: false, error: reason });
+  if (cause) {
+    try {
+      recordSessionInterruption(host, sessionId, cause);
+    } catch (error) {
+      transcriptErrors.push(error);
+    }
+  }
+  host.emit('sessionStopped', sessionId);
   releaseStoppedSession(host, sessionId);
   agentResourceDiagnostics.finishPiTurn(
     sessionId,

@@ -183,6 +183,7 @@ export class PiRuntimeTurnEvents {
           const clearActivity = active.toolActivityTracker.clear();
           if (clearActivity) this.host.emit('toolActivity', sessionId, clearActivity);
         }
+        let retryReseedAnswer: string | null = null;
         if (active.retryStreamReusePending) {
           // Auto-retry continues in the same assistant/thinking bubbles.
           active.retryStreamReusePending = false;
@@ -193,7 +194,7 @@ export class PiRuntimeTurnEvents {
           active.answerText = '';
           active.streamAccumulator.reset();
           active.thinkingLifecycle.reset();
-          setStreamedAssistantText(active.piTranslatorState, priorAnswer);
+          retryReseedAnswer = priorAnswer;
           active.thinkingText = priorThinking;
         } else {
           // New turn → fresh answer + thinking messages, created lazily on first content.
@@ -207,6 +208,11 @@ export class PiRuntimeTurnEvents {
           active.thinkingLifecycle.reset();
         }
         this.emitTranslatedPiEvent(sessionId, active, { type: 'turn_start' });
+        // Reseed AFTER translating turn_start so its reset of
+        // streamedAssistantText does not wipe the preserved retry body.
+        if (retryReseedAnswer !== null) {
+          setStreamedAssistantText(active.piTranslatorState, retryReseedAnswer);
+        }
         break;
 
       case 'message_start':
@@ -252,7 +258,10 @@ export class PiRuntimeTurnEvents {
             : clonePiStreamMessage(event.message),
         );
         const thinkingEnded = segmentEventType === PiAssistantEventType.ThinkingEnd;
-        if (segmentEventType === PiAssistantEventType.ThinkingDelta) {
+        if (
+          segmentEventType === PiAssistantEventType.ThinkingDelta &&
+          (event.assistantMessageEvent?.delta?.length ?? 0) > 0
+        ) {
           active.thinkingLifecycle.start();
         } else if (thinkingEnded) {
           active.thinkingLifecycle.finish();
@@ -298,9 +307,9 @@ export class PiRuntimeTurnEvents {
           dropTextStartAndDelta();
         };
 
-        if (thinking && thinking !== active.thinkingText) {
+        if (thinking !== active.thinkingText) {
           active.thinkingText = thinking;
-          if (!thinkingEnded) active.thinkingLifecycle.start();
+          if (thinking.length > 0 && !thinkingEnded) active.thinkingLifecycle.start();
           const thinkingId = this.host.transcript.ensureMessage(
             sessionId,
             active,
@@ -345,12 +354,18 @@ export class PiRuntimeTurnEvents {
           this.host.transcript.streamInto(sessionId, active, 'thinking', thinking);
         }
 
-        if (thinkingEnded) {
-          this.host.transcript.finalizeActiveThinking(sessionId, active);
-        }
-        if (text && text !== active.answerText) {
-          this.recordFirstVisibleToken(sessionId, active);
-          this.host.transcript.finalizeActiveThinking(sessionId, active);
+        // Do not finalize thinking mid-message on thinking_end or text arrival:
+        // an assistant message may interleave thinking -> text -> thinking, and
+        // premature finalization would emit post-final deltas, clear 2M
+        // truncation state, and commit two terminal bodies for the same id.
+        // Only pause the thinking duration timer here; message_end finalizes once.
+        if (text !== active.answerText) {
+          if (text.length > 0) {
+            this.recordFirstVisibleToken(sessionId, active);
+            if (active.thinkingLifecycle.isSegmentOpen) {
+              active.thinkingLifecycle.finish();
+            }
+          }
           active.answerText = text;
           const answerId = this.host.transcript.ensureMessage(sessionId, active, 'answer', text);
           // B1: same structural length/segment check as the thinking side;

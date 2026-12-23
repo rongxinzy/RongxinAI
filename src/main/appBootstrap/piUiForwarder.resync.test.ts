@@ -91,7 +91,7 @@ describe('forwardPiWorkbenchRuntimeToRenderer ResyncDone barrier', () => {
     });
   });
 
-  it('emits ResyncDone with a generated resyncId even when no live stream texts exist', async () => {
+  it('emits ResyncDone with a generated resyncId for a known session with no live stream texts', async () => {
     const runtime = new FakeRuntime();
     const sent: PiUiEvent[] = [];
     const fakeWindow = {
@@ -105,6 +105,8 @@ describe('forwardPiWorkbenchRuntimeToRenderer ResyncDone barrier', () => {
     } as unknown as BrowserWindow;
 
     forwardPiWorkbenchRuntimeToRenderer(runtime as unknown as PiRuntimeAdapter, () => fakeWindow);
+    runtime.emit('started', 'sess-empty');
+    sent.length = 0;
 
     const handler = ipcHandlers.get(CoworkStreamIpc.StreamResync);
     expect(await handler?.({}, 'sess-empty')).toBe(true);
@@ -115,5 +117,40 @@ describe('forwardPiWorkbenchRuntimeToRenderer ResyncDone barrier', () => {
       expect(sent[0].sessionId).toBe('sess-empty');
       expect(sent[0].resyncId.length).toBeGreaterThan(0);
     }
+  });
+
+  it('returns false without polluting snapshots or sequence for unknown sessions or destroyed windows', async () => {
+    const runtime = new FakeRuntime();
+    const sent: PiUiEvent[] = [];
+    let destroyed = false;
+    const fakeWindow = {
+      isDestroyed: () => destroyed,
+      webContents: {
+        isDestroyed: () => destroyed,
+        send: (channel: string, payload: unknown) => {
+          if (channel === CoworkStreamIpc.UiEvent) sent.push(payload as PiUiEvent);
+        },
+      },
+    } as unknown as BrowserWindow;
+
+    forwardPiWorkbenchRuntimeToRenderer(runtime as unknown as PiRuntimeAdapter, () => fakeWindow);
+
+    const resyncHandler = ipcHandlers.get(CoworkStreamIpc.StreamResync);
+    const snapshotsHandler = ipcHandlers.get(CoworkStreamIpc.RuntimeSnapshots);
+
+    // Unknown session returns false and leaves runtimeSnapshots / sequencer clean.
+    expect(await resyncHandler?.({}, 'ghost-session', 'resync-ghost')).toBe(false);
+    expect(sent).toHaveLength(0);
+    expect(await snapshotsHandler?.({})).toEqual([]);
+
+    // First real event on that session still starts at sequence 1.
+    runtime.emit('started', 'ghost-session');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.sequence).toBe(1);
+
+    // Destroyed window returns false without sending ResyncDone.
+    destroyed = true;
+    expect(await resyncHandler?.({}, 'ghost-session', 'resync-destroyed')).toBe(false);
+    expect(sent).toHaveLength(1);
   });
 });

@@ -6,13 +6,14 @@ export class PiThinkingLifecycle {
   private messageFinalized = false;
 
   start(nowMs?: number): void {
+    if (this.messageFinalized) return;
     this.segmentOpen = true;
-    this.messageFinalized = false;
     this.durationTracker.start(nowMs);
   }
 
   markContentStreaming(): void {
-    this.messageFinalized = false;
+    // Once finalized, messageFinalized stays latched until reset() on a new
+    // turn or explicit retry reopen.
   }
 
   finish(nowMs?: number): number | undefined {

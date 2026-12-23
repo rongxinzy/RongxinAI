@@ -776,12 +776,13 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
     sessionId: string,
   ): Array<{ messageId: string; content: string; metadata: Record<string, unknown> }> {
     const active = this.activeSessions.get(sessionId);
-    if (!active || isPiCompanionChatSession(sessionId)) return [];
+    if (!active || active.aborted || isPiCompanionChatSession(sessionId)) return [];
     const texts: Array<{ messageId: string; content: string; metadata: Record<string, unknown> }> =
       [];
     if (
       active.thinkingMessageId &&
       !active.thinkingLifecycle.isMessageFinalized &&
+      !this.transcript.isMessageFinalized(active.thinkingMessageId) &&
       active.thinkingText.length > 0
     ) {
       texts.push({
@@ -790,7 +791,11 @@ export class PiRuntimeAdapter extends EventEmitter implements PiRuntime, PiRunti
         metadata: { isStreaming: true, isFinal: false, isThinking: true },
       });
     }
-    if (active.assistantMessageId && active.answerText.length > 0) {
+    if (
+      active.assistantMessageId &&
+      !this.transcript.isMessageFinalized(active.assistantMessageId) &&
+      active.answerText.length > 0
+    ) {
       texts.push({
         messageId: active.assistantMessageId,
         content: active.answerText,
