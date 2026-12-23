@@ -531,7 +531,7 @@ describe('fallback chains and observability', () => {
     expect(recordError).toHaveBeenCalledWith('429 Rate limited', 'custom-openai');
   });
 
-  it('drops unconfigured 1M catalog guesses on private/LAN endpoints while preserving explicit contexts', async () => {
+  it('preserves Magpie context windows on private/LAN gateways and explicit contexts', async () => {
     const status: MagpieStatus = {
       state: 'running',
       version: 'test',
@@ -540,17 +540,17 @@ describe('fallback chains and observability', () => {
     const backend = {
       status: () => status,
       models: vi.fn(async () => [
-        { id: 'lan-selfhost/qwen3-coder', context_window: 1_000_000 },
+        { id: 'lan-gateway/k3.2-flash', context_window: 1_048_576, max_output_tokens: 131_072 },
         { id: 'lan-configured/qwen3-coder', context_window: 1_000_000 },
         { id: 'cloud-official/qwen3-coder', context_window: 1_000_000 },
       ]),
       providers: vi.fn(async () => [
         {
-          id: 'lan-selfhost',
-          name: 'LAN Model',
+          id: 'lan-gateway',
+          name: 'LAN Gateway',
           api: 'openai-completions' as const,
           baseUrl: 'http://172.18.5.188:3000/v1',
-          models: ['qwen3-coder'],
+          models: ['k3.2-flash'],
           off: false,
           hasKey: true,
         },
@@ -576,13 +576,16 @@ describe('fallback chains and observability', () => {
       ]),
     };
     const service = new MagpieModelService(backend, {
-      readDefaultModelId: () => 'lan-selfhost/qwen3-coder',
+      readDefaultModelId: () => 'lan-gateway/k3.2-flash',
       writeDefaultModelId: () => {},
     });
     const catalog = await service.catalog();
-    expect(
-      catalog.models.find(m => m.id === 'lan-selfhost/qwen3-coder')?.context_window,
-    ).toBeUndefined();
+    expect(catalog.models.find(m => m.id === 'lan-gateway/k3.2-flash')?.context_window).toBe(
+      1_048_576,
+    );
+    expect((await service.resolve('lan-gateway/k3.2-flash')).gatewayModel.context_window).toBe(
+      1_048_576,
+    );
     expect(catalog.models.find(m => m.id === 'lan-configured/qwen3-coder')?.context_window).toBe(
       1_000_000,
     );

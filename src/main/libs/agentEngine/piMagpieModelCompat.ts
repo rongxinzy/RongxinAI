@@ -256,28 +256,15 @@ export function resolveMagpieModelCompat(
 }
 
 /**
- * Calibrate output token ceiling when the catalog omits `max_output_tokens`,
- * scaling safely with larger context windows while guarding small-window models.
+ * Use the catalog output ceiling when known; otherwise let the transport's
+ * context-budget guard size the request instead of imposing a fixed small cap.
  */
 export function resolveMagpieFallbackMaxTokens(
   selected: MagpieModel,
   contextWindow: number,
-  defaultLocalMaxTokens: number,
 ): number {
   if (typeof selected.max_output_tokens === 'number' && selected.max_output_tokens > 0) {
     return Math.min(selected.max_output_tokens, contextWindow);
   }
-  const fallback =
-    selected.reasoning === true
-      ? contextWindow >= 65536
-        ? 32768
-        : 16384
-      : contextWindow >= 65536
-        ? 16384
-        : defaultLocalMaxTokens;
-  return Math.min(
-    fallback,
-    Math.max(defaultLocalMaxTokens, Math.floor(contextWindow / 2)),
-    contextWindow,
-  );
+  return Math.max(1, contextWindow);
 }

@@ -47,6 +47,8 @@ export const CoworkErrorKind = {
   /** Upstream server error (5xx) */
   ServerError: 'server_error',
   StreamInterrupted: 'stream_interrupted',
+  /** Model hit its max output token limit before finishing */
+  OutputTruncated: 'output_truncated',
   /** Model completed with stopReason=stop but emitted no visible text */
   EmptyResponse: 'empty_response',
   TurnTimeout: 'turn_timeout',
@@ -128,6 +130,13 @@ const RULES: ErrorRule[] = [
     pattern:
       /insufficient.*(?:balance|quota|credits)|billing|quota[_\s]exceeded|Arrearage|account.*not.*in.*good.*standing|余额不足|\b402\b/i,
     extract: () => ({ statusCode: 402 }),
+  },
+
+  // ── Output token limit (before input/context limits) ───────────────────
+  {
+    kind: CoworkErrorKind.OutputTruncated,
+    pattern:
+      /达到最大输出长度|达到输出或上下文上限|reached the maximum output length|reached its output or context limit|generation hit the token cap/i,
   },
 
   // ── Input too long ──────────────────────────────────────────────────────
@@ -371,6 +380,7 @@ export function getErrorLogLevel(kind: CoworkErrorKind): ErrorLogLevel {
     case CoworkErrorKind.ServiceRestart:
     case CoworkErrorKind.ToolTimeout:
     case CoworkErrorKind.EmptyResponse:
+    case CoworkErrorKind.OutputTruncated:
       return 'warn';
 
     // Expected states — informational
@@ -443,6 +453,8 @@ export function getUserErrorI18nKey(kind: CoworkErrorKind): string {
       return 'coworkErrorServerError';
     case CoworkErrorKind.StreamInterrupted:
       return 'coworkErrorStreamInterrupted';
+    case CoworkErrorKind.OutputTruncated:
+      return 'coworkErrorOutputTruncated';
     case CoworkErrorKind.EmptyResponse:
       return 'coworkErrorEmptyResponse';
     case CoworkErrorKind.TurnTimeout:

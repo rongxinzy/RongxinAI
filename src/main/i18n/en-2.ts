@@ -1,6 +1,6 @@
 export const enMain2 = {
-  coworkOutputTruncated:
-    'The response reached its output or context limit before completion. Shorten the request or adjust the model context and output settings, then try again.',
+  coworkErrorOutputTruncated:
+    'The response reached the maximum output length before completion. Increase the model max output tokens or shorten the generation, then try again.',
   coworkSessionNotFound: 'This conversation no longer exists.',
   coworkWorkContextWindowTooSmall:
     'Model "{model}" context window ({current} tokens) is below the minimum {required} required for Work mode. Choose a model with a larger context window or switch to Chat mode.',
@@ -95,6 +95,8 @@ export const enMain2 = {
     'The local model gateway failed to start. Please restart the desktop app and try again.',
   imErrorStreamInterrupted:
     'The connection to the model was interrupted and this task was stopped. Please send your message again.',
+  imErrorOutputTruncated:
+    'The model reached its maximum output length before completing. Increase the max output setting or ask for smaller chunks, then retry.',
   imErrorEmptyResponse:
     'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   imErrorUnknown: 'Error processing message: {error}. Please try again.',

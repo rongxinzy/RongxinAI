@@ -1,6 +1,6 @@
 export const zhMain2 = {
-  coworkOutputTruncated:
-    '回复达到输出或上下文上限，未能完整生成。请缩短请求或调整模型的上下文与输出设置后重试。',
+  coworkErrorOutputTruncated:
+    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
   coworkSessionNotFound: '此会话已不存在。',
   coworkWorkContextWindowTooSmall:
     '模型「{model}」的上下文长度为 {current} tokens，工作模式至少需要 {required} tokens。请选择上下文更长的模型，或切换到聊天模式。',
@@ -70,6 +70,8 @@ export const zhMain2 = {
     '当前会话使用的模型服务已停用或不可用，请检查应用内的模型配置后重试。',
   imErrorGatewayStartFailed: '本地模型网关启动失败，建议重启桌面应用后再试。',
   imErrorStreamInterrupted: '与模型的连接中断，本次任务已停止。请重新发送消息。',
+  imErrorOutputTruncated:
+    '回复达到最大输出长度，未能完整生成。请调高模型最大输出设置或要求分块生成后重试。',
   imErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
   imErrorUnknown: '处理消息时遇到错误: {error}。请稍后重试。',
 

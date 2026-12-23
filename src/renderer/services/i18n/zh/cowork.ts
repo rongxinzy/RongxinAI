@@ -268,6 +268,8 @@ export const zhCowork: Record<string, string> = {
   coworkErrorContentFiltered: '内容未通过安全审核，请修改后重试。',
   coworkErrorServerError: '模型服务出错，请稍后重试。',
   coworkErrorStreamInterrupted: '与模型的连接中断，本次任务已停止。请重试。',
+  coworkErrorOutputTruncated:
+    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
   coworkErrorEmptyResponse: '模型未返回可见回复，本次任务已停止。请重试，或新建会话后再试。',
   coworkErrorTurnTimeout: '模型长时间没有响应，本次任务已中断。请重试，或减少同时运行的任务数。',
   coworkErrorToolTimeout: '工具执行超时，请重试。',

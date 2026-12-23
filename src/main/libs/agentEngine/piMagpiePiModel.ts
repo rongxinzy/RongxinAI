@@ -90,11 +90,7 @@ function buildMagpiePiModel(
       )
     : undefined;
   const contextWindow = selected.context_window ?? 32768;
-  const maxTokens = resolveMagpieFallbackMaxTokens(
-    selected,
-    contextWindow,
-    DEFAULT_PI_LOCAL_MAX_TOKENS,
-  );
+  const maxTokens = resolveMagpieFallbackMaxTokens(selected, contextWindow);
   const baseUrl = api === 'anthropic-messages' ? url.origin : `${url.origin}/v1`;
   const imageInput = magpieImageInput(selected);
   const supportsImage = imageInput === ModelCapabilityStatus.Supported;

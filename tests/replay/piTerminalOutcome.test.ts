@@ -93,7 +93,7 @@ test.each([
       } else if (finishReason === PiAssistantStopReason.Length || thinkingOnly) {
         const message = t(
           finishReason === PiAssistantStopReason.Length
-            ? 'coworkOutputTruncated'
+            ? 'coworkErrorOutputTruncated'
             : 'taskThinkingOnly',
         );
         expect(error).toHaveBeenCalledWith(session.id, expect.objectContaining({ message }));

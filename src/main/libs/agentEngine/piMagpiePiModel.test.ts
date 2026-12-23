@@ -1,3 +1,5 @@
+import { createAssistantMessageEventStream, normalizeContext } from '@earendil-works/pi-ai';
+import { openAICompletionsApi, streamSimple } from '@earendil-works/pi-ai/compat';
 import { expect, test, vi } from 'vitest';
 import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../../shared/magpie/constants';
 import type { MagpieModelService } from '../../magpie/modelService';
@@ -88,3 +90,101 @@ test.each([
     expect(resolved.isLocalModel).toBe(expectedLocal);
   },
 );
+
+test('unenriched model metadata sends max_tokens above 8192 in the HTTP request body', async () => {
+  const requestBodies: Array<Record<string, unknown>> = [];
+  const mockFetch = vi.fn(async (_input: unknown, init?: { body?: unknown }) => {
+    requestBodies.push(JSON.parse(String(init?.body)));
+    const chunk = {
+      id: 'chatcmpl-test',
+      object: 'chat.completion.chunk',
+      created: 1,
+      model: 'custom/k3.2-flash',
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+    };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+  const modelRuntime = { registerNativeProvider: vi.fn(), completeSimple: vi.fn() };
+  const pi = {
+    ...createStubPiModules(),
+    openAICompletionsApi: vi.fn(() => openAICompletionsApi()),
+    createAssistantMessageEventStream,
+    ModelRuntime: { create: vi.fn(async () => modelRuntime) },
+  };
+  const magpieService = {
+    resolve: vi.fn(async () => ({
+      gatewayUrl: 'http://127.0.0.1:43123/',
+      isCurrentGateway: () => true,
+      isCurrentRoute: () => true,
+      gatewayModel: {
+        id: 'custom/k3.2-flash',
+        owned_by: 'custom',
+        reasoning: false,
+        native_endpoints: ['/v1/chat/completions'],
+      },
+      provider: {
+        id: 'custom',
+        name: 'Custom NewAPI',
+        api: 'openai-completions',
+        baseUrl: 'http://172.18.5.188:3000/v1',
+        models: ['k3.2-flash'],
+        off: false,
+        hasKey: true,
+      },
+    })),
+  } as unknown as MagpieModelService;
+
+  const resolved = await resolvePiModel(pi, magpieService, 'custom/k3.2-flash');
+  expect(resolved.model.contextWindow).toBe(32768);
+  expect(resolved.maxOutputTokens).toBe(32768);
+
+  const provider = modelRuntime.registerNativeProvider.mock.calls[0]?.[0] as unknown as {
+    api: { streamSimple: typeof streamSimple };
+  };
+  const result = await provider.api
+    .streamSimple(
+      resolved.model,
+      normalizeContext({
+        messages: [{ role: 'user', content: 'Draw a pelican', timestamp: 0 }],
+      }),
+      { apiKey: 'test-key', maxTokens: resolved.maxOutputTokens, fetch: mockFetch },
+    )
+    .result();
+  expect(result.stopReason).toBe('stop');
+  expect(requestBodies).toHaveLength(1);
+  expect(Number(requestBodies[0]?.max_tokens)).toBeGreaterThan(8192);
+});
+
+test('enriched gateway context and max output values are preserved for Pi sessions', async () => {
+  const magpieService = {
+    resolve: vi.fn(async () => ({
+      gatewayUrl: 'http://127.0.0.1:43123/',
+      isCurrentGateway: () => true,
+      isCurrentRoute: () => true,
+      gatewayModel: {
+        id: 'custom/k3.2-flash',
+        owned_by: 'custom',
+        context_window: 1_048_576,
+        max_output_tokens: 131_072,
+        reasoning: true,
+        native_endpoints: ['/v1/chat/completions'],
+      },
+      provider: {
+        id: 'custom',
+        name: 'Custom NewAPI',
+        api: 'openai-completions',
+        baseUrl: 'http://172.18.5.188:3000/v1',
+        models: ['k3.2-flash'],
+        off: false,
+        hasKey: true,
+      },
+    })),
+  } as unknown as MagpieModelService;
+
+  const resolved = await resolvePiModel(createStubPiModules(), magpieService, 'custom/k3.2-flash');
+  expect(resolved.model.contextWindow).toBe(1_048_576);
+  expect(resolved.maxOutputTokens).toBe(131_072);
+});
