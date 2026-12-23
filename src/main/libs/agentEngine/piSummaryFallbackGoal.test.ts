@@ -1,6 +1,7 @@
 import {
   createTestPiRuntime,
   createTemporaryWorkspace,
+  mockSession,
   setupPiRuntimeAdapterSuite,
 } from './piRuntimeAdapter.testHarness';
 
@@ -61,6 +62,9 @@ describe('summary fallback goal', () => {
           sessionMode: CoworkSessionMode.Work,
         });
         await checkGoal('Create a workbook');
+        (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+          type: 'agent_settled',
+        });
         await adapter.continueSession(session.id, 'Correct the workbook totals');
         await checkGoal('Correct the workbook totals');
         adapter.stopSession(session.id);

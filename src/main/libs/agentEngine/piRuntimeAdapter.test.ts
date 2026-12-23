@@ -216,6 +216,9 @@ describe('PiRuntimeAdapter', () => {
           workspaceRoot,
           expertIds: ['report-expert'],
         });
+        (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+          type: 'agent_settled',
+        });
         await adapter.continueSession('native-work', 'Check the calculations', {
           sessionMode: 'work',
           workspaceRoot,
@@ -261,11 +264,17 @@ describe('PiRuntimeAdapter', () => {
     });
 
     it('changes Goal option without rebuilding the native session or injecting harness prompts', async () => {
+      const settleTurn = () =>
+        (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+          type: 'agent_settled',
+        });
       await adapter.startSession('goal-toggle', 'First', { sessionMode: 'work' });
+      settleTurn();
       await adapter.continueSession('goal-toggle', 'Keep working', {
         sessionMode: 'work',
         goalMode: true,
       });
+      settleTurn();
       await adapter.continueSession('goal-toggle', 'Answer directly', {
         sessionMode: 'work',
         goalMode: false,
@@ -327,6 +336,9 @@ describe('PiRuntimeAdapter', () => {
     it('continues research follow-ups without resetting a harness protocol', async () => {
       await adapter.startSession('research-follow-up', 'Research agents', {
         skillIds: [...AcademicResearchSkillIds],
+      });
+      (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+        type: 'agent_settled',
       });
       await adapter.continueSession('research-follow-up', 'Investigate a follow-up.', {
         skillIds: [...AcademicResearchSkillIds],

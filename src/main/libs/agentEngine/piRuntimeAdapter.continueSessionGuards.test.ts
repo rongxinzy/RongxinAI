@@ -33,6 +33,13 @@ describe('PiRuntimeAdapter', () => {
   setupPiRuntimeAdapterSuite();
 
   describe('continueSession', () => {
+    const settleTurn = () => {
+      const listener = mockSession.subscribe.mock.calls.at(-1)?.[0] as
+        | ((event: { type: string }) => void)
+        | undefined;
+      listener?.({ type: 'agent_settled' });
+    };
+
     it('records follow-up tool call observations against the current workbench run', async () => {
       const beginRun = vi.fn().mockImplementation((_input: unknown) => ({
         run: { id: `run-${beginRun.mock.calls.length}` },
@@ -88,6 +95,7 @@ describe('PiRuntimeAdapter', () => {
         toolName: 'write',
         input: { path: 'first.txt' },
       });
+      settleTurn();
       await adapter.continueSession('test', 'Second');
       await handleToolCall?.({
         toolCallId: 'second-call',
@@ -113,6 +121,7 @@ describe('PiRuntimeAdapter', () => {
 
       expect(mockSession.prompt).toHaveBeenCalledWith('Finish the requested task');
 
+      settleTurn();
       await adapter.continueSession('goal-work', 'Second goal', {
         sessionMode: 'work',
         goalMode: true,
@@ -169,6 +178,7 @@ describe('PiRuntimeAdapter', () => {
       await adapter.startSession('plan-live', 'First task', {
         sessionMode: 'work',
       });
+      settleTurn();
 
       await adapter.continueSession('plan-live', 'Plan the next step', {
         sessionMode: 'work',
@@ -266,6 +276,7 @@ describe('PiRuntimeAdapter', () => {
       });
       expect(allowedRead).toBeUndefined();
 
+      settleTurn();
       await adapter.continueSession('plan-guard', 'Now implement it', {
         sessionMode: 'work',
         approvalMode: WorkbenchApprovalMode.AllowAll,
@@ -281,6 +292,7 @@ describe('PiRuntimeAdapter', () => {
     it('reloads skills in place when a skill is added to Work', async () => {
       const workspaceRoot = createTemporaryWorkspace();
       await adapter.startSession('dynamic-skill', 'First', { sessionMode: 'work', workspaceRoot });
+      settleTurn();
 
       await adapter.continueSession('dynamic-skill', 'Read package.json', {
         skillIds: ['code-review'],
@@ -306,6 +318,7 @@ describe('PiRuntimeAdapter', () => {
         sessionMode: 'work',
         workspaceRoot,
       });
+      settleTurn();
       await adapter.continueSession('production-to-greeting', '你好', {
         skillIds: ['zhiyuan-ppt'],
         sessionMode: 'work',
@@ -399,6 +412,7 @@ describe('PiRuntimeAdapter', () => {
 
     it('should recreate the session when expert tool topology changes', async () => {
       await adapter.startSession('test', 'First', { expertIds: ['expert-a'] });
+      settleTurn();
       await adapter.continueSession('test', 'Second', { expertIds: ['expert-b'] });
 
       expect(mockSession.abort).toHaveBeenCalledOnce();

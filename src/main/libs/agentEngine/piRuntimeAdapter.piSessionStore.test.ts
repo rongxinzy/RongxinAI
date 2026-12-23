@@ -279,6 +279,9 @@ describe('PiRuntimeAdapter', () => {
         workspaceRoot,
         modelOverride: 'llamacpp/qwen-local',
       });
+      (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+        type: 'agent_settled',
+      });
       mockSession.prompt.mockClear();
 
       await adapter.continueSession('persist-model', 'After switch', {

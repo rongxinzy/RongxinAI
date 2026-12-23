@@ -105,6 +105,9 @@ describe('PiRuntimeAdapter', () => {
         sessionMode: 'work',
         approvalMode: WorkbenchApprovalMode.AllowAll,
       });
+      (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+        type: 'agent_settled',
+      });
 
       await adapter.continueSession('allow-all-session', 'Continue work', {
         sessionMode: 'work',

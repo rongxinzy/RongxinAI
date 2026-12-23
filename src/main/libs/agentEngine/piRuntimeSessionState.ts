@@ -112,6 +112,8 @@ type PiQueueOptions = Parameters<AgentSession['steer']>[2] & {
 /** Minimal type for the Pi AgentSession — only the methods used by this adapter. */
 export interface PiSession {
   readonly isCompacting?: boolean;
+  readonly isStreaming?: boolean;
+  readonly pendingMessageCount?: number;
   readonly messages?: readonly unknown[];
   readonly thinkingLevel?: string;
   readonly agent?: {
@@ -119,6 +121,7 @@ export interface PiSession {
     followUp(message: NonNullable<PiEvent['message']>): void;
     streamFunction?: (...args: unknown[]) => unknown;
   };
+  clearQueue?(): { steering: string[]; followUp: string[] };
   prompt(text: string, options?: { streamingBehavior?: 'steer' | 'followUp' }): Promise<void>;
   sendUserMessage?(
     content:
@@ -226,6 +229,10 @@ export interface ActivePiSession {
   isCurrentModelRoute: () => boolean;
   revalidateModelScope?: () => Promise<void>;
   revalidatingModelScope?: boolean;
+  /** Synchronously claimed before async continueSession / model patch preflight. */
+  continuingSession?: boolean;
+  /** True after Pi emits agent_start for the active turn, until settlement. */
+  turnAgentStarted?: boolean;
   /** Whether this session runs with the pi 1.0 codemode tool active. */
   codemodeEnabled: boolean;
   capabilities: ModelCapabilities;

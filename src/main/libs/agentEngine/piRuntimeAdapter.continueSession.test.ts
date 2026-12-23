@@ -151,8 +151,16 @@ describe('PiRuntimeAdapter', () => {
   });
 
   describe('continueSession', () => {
+    const settleTurn = () => {
+      const listener = mockSession.subscribe.mock.calls.at(-1)?.[0] as
+        | ((event: { type: string }) => void)
+        | undefined;
+      listener?.({ type: 'agent_settled' });
+    };
+
     it('should reuse existing session for continuation', async () => {
       await adapter.startSession('test', 'First');
+      settleTurn();
       await adapter.continueSession('test', 'Second');
       // prompt() called twice total (once for start, once for continue)
       expect(mockSession.prompt).toHaveBeenCalledTimes(2);
@@ -178,15 +186,18 @@ describe('PiRuntimeAdapter', () => {
         skipInitialUserMessage: true,
         skillIds: ['expert-preset'],
       });
+      settleTurn();
       // Expert/turn execution set kept, nothing attached by the user this turn.
       await adapter.continueSession('attached-skills', 'Second', {
         skillIds: ['expert-preset'],
         attachedSkillIds: [],
       });
+      settleTurn();
       await adapter.continueSession('attached-skills', 'Third', {
         skillIds: ['expert-preset'],
         attachedSkillIds: ['marketing-copy'],
       });
+      settleTurn();
       // A caller with no per-input selection (IM channel turn, scheduled run,
       // workbench resume) records no attachment, so its turn shows no chips even
       // though the session keeps running with its skills.
@@ -202,6 +213,7 @@ describe('PiRuntimeAdapter', () => {
     it('reloads the session in place before the next turn after MCP configuration changes', async () => {
       const adapter = createTestPiRuntime({ mcpServerSource: { listEnabled: () => [] } });
       await adapter.startSession('test', 'First');
+      settleTurn();
 
       adapter.markMcpConfigurationChanged();
       expect(mockSession.reload).not.toHaveBeenCalled();
@@ -228,6 +240,7 @@ describe('PiRuntimeAdapter', () => {
         expertIds: ['expert-a'],
         skipInitialUserMessage: true,
       });
+      settleTurn();
       getSessionExperts.mockReturnValue([
         {
           expertId: 'expert-a',
@@ -258,6 +271,7 @@ describe('PiRuntimeAdapter', () => {
 
     it('should reload an active session when its system prompt changes', async () => {
       await adapter.startSession('test', 'First', { systemPrompt: 'You are the original expert.' });
+      settleTurn();
       await adapter.continueSession('test', 'Second', {
         systemPrompt: 'You are the replacement expert.',
       });
@@ -272,7 +286,9 @@ describe('PiRuntimeAdapter', () => {
     it('should not reload or recreate an active session when resources are unchanged', async () => {
       const options = { systemPrompt: 'Stable prompt', skillIds: ['skill-b', 'skill-a'] };
       await adapter.startSession('test', 'First', options);
+      settleTurn();
       await adapter.continueSession('test', 'Second', options);
+      settleTurn();
       await adapter.continueSession('test', 'Third', options);
 
       expect(mockSession.reload).not.toHaveBeenCalled();
@@ -282,7 +298,9 @@ describe('PiRuntimeAdapter', () => {
 
     it('resolves the newly selected model before continuing a cached session', async () => {
       await adapter.startSession('test', 'First', { modelOverride: 'openai/gpt-5.2' });
+      settleTurn();
       await adapter.continueSession('test', 'Second', { modelOverride: 'zhipu/glm-5.3-flash' });
+      settleTurn();
 
       expect(mockCreateAgentSession).toHaveBeenCalledTimes(2);
       const models = mockCreateAgentSession.mock.calls.map(
@@ -296,6 +314,7 @@ describe('PiRuntimeAdapter', () => {
 
     it('reloads an idle Work session in place when skills change without CAD topology change', async () => {
       await adapter.startSession('test', 'First', { sessionMode: 'work', skillIds: ['skill-a'] });
+      settleTurn();
       await adapter.continueSession('test', 'Second', {
         sessionMode: 'work',
         skillIds: ['skill-b'],
@@ -322,6 +341,7 @@ describe('PiRuntimeAdapter', () => {
         sessionMode: 'chat',
         skillIds: ['skill-a'],
       });
+      settleTurn();
       await adapter.continueSession('chat-skills', 'Second', {
         sessionMode: 'chat',
         skillIds: ['skill-b'],
@@ -358,6 +378,7 @@ describe('PiRuntimeAdapter', () => {
       });
 
       await adapter.startSession('test', 'First', { sessionMode: 'work', skillIds: ['skill-a'] });
+      settleTurn();
       await adapter.continueSession('test', 'Second', {
         sessionMode: 'work',
         skillIds: ['skill-b'],

@@ -76,6 +76,8 @@ export interface PiRuntimeTurnHost {
     active: ActivePiSession,
     message: NonNullable<PiEvent['message']>,
   ) => void;
+  failPendingFollowUps?: (sessionId: string, active: ActivePiSession, reason: string) => void;
+  reconcileQueueOnTurnSettled?: (sessionId: string, active: ActivePiSession) => void;
   flushPendingError(sessionId: string, active: ActivePiSession): void;
   createSessionMemoryCompletion(active: ActivePiSession): SessionMemoryCompletion;
   recordSummaryOmission(
@@ -155,6 +157,7 @@ export class PiRuntimeTurnEvents {
     switch (event.type) {
       case 'agent_start':
         active.isRunning = true;
+        active.turnAgentStarted = true;
         active.lastUsedAt = Date.now();
         if (active.agentStartedAt === null) {
           active.agentStartedAt = Date.now();
@@ -512,6 +515,7 @@ export class PiRuntimeTurnEvents {
               classified: makeCoworkError(CoworkErrorKind.OutputTruncated, truncatedMessage),
             };
             active.turnFailed = true;
+            this.host.failPendingFollowUps?.(sessionId, active, truncatedMessage);
             try {
               void active.piSession?.abort?.()?.catch(error => {
                 console.warn(
@@ -540,14 +544,19 @@ export class PiRuntimeTurnEvents {
         const clearActivity = active.toolActivityTracker.clear();
         if (clearActivity) this.host.emit('toolActivity', sessionId, clearActivity);
         if (active.pendingError) {
-          const willRetry = (event as { willRetry?: boolean }).willRetry === true;
+          const willRetry = (event as { willRetry?: boolean }).willRetry;
           if (
-            willRetry &&
+            willRetry === true &&
             (active.assistantMessageId !== null || active.thinkingMessageId !== null)
           ) {
             active.retryStreamReusePending = true;
           } else {
             active.retryStreamReusePending = false;
+          }
+          if (willRetry === false) {
+            // Non-retryable error or final retry exhaustion: clear Pi's native
+            // queue before _handlePostAgentRun checks hasQueuedMessages().
+            this.host.failPendingFollowUps?.(sessionId, active, active.pendingError.message);
           }
         }
         // Failed attempt (deferred error pending): do not continue the agent
@@ -615,6 +624,13 @@ export class PiRuntimeTurnEvents {
             classified: classifyCoworkError(event.finalError),
           };
         }
+        // Clear Pi's native queue immediately before _handlePostAgentRun runs
+        // so exhausted retries never drain queued follow-ups into a second run.
+        this.host.failPendingFollowUps?.(
+          sessionId,
+          active,
+          active.pendingError?.message ?? event.finalError ?? 'Auto-retry exhausted.',
+        );
         // A scoped caller keeps its session until Pi actually settles. An
         // exhausted retry can still be followed by native settlement work.
         if (!active.onSettled) this.host.flushPendingError(sessionId, active);
@@ -640,6 +656,8 @@ export class PiRuntimeTurnEvents {
    */
   private handleTurnSettled(sessionId: string, active: ActivePiSession): void {
     active.isRunning = false;
+    active.turnAgentStarted = false;
+    active.continuingSession = false;
     active.consecutiveTruncatedToolCalls = 0;
     const onSettled = active.onSettled;
     active.onSettled = undefined;
@@ -680,10 +698,15 @@ export class PiRuntimeTurnEvents {
         ok: false,
         error: failureReason,
       });
+      this.host.failPendingFollowUps?.(sessionId, active, failureReason);
       this.host.flushPendingError(sessionId, active);
       void this.host.flushControlActions(sessionId, active);
+      // Reset per-turn failure state once this turn's queued control actions
+      // have been dropped so later idle control actions execute normally.
+      active.turnFailed = false;
       return;
     }
+    this.host.reconcileQueueOnTurnSettled?.(sessionId, active);
     active.retryPriorAnswer = '';
     const sessionSettledWithAnswer = this.host.transcript.markFinalAnswer(sessionId, active);
     this.host.transcript.flushContextUsageSync(sessionId);

@@ -476,12 +476,20 @@ describe('PiRuntimeAdapter', () => {
   // ── Model updates ──
 
   describe('patchSession', () => {
+    const settleTurn = () => {
+      const listener = mockSession.subscribe.mock.calls.at(-1)?.[0] as
+        | ((event: { type: string }) => void)
+        | undefined;
+      listener?.({ type: 'agent_settled' });
+    };
+
     it('keeps the active Work model when Magpie rejects a smaller replacement', async () => {
       applyTestResolution({
         config: { model: 'large-audit' },
         providerMetadata: { contextWindow: 32768 },
       });
       await adapter.startSession('work-model', 'Work');
+      settleTurn();
       const active = adapter.activeSessions.get('work-model')!;
       const originalModel = active.model;
       applyTestResolution({
@@ -502,6 +510,7 @@ describe('PiRuntimeAdapter', () => {
         providerMetadata: { contextWindow: 131072, maxTokens: 4096 },
       });
       await adapter.startSession('shrink-context', 'Work');
+      settleTurn();
       const active = adapter.activeSessions.get('shrink-context')!;
       const overrides = vi.spyOn(active.settingsManager!, 'applyOverrides');
       overrides.mockClear();
@@ -520,6 +529,7 @@ describe('PiRuntimeAdapter', () => {
     });
     it('should update the model and reload its write budget when the output limit changes', async () => {
       await adapter.startSession('test', 'Hello');
+      settleTurn();
       await adapter.patchSession('test', { model: 'openai/gpt-5.2' });
       expect(mockSession.setModel).toHaveBeenCalled();
       expect(mockModelRuntime.registerNativeProvider).toHaveBeenCalledWith(

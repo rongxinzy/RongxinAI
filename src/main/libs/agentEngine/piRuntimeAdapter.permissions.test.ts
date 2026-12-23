@@ -133,7 +133,12 @@ describe('PiRuntimeAdapter', () => {
     });
 
     it('recreates the Pi session when unattended mode changes', async () => {
+      const settleTurn = () =>
+        (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+          type: 'agent_settled',
+        });
       await adapter.startSession('mode-switch', 'Start in the foreground');
+      settleTurn();
       await adapter.continueSession('mode-switch', 'Run on schedule', { unattended: true });
 
       expect(mockCreateAgentSession).toHaveBeenCalledTimes(2);
@@ -150,6 +155,7 @@ describe('PiRuntimeAdapter', () => {
         PiUnattendedSystemPrompt,
       );
 
+      settleTurn();
       await adapter.continueSession('mode-switch', 'Return to the foreground');
 
       expect(mockCreateAgentSession).toHaveBeenCalledTimes(3);

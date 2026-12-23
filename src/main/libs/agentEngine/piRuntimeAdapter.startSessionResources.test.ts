@@ -316,6 +316,9 @@ describe('PiRuntimeAdapter', () => {
       await adapter.startSession('chat-continuation', 'First', {
         sessionMode: 'chat',
       });
+      (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+        type: 'agent_settled',
+      });
       await adapter.continueSession('chat-continuation', 'Second', {
         sessionMode: 'chat',
       });
@@ -609,7 +612,12 @@ describe('PiRuntimeAdapter', () => {
           },
         });
         const id = 'stopped-image';
-        if (action === 'continue') await adapter.startSession(id, 'Choose a picture');
+        if (action === 'continue') {
+          await adapter.startSession(id, 'Choose a picture');
+          (mockSession.subscribe.mock.calls.at(-1)![0] as (e: { type: string }) => void)({
+            type: 'agent_settled',
+          });
+        }
 
         const reading = Promise.withResolvers<AbortSignal>();
         const bytes = Promise.withResolvers<string>();
