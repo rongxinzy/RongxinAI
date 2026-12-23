@@ -36,3 +36,115 @@ test('classifies Pi truncated-response compaction recovery failure as OutputTrun
     warnSpy.mockRestore();
   }
 });
+
+test('structurally classifies unrecognized overflow compaction failure after length stop as OutputTruncated', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const active = {
+      pendingError: null,
+      errorSurfaced: false,
+      turnFailed: false,
+      lastAssistantMessage: {
+        role: 'assistant',
+        content: [{ type: PiContentBlockType.Text, text: 'Partial truncated reply' }],
+        stopReason: PiAssistantStopReason.Length,
+      },
+    } as ActivePiSession;
+    const rephrasedError = 'Auto-recovery could not complete after retrying once.';
+
+    const handled = handlePiCompactionEvent('session-rephrased', active, {
+      type: PiAgentEventType.CompactionEnd,
+      reason: PiCompactionReason.Overflow,
+      aborted: false,
+      errorMessage: rephrasedError,
+    });
+
+    expect(handled).toBe(true);
+    expect(active.turnFailed).toBe(true);
+    expect(active.pendingError?.message).toBe(rephrasedError);
+    expect(active.pendingError?.classified.kind).toBe(CoworkErrorKind.OutputTruncated);
+  } finally {
+    warnSpy.mockRestore();
+  }
+});
+
+test.each([
+  {
+    label: '401 unauthorized event error',
+    eventError: 'HTTP 401 unauthorized',
+    deferredError: undefined,
+    expectedKind: CoworkErrorKind.AuthExpired,
+  },
+  {
+    label: '429 rate limit event error',
+    eventError: '429 rate limit exceeded',
+    deferredError: undefined,
+    expectedKind: CoworkErrorKind.RateLimited,
+  },
+  {
+    label: '429 rate limit deferred compaction error',
+    eventError: undefined,
+    deferredError: new Error('HTTP 429 too many requests'),
+    expectedKind: CoworkErrorKind.RateLimited,
+  },
+])(
+  'preserves specific classified kind ($label) on overflow compaction failure after length stop',
+  ({ eventError, deferredError, expectedKind }) => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const active = {
+        pendingError: null,
+        errorSurfaced: false,
+        turnFailed: false,
+        lastCompactionError: deferredError,
+        lastAssistantMessage: {
+          role: 'assistant',
+          content: [{ type: PiContentBlockType.Text, text: 'Partial truncated reply' }],
+          stopReason: PiAssistantStopReason.Length,
+        },
+      } as ActivePiSession;
+
+      const handled = handlePiCompactionEvent('session-specific-err', active, {
+        type: PiAgentEventType.CompactionEnd,
+        reason: PiCompactionReason.Overflow,
+        aborted: Boolean(deferredError),
+        errorMessage: eventError,
+      });
+
+      expect(handled).toBe(true);
+      expect(active.turnFailed).toBe(true);
+      expect(active.pendingError?.classified.kind).toBe(expectedKind);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  },
+);
+
+test('does not classify unrecognized overflow compaction failure as OutputTruncated when stopReason is not length', () => {
+  const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const active = {
+      pendingError: null,
+      errorSurfaced: false,
+      turnFailed: false,
+      lastAssistantMessage: {
+        role: 'assistant',
+        content: [],
+        stopReason: PiAssistantStopReason.Error,
+      },
+    } as ActivePiSession;
+
+    const handled = handlePiCompactionEvent('session-non-length', active, {
+      type: PiAgentEventType.CompactionEnd,
+      reason: PiCompactionReason.Overflow,
+      aborted: false,
+      errorMessage: 'Unrecognized compaction recovery failure.',
+    });
+
+    expect(handled).toBe(true);
+    expect(active.turnFailed).toBe(true);
+    expect(active.pendingError?.classified.kind).toBe(CoworkErrorKind.Unknown);
+  } finally {
+    warnSpy.mockRestore();
+  }
+});

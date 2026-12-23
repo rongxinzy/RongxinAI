@@ -7,18 +7,8 @@
 
 import { observeWorkbench } from '../../workbenchTask/observe';
 
-import { randomUUID } from 'crypto';
-
-import {
-  classifyCoworkError,
-  CoworkErrorKind,
-  makeCoworkError,
-  shouldTriggerMagpieRecovery,
-} from '../../../common/coworkError';
-import type { CoworkMessage } from '../../coworkStore';
-import { t } from '../../i18n';
+import { classifyCoworkError, shouldTriggerMagpieRecovery } from '../../../common/coworkError';
 import { CoworkSessionStatus } from '../../../shared/cowork/constants';
-import { CoworkToolActivityPhase } from '../../../shared/cowork/toolActivity';
 import { agentResourceDiagnostics } from '../../agentResourceDiagnostics';
 import type { WorkbenchTaskService } from '../../workbenchTask/taskService';
 import { handlePiCompactionEvent } from './piCompactionEvents';
@@ -26,16 +16,16 @@ import { PiAssistantEventType } from './piStreamConstants';
 import {
   formatPiInvalidFinalResponseDiagnostic,
   invalidatesPiFinalResponse,
-  isPiEmptyStopResponse,
   isPiFinalResponse,
-  isPiThinkingOnlyResponse,
+  resolvePiInvalidFinalResponseError,
 } from './piFinalResponse';
-import { PiAssistantStopReason } from './piToolConstants';
-import { getPiPreparingToolActivity, toToolActivityInput } from './toolActivity';
+import {
+  handlePiPreparingToolCallActivity,
+  handlePiToolExecutionEvent,
+} from './piRuntimeToolEvents';
 import type { PiAssistantTranscript } from './piAssistantTranscript';
 import { clonePiStreamMessage } from './piStreamMessageClone';
 import { piAssistantEventIgnoresSnapshot } from './piStreamSnapshotPolicy';
-import { syncPiToolResultDisplayText } from './piToolResultDisplayText';
 import { resolveCoworkStreamMessageId } from './piStreamChunkEmit';
 import type { PiSessionEvent } from './piTranslate/piEvents';
 import {
@@ -153,6 +143,7 @@ export class PiRuntimeTurnEvents {
     // Late events from an aborted turn must not touch state.
     if (active.aborted) return;
     if (handlePiCompactionEvent(sessionId, active, event)) return;
+    if (handlePiToolExecutionEvent(this.host, sessionId, active, event)) return;
     switch (event.type) {
       case 'agent_start':
         active.isRunning = true;
@@ -217,24 +208,7 @@ export class PiRuntimeTurnEvents {
         break;
 
       case 'message_update': {
-        const assistantEvent = event.assistantMessageEvent;
-        if (assistantEvent?.type.startsWith('toolcall_')) {
-          const contentIndex = assistantEvent.contentIndex ?? -1;
-          const fallbackToolCallId =
-            active.preparingToolCallIdByContentIndex.get(contentIndex) ??
-            `pi-preparing:${event.message?.id ?? sessionId}:${contentIndex}`;
-          const activity = getPiPreparingToolActivity(assistantEvent, fallbackToolCallId);
-          if (activity) {
-            const previousToolCallId = active.preparingToolCallIdByContentIndex.get(contentIndex);
-            if (previousToolCallId && previousToolCallId !== activity.toolCallId) {
-              const removeEvent = active.toolActivityTracker.remove(previousToolCallId);
-              if (removeEvent) this.host.emit('toolActivity', sessionId, removeEvent);
-            }
-            active.preparingToolCallIdByContentIndex.set(contentIndex, activity.toolCallId);
-            const activityEvent = active.toolActivityTracker.upsert(activity);
-            if (activityEvent) this.host.emit('toolActivity', sessionId, activityEvent);
-          }
-        }
+        handlePiPreparingToolCallActivity(this.host, sessionId, active, event);
         // Translate this event before touching session state: its delta
         // lengths let us classify the new accumulated text as an append with
         // an O(segment count) structural check over the accumulator's segment
@@ -517,135 +491,6 @@ export class PiRuntimeTurnEvents {
         this.host.transcript.flushContextUsageSync(sessionId);
         break;
 
-      case 'tool_execution_start': {
-        active.lastCompletedAnswerMessageId = null;
-        active.lastCompletedAnswerText = '';
-        // Agent invoked a tool → emit a tool_use message so the UI renders the tool card.
-        // Preserve the shared tool_use message shape.
-        if (!event.toolCallId || !event.toolName) break;
-        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
-        const runningActivity = active.toolActivityTracker.upsert(
-          {
-            toolCallId: event.toolCallId,
-            parentToolCallId,
-            toolName: event.toolName,
-            toolInput: toToolActivityInput(event.args),
-          },
-          CoworkToolActivityPhase.Running,
-        );
-        active.toolStartedAtByCallId.set(event.toolCallId, Date.now());
-        if (runningActivity) this.host.emit('toolActivity', sessionId, runningActivity);
-
-        // Nested tool calls (carrying parentToolCallId) are live execution events;
-        // do not emit standalone tool_use messages into the persisted transcript.
-        if (parentToolCallId) break;
-
-        const toolUseMsg: CoworkMessage = {
-          id: randomUUID(),
-          type: 'tool_use',
-          content: `Using tool: ${event.toolName}`,
-          timestamp: Date.now(),
-          metadata: {
-            toolName: event.toolName,
-            toolInput: toToolInputRecord(event.args),
-            toolUseId: event.toolCallId,
-          },
-        };
-        // Emit the persisted message (store assigns its own id) to keep the
-        // rendered id and DB id in sync — see message_end note.
-        const store = this.host.getStore(sessionId);
-        const emittedToolUse = store
-          ? store.messages.addMessage(sessionId, toolUseMsg)
-          : toolUseMsg;
-        this.host.emit('message', sessionId, emittedToolUse);
-        active.artifactRecorder?.onToolStart(event.toolCallId, event.toolName, event.args);
-        break;
-      }
-
-      case 'tool_execution_end': {
-        // Tool finished → emit tool_result linked by toolUseId.
-        if (!event.toolCallId) break;
-        const removeActivity = active.toolActivityTracker.remove(event.toolCallId);
-        if (removeActivity) this.host.emit('toolActivity', sessionId, removeActivity);
-        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
-        if (parentToolCallId) break;
-        // Avoid duplicate result for the same call.
-        if (active.toolResultMessageIdByCallId.has(event.toolCallId)) break;
-        const resultText = event.displayResultText ?? syncPiToolResultDisplayText(event.result);
-        const resultIsError = Boolean(event.isError) || extractToolResultIsError(event.result);
-        agentResourceDiagnostics.recordPiToolResult(sessionId, resultText.length * 2);
-        observeWorkbench(sessionId, () => {
-          if (active.workbenchRunId) {
-            this.host
-              .getWorkbench(sessionId)
-              ?.recordToolResult(
-                active.workbenchRunId,
-                event.toolCallId,
-                event.result,
-                resultIsError,
-              );
-          }
-        });
-        const toolResultMsg: CoworkMessage = {
-          id: randomUUID(),
-          type: 'tool_result',
-          content: resultText,
-          timestamp: Date.now(),
-          metadata: {
-            toolUseId: event.toolCallId,
-            isError: resultIsError,
-            isStreaming: false,
-            isFinal: true,
-            ...(active.toolStartedAtByCallId.has(event.toolCallId)
-              ? {
-                  metrics: {
-                    toolDurationMs: Math.max(
-                      0,
-                      Date.now() -
-                        (active.toolStartedAtByCallId.get(event.toolCallId) ?? Date.now()),
-                    ),
-                  },
-                }
-              : {}),
-          },
-        };
-        active.toolStartedAtByCallId.delete(event.toolCallId);
-        const store = this.host.getStore(sessionId);
-        const emittedToolResult = store
-          ? store.messages.addMessage(sessionId, toolResultMsg)
-          : toolResultMsg;
-        active.toolResultMessageIdByCallId.set(event.toolCallId, emittedToolResult.id);
-        this.host.emit('message', sessionId, emittedToolResult);
-        active.artifactRecorder?.onToolEnd({
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-          args: event.args,
-          result: event.result,
-          isError: resultIsError,
-          resultMessageId: emittedToolResult.id,
-        });
-        break;
-      }
-
-      case 'tool_execution_update': {
-        if (!event.toolCallId) break;
-        const parentToolCallId = (event as { parentToolCallId?: string }).parentToolCallId;
-        const runningActivity = active.toolActivityTracker.upsert(
-          {
-            toolCallId: event.toolCallId,
-            parentToolCallId,
-            toolName: event.toolName,
-            toolInput: toToolActivityInput(event.args),
-            partialResult: (event as { partialResult?: unknown }).partialResult,
-          },
-          CoworkToolActivityPhase.Running,
-        );
-        if (runningActivity) {
-          this.host.emit('toolActivity', sessionId, runningActivity);
-        }
-        break;
-      }
-
       case 'agent_end': {
         this.host.transcript.finalizeActiveThinking(sessionId, active);
         active.toolStartedAtByCallId.clear();
@@ -771,24 +616,8 @@ export class PiRuntimeTurnEvents {
       console.warn(
         `[PiRuntime] Assistant turn settled without a usable final reply (${formatPiInvalidFinalResponseDiagnostic(sessionId, assistantMessage, active.harnessModelProfile?.model)})`,
       );
-      const isOutputTruncated = assistantMessage.stopReason === PiAssistantStopReason.Length;
-      const emptyStop = isPiEmptyStopResponse(assistantMessage);
-      const message = isOutputTruncated
-        ? t('coworkErrorOutputTruncated')
-        : emptyStop
-          ? isPiThinkingOnlyResponse(assistantMessage)
-            ? t('taskThinkingOnly')
-            : t('coworkErrorEmptyResponse')
-          : t('modelPoolStreamInterrupted');
-      const kind = isOutputTruncated
-        ? CoworkErrorKind.OutputTruncated
-        : emptyStop
-          ? CoworkErrorKind.EmptyResponse
-          : CoworkErrorKind.StreamInterrupted;
-      active.pendingError = {
-        message,
-        classified: makeCoworkError(kind, message),
-      };
+      const { message, classified } = resolvePiInvalidFinalResponseError(assistantMessage);
+      active.pendingError = { message, classified };
     }
     // Run settled with a deferred or surfaced failure: never complete it.
     // flushPendingError is idempotent after auto_retry_end.
@@ -870,20 +699,4 @@ export class PiRuntimeTurnEvents {
     this.host.emit('complete', sessionId);
     void this.host.flushControlActions(sessionId, active);
   }
-}
-
-/** Normalize Pi tool args into a plain record for CoworkMessage metadata. */
-function toToolInputRecord(args: unknown): Record<string, unknown> {
-  if (args && typeof args === 'object' && !Array.isArray(args)) {
-    return args as Record<string, unknown>;
-  }
-  if (args === undefined || args === null) return {};
-  return { value: args };
-}
-
-function extractToolResultIsError(result: unknown): boolean {
-  if (!result || typeof result !== 'object') return false;
-  const details = (result as { details?: unknown }).details;
-  if (!details || typeof details !== 'object') return false;
-  return Boolean((details as { isError?: unknown }).isError);
 }
