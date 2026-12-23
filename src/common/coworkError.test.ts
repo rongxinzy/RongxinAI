@@ -1,5 +1,9 @@
 import { expect, test } from 'vitest';
 
+import { enMain2 } from '../main/i18n/en-2';
+import { zhMain2 } from '../main/i18n/zh-2';
+import { enCowork } from '../renderer/services/i18n/en/cowork';
+import { zhCowork } from '../renderer/services/i18n/zh/cowork';
 import {
   classifyCoworkError,
   CoworkErrorKind,
@@ -213,12 +217,24 @@ test('genuine network / SSE interruptions still classify as StreamInterrupted', 
 });
 
 test('output token limit wording classifies as OutputTruncated, not StreamInterrupted or InputTooLong', () => {
+  expect(zhCowork.coworkErrorOutputTruncated).toBe(zhMain2.coworkErrorOutputTruncated);
+  expect(enCowork.coworkErrorOutputTruncated).toBe(enMain2.coworkErrorOutputTruncated);
+
   for (const raw of [
-    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
-    'The response reached the maximum output length before completion.',
+    'Truncated response recovery failed after one compact-and-retry attempt.',
+    'Pi background completion reached its output token limit.',
+    zhMain2.coworkErrorOutputTruncated,
+    enMain2.coworkErrorOutputTruncated,
+    zhMain2.imErrorOutputTruncated,
+    enMain2.imErrorOutputTruncated,
   ]) {
-    expect(classifyCoworkError(raw).kind).toBe(CoworkErrorKind.OutputTruncated);
+    expect(classifyCoworkError(raw).kind, raw).toBe(CoworkErrorKind.OutputTruncated);
   }
+  expect(
+    classifyCoworkError(
+      'Context overflow recovery failed after one compact-and-retry attempt. Try reducing context or switching to a larger-context model.',
+    ).kind,
+  ).not.toBe(CoworkErrorKind.OutputTruncated);
   expect(isTransient(CoworkErrorKind.OutputTruncated)).toBe(false);
   expect(getErrorLogLevel(CoworkErrorKind.OutputTruncated)).toBe('warn');
   expect(getUserErrorI18nKey(CoworkErrorKind.OutputTruncated)).toBe('coworkErrorOutputTruncated');

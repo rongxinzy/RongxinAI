@@ -337,7 +337,7 @@ export const enCowork: Record<string, string> = {
   coworkErrorStreamInterrupted:
     'The model connection was interrupted. This task has stopped. Please retry.',
   coworkErrorOutputTruncated:
-    'The response reached the maximum output length before completion. Increase the model max output tokens or shorten the generation, then try again.',
+    'The response reached the maximum output length before completion. Shorten the request, ask to generate in steps or chunks, or switch to a model with a higher output limit and try again.',
   coworkErrorEmptyResponse:
     'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   coworkErrorTurnTimeout: 'The model stopped responding. Please retry or reduce concurrent tasks.',

@@ -136,7 +136,7 @@ const RULES: ErrorRule[] = [
   {
     kind: CoworkErrorKind.OutputTruncated,
     pattern:
-      /达到最大输出长度|达到输出或上下文上限|reached the maximum output length|reached its output or context limit|generation hit the token cap/i,
+      /达到最大输出长度|达到输出或上下文上限|reached (?:the|its) maximum output length|reached (?:the|its) output(?: token| or context)? limit|truncated response recovery failed|generation hit the token cap/i,
   },
 
   // ── Input too long ──────────────────────────────────────────────────────
@@ -380,6 +380,9 @@ export function getErrorLogLevel(kind: CoworkErrorKind): ErrorLogLevel {
     case CoworkErrorKind.ServiceRestart:
     case CoworkErrorKind.ToolTimeout:
     case CoworkErrorKind.EmptyResponse:
+      return 'warn';
+
+    // Deterministic output limit — non-transient, warn level
     case CoworkErrorKind.OutputTruncated:
       return 'warn';
 

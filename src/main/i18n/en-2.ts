@@ -1,6 +1,6 @@
 export const enMain2 = {
   coworkErrorOutputTruncated:
-    'The response reached the maximum output length before completion. Increase the model max output tokens or shorten the generation, then try again.',
+    'The response reached the maximum output length before completion. Shorten the request, ask to generate in steps or chunks, or switch to a model with a higher output limit and try again.',
   coworkSessionNotFound: 'This conversation no longer exists.',
   coworkWorkContextWindowTooSmall:
     'Model "{model}" context window ({current} tokens) is below the minimum {required} required for Work mode. Choose a model with a larger context window or switch to Chat mode.',
@@ -96,7 +96,7 @@ export const enMain2 = {
   imErrorStreamInterrupted:
     'The connection to the model was interrupted and this task was stopped. Please send your message again.',
   imErrorOutputTruncated:
-    'The model reached its maximum output length before completing. Increase the max output setting or ask for smaller chunks, then retry.',
+    'The model reached its maximum output length before completing. Shorten the request, ask for smaller chunks, or switch to a model with a higher output limit in the app, then retry.',
   imErrorEmptyResponse:
     'The model returned no visible reply, so this task stopped. Please retry or start a new session.',
   imErrorUnknown: 'Error processing message: {error}. Please try again.',
