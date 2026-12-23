@@ -3,6 +3,7 @@
 import { fireEvent, render } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { CoworkErrorKind } from '../../../../common/coworkError';
 import { i18nService } from '../../../services/i18n';
 import type { CoworkMessage } from '../../../types/cowork';
 import { projectSessionToTurns } from '../model/projectTurns';
@@ -217,5 +218,32 @@ describe('TurnView settled process folding (DESIGN.md v6.2)', () => {
 
     fireEvent.click(trigger!);
     expect(container.querySelector('[data-tool-state="output-error"]')).not.toBeNull();
+  });
+
+  test('renders OutputTruncated with output-limit guidance instead of stream interruption', () => {
+    const previousLanguage = i18nService.getLanguage();
+    i18nService.setLanguage('zh', { persist: false });
+    try {
+      const expected = i18nService.t('coworkErrorOutputTruncated');
+      const { container } = renderFirstTurn({
+        messages: [
+          ...settledMessages,
+          {
+            id: 'sys-output-truncated',
+            type: 'system',
+            content: '',
+            timestamp: 1006,
+            metadata: {
+              error: expected,
+              errorKind: CoworkErrorKind.OutputTruncated,
+            },
+          },
+        ],
+      });
+      expect(container.textContent).toContain(expected);
+      expect(container.textContent).not.toContain(i18nService.t('coworkErrorStreamInterrupted'));
+    } finally {
+      i18nService.setLanguage(previousLanguage, { persist: false });
+    }
   });
 });

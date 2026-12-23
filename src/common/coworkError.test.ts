@@ -211,3 +211,15 @@ test('genuine network / SSE interruptions still classify as StreamInterrupted', 
     'coworkErrorStreamInterrupted',
   );
 });
+
+test('output token limit wording classifies as OutputTruncated, not StreamInterrupted or InputTooLong', () => {
+  for (const raw of [
+    '回复达到最大输出长度，未能完整生成。请调高模型的最大输出 tokens，或缩短单次生成内容后重试。',
+    'The response reached the maximum output length before completion.',
+  ]) {
+    expect(classifyCoworkError(raw).kind).toBe(CoworkErrorKind.OutputTruncated);
+  }
+  expect(isTransient(CoworkErrorKind.OutputTruncated)).toBe(false);
+  expect(getErrorLogLevel(CoworkErrorKind.OutputTruncated)).toBe('warn');
+  expect(getUserErrorI18nKey(CoworkErrorKind.OutputTruncated)).toBe('coworkErrorOutputTruncated');
+});

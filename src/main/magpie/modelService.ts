@@ -25,75 +25,6 @@ import type { MagpieRoutingUsageService } from './routingUsageService';
 import { ENTERPRISE_HOST_PROVIDER_PREFIX } from './hostProviders';
 import { magpieImageInput, supportsMagpieTextConversation } from './catalog';
 
-/** Upper bound above which an unconfigured private/self-hosted model's catalog guess is suspect. */
-const UNCONFIGURED_PRIVATE_CATALOG_CONTEXT_SUSPECT_MIN = 500_000;
-
-function isPrivateOrLanBaseUrl(baseUrl: string | undefined): boolean {
-  if (!baseUrl) return false;
-  try {
-    const hostname = new URL(baseUrl).hostname.replace(/^\[|\]$/g, '').toLowerCase();
-    if (!hostname) return false;
-    if (
-      hostname === 'localhost' ||
-      hostname === '::1' ||
-      hostname.endsWith('.local') ||
-      hostname.endsWith('.internal') ||
-      hostname.endsWith('.lan') ||
-      !hostname.includes('.')
-    ) {
-      return true;
-    }
-    const octets = hostname.split('.').map(part => Number(part));
-    if (octets.length !== 4 || octets.some(n => !Number.isInteger(n) || n < 0 || n > 255)) {
-      return false;
-    }
-    const [a, b] = octets;
-    return (
-      a === 10 ||
-      a === 127 ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 169 && b === 254)
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Prevent cloud-catalog guesses (e.g. 1M for a matching model name) from inflating an
- * unconfigured self-hosted LAN provider that never declared or probed a context window.
- */
-function sanitizeCatalogModelsForPrivateProviders(
-  models: MagpieModel[],
-  providers: readonly MagpieProviderSummary[],
-): MagpieModel[] {
-  const privateUnconfiguredPrefixes = providers
-    .filter(p => !p.off && !p.isHostManaged && isPrivateOrLanBaseUrl(p.baseUrl))
-    .map(p => ({
-      prefix: `${p.id}/`,
-      contexts: p.contexts ?? {},
-    }));
-  if (privateUnconfiguredPrefixes.length === 0) return models;
-
-  return models.map(model => {
-    if (
-      model.context_window === undefined ||
-      model.context_window < UNCONFIGURED_PRIVATE_CATALOG_CONTEXT_SUSPECT_MIN
-    ) {
-      return model;
-    }
-    const owner = privateUnconfiguredPrefixes.find(entry => model.id.startsWith(entry.prefix));
-    if (!owner) return model;
-    const rawModelId = model.id.slice(owner.prefix.length);
-    if (owner.contexts[rawModelId] !== undefined || owner.contexts['*'] !== undefined) {
-      return model;
-    }
-    const { context_window: _dropped, ...rest } = model;
-    return rest;
-  });
-}
-
 /** Shared loopback credential for read-only Chat and Companion inference. */
 export const MAGPIE_RUNTIME_API_KEY = 'magpie-zhiyuan';
 export const MAGPIE_DEFAULT_MODEL_ID_KEY = 'magpie_default_model_id';
@@ -240,7 +171,7 @@ export class MagpieModelService {
         /* provider metadata is optional for catalog reads */
       }
     }
-    const models = sanitizeCatalogModelsForPrivateProviders(allowedModels, providers);
+    const models = allowedModels;
     const current = this.backend.status();
     if (!this.ownsCatalog(owner, current))
       throw new Error('Model service changed while reading its catalog. Try again.');

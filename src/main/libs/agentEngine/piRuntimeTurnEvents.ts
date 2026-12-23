@@ -773,16 +773,20 @@ export class PiRuntimeTurnEvents {
       console.warn(
         `[PiRuntime] Assistant turn settled without a usable final reply (${formatPiInvalidFinalResponseDiagnostic(sessionId, assistantMessage, active.harnessModelProfile?.model)})`,
       );
+      const isOutputTruncated = assistantMessage.stopReason === PiAssistantStopReason.Length;
       const emptyStop = isPiEmptyStopResponse(assistantMessage);
-      const message =
-        assistantMessage.stopReason === PiAssistantStopReason.Length
-          ? t('coworkOutputTruncated')
-          : emptyStop
-            ? isPiThinkingOnlyResponse(assistantMessage)
-              ? t('taskThinkingOnly')
-              : t('coworkErrorEmptyResponse')
-            : t('modelPoolStreamInterrupted');
-      const kind = emptyStop ? CoworkErrorKind.EmptyResponse : CoworkErrorKind.StreamInterrupted;
+      const message = isOutputTruncated
+        ? t('coworkErrorOutputTruncated')
+        : emptyStop
+          ? isPiThinkingOnlyResponse(assistantMessage)
+            ? t('taskThinkingOnly')
+            : t('coworkErrorEmptyResponse')
+          : t('modelPoolStreamInterrupted');
+      const kind = isOutputTruncated
+        ? CoworkErrorKind.OutputTruncated
+        : emptyStop
+          ? CoworkErrorKind.EmptyResponse
+          : CoworkErrorKind.StreamInterrupted;
       active.pendingError = {
         message,
         classified: makeCoworkError(kind, message),

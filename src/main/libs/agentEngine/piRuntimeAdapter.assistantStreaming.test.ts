@@ -404,7 +404,7 @@ describe('PiRuntimeAdapter', () => {
             stopReason === PiAssistantStopReason.Stop
               ? 'taskThinkingOnly'
               : stopReason === PiAssistantStopReason.Length
-                ? 'coworkOutputTruncated'
+                ? 'coworkErrorOutputTruncated'
                 : 'modelPoolStreamInterrupted',
           ),
         );

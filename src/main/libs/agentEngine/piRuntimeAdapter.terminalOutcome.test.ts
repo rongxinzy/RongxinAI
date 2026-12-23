@@ -52,14 +52,16 @@ test.each([
     listener({ type: 'agent_settled' });
     await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
     expect(error.mock.calls[0][1].kind).toBe(
-      stopReason === PiAssistantStopReason.Stop
-        ? CoworkErrorKind.EmptyResponse
-        : CoworkErrorKind.StreamInterrupted,
+      stopReason === PiAssistantStopReason.Length
+        ? CoworkErrorKind.OutputTruncated
+        : stopReason === PiAssistantStopReason.Stop
+          ? CoworkErrorKind.EmptyResponse
+          : CoworkErrorKind.StreamInterrupted,
     );
     expect(error.mock.calls[0][1].message).toBe(
       t(
         stopReason === PiAssistantStopReason.Length
-          ? 'coworkOutputTruncated'
+          ? 'coworkErrorOutputTruncated'
           : stopReason === PiAssistantStopReason.Stop
             ? 'taskThinkingOnly'
             : 'modelPoolStreamInterrupted',
@@ -70,7 +72,7 @@ test.each([
   },
 );
 
-test('settling with length reports interruption when output is truncated at maxTokens', async () => {
+test('settling with length reports OutputTruncated rather than StreamInterrupted', async () => {
   const complete = vi.fn();
   const error = vi.fn();
   adapter.on('complete', complete);
@@ -89,7 +91,8 @@ test('settling with length reports interruption when output is truncated at maxT
   listener({ type: 'agent_end' });
   listener({ type: 'agent_settled' });
   await vi.waitFor(() => expect(error).toHaveBeenCalledOnce());
-  expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.StreamInterrupted);
+  expect(error.mock.calls[0][1].kind).toBe(CoworkErrorKind.OutputTruncated);
+  expect(error.mock.calls[0][1].message).toBe(t('coworkErrorOutputTruncated'));
   expect(complete).not.toHaveBeenCalled();
 });
 
