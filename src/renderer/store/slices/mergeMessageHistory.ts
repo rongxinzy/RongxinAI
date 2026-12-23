@@ -22,7 +22,11 @@ export function mergeMessageHistory(
       const earlier = live[liveCursor++];
       if (!persistedIds.has(earlier.id)) merged.push(earlier);
     }
-    merged.push(live[anchor]);
+    const liveMessage = live[anchor];
+    // Finalized persisted content beats an empty/stale streaming placeholder.
+    const preferPersisted =
+      liveMessage.metadata?.isStreaming === true && message.metadata?.isStreaming !== true;
+    merged.push(preferPersisted ? message : liveMessage);
     liveCursor = Math.max(liveCursor, anchor + 1);
   }
   for (; liveCursor < live.length; liveCursor += 1) {

@@ -84,6 +84,7 @@ export class LiveTextStore {
     // While a resync base snapshot is pending, the live text would be missing
     // its prefix; hide it so the UI falls back to the committed Redux content.
     if (!entry || entry.awaitingBase) return undefined;
+    this.touchEntry(messageId, entry);
     return entry.text;
   }
 
@@ -128,16 +129,10 @@ export class LiveTextStore {
   }
 
   endSessionResync(sessionId: string): void {
+    // Unblock newly-started messages in this session while keeping pre-gap
+    // awaitingBase entries guarded so failed/timed-out resyncs cannot render
+    // suffix-only deltas (cleared by setSnapshot, clear, or clearSession).
     this.resyncingSessions.delete(sessionId);
-    const touchedIds: string[] = [];
-    for (const [messageId, entry] of this.entries) {
-      if (entry.sessionId !== sessionId || !entry.awaitingBase) continue;
-      // No base snapshot arrived: the message is no longer streaming, so its
-      // display falls back to the committed Redux content.
-      this.entries.delete(messageId);
-      touchedIds.push(messageId);
-    }
-    if (touchedIds.length > 0) this.scheduleNotify(...touchedIds);
   }
 
   applyChunk(messageId: string, chunk: UIMessageChunk, sessionId?: string): void {
@@ -210,10 +205,16 @@ export class LiveTextStore {
       : content;
   }
 
+  private touchEntry(messageId: string, entry: LiveTextEntry): void {
+    this.entries.delete(messageId);
+    this.entries.set(messageId, entry);
+  }
+
   private ensureEntry(messageId: string, sessionId?: string): LiveTextEntry {
     const existing = this.entries.get(messageId);
     if (existing) {
       if (sessionId !== undefined) existing.sessionId = sessionId;
+      this.touchEntry(messageId, existing);
       return existing;
     }
     const entry: LiveTextEntry = {
@@ -226,18 +227,24 @@ export class LiveTextStore {
       awaitingBase: sessionId !== undefined && this.resyncingSessions.has(sessionId),
     };
     this.entries.set(messageId, entry);
-    const evictedIds = this.evictOverflow();
+    const evictedIds = this.evictOverflow(messageId);
     if (evictedIds.length > 0) this.scheduleNotify(...evictedIds);
     return entry;
   }
 
-  private evictOverflow(): string[] {
+  private evictOverflow(protectedId?: string): string[] {
     const evicted: string[] = [];
     while (this.entries.size > MAX_ENTRIES) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest === undefined) break;
-      this.entries.delete(oldest);
-      evicted.push(oldest);
+      let victim: string | undefined;
+      for (const id of this.entries.keys()) {
+        if (id !== protectedId) {
+          victim = id;
+          break;
+        }
+      }
+      if (victim === undefined) break;
+      this.entries.delete(victim);
+      evicted.push(victim);
     }
     return evicted;
   }

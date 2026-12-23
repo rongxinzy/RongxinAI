@@ -36,17 +36,26 @@ const getUpdateKey = ({ sessionId, messageId }: StreamMessageUpdate): string =>
  * replace the pending entry wholesale (last write wins), preserving the
  * pre-existing behavior.
  */
+const mergeMetadata = (
+  previous?: Record<string, unknown>,
+  next?: Record<string, unknown>,
+): Record<string, unknown> | undefined => {
+  if (previous === undefined) return next;
+  if (next === undefined) return previous;
+  return { ...previous, ...next };
+};
+
 const mergeIntoPending = (
   previous: StreamMessageUpdate,
   next: StreamMessageUpdate,
 ): StreamMessageUpdate => {
-  if (next.metadataOnly !== true) return next;
-  const metadata =
-    previous.metadata === undefined
-      ? next.metadata
-      : next.metadata === undefined
-        ? previous.metadata
-        : { ...previous.metadata, ...next.metadata };
+  const metadata = mergeMetadata(previous.metadata, next.metadata);
+  if (next.metadataOnly !== true) {
+    return {
+      ...next,
+      ...(metadata === undefined ? {} : { metadata }),
+    };
+  }
   const content = previous.content;
   return {
     sessionId: next.sessionId,
