@@ -45,3 +45,19 @@ test('due batches are drained repeatedly and stop waits for the active drain', a
   expect(remaining).toBe(0);
   await scheduler.stop();
 });
+
+test('routes nextAvailableAt errors through onError without leaking unhandled rejections', async () => {
+  const onError = vi.fn();
+  const scheduler = new MemoryOutboxScheduler({
+    drain: async () => {},
+    nextAvailableAt: () => {
+      throw new Error('database closed');
+    },
+    onError,
+  });
+
+  scheduler.start();
+  await new Promise(resolve => setImmediate(resolve));
+  await scheduler.stop();
+  expect(onError).toHaveBeenCalledOnce();
+});

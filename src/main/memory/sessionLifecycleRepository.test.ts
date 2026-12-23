@@ -123,7 +123,13 @@ test('finalize completion and uncertain failure update durable intent distinctly
   repository.makePendingAvailable();
   const failed = {
     finalizeSession: vi.fn(async () => {
-      throw new Error('socket timeout');
+      throw new EngramRequestError(
+        400,
+        'POST',
+        '/sessions/session-2/finalize',
+        'invalid_request',
+        'bad request',
+      );
     }),
   };
   await processMemoryOutboxItem(repository, failed as never, repository.listPending()[0]);
@@ -346,14 +352,16 @@ test('a completed close does not suppress finalization after resumed work', asyn
   await processMemoryOutboxItem(repository, adapter as never, repository.listPending()[0]);
   expect(getSessionFinalization(database, 'session-1')?.status).toBe(MemoryOutboxStatus.Completed);
 
-  repository.saveSessionCheckpoint({
-    id: 'resumed-checkpoint',
-    sessionId: 'session-1',
-    projectId: 'project-a',
-    projectRoot: '/work',
-    summary: 'resumed work',
-    expiresAt: '2026-12-01T00:00:00.000Z',
-  });
+  repository.enqueue(
+    MemoryOutboxOperation.Confirm,
+    {
+      sessionId: 'session-1',
+      projectId: 'project-a',
+      projectRoot: '/work',
+      linkId: 'resumed-checkpoint',
+    },
+    'resumed-checkpoint',
+  );
   close('close resumed lifecycle');
   expect(getSessionFinalization(database, 'session-1')?.status).toBe(MemoryOutboxStatus.Completed);
   expect(
@@ -405,7 +413,13 @@ test('a new lifecycle gets a distinct outbox and never rewrites the old complete
     finalizeSession: vi.fn(async (input: { sessionId: string }) => {
       if (input.sessionId === 'session-1:resume:2' && failNextContinuation) {
         failNextContinuation = false;
-        throw new Error('socket timeout');
+        throw new EngramRequestError(
+          400,
+          'POST',
+          `/sessions/${input.sessionId}/finalize`,
+          'invalid_request',
+          'bad request',
+        );
       }
       return {
         sessionId: input.sessionId,

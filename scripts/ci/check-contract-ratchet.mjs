@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseSync } from 'oxc-parser';
 
 const MODEL_CHAIN_CONTRACT_PATTERN = /^tests\/modelChain[^/]*\.test\.ts$/;
+const MEMORY_CONTRACT_PATTERN = /^tests\/memory[^/]*Contract\.test\.ts$/;
 const STREAMING_GUARD_PATTERN = /^tests\/streamingGuards\.test\.ts$/;
 
 const TEST_ROOTS = new Set(['test', 'it', 'describe', 'suite']);
@@ -21,7 +22,11 @@ function normalizeContractPath(filePath) {
 
 export function isProtectedContractFile(filePath) {
   const normalized = normalizeContractPath(filePath);
-  return MODEL_CHAIN_CONTRACT_PATTERN.test(normalized) || STREAMING_GUARD_PATTERN.test(normalized);
+  return (
+    MODEL_CHAIN_CONTRACT_PATTERN.test(normalized) ||
+    MEMORY_CONTRACT_PATTERN.test(normalized) ||
+    STREAMING_GUARD_PATTERN.test(normalized)
+  );
 }
 
 function lineOfOffset(text, offset) {
@@ -100,6 +105,9 @@ export function analyzeContractTestSource(sourceText, filename) {
   }
 
   const isModelChain = MODEL_CHAIN_CONTRACT_PATTERN.test(normalized);
+  const isMemoryContract = MEMORY_CONTRACT_PATTERN.test(normalized);
+  const forbidsViMock = isModelChain || isMemoryContract;
+  const contractKind = isModelChain ? 'model-chain' : 'memory';
   const violations = [];
   let testCount = 0;
 
@@ -112,13 +120,13 @@ export function analyzeContractTestSource(sourceText, filename) {
       const hasForbidden = checkForbiddenTestChain(directChain, normalized, line, violations);
 
       if (
-        isModelChain &&
+        forbidsViMock &&
         directChain.root === 'vi' &&
         directChain.props.length === 1 &&
         FORBIDDEN_VI_METHODS.has(directChain.props[0])
       ) {
         violations.push(
-          `${normalized}:${line} forbidden "vi.${directChain.props[0]}()" in model-chain contract test; keep model-chain contracts end-to-end without module mocks`,
+          `${normalized}:${line} forbidden "vi.${directChain.props[0]}()" in ${contractKind} contract test; keep ${contractKind} contracts end-to-end without module mocks`,
         );
       }
 

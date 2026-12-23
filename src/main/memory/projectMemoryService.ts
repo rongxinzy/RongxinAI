@@ -290,8 +290,9 @@ export class ProjectMemoryService {
       );
     }
     const linkId = randomUUID();
+    const operation = superseded ? MemoryOutboxOperation.Supersede : MemoryOutboxOperation.Confirm;
     const outboxId = this.repository.enqueue(
-      superseded ? MemoryOutboxOperation.Supersede : MemoryOutboxOperation.Confirm,
+      operation,
       {
         sessionId: input.sessionId,
         projectId: project.id,
@@ -312,7 +313,7 @@ export class ProjectMemoryService {
       },
       linkId,
     );
-    return await this.processOutboxItem(this.findPending(outboxId));
+    return await this.processOutboxItem(this.findPending(outboxId, linkId, operation));
   }
 
   proposePersonalMemory(input: {
@@ -421,6 +422,10 @@ export class ProjectMemoryService {
       rawCandidate,
     );
     const operation = superseded ? MemoryOutboxOperation.Supersede : MemoryOutboxOperation.Confirm;
+    const existingPending = this.repository.findPendingByLinkId?.(candidate.id, operation) ?? null;
+    if (existingPending) {
+      return await this.processOutboxItem(existingPending);
+    }
     const outboxId = this.repository.enqueue(
       operation,
       {
@@ -456,7 +461,7 @@ export class ProjectMemoryService {
       },
       candidate.id,
     );
-    return await this.processOutboxItem(this.findPending(outboxId));
+    return await this.processOutboxItem(this.findPending(outboxId, candidate.id, operation));
   }
 
   async saveSessionSummary(input: {
@@ -580,6 +585,9 @@ export class ProjectMemoryService {
   archiveMemory(id: string): void {
     const link = this.repository.getLink(id);
     if (!link) throw new Error('Memory not found.');
+    if (link.status !== MemoryLifecycleStatus.Active) {
+      throw new Error('Only active memories can be archived.');
+    }
     this.repository.setLinkStatus(id, MemoryLifecycleStatus.Archived);
   }
 
@@ -609,12 +617,17 @@ export class ProjectMemoryService {
       this.repository.recordImportRejection(id);
     }
     this.repository.setLinkStatus(id, MemoryLifecycleStatus.Deleted);
+    this.cancelPendingWriteOutbox(id);
     const outboxId = this.repository.enqueue(
       MemoryOutboxOperation.Forget,
       { linkId: id, observationId: link.memoryId, hardDelete, projectId: link.projectId },
       id,
     );
-    return (await this.processOutboxItem(this.findPending(outboxId))) !== null;
+    return (
+      (await this.processOutboxItem(
+        this.findPending(outboxId, id, MemoryOutboxOperation.Forget),
+      )) !== null
+    );
   }
 
   startOutboxScheduler(): void {
@@ -641,6 +654,7 @@ export class ProjectMemoryService {
     if (this.closing) return 0;
     let completed = 0;
     for (const item of this.repository.listPending(limit)) {
+      if (this.closing) break;
       if ((await this.processOutboxItem(item)) !== null) completed += 1;
     }
     return completed;
@@ -683,8 +697,45 @@ export class ProjectMemoryService {
     return await recallMemoryScope(this.repository, this.adapter, input);
   }
 
-  private findPending(id: string): MemoryOutboxItem | null {
-    return this.repository.listPending().find(item => item.id === id) ?? null;
+  private cancelPendingWriteOutbox(linkId: string): void {
+    const repoWithCancel = this.repository as MemoryRepository & {
+      cancelPendingWriteOutboxForLink?: (id: string) => void;
+    };
+    if (typeof repoWithCancel.cancelPendingWriteOutboxForLink === 'function') {
+      repoWithCancel.cancelPendingWriteOutboxForLink(linkId);
+      return;
+    }
+    if (typeof this.repository.findPendingByLinkId !== 'function') return;
+    for (const operation of [
+      MemoryOutboxOperation.Confirm,
+      MemoryOutboxOperation.Supersede,
+      MemoryOutboxOperation.SessionSummary,
+    ]) {
+      const seen = new Set<string>();
+      let pending = this.repository.findPendingByLinkId(linkId, operation);
+      while (pending && !seen.has(pending.id)) {
+        seen.add(pending.id);
+        this.repository.markCompleted(pending.id);
+        pending = this.repository.findPendingByLinkId(linkId, operation);
+      }
+    }
+  }
+
+  private findPending(
+    id: string,
+    linkId?: string,
+    operation?: MemoryOutboxOperation,
+  ): MemoryOutboxItem | null {
+    if (linkId && operation && typeof this.repository.findPendingByLinkId === 'function') {
+      const byLink = this.repository.findPendingByLinkId(linkId, operation);
+      if (byLink?.id === id) return byLink;
+    }
+    for (let limit = 100; ; limit *= 2) {
+      const items = this.repository.listPending(limit);
+      const match = items.find(item => item.id === id);
+      if (match) return match;
+      if (items.length < limit || limit >= 100_000) return null;
+    }
   }
 
   private resolveReferencedLink(
@@ -711,16 +762,17 @@ export class ProjectMemoryService {
 
   private async processOutboxItem(item: MemoryOutboxItem | null): Promise<number | null> {
     if (this.closing) return null;
-    const delivery = this.outboxItemQueue.then(() =>
-      processMemoryOutboxItem(this.repository, this.adapter, item, sessionId =>
+    const delivery = this.outboxItemQueue.then(() => {
+      if (this.closing) return null;
+      return processMemoryOutboxItem(this.repository, this.adapter, item, sessionId =>
         this.sessionRegistrations.get(sessionId),
-      ),
-    );
+      );
+    });
     this.outboxItemQueue = delivery.catch((): void => {});
     try {
       return await delivery;
     } finally {
-      this.outboxScheduler.kick();
+      if (!this.closing) this.outboxScheduler.kick();
     }
   }
 }

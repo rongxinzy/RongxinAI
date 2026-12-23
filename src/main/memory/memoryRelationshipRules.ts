@@ -8,8 +8,10 @@ import {
   type ManualMemoryCreateInput,
   type ManualMemoryUpdateInput,
 } from '../../shared/memory';
+import { canSupersedeMemoryId } from './memoryLifecycleFsm';
 
 export interface MemoryRelationshipIdentity {
+  id?: string;
   scope: typeof MemoryScope.Project | typeof MemoryScope.Personal | typeof MemoryScope.Session;
   projectId: string;
   sessionId: string;
@@ -19,6 +21,9 @@ export function assertCanSupersede(
   replacement: MemoryRelationshipIdentity,
   target: ManagedMemoryRecord,
 ): void {
+  if (!canSupersedeMemoryId(replacement.id, target.id)) {
+    throw new Error('A memory cannot supersede itself.');
+  }
   if (target.status !== MemoryLifecycleStatus.Active) {
     throw new Error('Superseded memory must be active.');
   }

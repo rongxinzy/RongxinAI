@@ -84,7 +84,12 @@ export function validateMemoryOutboxRelationships(
 ): {
   superseded: ManagedMemoryRecord | null;
 } {
-  const identity: MemoryRelationshipIdentity = payload;
+  const identity: MemoryRelationshipIdentity = {
+    id: payload.linkId,
+    scope: payload.scope,
+    projectId: payload.projectId,
+    sessionId: payload.sessionId,
+  };
   const superseded = resolveReferencedMemoryLink(
     repository,
     'Superseded memory',

@@ -81,6 +81,19 @@ export function commitSessionCheckpoint(
       }
       return existing;
     }
+    const finalizationTable = db
+      .prepare(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_session_finalizations'",
+      )
+      .get();
+    if (finalizationTable) {
+      const finalized = db
+        .prepare('SELECT 1 FROM memory_session_finalizations WHERE local_session_id = ? LIMIT 1')
+        .get(input.sessionId);
+      if (finalized) {
+        throw new Error('Cannot commit a session checkpoint for a finalized session.');
+      }
+    }
     const checkpointSequence = maxSessionCheckpointSequence(db, input.sessionId) + 1;
     const now = new Date().toISOString();
     const metadata = { ...input.metadata, checkpointSequence };

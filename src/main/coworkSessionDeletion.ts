@@ -1,6 +1,7 @@
 import type { CoworkSessionDeletionSelection, CoworkStore } from './coworkStore';
 import type { IMStore } from './im/imStore';
 import type { ProjectMemoryService } from './memory/projectMemoryService';
+import type { MemoryRepository } from './memory/repository';
 import type { WorkbenchTask } from '../shared/workbenchTask';
 import { lifecycleRuntime } from './appBootstrap/lifecycleRuntimeState';
 import { observeWorkbench } from './workbenchTask/observe';
@@ -8,7 +9,9 @@ import type { WorkbenchTaskService } from './workbenchTask/taskService';
 
 interface CoworkSessionDeletionDeps {
   getCoworkStore: () => CoworkStore;
-  getProjectMemoryService: () => Pick<ProjectMemoryService, 'finalizeSessionsForDeletion'>;
+  getProjectMemoryService: () => Pick<ProjectMemoryService, 'finalizeSessionsForDeletion'> & {
+    repository?: Pick<MemoryRepository, 'deleteSessionMemoryData'>;
+  };
   getIMStore: () => Pick<IMStore, 'deleteSessionMappingsByCoworkSessionIds'>;
   getWorkbenchTaskService: () => Pick<WorkbenchTaskService, 'repository' | 'emitChanged'>;
   forgetSession: (sessionId: string, piHistoryKey: string | null) => Promise<void>;
@@ -23,9 +26,10 @@ export function createCoworkSessionDeletion(deps: CoworkSessionDeletionDeps) {
     const store = deps.getCoworkStore();
     const im = deps.getIMStore();
     const workbench = deps.getWorkbenchTaskService();
+    const memoryService = deps.getProjectMemoryService();
     const piHistoryKeys = new Map<string, string | null>();
     let removedTasks: Array<Pick<WorkbenchTask, 'id' | 'sessionId'>> = [];
-    const deleted = deps.getProjectMemoryService().finalizeSessionsForDeletion(() => {
+    const deleted = memoryService.finalizeSessionsForDeletion(() => {
       const sessions = store.getSessionFinalizationSnapshots(selection);
       if (deleteOwner && !deleteOwner()) return null;
       const ids = sessions.map(session => session.id);
@@ -34,6 +38,7 @@ export function createCoworkSessionDeletion(deps: CoworkSessionDeletionDeps) {
       }
       im.deleteSessionMappingsByCoworkSessionIds(ids);
       removedTasks = workbench.repository.deleteSessionDomainData(ids);
+      memoryService.repository?.deleteSessionMemoryData(ids);
       for (const session of sessions) {
         piHistoryKeys.set(session.id, session.piHistoryKey);
       }

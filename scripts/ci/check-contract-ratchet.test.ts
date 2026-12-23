@@ -13,17 +13,25 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
 describe('isProtectedContractFile', () => {
-  test('matches modelChain*.test.ts and streamingGuards.test.ts with POSIX and Windows separators', () => {
+  test('matches modelChain*.test.ts, memory*Contract.test.ts, and streamingGuards.test.ts with POSIX and Windows separators', () => {
     expect(isProtectedContractFile('tests/modelChainContractMatrix.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/modelChainAdaptiveCeiling.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests/memoryOutboxContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests/memoryLifecycleContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests/memoryContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/streamingGuards.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\modelChainAdaptiveCeiling.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests\\memoryOutboxContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\streamingGuards.test.ts')).toBe(true);
     expect(isProtectedContractFile('./tests/modelChainNew.test.ts')).toBe(true);
+    expect(isProtectedContractFile('./tests/memoryRecallContract.test.ts')).toBe(true);
 
     expect(isProtectedContractFile('tests/other.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/memoryHelper.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/nested/modelChainFoo.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/nested/memoryOutboxContract.test.ts')).toBe(false);
     expect(isProtectedContractFile('src/tests/modelChainFoo.test.ts')).toBe(false);
+    expect(isProtectedContractFile('src/tests/memoryOutboxContract.test.ts')).toBe(false);
   });
 });
 
@@ -70,7 +78,7 @@ describe('analyzeContractTestSource', () => {
     expect(result.violations[9]).toContain('test.concurrent.skip');
   });
 
-  test('forbids vi.mock in tests/modelChain*.test.ts but allows it outside modelChain contracts', () => {
+  test('forbids vi.mock in tests/modelChain*.test.ts and tests/memory*Contract.test.ts but allows it outside those contracts', () => {
     const source = [
       "import { test, vi } from 'vitest';",
       "vi.mock('../src/main/magpie/client', () => ({}));",
@@ -89,6 +97,19 @@ describe('analyzeContractTestSource', () => {
     );
     expect(modelChainResult.violations[1]).toContain(
       'tests/modelChainAdaptiveCeiling.test.ts:3 forbidden "vi.doMock()"',
+    );
+
+    const memoryContractResult = analyzeContractTestSource(
+      source,
+      'tests\\memoryOutboxContract.test.ts',
+    );
+    expect(memoryContractResult.testCount).toBe(1);
+    expect(memoryContractResult.violations).toHaveLength(2);
+    expect(memoryContractResult.violations[0]).toContain(
+      'tests/memoryOutboxContract.test.ts:2 forbidden "vi.mock()"',
+    );
+    expect(memoryContractResult.violations[1]).toContain(
+      'tests/memoryOutboxContract.test.ts:3 forbidden "vi.doMock()"',
     );
 
     const streamingResult = analyzeContractTestSource(source, 'tests/streamingGuards.test.ts');
@@ -186,6 +207,38 @@ describe('checkContractRatchet', () => {
     expect(result.violations).toHaveLength(1);
     expect(result.violations[0]).toContain(
       'tests/streamingGuards.test.ts: protected contract test file was deleted',
+    );
+  });
+
+  test('protects tests/memory*Contract.test.ts against count reduction, deletion, skip/only, and vi.mock', () => {
+    writeFileSync(
+      path.join(repoDir, 'tests/memoryOutboxContract.test.ts'),
+      ["test('m1', () => {});", "test('m2', () => {});"].join('\n') + '\n',
+    );
+    commitAll('add memory contract');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    writeFileSync(
+      path.join(repoDir, 'tests/memoryOutboxContract.test.ts'),
+      ["vi.mock('../src/main/memory/repository', () => ({}));", "test.skip('m1', () => {});"].join(
+        '\n',
+      ) + '\n',
+    );
+    const reducedAndMocked = checkContractRatchet(repoDir, { baseRef: baseSha });
+    expect(reducedAndMocked.violations).toHaveLength(3);
+    expect(reducedAndMocked.violations.some(v => v.includes('vi.mock()'))).toBe(true);
+    expect(reducedAndMocked.violations.some(v => v.includes('test.skip'))).toBe(true);
+    expect(
+      reducedAndMocked.violations.some(v =>
+        v.includes('tests/memoryOutboxContract.test.ts: contract test count decreased from 2'),
+      ),
+    ).toBe(true);
+
+    rmSync(path.join(repoDir, 'tests/memoryOutboxContract.test.ts'));
+    const deleted = checkContractRatchet(repoDir, { baseRef: baseSha });
+    expect(deleted.violations).toHaveLength(1);
+    expect(deleted.violations[0]).toContain(
+      'tests/memoryOutboxContract.test.ts: protected contract test file was deleted',
     );
   });
 
