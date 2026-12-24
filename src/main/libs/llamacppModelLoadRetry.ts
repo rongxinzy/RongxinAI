@@ -88,20 +88,28 @@ export async function loadLlamaCppModelWithRetry<T>(
         finalInput: currentInput,
       };
     } catch (error) {
-      throwIfAborted(input.signal);
+      if (input.signal?.aborted) {
+        await unloadTargetModelBeforeRetry({
+          modelName: currentInput.model,
+          listRunningModels: input.listRunningModels,
+          unloadModel: input.unloadModel,
+        });
+        throwIfAborted(input.signal);
+      }
       const failureReason = classifyLlamaCppModelLoadError(error);
       attempts.push({ attemptIndex, input: currentInput, failureReason });
 
-      if (attemptIndex >= maxRetries || !isRetryableLlamaCppModelLoadError(failureReason)) {
-        throw toRetryFailureError(error, failureReason);
-      }
-
-      // Clean a half-loaded target before retrying so the next attempt starts from a known state.
+      // Clean a half-loaded target before retrying AND after final failure/timeout.
       await unloadTargetModelBeforeRetry({
         modelName: currentInput.model,
         listRunningModels: input.listRunningModels,
         unloadModel: input.unloadModel,
       });
+
+      if (attemptIndex >= maxRetries || !isRetryableLlamaCppModelLoadError(failureReason)) {
+        throw toRetryFailureError(error, failureReason);
+      }
+
       currentInput = halveLlamaCppModelLoadContext(
         currentInput,
         minContextSize,
@@ -236,11 +244,16 @@ function normalizeModelLoadInput(input: LlamaCppModelLaunchInput): LlamaCppModel
   };
 }
 
+function normalizeModelIdentifier(value: string | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return '';
+  return path.posix.normalize(trimmed.replace(/\\/g, '/'));
+}
+
 function matchesModelName(model: LlamaCppRunningModel, modelName: string): boolean {
-  const normalizedModelName = modelName.trim();
-  const targetBaseName = path.basename(normalizedModelName);
-  return [model.name, model.id, model.model, model.path].some(value => {
-    const candidate = value?.trim();
-    return candidate === normalizedModelName || path.basename(candidate ?? '') === targetBaseName;
-  });
+  const normalizedTarget = normalizeModelIdentifier(modelName);
+  if (!normalizedTarget) return false;
+  return [model.name, model.id, model.model, model.path].some(
+    value => normalizeModelIdentifier(value) === normalizedTarget,
+  );
 }

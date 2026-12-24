@@ -92,6 +92,7 @@ export interface LlamaCppModelHandlerContext {
   sendProgress: (progress: LlamaCppInstallProgress) => void;
   sendModelLaunchLog: Parameters<typeof createLlamaCppModelLaunchLogger>[0]['emit'];
   clearModelLaunchLog?: (modelName: string) => void;
+  getServiceGeneration?: () => number;
   isClosing?: () => boolean;
   registerImpl: (method: string, fn: (...args: never[]) => unknown) => void;
 }
@@ -102,10 +103,12 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
     input: LlamaCppModelLaunchInput,
     signal?: AbortSignal,
   ) => Promise<LlamaCppModelLaunchResult>;
+  abortActiveModelLoad: () => void;
   abortAll: () => void;
 } {
   const loadModelLock = new LlamaCppModelLoadLock();
   let activeModelLoad: { modelName: string; controller: AbortController } | null = null;
+  const activeUnloads = new Map<string, Promise<void>>();
   const activeInstalls = new Map<string, AbortController>();
   let modelInstallSnapshot: LlamaCppModelInstallSnapshot = { active: false };
 
@@ -202,6 +205,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
       );
       throw new Error(t('llamacppLoadModelServiceUnavailable'));
     }
+    const loadServiceGen = ctx.getServiceGeneration?.();
     return await loadModelLock.runExclusive(
       modelName,
       async () => {
@@ -211,20 +215,38 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           : undefined;
         if (signal?.aborted) controller.abort(signal.reason);
         activeModelLoad = { modelName, controller };
-        const store = ctx.getStore();
-        const serviceConfig = await resolveLlamaCppHostServiceDefaults(
-          getLlamaCppServiceConfig(store),
-        );
-        const inputWithPreferences = applyStoredModelPreferencesToLaunchInput(store, input);
-        try {
-          launchLogger.info(LlamaCppModelLaunchLogPhase.CheckingService);
+        const isServiceGenerationCurrent = (): boolean =>
+          ctx.getServiceGeneration === undefined || ctx.getServiceGeneration() === loadServiceGen;
+        const assertServiceCurrent = (): void => {
           throwIfLlamaCppModelLoadCancelled(controller.signal);
+          if (ctx.serviceTransitionLock.isActive() || !isServiceGenerationCurrent()) {
+            controller.abort(
+              new DOMException('The local inference service was stopped.', 'AbortError'),
+            );
+            throw new Error(t('llamacppLoadModelServiceUnavailable'));
+          }
+        };
+        let evictedAnyModel = false;
+        let bindingsUpdated = false;
+        try {
+          const pendingUnload = activeUnloads.get(modelName);
+          if (pendingUnload) {
+            await pendingUnload.catch((): undefined => undefined);
+          }
+          assertServiceCurrent();
+          const store = ctx.getStore();
+          const serviceConfig = await resolveLlamaCppHostServiceDefaults(
+            getLlamaCppServiceConfig(store),
+          );
+          const inputWithPreferences = applyStoredModelPreferencesToLaunchInput(store, input);
+          launchLogger.info(LlamaCppModelLaunchLogPhase.CheckingService);
+          assertServiceCurrent();
 
           // Validate target model file, runtime probe, and GPU placement BEFORE
           // evicting any healthy running models.
           const localModels = await ctx.manager.listLocalModels(controller.signal);
           recordLocalModelMeta(localModels, ctx.localModelMetaByName);
-          throwIfLlamaCppModelLoadCancelled(controller.signal);
+          assertServiceCurrent();
           const targetModel = localModels.find(
             model =>
               model.name === modelName || model.id === modelName || model.model === modelName,
@@ -247,6 +269,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             .getRuntimeCapabilities()
             .catch((): null => null);
           let nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
+          assertServiceCurrent();
           const parallel =
             serviceConfig.kvUnified === false
               ? parsePositiveConfigInt(serviceConfig.parallel)
@@ -279,7 +302,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
             systemMemorySnapshot: getSystemMemorySnapshot(),
             memoryPolicy: LlamaCppMemoryPolicy.Auto,
           });
-          throwIfLlamaCppModelLoadCancelled(controller.signal);
+          assertServiceCurrent();
           if (placementPrecheck.success === false) {
             const error = new LlamaCppModelLoadError({
               reason: placementPrecheck.reason,
@@ -290,7 +313,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           }
 
           let runningModels = await ctx.router.listRunningModels({ signal: controller.signal });
-          throwIfLlamaCppModelLoadCancelled(controller.signal);
+          assertServiceCurrent();
           let loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
             modelsMax: serviceConfig.modelsMax,
             runningModels,
@@ -320,7 +343,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                   : systemMemorySnapshot,
                 memoryPolicy: LlamaCppMemoryPolicy.Manual,
               });
-              throwIfLlamaCppModelLoadCancelled(controller.signal);
+              assertServiceCurrent();
               if (manualUpperBoundPrecheck.success === false) {
                 const error = new LlamaCppModelLoadError({
                   reason: manualUpperBoundPrecheck.reason,
@@ -330,7 +353,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                 throw toUserFacingLlamaCppModelLoadError(error);
               }
             }
-            const preferences = getLlamaCppModelPreferences(store);
+            const hasAtomicUnload = typeof ctx.residency.tryBeginUnload === 'function';
             // Router mode owns capacity: free room by evicting idle models
             // (never one with an active residency lease, busy/unknown /slots, or Forever-pinned).
             const freedModels = await evictIdleLlamaCppRouterModelsForLoad({
@@ -339,27 +362,46 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                 (model.name || model.model || model.id || '').trim(),
               ),
               targetModelName: modelName,
+              signal: controller.signal,
               lastUsedAt: candidateName => ctx.lastUsedAtByModel.get(candidateName),
               isPinned: candidateName =>
                 ctx.residency.getSnapshot(candidateName)?.policy.mode ===
                   LlamaCppModelResidencyMode.Forever ||
-                preferences[candidateName]?.residency?.mode === LlamaCppModelResidencyMode.Forever,
+                getLlamaCppModelPreferences(store)[candidateName]?.residency?.mode ===
+                  LlamaCppModelResidencyMode.Forever,
               isInUse: candidateName =>
                 (ctx.residency.getSnapshot(candidateName)?.activeRequests ?? 0) > 0,
+              ...(hasAtomicUnload
+                ? {
+                    tryBeginUnload: (candidateName: string) =>
+                      ctx.residency.tryBeginUnload(candidateName, { allowUntracked: true }),
+                  }
+                : {}),
               slotsBusy: async candidateName =>
                 await ctx.router.getModelSlots(candidateName).then(slots => slots.busy),
               stopModel: async candidateName => {
-                await ctx.router.stopModel(candidateName);
-                ctx.residency.markUnloaded(candidateName);
+                const status = await ctx.router.stopModel(candidateName);
+                const stillRunning = status?.runningModels?.some(
+                  model => (model.name || model.model || model.id || '').trim() === candidateName,
+                );
+                if (stillRunning) return { confirmed: false };
+                evictedAnyModel = true;
+                if (!hasAtomicUnload) {
+                  ctx.residency.markUnloaded(candidateName);
+                }
+                return { confirmed: true };
               },
             });
+            assertServiceCurrent();
             if (freedModels.length > 0) {
               launchLogger.info(LlamaCppModelLaunchLogPhase.LoadingModel, undefined, {
                 evictedIdleModels: freedModels,
               });
               runningModels = await ctx.router.listRunningModels({ signal: controller.signal });
+              assertServiceCurrent();
               // Re-probe VRAM after evicted workers have exited so placement sees freed memory.
               nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
+              assertServiceCurrent();
               loadLimitViolation = getLlamaCppLoadedModelLimitViolation({
                 modelsMax: serviceConfig.modelsMax,
                 runningModels,
@@ -386,6 +428,7 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
               defaultContextSize: parsePositiveConfigInt(serviceConfig.ctxSize),
               onLog: launchLogger.report,
               loadModel: async launchInput => {
+                assertServiceCurrent();
                 const routerStatus = await ctx.router.ensureModel(
                   {
                     ...launchInput,
@@ -397,35 +440,58 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
                 );
                 return { success: true, runningModels: routerStatus.runningModels };
               },
-              listRunningModels: () => ctx.router.listRunningModels({ signal: controller.signal }),
+              listRunningModels: () =>
+                typeof ctx.router.listActiveModelsIfRunning === 'function'
+                  ? ctx.router.listActiveModelsIfRunning()
+                  : ctx.router.listRunningModels({
+                      signal: controller.signal,
+                      includeLoading: true,
+                    }),
               unloadModel: async unloadModelName => {
                 await ctx.router.stopModel(unloadModelName);
               },
             });
-            throwIfLlamaCppModelLoadCancelled(controller.signal);
+            assertServiceCurrent();
             ctx.lastUsedAtByModel.set(modelName, Date.now());
             const result: LlamaCppModelLaunchResult = {
               success: true,
               runningModels: pipelineResult.runningModels,
             };
             await ctx.updateRunningModelBindings(result.runningModels);
+            bindingsUpdated = true;
+            assertServiceCurrent();
+            if (activeModelLoad?.controller === controller) {
+              activeModelLoad = null;
+            }
             launchLogger.info(LlamaCppModelLaunchLogPhase.Succeeded, undefined, {
               runningModelCount: result.runningModels.length,
             });
             return result;
           } catch (error) {
             if (controller.signal.aborted) {
-              if (!ctx.isClosing?.()) {
+              if (!ctx.isClosing?.() && isServiceGenerationCurrent()) {
                 await ctx.router.stopModel(modelName);
                 await ctx.refreshRunningModelBindings();
+                bindingsUpdated = true;
               }
               launchLogger.info(LlamaCppModelLaunchLogPhase.Failed, 'Model startup cancelled');
+              if (!isServiceGenerationCurrent()) {
+                throw new Error(t('llamacppLoadModelServiceUnavailable'));
+              }
               throw new Error(t('llamacppModelLoadCancelled'));
             }
             launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, error);
             throw toUserFacingLlamaCppModelLoadError(error);
           }
         } finally {
+          if (
+            !bindingsUpdated &&
+            evictedAnyModel &&
+            !ctx.isClosing?.() &&
+            isServiceGenerationCurrent()
+          ) {
+            await ctx.refreshRunningModelBindings().catch((): undefined => undefined);
+          }
           externalAbortListener?.[Symbol.dispose]();
           if (activeModelLoad?.controller === controller) {
             activeModelLoad = null;
@@ -474,49 +540,67 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
   ctx.registerImpl('unloadModel', async (_event: unknown, name: string) => {
     const modelName = name.trim();
     if (!modelName) throw new Error('Model name is required');
-    const beforeRunningModels = await ctx.readRunningModels();
-    const unloadingModel = beforeRunningModels.find(
-      model => model.name === modelName || model.model === modelName || model.id === modelName,
-    );
-    const beforeSnapshot = unloadingModel?.size_vram ? await getNvidiaSmiSnapshot() : null;
-    await ctx.router.stopModel(modelName);
-    const confirmation = await waitForLlamaCppModelUnloadConfirmation({
-      modelName,
-      listRunningModels: ctx.readRunningModels,
-    });
-    ctx.residency.markUnloaded(modelName);
-    ctx.clearModelLaunchLog?.(modelName);
-    await ctx.updateRunningModelBindings(confirmation.runningModels);
-    const result: LlamaCppModelUnloadResult = {
-      success: true,
-      confirmed: confirmation.confirmed,
-      runningModels: confirmation.runningModels,
-    };
-    if (!confirmation.confirmed) {
-      result.warning = t('llamacppUnloadConfirmationPending');
+    if (activeModelLoad && activeModelLoad.modelName === modelName) {
+      activeModelLoad.controller.abort(new DOMException('Model unload requested', 'AbortError'));
     }
-    if (unloadingModel?.size_vram && beforeSnapshot?.available) {
-      const deadline = Date.now() + LLAMACPP_UNLOAD_VRAM_POLL_TIMEOUT_MS;
-      let recovered = false;
-      while (Date.now() < deadline) {
-        const currentSnapshot = await getNvidiaSmiSnapshot();
-        if (
-          hasRecoveredVram({
-            beforeSnapshot,
-            currentSnapshot,
-            sizeVramBytes: unloadingModel.size_vram,
-          })
-        ) {
-          recovered = true;
-          break;
+    const unloadDeferred = Promise.withResolvers<void>();
+    const previousUnload = activeUnloads.get(modelName);
+    const currentUnload = (
+      previousUnload ? previousUnload.catch(() => {}) : Promise.resolve()
+    ).then(() => unloadDeferred.promise);
+    activeUnloads.set(modelName, currentUnload);
+    try {
+      const beforeRunningModels = await ctx.readRunningModels();
+      const unloadingModel = beforeRunningModels.find(
+        model => model.name === modelName || model.model === modelName || model.id === modelName,
+      );
+      const beforeSnapshot = unloadingModel?.size_vram ? await getNvidiaSmiSnapshot() : null;
+      await ctx.router.stopModel(modelName);
+      const confirmation = await waitForLlamaCppModelUnloadConfirmation({
+        modelName,
+        listRunningModels: ctx.readRunningModels,
+      });
+      if (confirmation.confirmed) {
+        ctx.residency.markUnloaded(modelName);
+        ctx.clearModelLaunchLog?.(modelName);
+      }
+      await ctx.updateRunningModelBindings(confirmation.runningModels);
+      const result: LlamaCppModelUnloadResult = {
+        success: true,
+        confirmed: confirmation.confirmed,
+        runningModels: confirmation.runningModels,
+      };
+      if (!confirmation.confirmed) {
+        result.warning = t('llamacppUnloadConfirmationPending');
+      }
+      if (unloadingModel?.size_vram && beforeSnapshot?.available) {
+        const deadline = Date.now() + LLAMACPP_UNLOAD_VRAM_POLL_TIMEOUT_MS;
+        let recovered = false;
+        while (Date.now() < deadline) {
+          const currentSnapshot = await getNvidiaSmiSnapshot();
+          if (
+            hasRecoveredVram({
+              beforeSnapshot,
+              currentSnapshot,
+              sizeVramBytes: unloadingModel.size_vram,
+            })
+          ) {
+            recovered = true;
+            break;
+          }
+          await new Promise(resolve => setTimeout(resolve, LLAMACPP_UNLOAD_VRAM_POLL_INTERVAL_MS));
         }
-        await new Promise(resolve => setTimeout(resolve, LLAMACPP_UNLOAD_VRAM_POLL_INTERVAL_MS));
+        if (!recovered && confirmation.confirmed) {
+          result.warning = t('llamacppUnloadVramRecoveryPending');
+        }
       }
-      if (!recovered && confirmation.confirmed) {
-        result.warning = t('llamacppUnloadVramRecoveryPending');
+      return result;
+    } finally {
+      unloadDeferred.resolve();
+      if (activeUnloads.get(modelName) === currentUnload) {
+        activeUnloads.delete(modelName);
       }
     }
-    return result;
   });
   ctx.registerImpl('getModelInstallSnapshot', (): LlamaCppModelInstallSnapshot => ({
     ...modelInstallSnapshot,
@@ -650,6 +734,11 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
   return {
     hasActiveModelLoad: () => Boolean(loadModelLock.getActiveModelName()),
     loadModelCore,
+    abortActiveModelLoad: () => {
+      activeModelLoad?.controller.abort(
+        new DOMException('The local inference service was stopped.', 'AbortError'),
+      );
+    },
     abortAll: () => {
       activeModelLoad?.controller.abort();
       for (const controller of activeInstalls.values()) controller.abort();

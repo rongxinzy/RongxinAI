@@ -273,7 +273,7 @@ describe('LlamaCppClient', () => {
     );
   });
 
-  test('waits for a loading model to become ready by its file name', async () => {
+  test('waits for a loading model to become ready by exact normalized model identifier', async () => {
     let modelListRequests = 0;
     vi.stubGlobal(
       'fetch',
@@ -285,7 +285,11 @@ describe('LlamaCppClient', () => {
         return jsonResponse({
           data: [
             {
-              id: '/models/qwen3.gguf',
+              id: 'orgA/qwen3.gguf',
+              status: { value: 'loaded' },
+            },
+            {
+              id: 'orgB/qwen3.gguf',
               status: { value: modelListRequests === 1 ? 'loading' : 'loaded' },
             },
           ],
@@ -294,10 +298,14 @@ describe('LlamaCppClient', () => {
     );
     const client = new LlamaCppClient();
 
-    await expect(client.loadModel({ model: 'qwen3.gguf' })).resolves.toEqual({
+    await expect(client.loadModel({ model: 'orgB/qwen3.gguf' })).resolves.toEqual({
       success: true,
-      runningModels: [expect.objectContaining({ name: '/models/qwen3.gguf', status: 'loaded' })],
+      runningModels: [
+        expect.objectContaining({ name: 'orgA/qwen3.gguf', status: 'loaded' }),
+        expect.objectContaining({ name: 'orgB/qwen3.gguf', status: 'loaded' }),
+      ],
     });
+    expect(modelListRequests).toBe(2);
   });
 
   test('unloads the model when the inference probe fails', async () => {

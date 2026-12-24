@@ -97,7 +97,7 @@ describe('llamacppModelLoadRetry', () => {
     expect(attemptLoad.mock.calls[1][0].options?.ctxSize).toBe(16_384);
   });
 
-  test('unloads the target running model before retry', async () => {
+  test('unloads only the exact matching target running model before retry without basename collision', async () => {
     const attemptLoad = vi
       .fn()
       .mockRejectedValueOnce(new Error('context too large'))
@@ -105,13 +105,20 @@ describe('llamacppModelLoadRetry', () => {
     const unloadModel = vi.fn(async () => undefined);
 
     await loadLlamaCppModelWithRetry({
-      initialInput: inputWithContext(4096),
+      initialInput: {
+        model: 'orgB/qwen.gguf',
+        options: { ctxSize: 4096 },
+      },
       attemptLoad,
-      listRunningModels: async () => [runningModel('C:/models/qwen.gguf', 'loading')],
+      listRunningModels: async () => [
+        runningModel('orgA/qwen.gguf', 'loaded'),
+        runningModel('orgB\\qwen.gguf', 'loading'),
+      ],
       unloadModel,
     });
 
-    expect(unloadModel).toHaveBeenCalledWith('C:/models/qwen.gguf');
+    expect(unloadModel).toHaveBeenCalledTimes(1);
+    expect(unloadModel).toHaveBeenCalledWith('orgB\\qwen.gguf');
   });
 
   test('skips unload when the target model is not present before retry', async () => {

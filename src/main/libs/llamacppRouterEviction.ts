@@ -79,10 +79,16 @@ function compareEvictionCandidates(
   return left.routerOrder - right.routerOrder;
 }
 
+export type LlamaCppRouterEvictionUnloadReservation = {
+  commitUnloaded: () => void;
+  abort: () => void;
+};
+
 /**
  * Router-mode capacity recovery during a model load: evicts idle, non-pinned
- * models (LRU first, guarded by the /slots probe — never busy, pinned, or
- * unknown ones) until the running count drops below `limit`.
+ * models (LRU first, guarded by atomic unloading reservation and /slots probe —
+ * never busy, pinned, in-use, or unknown ones) until the running count drops
+ * below `limit`.
  */
 export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   limit: number;
@@ -91,40 +97,74 @@ export async function evictIdleLlamaCppRouterModelsForLoad(input: {
   lastUsedAt?: (modelName: string) => number | undefined;
   isPinned?: (modelName: string) => boolean;
   isInUse?: (modelName: string) => boolean;
+  tryBeginUnload?: (modelName: string) => LlamaCppRouterEvictionUnloadReservation | null;
   slotsBusy: (modelName: string) => Promise<boolean>;
   stopModel: (modelName: string) => Promise<unknown>;
+  signal?: AbortSignal;
 }): Promise<string[]> {
   const evicted: string[] = [];
   let running = input.runningModelNames.filter(name => name && name !== input.targetModelName);
   if (running.length < input.limit) return evicted;
 
-  const candidates: LlamaCppRouterEvictionCandidate[] = [];
-  const slotsByModel = new Map<string, LlamaCppRouterModelSlots>();
-  for (const [routerOrder, modelName] of running.entries()) {
-    const pinned = input.isPinned?.(modelName) === true;
-    const inUse = input.isInUse?.(modelName) === true;
-    candidates.push({
+  const throwIfAborted = () => {
+    if (input.signal?.aborted) {
+      throw input.signal.reason ?? new DOMException('Aborted', 'AbortError');
+    }
+  };
+  throwIfAborted();
+
+  const orderedCandidates: LlamaCppRouterEvictionCandidate[] = [];
+  const seen = new Set<string>();
+  for (const [routerOrder, rawName] of running.entries()) {
+    const modelName = rawName.trim();
+    if (!modelName || seen.has(modelName)) continue;
+    seen.add(modelName);
+    orderedCandidates.push({
       modelName,
       routerOrder,
-      pinned,
-      inUse,
       lastUsedAt: input.lastUsedAt?.(modelName),
     });
-    if (!pinned && !inUse) {
-      slotsByModel.set(modelName, {
-        busy: await input.slotsBusy(modelName),
-        processingSlots: 0,
-        totalSlots: 0,
-      });
-    }
   }
-  const plan = planLlamaCppRouterEviction({ candidates, slotsByModel });
+  orderedCandidates.sort(compareEvictionCandidates);
 
-  for (const modelName of plan.evictable) {
+  for (const candidate of orderedCandidates) {
     if (running.length < input.limit) break;
-    await input.stopModel(modelName);
-    evicted.push(modelName);
-    running = running.filter(name => name !== modelName);
+    throwIfAborted();
+    const { modelName } = candidate;
+    if (input.isPinned?.(modelName) === true || input.isInUse?.(modelName) === true) {
+      continue;
+    }
+
+    const reservation = input.tryBeginUnload ? input.tryBeginUnload(modelName) : undefined;
+    if (input.tryBeginUnload && !reservation) {
+      continue;
+    }
+
+    let committed = false;
+    try {
+      const busy = await input.slotsBusy(modelName);
+      throwIfAborted();
+      if (busy || input.isPinned?.(modelName) === true || input.isInUse?.(modelName) === true) {
+        continue;
+      }
+      const stopResult = await input.stopModel(modelName);
+      if (
+        stopResult &&
+        typeof stopResult === 'object' &&
+        'confirmed' in stopResult &&
+        (stopResult as { confirmed?: unknown }).confirmed === false
+      ) {
+        continue;
+      }
+      reservation?.commitUnloaded();
+      committed = true;
+      evicted.push(modelName);
+      running = running.filter(name => name !== modelName);
+    } finally {
+      if (!committed) {
+        reservation?.abort();
+      }
+    }
   }
   return evicted;
 }

@@ -195,7 +195,7 @@ export function registerLlamaCppIpcHandlers(
       modelsDir: config.modelsDir?.trim() || manager.getModelsDir(),
     };
   };
-  let loadModelOnDemandImpl = async (_modelName: string): Promise<void> => {
+  let loadModelOnDemandImpl = async (_modelName: string, _signal?: AbortSignal): Promise<void> => {
     throw new Error(t('llamacppLoadModelServiceUnavailable'));
   };
   const router = new LlamaCppRouterOrchestrator({
@@ -204,14 +204,14 @@ export function registerLlamaCppIpcHandlers(
     getServiceConfig: resolveServiceConfig,
     getModelsDir: () => manager.getModelsDir(),
     createModelLogWriter: createRouterLogWriter,
-    acquireModelLease: (modelName, load) => {
+    acquireModelLease: (modelName, load, signal) => {
       if (closing || serviceTransitionLock.isActive())
         throw new Error(t('llamacppLoadModelServiceUnavailable'));
       lastUsedAtByModel.set(modelName.trim(), Date.now());
-      return runWhileOpen(() => residency.acquire(modelName, load));
+      return runWhileOpen(() => residency.acquire(modelName, load, { signal }));
     },
-    loadModelOnDemand: async modelName => {
-      await loadModelOnDemandImpl(modelName);
+    loadModelOnDemand: async (modelName, signal) => {
+      await loadModelOnDemandImpl(modelName, signal);
     },
     resolveServiceConfigDefaults: resolveLlamaCppHostServiceDefaults,
     onRouterExited: () => {
@@ -243,6 +243,9 @@ export function registerLlamaCppIpcHandlers(
           listRunningModels: readRunningModels,
         });
         await updateRunningModelBindings(confirmation.runningModels);
+        if (!confirmation.confirmed) {
+          throw new Error(`Unload confirmation pending for ${modelName}`);
+        }
       }),
     onStateChanged: snapshot => broadcastLlamaCppModelResidencyState(broadcast, snapshot),
   });
@@ -282,6 +285,12 @@ export function registerLlamaCppIpcHandlers(
   };
 
   let hasActiveModelLoad = () => false;
+  let abortActiveModelLoad = () => {};
+  let serviceGeneration = 0;
+  const getServiceGeneration = () => serviceGeneration;
+  const bumpServiceGeneration = () => {
+    serviceGeneration += 1;
+  };
 
   const changeModelsDir = async (
     store: SqliteStore,
@@ -331,7 +340,9 @@ export function registerLlamaCppIpcHandlers(
     startupRestoreController?.abort();
   };
   const stopRuntime = async () => {
+    bumpServiceGeneration();
     abortStartupRestore();
+    abortActiveModelLoad();
     await suspendBindingReads(() => router.stopService());
     residency.reset();
     await updateRunningModelBindings([], null);
@@ -358,6 +369,8 @@ export function registerLlamaCppIpcHandlers(
     changeModelsDir,
     stopRuntime,
     abortStartupRestore,
+    abortActiveModelLoad: () => abortActiveModelLoad(),
+    bumpServiceGeneration,
     hasModelWork,
     onLanAccessChanged: options.onLanAccessChanged,
     onLanAccessTokenRegenerated: options.onLanAccessTokenRegenerated,
@@ -379,12 +392,14 @@ export function registerLlamaCppIpcHandlers(
     sendProgress,
     sendModelLaunchLog,
     clearModelLaunchLog,
+    getServiceGeneration,
     isClosing: () => closing,
     registerImpl,
   });
   hasActiveModelLoad = modelControl.hasActiveModelLoad;
-  loadModelOnDemandImpl = async modelName => {
-    await modelControl.loadModelCore({ model: modelName });
+  abortActiveModelLoad = modelControl.abortActiveModelLoad;
+  loadModelOnDemandImpl = async (modelName, signal) => {
+    await modelControl.loadModelCore({ model: modelName }, signal);
   };
   void runWhileOpen(() => refreshRunningModelBindings()).catch(error => {
     console.error('[LlamaCpp] Failed to initialize local inference bindings:', error);
@@ -538,6 +553,7 @@ export function registerLlamaCppIpcHandlers(
     restorePinnedModelsOnStartup,
     shutdownForQuit(readyToStop?: Promise<void>) {
       closing = true;
+      bumpServiceGeneration();
       bindingRefreshGeneration += 1;
       startupBindingSyncGeneration += 1;
       abortStartupRestore();
