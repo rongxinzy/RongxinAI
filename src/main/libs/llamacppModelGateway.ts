@@ -76,6 +76,9 @@ export function createLlamaCppModelGateway(
     });
     // Drop idle keep-alive sockets immediately so port rebinds and stops do not hang on pooled connections.
     current.closeIdleConnections();
+    if (shutdownSignal.aborted) {
+      current.closeAllConnections();
+    }
     const forceAfterMs = closeOptions?.forceAfterMs;
     const forceTimer =
       forceAfterMs && forceAfterMs > 0
@@ -137,11 +140,12 @@ export function createLlamaCppModelGateway(
           });
         });
         if (shutdownSignal.aborted) {
-          await closeListener();
+          await closeListener({ forceAfterMs: GATEWAY_REBIND_FORCE_CLOSE_TIMEOUT_MS });
           shutdownSignal.throwIfAborted();
         }
       }),
-    stop: () => changeListener(closeListener),
+    stop: () =>
+      changeListener(() => closeListener({ forceAfterMs: GATEWAY_REBIND_FORCE_CLOSE_TIMEOUT_MS })),
   };
 }
 

@@ -81,12 +81,16 @@ export type LlamaCppRouterOrchestratorOptions = {
    * Integrates gateway acquisitions with the main-process residency in-flight
    * counting: returns the lease release. Optional so tests can omit it.
    */
-  acquireModelLease?: (modelName: string, load: () => Promise<void>) => Promise<() => void>;
+  acquireModelLease?: (
+    modelName: string,
+    load: (signal?: AbortSignal) => Promise<void>,
+    signal?: AbortSignal,
+  ) => Promise<() => void>;
   /**
    * Optional shared model-load pipeline (locks, preferences, GPU placement,
    * eviction, OOM retry, bindings refresh) used for gateway on-demand loads.
    */
-  loadModelOnDemand?: (modelName: string) => Promise<void>;
+  loadModelOnDemand?: (modelName: string, signal?: AbortSignal) => Promise<void>;
   /**
    * Optional hardware-aware defaults resolver applied to serviceConfig before
    * spawning the router or refreshing its preset global section.
@@ -225,14 +229,42 @@ export class LlamaCppRouterOrchestrator {
     }
   }
 
-  async listRunningModels(options?: { signal?: AbortSignal }): Promise<LlamaCppRunningModel[]> {
+  async listRunningModels(options?: {
+    signal?: AbortSignal;
+    includeLoading?: boolean;
+  }): Promise<LlamaCppRunningModel[]> {
     const signal = options?.signal
       ? AbortSignal.any([this.quitController.signal, options.signal])
       : this.quitController.signal;
     signal.throwIfAborted();
     await raceWithAbort(this.ensureStarted(), signal);
-    this.lastRunningModels = await raceWithAbort(this.fetchRunningModels(), signal);
-    return this.lastRunningModels;
+    const router = this.currentRouter();
+    this.assertCurrentRouter(router);
+    const models = await raceWithAbort(router.client.listModels({ signal }), signal);
+    this.assertCurrentRouter(router);
+    this.lastRunningModels = toRunningModels(models);
+    return options?.includeLoading ? toActiveModels(models) : this.lastRunningModels;
+  }
+
+  /**
+   * Queries active models (including `loading`) without spawning a stopped
+   * router or forcing a preset reload, for retry/abort cleanup paths.
+   */
+  async listActiveModelsIfRunning(options?: {
+    signal?: AbortSignal;
+  }): Promise<LlamaCppRunningModel[]> {
+    const router = this.router;
+    if (!router || this.stopping || this.quitController.signal.aborted) return [];
+    const signal = options?.signal
+      ? AbortSignal.any([this.quitController.signal, options.signal])
+      : this.quitController.signal;
+    if (signal.aborted) return [];
+    const models = await raceWithAbort(
+      router.client.listModelsSnapshot(LLAMACPP_ROUTER_RECONNECT_TIMEOUT_MS),
+      signal,
+    );
+    if (this.router !== router || this.stopping) return [];
+    return toActiveModels(models);
   }
 
   async ensureModel(
@@ -305,6 +337,7 @@ export class LlamaCppRouterOrchestrator {
     // Wait briefly for the router to reap the model worker so VRAM is freed
     // before a replacement load probes nvidia-smi.
     const deadline = Date.now() + LLAMACPP_ROUTER_STOP_MODEL_CONFIRM_TIMEOUT_MS;
+    let confirmedUnloaded = false;
     while (this.router === router && !this.quitController.signal.aborted) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
@@ -313,12 +346,15 @@ export class LlamaCppRouterOrchestrator {
       const stillOwned = models.some(
         model => model.id === normalizedModelName && ownsModelProcess(model),
       );
-      if (!stillOwned) break;
+      if (!stillOwned) {
+        confirmedUnloaded = true;
+        break;
+      }
       const delayMs = Math.min(deadline - Date.now(), LLAMACPP_ROUTER_UNLOAD_POLL_INTERVAL_MS);
       if (delayMs <= 0) break;
       await waitMs(delayMs);
     }
-    if (this.router === router) {
+    if (this.router === router && confirmedUnloaded) {
       this.lastRunningModels = this.lastRunningModels.filter(
         model => (model.name || model.model || model.id) !== normalizedModelName,
       );
@@ -525,6 +561,25 @@ export class LlamaCppRouterOrchestrator {
     child.stderr?.on('data', (chunk: Buffer) => splitter.appendChunk(chunk, 'stderr'));
     child.once('exit', () => {
       splitter.flush();
+      // Reap any descendant model workers in the detached POSIX process group if
+      // the router crashed outside an active stopRouterChild termination.
+      if (
+        !this.routerStopping &&
+        process.platform !== 'win32' &&
+        typeof child.pid === 'number' &&
+        child.pid > 0
+      ) {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+            console.warn(
+              `[LlamaCppRouter] failed to clean up exited router process group -${child.pid}:`,
+              error,
+            );
+          }
+        }
+      }
       if (this.routerProcess === child) {
         const unexpected =
           this.router !== null && !this.stopping && !this.quitController.signal.aborted;
@@ -631,7 +686,8 @@ export class LlamaCppRouterOrchestrator {
       throw new Error('The local inference router is not running.');
     }
     if (!this.router || !this.routerPort) {
-      await this.ensureStarted();
+      const startSignal = requestSignal ? AbortSignal.any([signal, requestSignal]) : signal;
+      await raceWithAbort(this.ensureStarted(), startSignal);
     }
     signal.throwIfAborted();
     requestSignal?.throwIfAborted();
@@ -640,16 +696,22 @@ export class LlamaCppRouterOrchestrator {
       throw new Error('The local inference router is not running.');
     }
     const baseUrl = `http://127.0.0.1:${this.routerPort}`;
-    const load = async (): Promise<void> => {
+    const load = async (loadSignal?: AbortSignal): Promise<void> => {
       this.assertCurrentRouter(router);
+      const effectiveSignal = loadSignal
+        ? AbortSignal.any([signal, loadSignal])
+        : requestSignal
+          ? AbortSignal.any([signal, requestSignal])
+          : signal;
+      effectiveSignal.throwIfAborted();
       if (this.options.loadModelOnDemand) {
-        await this.options.loadModelOnDemand(modelName);
+        await this.options.loadModelOnDemand(modelName, effectiveSignal);
         return;
       }
-      await this.ensureModel({ model: modelName });
+      await this.ensureModel({ model: modelName }, { signal: effectiveSignal });
     };
     if (this.options.acquireModelLease) {
-      const release = await this.options.acquireModelLease(modelName, load);
+      const release = await this.options.acquireModelLease(modelName, load, requestSignal);
       try {
         this.assertCurrentRouter(router);
         requestSignal?.throwIfAborted();
@@ -659,7 +721,7 @@ export class LlamaCppRouterOrchestrator {
       }
       return { baseUrl, release };
     }
-    await load();
+    await load(requestSignal);
     this.assertCurrentRouter(router);
     requestSignal?.throwIfAborted();
     return { baseUrl, release: (): void => undefined };
@@ -802,6 +864,12 @@ export class LlamaCppRouterOrchestrator {
 function toRunningModels(models: LlamaCppModel[]): LlamaCppRunningModel[] {
   return models.filter(
     model => model.status === 'loaded' || model.status === 'sleeping',
+  ) as LlamaCppRunningModel[];
+}
+
+function toActiveModels(models: LlamaCppModel[]): LlamaCppRunningModel[] {
+  return models.filter(
+    model => model.status === 'loaded' || model.status === 'loading' || model.status === 'sleeping',
   ) as LlamaCppRunningModel[];
 }
 

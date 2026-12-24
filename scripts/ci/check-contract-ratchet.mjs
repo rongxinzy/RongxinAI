@@ -9,6 +9,8 @@ const MODEL_CHAIN_CONTRACT_PATTERN = /^tests\/modelChain[^/]*\.test\.ts$/;
 const MEMORY_CONTRACT_PATTERN = /^tests\/memory[^/]*Contract\.test\.ts$/;
 const STREAMING_CONTRACT_PATTERN = /^tests\/streaming[^/]*Contract\.test\.ts$/;
 const STREAMING_GUARD_PATTERN = /^tests\/streamingGuards\.test\.ts$/;
+const LOCAL_LLM_RESIDENCY_CONTRACT_PATTERN = /^tests\/localLlm[^/]*Contract\.test\.ts$/;
+const UPDATER_CONTRACT_PATTERN = /^tests\/updater[^/]*Contract\.test\.ts$/;
 
 const TEST_ROOTS = new Set(['test', 'it', 'describe', 'suite']);
 const TEST_CASE_ROOTS = new Set(['test', 'it']);
@@ -27,7 +29,9 @@ export function isProtectedContractFile(filePath) {
     MODEL_CHAIN_CONTRACT_PATTERN.test(normalized) ||
     MEMORY_CONTRACT_PATTERN.test(normalized) ||
     STREAMING_CONTRACT_PATTERN.test(normalized) ||
-    STREAMING_GUARD_PATTERN.test(normalized)
+    STREAMING_GUARD_PATTERN.test(normalized) ||
+    LOCAL_LLM_RESIDENCY_CONTRACT_PATTERN.test(normalized) ||
+    UPDATER_CONTRACT_PATTERN.test(normalized)
   );
 }
 
@@ -109,8 +113,23 @@ export function analyzeContractTestSource(sourceText, filename) {
   const isModelChain = MODEL_CHAIN_CONTRACT_PATTERN.test(normalized);
   const isMemoryContract = MEMORY_CONTRACT_PATTERN.test(normalized);
   const isStreamingContract = STREAMING_CONTRACT_PATTERN.test(normalized);
-  const forbidsViMock = isModelChain || isMemoryContract || isStreamingContract;
-  const contractKind = isModelChain ? 'model-chain' : isMemoryContract ? 'memory' : 'streaming';
+  const isLocalLlmContract = LOCAL_LLM_RESIDENCY_CONTRACT_PATTERN.test(normalized);
+  const isUpdaterContract = UPDATER_CONTRACT_PATTERN.test(normalized);
+  const forbidsViMock =
+    isModelChain ||
+    isMemoryContract ||
+    isStreamingContract ||
+    isLocalLlmContract ||
+    isUpdaterContract;
+  const contractKind = isModelChain
+    ? 'model-chain'
+    : isMemoryContract
+      ? 'memory'
+      : isStreamingContract
+        ? 'streaming'
+        : isLocalLlmContract
+          ? 'local-llm-residency'
+          : 'updater';
   const violations = [];
   let testCount = 0;
 

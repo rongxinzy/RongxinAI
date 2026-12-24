@@ -33,22 +33,29 @@ export const registerAppUpdateIpc = (deps: AppUpdateIpcDeps): void => {
 
     appUpdateRetryDownload: async () => {
       const state = await deps.getAppUpdateCoordinator().retryDownload();
-      return { success: true, state };
+      return { success: state.status !== AppUpdateStatus.Error, state };
     },
 
     appUpdatePauseDownload: async () => {
       const state = deps.getAppUpdateCoordinator().pauseDownload();
-      return { success: true, state };
+      return { success: false, state };
     },
 
     appUpdateResumeDownload: async () => {
       const state = deps.getAppUpdateCoordinator().resumeDownload();
-      return { success: true, state };
+      return { success: false, state };
     },
 
     appUpdateCancelDownload: async () => {
-      const state = deps.getAppUpdateCoordinator().cancelDownload();
-      return { success: true, state };
+      const coordinator = deps.getAppUpdateCoordinator();
+      const before = coordinator.getState().status;
+      const state = coordinator.cancelDownload();
+      const cancelled =
+        (before === AppUpdateStatus.Downloading ||
+          before === AppUpdateStatus.Paused ||
+          before === AppUpdateStatus.Verifying) &&
+        state.status !== before;
+      return { success: cancelled, state };
     },
 
     appUpdateInstallReady: async () => {

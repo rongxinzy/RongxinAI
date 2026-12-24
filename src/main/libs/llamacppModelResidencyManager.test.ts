@@ -338,3 +338,34 @@ test('acquire reloads when a retained InUse worker crashed between turns', async
   releaseAgent();
   manager.dispose();
 });
+
+test('acquire aborts shared load only when all waiters disconnect', async () => {
+  const gate = Promise.withResolvers<void>();
+  let loadSignal: AbortSignal | undefined;
+  const load = vi.fn(async (signal: AbortSignal) => {
+    loadSignal = signal;
+    await gate.promise;
+  });
+  const manager = new LlamaCppModelResidencyManager({
+    unload: async () => undefined,
+    getPolicy: () => ({ mode: LlamaCppModelResidencyMode.Forever }),
+  });
+
+  const firstAbort = new AbortController();
+  const secondAbort = new AbortController();
+  const first = manager.acquire('shared-model', load, { signal: firstAbort.signal });
+  const second = manager.acquire('shared-model', load, { signal: secondAbort.signal });
+
+  firstAbort.abort();
+  await expect(first).rejects.toThrow();
+  expect(loadSignal?.aborted).toBe(false);
+
+  gate.resolve();
+  const releaseSecond = await second;
+  expect(manager.getSnapshot('shared-model')).toMatchObject({
+    state: LlamaCppModelResidencyState.InUse,
+    activeRequests: 1,
+  });
+  releaseSecond();
+  manager.dispose();
+});

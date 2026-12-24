@@ -13,7 +13,7 @@ import {
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
 describe('isProtectedContractFile', () => {
-  test('matches modelChain*.test.ts, memory*Contract.test.ts, streaming*Contract.test.ts, and streamingGuards.test.ts with POSIX and Windows separators', () => {
+  test('matches modelChain*.test.ts, memory*Contract.test.ts, streaming*Contract.test.ts, streamingGuards.test.ts, localLlm*Contract.test.ts, and updater*Contract.test.ts with POSIX and Windows separators', () => {
     expect(isProtectedContractFile('tests/modelChainContractMatrix.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/modelChainAdaptiveCeiling.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/memoryOutboxContract.test.ts')).toBe(true);
@@ -22,24 +22,36 @@ describe('isProtectedContractFile', () => {
     expect(isProtectedContractFile('tests/streamingMainContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/streamingRendererContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests/streamingGuards.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests/localLlmResidencyContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests/updaterContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\modelChainAdaptiveCeiling.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\memoryOutboxContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\streamingMainContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\streamingRendererContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('tests\\streamingGuards.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests\\localLlmResidencyContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('tests\\updaterContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('./tests/modelChainNew.test.ts')).toBe(true);
     expect(isProtectedContractFile('./tests/memoryRecallContract.test.ts')).toBe(true);
     expect(isProtectedContractFile('./tests/streamingMainContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('./tests/localLlmResidencyContract.test.ts')).toBe(true);
+    expect(isProtectedContractFile('./tests/updaterContract.test.ts')).toBe(true);
 
     expect(isProtectedContractFile('tests/other.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/memoryHelper.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/streamingHelper.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/localLlmHelper.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/updaterHelper.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/nested/modelChainFoo.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/nested/memoryOutboxContract.test.ts')).toBe(false);
     expect(isProtectedContractFile('tests/nested/streamingMainContract.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/nested/localLlmResidencyContract.test.ts')).toBe(false);
+    expect(isProtectedContractFile('tests/nested/updaterContract.test.ts')).toBe(false);
     expect(isProtectedContractFile('src/tests/modelChainFoo.test.ts')).toBe(false);
     expect(isProtectedContractFile('src/tests/memoryOutboxContract.test.ts')).toBe(false);
     expect(isProtectedContractFile('src/tests/streamingRendererContract.test.ts')).toBe(false);
+    expect(isProtectedContractFile('src/tests/localLlmResidencyContract.test.ts')).toBe(false);
+    expect(isProtectedContractFile('src/tests/updaterContract.test.ts')).toBe(false);
   });
 });
 
@@ -135,6 +147,29 @@ describe('analyzeContractTestSource', () => {
         `${normalized}:3 forbidden "vi.doMock()" in streaming contract test`,
       );
     }
+
+    const localLlmResult = analyzeContractTestSource(
+      source,
+      'tests\\localLlmResidencyContract.test.ts',
+    );
+    expect(localLlmResult.testCount).toBe(1);
+    expect(localLlmResult.violations).toHaveLength(2);
+    expect(localLlmResult.violations[0]).toContain(
+      'tests/localLlmResidencyContract.test.ts:2 forbidden "vi.mock()" in local-llm-residency contract test',
+    );
+    expect(localLlmResult.violations[1]).toContain(
+      'tests/localLlmResidencyContract.test.ts:3 forbidden "vi.doMock()" in local-llm-residency contract test',
+    );
+
+    const updaterResult = analyzeContractTestSource(source, 'tests/updaterContract.test.ts');
+    expect(updaterResult.testCount).toBe(1);
+    expect(updaterResult.violations).toHaveLength(2);
+    expect(updaterResult.violations[0]).toContain(
+      'tests/updaterContract.test.ts:2 forbidden "vi.mock()" in updater contract test',
+    );
+    expect(updaterResult.violations[1]).toContain(
+      'tests/updaterContract.test.ts:3 forbidden "vi.doMock()" in updater contract test',
+    );
 
     const streamingResult = analyzeContractTestSource(source, 'tests/streamingGuards.test.ts');
     expect(streamingResult.violations).toEqual([]);
@@ -334,6 +369,77 @@ describe('checkContractRatchet', () => {
     );
     expect(deleted.violations[1]).toContain(
       'tests/streamingRendererContract.test.ts: protected contract test file was deleted',
+    );
+  });
+
+  test('protects tests/localLlmResidencyContract.test.ts and tests/updaterContract.test.ts against count reduction, deletion, skip/only, and vi.mock', () => {
+    writeFileSync(
+      path.join(repoDir, 'tests/localLlmResidencyContract.test.ts'),
+      ["test('g1', () => {});", "test('g2', () => {});"].join('\n') + '\n',
+    );
+    writeFileSync(
+      path.join(repoDir, 'tests/updaterContract.test.ts'),
+      ["test('u1', () => {});", "test('u2', () => {});"].join('\n') + '\n',
+    );
+    commitAll('add localLlm and updater contracts');
+    const baseSha = git('rev-parse', 'HEAD');
+
+    writeFileSync(
+      path.join(repoDir, 'tests/localLlmResidencyContract.test.ts'),
+      [
+        "vi.mock('../src/main/libs/llamacppModelResidencyManager', () => ({}));",
+        "test.skip('g1', () => {});",
+      ].join('\n') + '\n',
+    );
+    writeFileSync(
+      path.join(repoDir, 'tests/updaterContract.test.ts'),
+      [
+        "vi.doMock('../src/main/updater/velopackUpdater', () => ({}));",
+        "test.skipIf(true)('u1', () => {});",
+      ].join('\n') + '\n',
+    );
+    const violated = checkContractRatchet(repoDir, { baseRef: baseSha });
+    expect(violated.violations).toHaveLength(6);
+    expect(
+      violated.violations.some(v =>
+        v.includes('localLlmResidencyContract.test.ts:1 forbidden "vi.mock()"'),
+      ),
+    ).toBe(true);
+    expect(
+      violated.violations.some(v =>
+        v.includes('localLlmResidencyContract.test.ts:2 forbidden "test.skip"'),
+      ),
+    ).toBe(true);
+    expect(
+      violated.violations.some(v =>
+        v.includes('localLlmResidencyContract.test.ts: contract test count decreased from 2'),
+      ),
+    ).toBe(true);
+    expect(
+      violated.violations.some(v =>
+        v.includes('updaterContract.test.ts:1 forbidden "vi.doMock()"'),
+      ),
+    ).toBe(true);
+    expect(
+      violated.violations.some(v =>
+        v.includes('updaterContract.test.ts:2 forbidden "test.skipIf"'),
+      ),
+    ).toBe(true);
+    expect(
+      violated.violations.some(v =>
+        v.includes('updaterContract.test.ts: contract test count decreased from 2'),
+      ),
+    ).toBe(true);
+
+    rmSync(path.join(repoDir, 'tests/localLlmResidencyContract.test.ts'));
+    rmSync(path.join(repoDir, 'tests/updaterContract.test.ts'));
+    const deleted = checkContractRatchet(repoDir, { baseRef: baseSha });
+    expect(deleted.violations).toHaveLength(2);
+    expect(deleted.violations[0]).toContain(
+      'tests/localLlmResidencyContract.test.ts: protected contract test file was deleted',
+    );
+    expect(deleted.violations[1]).toContain(
+      'tests/updaterContract.test.ts: protected contract test file was deleted',
     );
   });
 

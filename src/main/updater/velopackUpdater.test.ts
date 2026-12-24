@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { UpdateInfo, UpdateOptions, VelopackAsset } from 'velopack';
 
@@ -29,15 +33,33 @@ class MemoryStore {
   }
 }
 
-function makeAsset(version: string): VelopackAsset {
+const tempDirs: string[] = [];
+
+function createTempPackagesDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zhiyuan-updater-unit-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function makeAsset(
+  version: string,
+  payload: Buffer = Buffer.from(`pkg-${version}`),
+): VelopackAsset {
   return {
     PackageId: 'ZhiYuanAgent',
     Version: version,
     Type: 'Full',
     FileName: `ZhiYuanAgent-${version}-full.nupkg`,
-    SHA1: 'a'.repeat(40),
-    SHA256: 'b'.repeat(64),
-    Size: 12_345_678,
+    SHA1: createHash('sha1').update(payload).digest('hex'),
+    SHA256: createHash('sha256').update(payload).digest('hex'),
+    Size: payload.length,
     NotesMarkdown: '',
     NotesHtml: '',
   };
@@ -106,7 +128,9 @@ describe('VelopackUpdateCoordinator', () => {
   });
 
   test('normalizes progress to 0..1, points url to Setup.exe, and supports install retry after failure', async () => {
-    const asset = makeAsset('2026.12.12');
+    const packagesDir = createTempPackagesDir();
+    const payload = Buffer.from('verified-nupkg-2026.12.12');
+    const asset = makeAsset('2026.12.12', payload);
     const updateInfo: UpdateInfo = {
       TargetFullRelease: asset,
       DeltasToTarget: [],
@@ -120,6 +144,8 @@ describe('VelopackUpdateCoordinator', () => {
       })
       .mockImplementationOnce(() => {});
     const quitApp = vi.fn();
+    const hideWindows = vi.fn();
+    const restoreWindows = vi.fn();
     const seenPercents: Array<number | undefined> = [];
     const seenOptions: UpdateOptions[] = [];
 
@@ -129,6 +155,7 @@ describe('VelopackUpdateCoordinator', () => {
       checkForUpdatesAsync: async () => updateInfo,
       downloadUpdateAsync: async (_info, onProgress) => {
         onProgress?.(25);
+        fs.writeFileSync(path.join(packagesDir, asset.FileName), payload);
         onProgress?.(100);
       },
       waitExitThenApplyUpdate,
@@ -138,11 +165,14 @@ describe('VelopackUpdateCoordinator', () => {
       platform: 'win32',
       arch: 'x64',
       edition: 'lite',
+      packagesDir,
       createClient: (_feedUrl, options) => {
         seenOptions.push(options);
         return client;
       },
       quitApp,
+      hideWindows,
+      restoreWindows,
       broadcastState: state => {
         if (state.status === AppUpdateStatus.Downloading) {
           seenPercents.push(state.progress?.percent);
@@ -154,6 +184,8 @@ describe('VelopackUpdateCoordinator', () => {
     expect(checkResult.success).toBe(true);
     expect(checkResult.updateFound).toBe(true);
     expect(checkResult.state.status).toBe(AppUpdateStatus.Ready);
+    expect(checkResult.state.readyFilePath).toBe(path.join(packagesDir, asset.FileName));
+    expect(checkResult.state.readyFileHash).toBe(asset.SHA256);
     expect(checkResult.state.progress?.percent).toBe(1);
     // Progress emitted to AboutSettingsPanel must be 0..1 (never 0..100).
     expect(seenPercents).toEqual([0, 0.25, 1]);
@@ -163,15 +195,19 @@ describe('VelopackUpdateCoordinator', () => {
     );
     expect(seenOptions[0]?.ExplicitChannel).toBe('win-x64-lite-stable');
 
-    // First install attempt fails -> transitions to Error(Install) -> Retry MUST succeed.
+    // First install attempt fails -> restores windows & transitions to Error(Install) -> Retry MUST succeed.
     const firstInstall = await coordinator.installReadyUpdate();
     expect(firstInstall.success).toBe(false);
     expect(firstInstall.state.status).toBe(AppUpdateStatus.Error);
     expect(firstInstall.state.failureStage).toBe(AppUpdateFailureStage.Install);
+    expect(hideWindows).toHaveBeenCalledTimes(1);
+    expect(restoreWindows).toHaveBeenCalledTimes(1);
     expect(quitApp).not.toHaveBeenCalled();
 
     const retryInstall = await coordinator.installReadyUpdate();
     expect(retryInstall.success).toBe(true);
+    expect(hideWindows).toHaveBeenCalledTimes(2);
+    expect(restoreWindows).toHaveBeenCalledTimes(1);
     expect(waitExitThenApplyUpdate).toHaveBeenCalledTimes(2);
     expect(quitApp).toHaveBeenCalledOnce();
   });
@@ -247,11 +283,13 @@ describe('VelopackUpdateCoordinator', () => {
     triggerLateProgress?.(80);
     finishDownload();
     await pendingCheck;
-    expect(cancelCoord.getState().status).toBe(AppUpdateStatus.Idle);
+    expect(cancelCoord.getState().status).toBe(AppUpdateStatus.Available);
   });
 
   test('uses delta payload sum for progress total and records restarted update receipt', async () => {
-    const fullAsset = makeAsset('2026.12.15');
+    const packagesDir = createTempPackagesDir();
+    const payload = Buffer.from('verified-nupkg-2026.12.15');
+    const fullAsset = makeAsset('2026.12.15', payload);
     const deltaA: VelopackAsset = {
       ...makeAsset('2026.12.14'),
       Type: 'Delta',
@@ -274,6 +312,7 @@ describe('VelopackUpdateCoordinator', () => {
       }),
       downloadUpdateAsync: async (_info, onProgress) => {
         onProgress?.(50);
+        fs.writeFileSync(path.join(packagesDir, fullAsset.FileName), payload);
         onProgress?.(100);
       },
       waitExitThenApplyUpdate: vi.fn(),
@@ -283,6 +322,7 @@ describe('VelopackUpdateCoordinator', () => {
       platform: 'win32',
       arch: 'x64',
       edition: 'lite',
+      packagesDir,
       restartedUpdateVersion: '2026.12.13',
       createClient: () => client,
       broadcastState: state => {

@@ -130,18 +130,18 @@ export class LlamaCppClient {
     if (typeof input.options?.ctxSize === 'number' && input.options.ctxSize > 0) {
       this.lastLoadRuntimeContextByModel.set(modelName, input.options.ctxSize);
     }
-    const runningModels = await this.waitForModelReady(modelName, timeoutMs, options.signal);
     try {
+      const runningModels = await this.waitForModelReady(modelName, timeoutMs, options.signal);
       await this.probeModelInference(modelName, options.signal);
+      return {
+        success: true,
+        runningModels,
+      };
     } catch (error) {
-      // Treat a failed inference probe as a failed load so UI and server state stay aligned.
+      // Clean up half-loaded, timed-out, aborted, or probe-failed model state so UI and router stay aligned.
       await this.unloadModel(modelName).catch((): undefined => undefined);
       throw error;
     }
-    return {
-      success: true,
-      runningModels,
-    };
   }
 
   async unloadModel(name: string, timeoutMs = 120_000): Promise<void> {
@@ -393,13 +393,18 @@ function isRunningModel(model: LlamaCppModel): model is LlamaCppRunningModel {
   );
 }
 
+function normalizeModelIdentifier(value: string | undefined): string {
+  const trimmed = value?.trim();
+  if (!trimmed) return '';
+  return path.posix.normalize(trimmed.replace(/\\/g, '/'));
+}
+
 function matchesModelName(model: LlamaCppModel, modelName: string): boolean {
-  const normalizedModelName = modelName.trim();
-  const targetBaseName = path.basename(normalizedModelName);
-  return [model.name, model.id, model.model, model.path].some(value => {
-    const candidate = value?.trim();
-    return candidate === normalizedModelName || path.basename(candidate ?? '') === targetBaseName;
-  });
+  const normalizedTarget = normalizeModelIdentifier(modelName);
+  if (!normalizedTarget) return false;
+  return [model.name, model.id, model.model, model.path].some(
+    value => normalizeModelIdentifier(value) === normalizedTarget,
+  );
 }
 
 function waitFor(delayMs: number, signal?: AbortSignal): Promise<void> {
