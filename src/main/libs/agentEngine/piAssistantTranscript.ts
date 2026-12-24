@@ -40,8 +40,8 @@ export interface PiAssistantTranscriptHost {
 }
 
 export class PiAssistantTranscript {
-  /** Persisted body length per message id; the next checkpoint grows past it. */
-  private readonly persistedContentLengthByMessageId = new Map<string, number>();
+  /** Persisted body per message id; length drives O(1) growth checkpoints and exact equality guards equal-length rewrites. */
+  private readonly persistedContentByMessageId = new Map<string, string>();
   /** Wall clock of the last checkpoint write; backs the interval floor. */
   private readonly lastCheckpointAtByMessageId = new Map<string, number>();
   private readonly throttleSessionByMessageId = new Map<string, string>();
@@ -129,6 +129,10 @@ export class PiAssistantTranscript {
     this.throttleSessionByMessageId.set(messageId, sessionId);
   }
 
+  isMessageFinalized(messageId: string): boolean {
+    return this.finalizedMessageIds.has(messageId);
+  }
+
   private noteFinalized(sessionId: string, messageId: string): void {
     this.finalizedMessageIds.add(messageId);
     let ids = this.finalizedMessageIdsBySession.get(sessionId);
@@ -157,20 +161,35 @@ export class PiAssistantTranscript {
     sessionId: string,
     messageId: string,
     active: ActivePiSession,
-  ): void {
-    const store = this.host.getMessageStore(sessionId);
-    if (!store?.deleteMessage) return;
-    const existing = store.getMessage(sessionId, messageId);
-    if (!existing || existing.metadata?.isThinking) return;
-    if (existing.content.length > 0) return;
+  ): boolean {
+    return this.removeEmptyPlaceholder(sessionId, messageId, active, 'answer');
+  }
+
+  private removeEmptyPlaceholder(
+    sessionId: string,
+    messageId: string,
+    active: ActivePiSession,
+    kind: 'answer' | 'thinking',
+  ): boolean {
     const streamed = this.lastStreamedContentByMessageId.get(messageId) ?? '';
-    if (streamed.length > 0) return;
-    const inMemory = active.answerText || active.retryPriorAnswer;
-    if (inMemory.length > 0) return;
-    if (!store.deleteMessage(sessionId, messageId)) return;
+    if (streamed.length > 0) return false;
+    const inMemory =
+      kind === 'thinking' ? active.thinkingText : active.answerText || active.retryPriorAnswer;
+    if (inMemory.length > 0) return false;
+    const store = this.host.getMessageStore(sessionId);
+    if (store) {
+      if (!store.deleteMessage) return false;
+      const existing = store.getMessage(sessionId, messageId);
+      if (!existing) return false;
+      const isThinkingRow = Boolean(existing.metadata?.isThinking);
+      if (kind === 'answer' ? isThinkingRow : !isThinkingRow) return false;
+      if (existing.content.length > 0) return false;
+      if (!store.deleteMessage(sessionId, messageId)) return false;
+    }
     this.lastStreamedContentByMessageId.delete(messageId);
     this.unnoteFinalized(sessionId, messageId);
     this.host.emitMessageRemoved(sessionId, messageId);
+    return true;
   }
   // ── Private: assistant message lifecycle ──
 
@@ -216,8 +235,9 @@ export class PiAssistantTranscript {
       : seed;
     if (kind === 'thinking') active.thinkingMessageId = created.id;
     else active.assistantMessageId = created.id;
+    this.noteThrottleMessage(sessionId, created.id);
     if (this.host.getMessageStore(sessionId)) {
-      this.persistedContentLengthByMessageId.set(created.id, initialContent.length);
+      this.persistedContentByMessageId.set(created.id, initialContent);
       this.lastCheckpointAtByMessageId.set(created.id, Date.now());
     }
     this.host.emitMessage(sessionId, created);
@@ -339,61 +359,68 @@ export class PiAssistantTranscript {
               ...(active.turnExperts.length ? { experts: active.turnExperts } : {}),
             };
       const metadata = finalize ? finalMetadata : streamingMetadata;
-      this.host.emitMessageUpdate(sessionId, entry.messageId, content, metadata);
+      const store = this.host.getMessageStore(sessionId);
       if (!finalize) {
-        if (this.host.getMessageStore(sessionId)) {
-          this.host
-            .getMessageStore(sessionId)
-            .updateMessage(
-              sessionId,
-              entry.messageId,
-              { content, metadata },
-              { touchUpdatedAt: false },
-            );
+        if (store) {
+          store.updateMessage(
+            sessionId,
+            entry.messageId,
+            { content, metadata },
+            { touchUpdatedAt: false },
+          );
+        }
+        this.host.emitMessageUpdate(sessionId, entry.messageId, content, metadata);
+        continue;
+      }
+      if (!content.trim()) {
+        const removed = this.removeEmptyPlaceholder(sessionId, entry.messageId, active, entry.kind);
+        if (entry.kind === 'answer' && active.assistantMessageId === entry.messageId) {
+          active.assistantMessageId = null;
+        }
+        if (entry.kind === 'thinking' && active.thinkingMessageId === entry.messageId) {
+          active.thinkingMessageId = null;
+        }
+        this.clearThrottleMapsForMessage(entry.messageId);
+        if (removed) continue;
+        // A placeholder row that survived (e.g. holds whitespace or persisted
+        // text in DB) must still get final metadata and one terminal update.
+        const existing = store?.getMessage(sessionId, entry.messageId);
+        const mergedMetadata = { ...existing?.metadata, ...metadata };
+        const finalContent = content.length > 0 ? content : (existing?.content ?? content);
+        if (store) {
+          store.updateMessage(
+            sessionId,
+            entry.messageId,
+            { content: finalContent, metadata: mergedMetadata },
+            { touchUpdatedAt: false },
+          );
+        }
+        this.host.emitMessageUpdate(sessionId, entry.messageId, finalContent, mergedMetadata);
+        this.noteFinalized(sessionId, entry.messageId);
+        if (entry.kind === 'thinking') {
+          active.thinkingLifecycle.markMessageFinalized();
         }
         continue;
       }
-      if (entry.kind === 'answer' && !content.trim()) {
-        const resolved = this.resolveStreamedContent(entry.messageId, active, 'answer');
-        if (!resolved.trim()) {
-          this.removeEmptyAnswerPlaceholder(sessionId, entry.messageId, active);
-          if (active.assistantMessageId === entry.messageId) {
-            active.assistantMessageId = null;
-          }
-          // A placeholder row that survives (it holds streamed text) must
-          // still get the final metadata so later loads stop treating it as
-          // streaming; a removed row makes this write a no-op.
-          if (this.host.getMessageStore(sessionId)) {
-            this.host
-              .getMessageStore(sessionId)
-              .updateMessage(
-                sessionId,
-                entry.messageId,
-                { content, metadata },
-                { touchUpdatedAt: false },
-              );
-          }
-          this.clearThrottleMapsForMessage(entry.messageId);
-          continue;
-        }
-      }
       this.clearThrottleMapsForMessage(entry.messageId);
-      if (!this.host.getMessageStore(sessionId)) continue;
-      const existing = this.host.getMessageStore(sessionId).getMessage(sessionId, entry.messageId);
+      const existing = store?.getMessage(sessionId, entry.messageId);
       const mergedMetadata = {
         ...existing?.metadata,
         ...metadata,
       };
-      this.host
-        .getMessageStore(sessionId)
-        .updateMessage(
+      if (store) {
+        store.updateMessage(
           sessionId,
           entry.messageId,
           { content, metadata: mergedMetadata },
           { touchUpdatedAt: false },
         );
+      }
       this.host.emitMessageUpdate(sessionId, entry.messageId, content, mergedMetadata);
       this.noteFinalized(sessionId, entry.messageId);
+      if (entry.kind === 'thinking') {
+        active.thinkingLifecycle.markMessageFinalized();
+      }
     }
   }
 
@@ -539,15 +566,17 @@ export class PiAssistantTranscript {
     metadata: Record<string, unknown>,
   ): void {
     this.noteThrottleMessage(sessionId, messageId);
-    if (!this.host.getMessageStore(sessionId)) return;
-    const persistedLength = this.persistedContentLengthByMessageId.get(messageId);
-    if (persistedLength !== undefined) {
-      const growth = content.length - persistedLength;
+    const store = this.host.getMessageStore(sessionId);
+    if (!store) return;
+    const persisted = this.persistedContentByMessageId.get(messageId);
+    if (persisted !== undefined) {
+      const growth = content.length - persisted.length;
       if (growth < 0) {
         // The stream rewrote itself shorter; fall through and reset the
         // persisted baseline in the same write.
       } else if (growth === 0) {
-        return;
+        // Skip unchanged bodies; fall through for equal-length rewrites.
+        if (persisted === content) return;
       } else if (
         growth < STREAM_CHECKPOINT_GROWTH_CHARS &&
         Date.now() - (this.lastCheckpointAtByMessageId.get(messageId) ?? 0) <
@@ -556,17 +585,15 @@ export class PiAssistantTranscript {
         return;
       }
     }
-    this.persistedContentLengthByMessageId.set(messageId, content.length);
+    this.persistedContentByMessageId.set(messageId, content);
     this.lastCheckpointAtByMessageId.set(messageId, Date.now());
-    this.host
-      .getMessageStore(sessionId)
-      .updateMessage(sessionId, messageId, { content, metadata }, { touchUpdatedAt: false });
+    store.updateMessage(sessionId, messageId, { content, metadata }, { touchUpdatedAt: false });
   }
 
   private clearThrottleMapsForMessage(messageId: string): void {
     this.throttleSessionByMessageId.delete(messageId);
     this.lastStreamedContentByMessageId.delete(messageId);
-    this.persistedContentLengthByMessageId.delete(messageId);
+    this.persistedContentByMessageId.delete(messageId);
     this.lastCheckpointAtByMessageId.delete(messageId);
   }
 
@@ -576,7 +603,7 @@ export class PiAssistantTranscript {
       if (owner !== sessionId) continue;
       this.throttleSessionByMessageId.delete(messageId);
       this.lastStreamedContentByMessageId.delete(messageId);
-      this.persistedContentLengthByMessageId.delete(messageId);
+      this.persistedContentByMessageId.delete(messageId);
       this.lastCheckpointAtByMessageId.delete(messageId);
     }
     this.pruneFinalizedForSession(sessionId);

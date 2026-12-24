@@ -1,4 +1,4 @@
-import type { PiUiEvent } from '../../shared/cowork/piUiEvent';
+import { PiUiEventType, type PiUiEvent } from '../../shared/cowork/piUiEvent';
 import { CoworkSessionStatus } from '../../shared/cowork/constants';
 import {
   piUiLifecycleStatus,
@@ -20,6 +20,7 @@ interface RecoveryDependencies {
 export class PiUiRecovery {
   private readonly revisions = new Map<string, number>();
   private readonly lifecycleSequences = new Map<string, number>();
+  private readonly observedLifecycleSequences = new Map<string, number>();
   private readonly statuses = new Map<string, PiUiRuntimeSnapshot['status']>();
   private readonly pending = new Map<string, Promise<void>>();
   private readonly requested = new Set<string>();
@@ -29,12 +30,35 @@ export class PiUiRecovery {
 
   observe(event: PiUiEvent): boolean {
     if (!event.sessionId) return true;
-    this.revisions.set(event.sessionId, event.sequence);
+    const sessionId = event.sessionId;
+    const lifecycleSequence = this.lifecycleSequences.get(sessionId) ?? -1;
+    const observedLifecycle = this.observedLifecycleSequences.get(sessionId) ?? -1;
     const status = piUiLifecycleStatus(event);
-    if (status === null) return true;
-    if (event.sequence <= (this.lifecycleSequences.get(event.sessionId) ?? -1)) return false;
-    this.lifecycleSequences.set(event.sessionId, event.sequence);
-    this.statuses.set(event.sessionId, status);
+    if (status === null) {
+      const settledWatermark =
+        this.statuses.get(sessionId) !== CoworkSessionStatus.Running ? lifecycleSequence : -1;
+      const staleWatermark = Math.max(observedLifecycle, settledWatermark);
+      if (event.type !== PiUiEventType.ResyncDone && event.sequence <= staleWatermark) {
+        return false;
+      }
+      // ResyncDone is a stream barrier, not content — do not flip preserveLiveContent.
+      if (event.type !== PiUiEventType.ResyncDone) {
+        this.revisions.set(sessionId, event.sequence);
+      }
+      return true;
+    }
+    if (event.sequence <= observedLifecycle || event.sequence < lifecycleSequence) return false;
+    if (event.sequence === lifecycleSequence) {
+      // Allow the matching terminal event through once when recovery only saw a
+      // runtime snapshot at this sequence, so pipeline teardown and error messages run.
+      const isMatchingTerminal =
+        status !== CoworkSessionStatus.Running && status === this.statuses.get(sessionId);
+      if (!isMatchingTerminal) return false;
+    }
+    this.lifecycleSequences.set(sessionId, event.sequence);
+    this.observedLifecycleSequences.set(sessionId, event.sequence);
+    this.statuses.set(sessionId, status);
+    this.revisions.set(sessionId, event.sequence);
     return true;
   }
 
@@ -83,9 +107,12 @@ export class PiUiRecovery {
 
   private async read(sessionId: string): Promise<void> {
     const revision = this.revisions.get(sessionId);
-    const session = await this.dependencies.readSession(sessionId);
+    // Read runtime snapshot BEFORE SQLite so a completed status never pairs
+    // with pre-finalization empty DB rows (TOCTOU).
     const [snapshot] = await this.dependencies.readRuntime(sessionId);
     if (!snapshot || this.disposed) return;
+    const session = await this.dependencies.readSession(sessionId);
+    if (this.disposed) return;
     if (session) await this.dependencies.prepare(session);
     if (this.disposed) return;
     this.dependencies.flush();

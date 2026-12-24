@@ -46,6 +46,15 @@ describe('PiAssistantTranscript', () => {
     });
   });
 
+  it('clears ensureMessage checkpoint state on clearThrottleStateBySession even before streamInto', () => {
+    const active = baseActive();
+    const id = transcript.ensureMessage('session-u1', active, 'answer', 'seed');
+    transcript.clearThrottleStateBySession('session-u1', false);
+    // If persistedContentByMessageId was cleaned up, re-streaming the same body writes again.
+    transcript.streamInto('session-u1', { ...active, assistantMessageId: id }, 'answer', 'seed');
+    expect(storeUpdates.at(-1)).toEqual({ messageId: id, content: 'seed' });
+  });
+
   it('clears per-message throttle maps when finalizeMessage runs', () => {
     vi.useFakeTimers();
     const active = baseActive();

@@ -5,6 +5,7 @@ type Entry = {
   revision: number;
   content: string;
   complete: boolean;
+  truncated: boolean;
   sessionId: string;
   metadata?: Record<string, unknown>;
 };
@@ -12,6 +13,11 @@ type Entry = {
 export class CoworkContentBuffer {
   private readonly entries = new Map<string, Entry>();
   constructor(private readonly onGap: (sessionId: string) => void) {}
+
+  private touch(messageId: string, entry: Entry): void {
+    this.entries.delete(messageId);
+    this.entries.set(messageId, entry);
+  }
 
   apply(patch: CoworkContentPatch): StreamMessageUpdate | null {
     if (
@@ -52,19 +58,27 @@ export class CoworkContentBuffer {
       (patch.complete && content.length !== patch.totalLength)
     )
       return null;
-    this.entries.set(patch.messageId, {
+    this.touch(patch.messageId, {
       revision: patch.revision,
       content,
       complete: patch.complete,
+      truncated: patch.truncated,
       sessionId: patch.sessionId,
       metadata: patch.metadata,
     });
     let characters = 0;
     for (const entry of this.entries.values()) characters += entry.content.length;
     while (this.entries.size > 256 || characters > 16_000_000) {
-      const id = this.entries.keys().next().value!;
-      characters -= this.entries.get(id)!.content.length;
-      this.entries.delete(id);
+      let victimId: string | undefined;
+      for (const id of this.entries.keys()) {
+        if (id !== patch.messageId) {
+          victimId = id;
+          break;
+        }
+      }
+      if (victimId === undefined) break;
+      characters -= this.entries.get(victimId)!.content.length;
+      this.entries.delete(victimId);
     }
     return patch.complete
       ? {
@@ -76,18 +90,37 @@ export class CoworkContentBuffer {
       : null;
   }
 
+  delete(messageId: string): void {
+    this.entries.delete(messageId);
+  }
+
   clear(sessionId: string): void {
     for (const [id, entry] of this.entries)
       if (entry.sessionId === sessionId) this.entries.delete(id);
   }
 
-  latest(messageId: string): string | undefined {
+  /** Completed non-streaming update for late Message hydration (Invariant 4). */
+  latestUpdate(messageId: string): StreamMessageUpdate | undefined {
     const entry = this.entries.get(messageId);
-    return entry?.complete ? entry.content : undefined;
+    if (!entry?.complete || entry.metadata?.isStreaming === true) return undefined;
+    this.touch(messageId, entry);
+    return {
+      sessionId: entry.sessionId,
+      messageId,
+      content: entry.content,
+      metadata: { ...entry.metadata, contentTruncated: entry.truncated },
+    };
+  }
+
+  latest(messageId: string): string | undefined {
+    return this.latestUpdate(messageId)?.content;
   }
 
   /** Current reconstructed content, including in-flight streaming patches. */
   live(messageId: string): string | undefined {
-    return this.entries.get(messageId)?.content;
+    const entry = this.entries.get(messageId);
+    if (!entry) return undefined;
+    this.touch(messageId, entry);
+    return entry.content;
   }
 }

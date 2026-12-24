@@ -35,6 +35,10 @@ export function bindCoworkRunBridge(
     tracker.finish(event.sessionId, CoworkRunPhase.Stopped),
   );
   runtime.on('message', (sessionId, message) => {
+    // Assistant/thinking messages own the incremental streaming & terminal
+    // ContentPatch path in piUiForwarder; projecting their seeds here would
+    // collide with piUiForwarder's patch revisions and roll back live text.
+    if (message.type === 'assistant' || message.metadata?.isStreaming === true) return;
     if (message.content.length <= CoworkRunPolicy.ContentChunkCharacters) return;
     // The canonical message must reach the renderer before its content patches.
     setImmediate(() => {

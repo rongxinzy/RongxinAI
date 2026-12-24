@@ -16,7 +16,7 @@ import { slimQueuedMessagesForIpc } from '../coworkImageAttachments';
 import { CoworkRunPolicy } from '../../shared/cowork/runState';
 import type { PiRuntimeAdapter } from '../libs/agentEngine/piRuntimeAdapter';
 import { UiMessageChunkCoalescer } from '../streaming/uiMessageChunkCoalescer';
-import { snapshotToContentPatches } from '../piUiStreamGateway';
+import { sliceUtf16Safe, snapshotToContentPatches } from '../piUiStreamGateway';
 import { PiUiRuntimeSnapshots } from '../../shared/cowork/piUiRuntimeSnapshot';
 import {
   type PiUiEvent,
@@ -99,44 +99,67 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
     }
   };
 
-  const requestStreamResync = (sessionId: string, resyncId?: string): boolean => {
-    coalescer.flush();
-    for (const live of runtime.getLiveStreamTexts(sessionId)) {
-      emitStreamSnapshot(sessionId, live.messageId, live.content, live.metadata);
+  const canPublish = (): boolean => {
+    const window = getMainWindow();
+    return Boolean(window && !window.isDestroyed() && !window.webContents.isDestroyed());
+  };
+
+  const publish = (channel: string, payload: unknown): boolean => {
+    const window = getMainWindow();
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return false;
+    try {
+      window.webContents.send(channel, payload);
+      return true;
+    } catch (error) {
+      console.error('[PiWorkbenchForwarder] failed to deliver a renderer event:', error);
+      return false;
     }
-    emitUiEvent({
-      type: PiUiEventType.ResyncDone,
-      sessionId,
-      resyncId: resyncId ?? crypto.randomUUID(),
-    });
-    return true;
+  };
+
+  const publishUiEvent = (event: PiUiEvent): boolean => {
+    runtimeSnapshots.observe(event);
+    const delivered = publish(CoworkStreamIpc.UiEvent, event);
+    for (const observer of uiEventObservers) observer(event);
+    return delivered;
+  };
+
+  const emitUiEvent = (payload: PiUiEventPayload): boolean => {
+    coalescer.flush();
+    return publishUiEvent(sequencer.next(payload));
+  };
+
+  const requestStreamResync = (sessionId: string, resyncId?: string): boolean => {
+    if (!canPublish()) return false;
+    coalescer.flush();
+    const liveTexts = runtime.getLiveStreamTexts(sessionId);
+    const isKnownSession =
+      liveTexts.length > 0 ||
+      (runtimeSnapshots.read(sessionId)[0]?.sequence ?? 0) > 0 ||
+      runtime.isSessionActive?.(sessionId) === true ||
+      runtime.isSessionRunning?.(sessionId) === true;
+    if (!isKnownSession) return false;
+    let delivered = true;
+    for (const live of liveTexts) {
+      if (!emitStreamSnapshot(sessionId, live.messageId, live.content, live.metadata)) {
+        delivered = false;
+      }
+    }
+    if (
+      !emitUiEvent({
+        type: PiUiEventType.ResyncDone,
+        sessionId,
+        resyncId: resyncId ?? crypto.randomUUID(),
+      })
+    ) {
+      delivered = false;
+    }
+    return delivered;
   };
 
   handleIpcContract(coworkPiStreamContract, {
     getRuntimeSnapshots: (_event, sessionId) => runtimeSnapshots.read(sessionId),
     requestStreamResync: (_event, sessionId, resyncId) => requestStreamResync(sessionId, resyncId),
   });
-
-  const publish = (channel: string, payload: unknown): void => {
-    const window = getMainWindow();
-    if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
-    try {
-      window.webContents.send(channel, payload);
-    } catch (error) {
-      console.error('[PiWorkbenchForwarder] failed to deliver a renderer event:', error);
-    }
-  };
-
-  const publishUiEvent = (event: PiUiEvent): void => {
-    runtimeSnapshots.observe(event);
-    for (const observer of uiEventObservers) observer(event);
-    publish(CoworkStreamIpc.UiEvent, event);
-  };
-
-  const emitUiEvent = (payload: PiUiEventPayload): void => {
-    coalescer.flush();
-    publishUiEvent(sequencer.next(payload));
-  };
 
   const coalescer = new UiMessageChunkCoalescer(({ sessionId, messageId, chunk }) => {
     publishUiEvent(
@@ -163,11 +186,14 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
         return;
       }
       if (chunk.delta.length > budget) {
-        // Clip this delta to the remaining budget (nothing to send when the
-        // budget is zero) and mark the message truncated.
+        // Clip this delta to the remaining budget without splitting surrogate
+        // pairs, and mark the message truncated.
         sentCharsByMessage.set(messageId, CoworkRunPolicy.MaximumContentCharacters);
         truncatedMessages.add(messageId);
-        coalescer.push(sessionId, messageId, { ...chunk, delta: chunk.delta.slice(0, budget) });
+        const clipped = sliceUtf16Safe(chunk.delta, budget);
+        if (clipped.length > 0) {
+          coalescer.push(sessionId, messageId, { ...chunk, delta: clipped });
+        }
         return;
       }
       sentCharsByMessage.set(messageId, sent + chunk.delta.length);
@@ -186,26 +212,30 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
     messageId: string,
     content: string,
     metadata?: Record<string, unknown>,
-  ): void => {
+  ): boolean => {
     coalescer.flush();
     sessionByMessageId.set(messageId, sessionId);
     const truncated = content.length > CoworkRunPolicy.MaximumContentCharacters;
     const visible = truncated
-      ? content.slice(0, CoworkRunPolicy.MaximumContentCharacters)
+      ? sliceUtf16Safe(content, CoworkRunPolicy.MaximumContentCharacters)
       : content;
     // Reseed the streamed-length accounting from the snapshot so later deltas
     // keep respecting the same cap.
     sentCharsByMessage.set(messageId, visible.length);
     if (truncated) truncatedMessages.add(messageId);
     else truncatedMessages.delete(messageId);
+    let delivered = true;
     for (const patch of snapshotToContentPatches(
       sessionId,
       { messageId, content: visible, truncated },
       nextRevision(),
       { ...metadata, isStreaming: true },
     )) {
-      emitUiEvent({ type: PiUiEventType.ContentPatch, sessionId, patch });
+      if (!emitUiEvent({ type: PiUiEventType.ContentPatch, sessionId, patch })) {
+        delivered = false;
+      }
     }
+    return delivered;
   };
 
   bindCoworkRunBridge(
@@ -261,13 +291,36 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
       if (metadata?.streamReopen === true) {
         coalescer.flush();
         sessionByMessageId.set(messageId, sessionId);
-        emitUiEvent({
-          type: PiUiEventType.MessageUpdate,
-          sessionId,
-          messageId,
-          content,
-          metadata,
-        });
+        // Reopening for retry starts a fresh attempt: clear prior terminal dedup
+        // and truncation state so retry attempt 2 can stream full length and
+        // commit cleanly even when its final body matches attempt 1.
+        finalContentFingerprintByMessage.delete(messageId);
+        clearTruncationForMessage(messageId);
+        const truncated = content.length > CoworkRunPolicy.MaximumContentCharacters;
+        const visible = truncated
+          ? sliceUtf16Safe(content, CoworkRunPolicy.MaximumContentCharacters)
+          : content;
+        const reopenMetadata = truncated
+          ? { ...metadata, contentTruncated: true }
+          : { ...metadata };
+        if (visible.length <= CoworkRunPolicy.ContentChunkCharacters) {
+          emitUiEvent({
+            type: PiUiEventType.MessageUpdate,
+            sessionId,
+            messageId,
+            content: visible,
+            metadata: reopenMetadata,
+          });
+        } else {
+          for (const patch of snapshotToContentPatches(
+            sessionId,
+            { messageId, content: visible, truncated },
+            nextRevision(),
+            reopenMetadata,
+          )) {
+            emitUiEvent({ type: PiUiEventType.ContentPatch, sessionId, patch });
+          }
+        }
         return;
       }
       if (metadata?.isStreaming !== false) return;
@@ -275,7 +328,7 @@ export const forwardPiWorkbenchRuntimeToRenderer = (
       sessionByMessageId.set(messageId, sessionId);
       const truncated = content.length > CoworkRunPolicy.MaximumContentCharacters;
       const visible = truncated
-        ? content.slice(0, CoworkRunPolicy.MaximumContentCharacters)
+        ? sliceUtf16Safe(content, CoworkRunPolicy.MaximumContentCharacters)
         : content;
       const finalMetadata = truncated ? { ...metadata, contentTruncated: true } : { ...metadata };
       // Terminal dedup: when this final body is byte-identical to the

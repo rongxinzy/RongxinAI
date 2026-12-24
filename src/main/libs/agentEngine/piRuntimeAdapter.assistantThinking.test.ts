@@ -185,6 +185,28 @@ describe('PiRuntimeAdapter', () => {
         content: 'Visible answer',
         metadata: { isStreaming: true, isFinal: false },
       });
+      // Thinking stays streaming until message_end so interleaved
+      // thinking -> text -> thinking never emits post-final deltas or double commits.
+      expect(
+        updates.some(
+          update =>
+            update.messageId === thinkingMessage?.id &&
+            update.metadata?.isStreaming === false &&
+            update.metadata?.isFinal === true,
+        ),
+      ).toBe(false);
+
+      listener!({
+        type: 'message_end',
+        message: {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'Inspecting context Still inspecting' },
+            { type: 'text', text: 'Visible answer' },
+          ],
+          stopReason: 'stop',
+        },
+      });
       expect(
         updates.some(
           update =>

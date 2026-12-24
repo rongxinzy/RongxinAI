@@ -23,9 +23,15 @@ export const resolveCoworkStreamMessageId = (
   transcript: PiAssistantTranscript,
 ): string | null => {
   if (isReasoningChunk(chunk)) {
+    if (active.thinkingMessageId) return active.thinkingMessageId;
+    // Do not materialize an empty thinking DB row / bubble before any non-empty
+    // reasoning delta arrives (prevents empty thinking bubbles on tool-only turns).
+    if (chunk.type !== 'reasoning-delta' || chunk.delta.length === 0) return null;
     return transcript.ensureMessage(sessionId, active, 'thinking', '');
   }
   if (chunk.type.startsWith('text')) {
+    if (active.assistantMessageId) return active.assistantMessageId;
+    if (chunk.type !== 'text-delta' || chunk.delta.length === 0) return null;
     return transcript.ensureMessage(sessionId, active, 'answer', '');
   }
   return null;

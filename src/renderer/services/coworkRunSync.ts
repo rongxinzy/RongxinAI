@@ -61,7 +61,13 @@ export class CoworkRunSync {
       const result = await api.getRunSnapshot(sessionId);
       if (this.disposed || !result.success) return;
       const expectedStart = store.getState().coworkRun?.awaitingSince[sessionId];
-      if (expectedStart && (!result.snapshot || result.snapshot.startedAt < expectedStart)) return;
+      if (
+        expectedStart &&
+        result.running !== false &&
+        (!result.snapshot || result.snapshot.startedAt < expectedStart)
+      ) {
+        return;
+      }
       // Pi UI recovery owns lifecycle watermarks and history merging for Work and Chat.
       await this.recoverCanonicalSession(sessionId);
       if (!this.disposed && result.snapshot) this.receive(result.snapshot);
@@ -81,7 +87,9 @@ export class CoworkRunSync {
       if (this.disposed || !result.success) return;
       if (result.snapshot) this.receive(result.snapshot);
       const stillStreaming = store.getState().cowork.streamingSessionIds.includes(sessionId);
-      if (stillStreaming && result.snapshot && !result.snapshot.running) {
+      const stopped =
+        result.running === false || (result.snapshot != null && !result.snapshot.running);
+      if (stillStreaming && stopped) {
         this.requestRecovery(sessionId);
       }
     } catch (error) {

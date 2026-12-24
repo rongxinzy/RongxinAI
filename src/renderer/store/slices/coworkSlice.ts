@@ -318,6 +318,38 @@ const retainUnreadSessionIds = (state: CoworkState): void => {
   );
 };
 
+const isSameRecord = (
+  a: Record<string, unknown> | undefined,
+  b: Record<string, unknown> | undefined,
+): boolean => {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  for (const key of aKeys) {
+    if (!Object.prototype.hasOwnProperty.call(b, key) || a[key] !== b[key]) return false;
+  }
+  return true;
+};
+
+const isSameMessageList = (prevMsgs: CoworkMessage[], newMsgs: CoworkMessage[]): boolean => {
+  if (prevMsgs.length !== newMsgs.length) return false;
+  for (let i = 0; i < prevMsgs.length; i += 1) {
+    const prev = prevMsgs[i];
+    const next = newMsgs[i];
+    if (
+      prev.id !== next.id ||
+      prev.type !== next.type ||
+      prev.content !== next.content ||
+      prev.timestamp !== next.timestamp ||
+      !isSameRecord(prev.metadata, next.metadata)
+    ) {
+      return false;
+    }
+  }
+  return true;
+};
+
 const coworkSlice = createSlice({
   name: 'cowork',
   initialState,
@@ -380,24 +412,16 @@ const coworkSlice = createSlice({
           state.currentSession.id === session.id
         ) {
           const prev = state.currentSession;
-          const prevMsgs = prev.messages;
-          const newMsgs = session.messages;
-          if (prevMsgs.length === newMsgs.length) {
-            const firstMatch = prevMsgs.length === 0 || prevMsgs[0]?.id === newMsgs[0]?.id;
-            const lastMatch =
-              prevMsgs.length === 0 ||
-              prevMsgs[prevMsgs.length - 1]?.id === newMsgs[newMsgs.length - 1]?.id;
-            if (
-              firstMatch &&
-              lastMatch &&
-              prev.status === session.status &&
-              prev.title === session.title &&
-              prev.remoteManaged === session.remoteManaged &&
-              prev.messagesOffset === (session.messagesOffset ?? 0) &&
-              prev.totalMessages === (session.totalMessages ?? session.messages.length)
-            ) {
-              return;
-            }
+          if (
+            prev.status === session.status &&
+            prev.title === session.title &&
+            prev.remoteManaged === session.remoteManaged &&
+            prev.modelOverride === session.modelOverride &&
+            prev.messagesOffset === (session.messagesOffset ?? 0) &&
+            prev.totalMessages === (session.totalMessages ?? session.messages.length) &&
+            isSameMessageList(prev.messages, session.messages)
+          ) {
+            return;
           }
         }
 
