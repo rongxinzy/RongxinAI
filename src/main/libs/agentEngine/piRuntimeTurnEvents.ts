@@ -51,6 +51,29 @@ import type { ActivePiSession, PiEvent, PiStartupLatency } from './piRuntimeSess
 import type { SessionMemoryCompletion } from '../../memory/sessionMemoryExtractor';
 import type { CoworkPersistedArtifact } from '../../../shared/cowork/artifacts';
 
+const MAX_ERROR_DETAIL_CHARS = 512;
+
+function truncateErrorDetail(value: string): string {
+  return value.length <= MAX_ERROR_DETAIL_CHARS
+    ? value
+    : `${value.slice(0, MAX_ERROR_DETAIL_CHARS)}... (${value.length} chars)`;
+}
+
+function formatAssistantErrorDetail(content: unknown): string {
+  if (!content) return '(no content)';
+  if (typeof content === 'string') return truncateErrorDetail(content);
+  try {
+    const serialized = JSON.stringify(content, (_key, val: unknown) =>
+      typeof val === 'string' && val.length > MAX_ERROR_DETAIL_CHARS
+        ? truncateErrorDetail(val)
+        : val,
+    );
+    return serialized ? truncateErrorDetail(serialized) : '(no content)';
+  } catch {
+    return '(unserializable content)';
+  }
+}
+
 export type PiSummaryOmission = Pick<
   ActivePiSession,
   | 'workspaceRoot'
@@ -424,11 +447,7 @@ export class PiRuntimeTurnEvents {
             this.emitTranslatedPiEvent(sessionId, active, event);
             this.host.transcript.finalizeActiveThinking(sessionId, active);
             const errMsg = event.message.errorMessage || 'Pi agent error';
-            const errDetail = event.message.content
-              ? typeof event.message.content === 'string'
-                ? event.message.content
-                : JSON.stringify(event.message.content)
-              : '(no content)';
+            const errDetail = formatAssistantErrorDetail(event.message.content);
             console.error('[PiRuntime] Assistant error:', errMsg, 'detail:', errDetail);
             // Defer surfacing: Pi may auto-retry this turn (auto_retry_start).
             // Persisting/emitting here would produce one error bubble per failed

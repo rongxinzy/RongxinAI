@@ -13,7 +13,7 @@ import {
   type PiUiEvent,
   type StreamingHarness,
 } from './helpers/streamingPipelineHarness';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CoworkRunPolicy } from '../src/shared/cowork/runState';
 import { CoworkStreamIpc } from '../src/shared/ipc/channels';
 import { subscribePiUiEvents } from '../src/main/appBootstrap/piUiForwarder';
@@ -226,7 +226,15 @@ describe('main-process streaming contracts (#103 P0-1..P2-10)', () => {
       const big = 'x'.repeat(MAX + 500);
       open(h);
       emitD(h, 'text_delta', 0, big);
-      fail(h, [txt(big)]);
+      const errSpy = vi.spyOn(console, 'error');
+      try {
+        fail(h, [txt(big)]);
+      } finally {
+        const errCall = errSpy.mock.calls.find(args => args[0] === '[PiRuntime] Assistant error:');
+        errSpy.mockRestore();
+        expect(typeof errCall?.[3]).toBe('string');
+        expect((errCall?.[3] as string).length).toBeLessThanOrEqual(1024);
+      }
       const before = h.sessionIpcEvents().length;
       h.emitPi({ type: 'turn_start' });
       h.tick(32);
