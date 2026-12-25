@@ -2,14 +2,10 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export const MAGPIE_COMMIT = 'f074996d93b87b17ea682c4b5951d52794bb28cb';
 export const MAGPIE_VERSION = 'zhiyuan-f074996d93b8-work-caller-v3';
-export const MAGPIE_PATCH_SHA256 =
-  'a679fc09d7961640570c78d65eb444fb2e352850453a062975eb0ddf6ef1f4c3';
-export const MAGPIE_PATCHED_SOURCE_SHA256 =
-  '311e0e3078447a782f6d95449131e49fc44195def5a1bda694bb4f69e43ac89c';
 
-const verifiedSignedBinaries = new Set<string>();
+// Maps cacheKey -> null (verified ok) or failed os-signature diagnostics.
+const signatureCheckCache = new Map<string, MagpieVerifyDiagnostics | null>();
 
 export interface VerifyMagpieBinaryOptions {
   verifySignature?: (file: string, platform: NodeJS.Platform, signal: AbortSignal) => Promise<void>;
@@ -20,7 +16,6 @@ type MagpieVerifyFailureStage = 'platform' | 'binary-missing' | 'os-signature';
 export interface MagpieVerifyDiagnostics {
   stage: MagpieVerifyFailureStage;
   binaryPath?: string;
-  manifestPath?: string;
   actualSizeBytes?: number;
   mtimeIso?: string;
   error: string;
@@ -54,7 +49,6 @@ function compactDiagnostics(diagnostics: MagpieVerifyDiagnostics): MagpieVerifyD
     degradedLaunch: diagnostics.degradedLaunch,
   };
   if (diagnostics.binaryPath !== undefined) result.binaryPath = diagnostics.binaryPath;
-  if (diagnostics.manifestPath !== undefined) result.manifestPath = diagnostics.manifestPath;
   if (diagnostics.actualSizeBytes !== undefined)
     result.actualSizeBytes = diagnostics.actualSizeBytes;
   if (diagnostics.mtimeIso !== undefined) result.mtimeIso = diagnostics.mtimeIso;
@@ -93,10 +87,7 @@ function isRegularFileFound(info: RegularFileFound | RegularFileMissing): info i
   return info.ok;
 }
 
-function resolveMagpieBinaryPaths(root: string): {
-  manifestPath: string;
-  binaryPath: string;
-} {
+function resolveMagpieBinaryPath(root: string): string {
   const target = `${process.platform}-${process.arch}`;
   if (!/^(linux|darwin|win32)-(x64|arm64)$/.test(target)) {
     throw new MagpieVerificationError(
@@ -108,11 +99,7 @@ function resolveMagpieBinaryPaths(root: string): {
       }),
     );
   }
-  const dir = path.join(root, target);
-  return {
-    manifestPath: path.join(dir, 'manifest.json'),
-    binaryPath: path.join(dir, process.platform === 'win32' ? 'magpie.exe' : 'magpie'),
-  };
+  return path.join(root, target, process.platform === 'win32' ? 'magpie.exe' : 'magpie');
 }
 
 function expectedSigningFormat(platform: NodeJS.Platform): string | undefined {
@@ -190,7 +177,8 @@ export async function verifyMagpieBinary(
   signal: AbortSignal,
   options?: VerifyMagpieBinaryOptions,
 ): Promise<string> {
-  const { manifestPath, binaryPath } = resolveMagpieBinaryPaths(root);
+  signal.throwIfAborted();
+  const binaryPath = resolveMagpieBinaryPath(root);
 
   const fileInfo = await inspectRegularFile(binaryPath);
   if (!isRegularFileFound(fileInfo)) {
@@ -199,7 +187,6 @@ export async function verifyMagpieBinary(
       compactDiagnostics({
         stage: 'binary-missing',
         binaryPath,
-        manifestPath,
         error: fileInfo.error,
         degradedLaunch: false,
       }),
@@ -210,28 +197,31 @@ export async function verifyMagpieBinary(
   if (!expectedSigningFormat(process.platform)) return binaryPath;
 
   const cacheKey = `${process.platform}:${binaryPath}:${fileInfo.size}:${fileInfo.mtimeIso}`;
-  if (verifiedSignedBinaries.has(cacheKey)) return binaryPath;
+  if (signatureCheckCache.has(cacheKey)) {
+    const cachedError = signatureCheckCache.get(cacheKey);
+    if (!cachedError) return binaryPath;
+    throw new MagpieVerificationError(cachedError.error, { ...cachedError });
+  }
 
   const verifySignature = options?.verifySignature ?? defaultVerifyOsSignature;
   try {
     await verifySignature(binaryPath, process.platform, signal);
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new MagpieVerificationError(
-      errorMessage(error),
-      compactDiagnostics({
-        stage: 'os-signature',
-        binaryPath,
-        manifestPath,
-        actualSizeBytes: fileInfo.size,
-        mtimeIso: fileInfo.mtimeIso,
-        error: errorMessage(error),
-        degradedLaunch: false,
-      }),
-      { cause: error },
-    );
+    const diagnostics = compactDiagnostics({
+      stage: 'os-signature',
+      binaryPath,
+      actualSizeBytes: fileInfo.size,
+      mtimeIso: fileInfo.mtimeIso,
+      error: errorMessage(error),
+      degradedLaunch: false,
+    });
+    // Cache failure per (size, mtime) so unsigned local builds do not repeatedly
+    // cold-start PowerShell/codesign on every restart while the binary is unchanged.
+    signatureCheckCache.set(cacheKey, diagnostics);
+    throw new MagpieVerificationError(diagnostics.error, { ...diagnostics }, { cause: error });
   }
-  verifiedSignedBinaries.add(cacheKey);
+  signatureCheckCache.set(cacheKey, null);
   return binaryPath;
 }
 
@@ -245,8 +235,8 @@ export async function resolveMagpieBinaryForLaunch(
     return { binaryPath, verified: true };
   } catch (error) {
     if (signal.aborted) throw error;
-    // OS signature check failures (e.g. unsigned local build or cold Authenticode
-    // timeout) degrade to launch; a missing binary always fails closed above.
+    // OS signature failures are diagnostic-only on launch (unsigned local builds or
+    // cold Authenticode timeouts degrade with warning logs); missing binaries fail closed.
     if (
       error instanceof MagpieVerificationError &&
       error.diagnostics.stage === 'os-signature' &&

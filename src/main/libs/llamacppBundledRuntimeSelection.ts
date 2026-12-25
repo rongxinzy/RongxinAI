@@ -26,7 +26,7 @@ export async function resolveBundledEditionRuntime(input: {
   }
   const relativePath = manifest.executable;
   const absolute = path.join(resolveBundledLlamaCppRuntimeRoot(), relativePath);
-  if (!(await fs.promises.stat(absolute).catch(() => null))?.isFile()) {
+  if (!(await fs.promises.stat(absolute).catch((): null => null))?.isFile()) {
     throw new Error(`Bundled llama.cpp runtime executable is missing: ${relativePath}`);
   }
   return {

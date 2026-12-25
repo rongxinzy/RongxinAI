@@ -10,9 +10,6 @@ import {
   verifyMagpieBinary,
   resolveMagpieBinaryForLaunch,
   MagpieVerificationError,
-  MAGPIE_COMMIT,
-  MAGPIE_PATCH_SHA256,
-  MAGPIE_PATCHED_SOURCE_SHA256,
   MAGPIE_VERSION,
 } from './integrity';
 
@@ -20,11 +17,8 @@ import { temporary } from './manager.testHarness';
 import upstream from '../../../resources/magpie/upstream.json';
 
 describe('Magpie isolation and integrity', () => {
-  it('uses the packaged source pin at app startup', () => {
-    expect(MAGPIE_COMMIT).toBe(upstream.commit);
+  it('uses the packaged version pin at app startup', () => {
     expect(MAGPIE_VERSION).toBe(upstream.version);
-    expect(MAGPIE_PATCH_SHA256).toBe(upstream.patchSha256);
-    expect(MAGPIE_PATCHED_SOURCE_SHA256).toBe(upstream.patchedTreeSha256);
   });
   it('keeps real CLI home while isolating service settings and dropping credential environment', () => {
     const env = isolatedMagpieEnvironment('/private', 1234, 'test', {
@@ -132,11 +126,12 @@ describe('Magpie isolation and integrity', () => {
   });
 
   it('caches OS signature verification per binary size and mtime', async () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
     const root = await temporary();
-    const dir = path.join(root, `${process.platform}-${process.arch}`);
+    const dir = path.join(root, `darwin-${process.arch}`);
     await fs.mkdir(dir);
-    const binary = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-    const binaryPath = path.join(dir, binary);
+    const binaryPath = path.join(dir, 'magpie');
     await fs.writeFile(binaryPath, 'binary-v1');
     let sigChecks = 0;
     const verifySignature = async () => {
@@ -145,18 +140,24 @@ describe('Magpie isolation and integrity', () => {
     try {
       await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
       await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
-      if (process.platform !== 'linux') {
-        expect(sigChecks).toBe(1);
-        await fs.writeFile(binaryPath, 'binary-v2-longer');
-        await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
-        expect(sigChecks).toBe(2);
-      }
+      expect(sigChecks).toBe(1);
+
+      const aborted = new AbortController();
+      aborted.abort(new Error('cancelled'));
+      await expect(verifyMagpieBinary(root, aborted.signal, { verifySignature })).rejects.toThrow(
+        'cancelled',
+      );
+
+      await fs.writeFile(binaryPath, 'binary-v2-longer');
+      await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
+      expect(sigChecks).toBe(2);
     } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
       await fs.rm(root, { recursive: true, force: true });
     }
   });
 
-  it('fails closed in strict mode on os-signature errors and degrades launch on them', async () => {
+  it('fails closed in strict mode on os-signature errors, caches the failure per size/mtime, and degrades launch', async () => {
     const originalPlatform = process.platform;
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
     const root = await temporary();
@@ -164,7 +165,9 @@ describe('Magpie isolation and integrity', () => {
     await fs.mkdir(dir);
     const binaryPath = path.join(dir, 'magpie');
     await fs.writeFile(binaryPath, 'binary-bytes');
+    let sigChecks = 0;
     const verifySignature = async () => {
+      sigChecks += 1;
       throw new Error('Authenticode timeout');
     };
     try {
@@ -193,6 +196,11 @@ describe('Magpie isolation and integrity', () => {
           degradedLaunch: true,
         },
       });
+      expect(sigChecks).toBe(1);
+
+      await fs.writeFile(binaryPath, 'binary-bytes-replaced');
+      await resolveMagpieBinaryForLaunch(root, new AbortController().signal, { verifySignature });
+      expect(sigChecks).toBe(2);
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
       await fs.rm(root, { recursive: true, force: true });
@@ -205,23 +213,6 @@ describe('Magpie isolation and integrity', () => {
     await fs.mkdir(dir);
     const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
     const binaryPath = path.join(dir, binaryName);
-    const manifestPath = path.join(dir, 'manifest.json');
-    await fs.writeFile(
-      manifestPath,
-      JSON.stringify({
-        schemaVersion: 1,
-        platform: process.platform,
-        arch: process.arch,
-        binary: binaryName,
-        source: {
-          commit: MAGPIE_COMMIT,
-          patchSha256: MAGPIE_PATCH_SHA256,
-          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-        },
-        version: MAGPIE_VERSION,
-        sha256: 'a'.repeat(64),
-      }),
-    );
 
     try {
       // Missing binary (ENOENT)
@@ -235,7 +226,6 @@ describe('Magpie isolation and integrity', () => {
       expect((missingErr as MagpieVerificationError).diagnostics).toMatchObject({
         stage: 'binary-missing',
         binaryPath,
-        manifestPath,
         degradedLaunch: false,
       });
 
@@ -251,7 +241,6 @@ describe('Magpie isolation and integrity', () => {
       expect((dirErr as MagpieVerificationError).diagnostics).toMatchObject({
         stage: 'binary-missing',
         binaryPath,
-        manifestPath,
         degradedLaunch: false,
       });
     } finally {

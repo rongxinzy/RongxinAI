@@ -7,13 +7,7 @@ import path from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import { projectMagpieCatalog } from './catalog';
-import {
-  MAGPIE_COMMIT,
-  MAGPIE_PATCH_SHA256,
-  MAGPIE_PATCHED_SOURCE_SHA256,
-  MAGPIE_VERSION,
-  resolveMagpieBinaryForLaunch,
-} from './integrity';
+import { MAGPIE_VERSION, resolveMagpieBinaryForLaunch } from './integrity';
 import { MagpieManager } from './manager';
 import { MAGPIE_LAN_ALLOWED_MODELS, MAGPIE_LAN_KEY_NAME } from './lanAccess';
 import { installJobRunnerFixture, setup, temporary } from './manager.testHarness';
@@ -642,32 +636,12 @@ describe('Magpie owned lifecycle', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const originalPlatform = process.platform;
     const targetPlatform = originalPlatform === 'win32' ? 'win32' : 'darwin';
-    const signingFormat = targetPlatform === 'win32' ? 'authenticode' : 'codesign';
     const resourcesRoot = await temporary();
     const platformDir = path.join(resourcesRoot, `${targetPlatform}-${process.arch}`);
     await fs.mkdir(platformDir, { recursive: true });
     const binaryName = targetPlatform === 'win32' ? 'magpie.exe' : 'magpie';
     const binaryPath = path.join(platformDir, binaryName);
     await fs.writeFile(binaryPath, 'fake-magpie-binary');
-    await fs.writeFile(
-      path.join(platformDir, 'manifest.json'),
-      JSON.stringify({
-        schemaVersion: 1,
-        platform: targetPlatform,
-        arch: process.arch,
-        binary: binaryName,
-        source: {
-          commit: MAGPIE_COMMIT,
-          patchSha256: MAGPIE_PATCH_SHA256,
-          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-        },
-        version: MAGPIE_VERSION,
-        sha256: 'a'.repeat(64),
-        buildSha256: 'c'.repeat(64),
-        sizeBytes: Buffer.byteLength('fake-magpie-binary'),
-        signing: { platform: targetPlatform, format: signingFormat },
-      }),
-    );
 
     const { manager, root, spawn } = await setup(
       { read: () => true, write: () => {} },
@@ -759,22 +733,6 @@ describe('Magpie owned lifecycle', () => {
     const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
     await fs.mkdir(platformDir, { recursive: true });
     const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-    await fs.writeFile(
-      path.join(platformDir, 'manifest.json'),
-      JSON.stringify({
-        schemaVersion: 1,
-        platform: process.platform,
-        arch: process.arch,
-        binary: binaryName,
-        source: {
-          commit: MAGPIE_COMMIT,
-          patchSha256: MAGPIE_PATCH_SHA256,
-          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-        },
-        version: MAGPIE_VERSION,
-        sha256: 'a'.repeat(64),
-      }),
-    );
 
     const spawn = vi.fn();
     const manager = new MagpieManager({
@@ -798,7 +756,6 @@ describe('Magpie owned lifecycle', () => {
         verifyDiagnostics: {
           stage: 'binary-missing',
           binaryPath: path.join(platformDir, binaryName),
-          manifestPath: path.join(platformDir, 'manifest.json'),
           degradedLaunch: false,
         },
       });
@@ -814,7 +771,6 @@ describe('Magpie owned lifecycle', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const originalPlatform = process.platform;
     const targetPlatform = originalPlatform === 'win32' ? 'win32' : 'darwin';
-    const signingFormat = targetPlatform === 'win32' ? 'authenticode' : 'codesign';
     const resourcesRoot = await temporary();
     const privateHome = await temporary();
     const platformDir = path.join(resourcesRoot, `${targetPlatform}-${process.arch}`);
@@ -822,24 +778,6 @@ describe('Magpie owned lifecycle', () => {
     const binaryName = targetPlatform === 'win32' ? 'magpie.exe' : 'magpie';
     const binaryPath = path.join(platformDir, binaryName);
     await fs.writeFile(binaryPath, 'signed-binary');
-    await fs.writeFile(
-      path.join(platformDir, 'manifest.json'),
-      JSON.stringify({
-        schemaVersion: 1,
-        platform: targetPlatform,
-        arch: process.arch,
-        binary: binaryName,
-        source: {
-          commit: MAGPIE_COMMIT,
-          patchSha256: MAGPIE_PATCH_SHA256,
-          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-        },
-        version: MAGPIE_VERSION,
-        sha256: 'a'.repeat(64),
-        buildSha256: 'c'.repeat(64),
-        signing: { platform: targetPlatform, format: signingFormat },
-      }),
-    );
 
     const manager = new MagpieManager({
       resourcesRoot,
