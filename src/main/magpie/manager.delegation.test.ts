@@ -1,8 +1,51 @@
 import fs from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
+import { LOCAL_GPU_MAGPIE_PROVIDER_ID } from '../../shared/magpie/constants';
 import { setup } from './manager.testHarness';
 
 describe('Magpie manager operation delegation', () => {
+  it.each([true, false])(
+    'refreshes one pending catalog after local model loaded=%s',
+    async loaded => {
+      const { manager, root, fetcher } = await setup();
+      const original = fetcher.getMockImplementation()!;
+      const first = Promise.withResolvers<Response>();
+      const provider = {
+        id: LOCAL_GPU_MAGPIE_PROVIDER_ID,
+        name: 'Local GPU',
+        api: 'openai-completions' as const,
+        baseUrl: 'http://127.0.0.1:1234/v1',
+        models: [{ id: 'imported-gguf' }],
+      };
+      const row = { id: provider.id + '/imported-gguf', owned_by: provider.id };
+      let reads = 0;
+      fetcher.mockImplementation(async (url, init) => {
+        if (url.endsWith('/api/providers'))
+          return Response.json({ providers: loaded ? [] : [provider] });
+        if (url.endsWith('/v1/models')) {
+          if (++reads === 1) return first.promise;
+          return Response.json({ data: loaded ? [row] : [] });
+        }
+        return original(url, init);
+      });
+      try {
+        await manager.start();
+        const before = manager.models();
+        await manager.syncHostProviders(loaded ? [provider] : []);
+        const after = [manager.models(), manager.models(), manager.models()];
+        first.resolve(Response.json({ data: loaded ? [] : [row] }));
+        for (const list of await Promise.all([before, ...after])) {
+          expect(list.map(model => model.id)).toEqual(loaded ? [row.id] : []);
+        }
+        expect(reads).toBe(2);
+      } finally {
+        first.resolve(Response.json({ data: [] }));
+        await manager.shutdown();
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('does not send the second preference write to a replacement process on the same port', async () => {
     const ports = [21001, 21002, 21001, 21002];
     const { manager, root, fetcher, child } = await setup(undefined, undefined, undefined, {
