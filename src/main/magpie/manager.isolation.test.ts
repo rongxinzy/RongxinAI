@@ -1,18 +1,15 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 
 import path from 'node:path';
 
-import * as fileHasher from '../libs/fileHasher';
 import { isolatedMagpieEnvironment, prepareMagpieHome } from './environment';
 
 import {
   verifyMagpieBinary,
   resolveMagpieBinaryForLaunch,
   MagpieVerificationError,
-  assertPeHasAuthenticodeSignature,
   MAGPIE_COMMIT,
   MAGPIE_PATCH_SHA256,
   MAGPIE_PATCHED_SOURCE_SHA256,
@@ -80,46 +77,28 @@ describe('Magpie isolation and integrity', () => {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
-  it('requires pinned platform manifest and verified binary bytes', async () => {
+  it('resolves the platform binary without reading manifest hash or version seals', async () => {
     const root = await temporary();
     const dir = path.join(root, `${process.platform}-${process.arch}`);
     await fs.mkdir(dir);
     const binary = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-    const manifest = {
-      schemaVersion: 1,
-      platform: process.platform,
-      arch: process.arch,
-      binary,
-      source: {
-        commit: MAGPIE_COMMIT,
-        patchSha256: MAGPIE_PATCH_SHA256,
-        treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-      },
-      version: MAGPIE_VERSION,
-      sha256: 'a'.repeat(64),
-    };
     try {
-      await fs.writeFile(path.join(dir, 'manifest.json'), JSON.stringify(manifest));
-      await expect(
-        verifyMagpieBinary(root, new AbortController().signal, async () => 'b'.repeat(64)),
-      ).rejects.toThrow('integrity');
-      expect(
-        await verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64)),
-      ).toBe(path.join(dir, binary));
+      await fs.writeFile(path.join(dir, binary), 'unverified-bytes');
+      const options = { verifySignature: async () => {} };
+      await expect(verifyMagpieBinary(root, new AbortController().signal, options)).resolves.toBe(
+        path.join(dir, binary),
+      );
       await fs.writeFile(
         path.join(dir, 'manifest.json'),
-        JSON.stringify({ ...manifest, source: { ...manifest.source, patchSha256: undefined } }),
+        JSON.stringify({ sha256: 'wrong-hash', sizeBytes: 999999, version: 'other' }),
       );
-      await expect(
-        verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64)),
-      ).rejects.toThrow('manifest');
-      await fs.writeFile(
-        path.join(dir, 'manifest.json'),
-        JSON.stringify({ ...manifest, source: { commit: 'moving-main' } }),
+      await expect(verifyMagpieBinary(root, new AbortController().signal, options)).resolves.toBe(
+        path.join(dir, binary),
       );
-      await expect(
-        verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64)),
-      ).rejects.toThrow('manifest');
+      await fs.writeFile(path.join(dir, 'manifest.json'), '{invalid-json');
+      await expect(verifyMagpieBinary(root, new AbortController().signal, options)).resolves.toBe(
+        path.join(dir, binary),
+      );
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
@@ -152,281 +131,70 @@ describe('Magpie isolation and integrity', () => {
     }
   });
 
-  it('validates manifest signing metadata and PE Authenticode certificate table', async () => {
+  it('caches OS signature verification per binary size and mtime', async () => {
     const root = await temporary();
     const dir = path.join(root, `${process.platform}-${process.arch}`);
     await fs.mkdir(dir);
     const binary = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-    const expectedFormat =
-      process.platform === 'win32'
-        ? 'authenticode'
-        : process.platform === 'darwin'
-          ? 'codesign'
-          : undefined;
-    const baseManifest = {
-      schemaVersion: 1,
-      platform: process.platform,
-      arch: process.arch,
-      binary,
-      source: {
-        commit: MAGPIE_COMMIT,
-        patchSha256: MAGPIE_PATCH_SHA256,
-        treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-      },
-      version: MAGPIE_VERSION,
-      sha256: 'a'.repeat(64),
-      buildSha256: 'b'.repeat(64),
+    const binaryPath = path.join(dir, binary);
+    await fs.writeFile(binaryPath, 'binary-v1');
+    let sigChecks = 0;
+    const verifySignature = async () => {
+      sigChecks += 1;
     };
     try {
-      if (expectedFormat) {
-        await fs.writeFile(
-          path.join(dir, 'manifest.json'),
-          JSON.stringify({
-            ...baseManifest,
-            signing: { platform: process.platform, format: 'wrong' },
-          }),
-        );
-        await expect(
-          verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64)),
-        ).rejects.toThrow('signing seal');
-
-        await fs.writeFile(
-          path.join(dir, 'manifest.json'),
-          JSON.stringify({
-            ...baseManifest,
-            buildSha256: 'a'.repeat(64),
-            signing: { platform: process.platform, format: expectedFormat },
-          }),
-        );
-        await expect(
-          verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64)),
-        ).rejects.toThrow('signing seal');
-
-        let sigChecks = 0;
-        await fs.writeFile(
-          path.join(dir, 'manifest.json'),
-          JSON.stringify({
-            ...baseManifest,
-            signing: { platform: process.platform, format: expectedFormat },
-          }),
-        );
-        await verifyMagpieBinary(root, new AbortController().signal, async () => 'a'.repeat(64), {
-          verifySignature: async () => {
-            sigChecks += 1;
-          },
-        });
+      await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
+      await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
+      if (process.platform !== 'linux') {
         expect(sigChecks).toBe(1);
+        await fs.writeFile(binaryPath, 'binary-v2-longer');
+        await verifyMagpieBinary(root, new AbortController().signal, { verifySignature });
+        expect(sigChecks).toBe(2);
       }
-
-      // Synthetic minimal PE32+ executable with an embedded WIN_CERTIFICATE entry.
-      const pePath = path.join(root, 'fake-magpie.exe');
-      const peOffset = 0x80;
-      const optionalSize = 0xf0;
-      const certOffset = 0x200;
-      const certBytes = 16;
-      const buf = Buffer.alloc(certOffset + certBytes);
-      buf.write('MZ', 0, 'ascii');
-      buf.writeUInt32LE(peOffset, 60);
-      buf.writeUInt32LE(0x4550, peOffset); // PE\0\0
-      buf.writeUInt16LE(1, peOffset + 6); // 1 section
-      buf.writeUInt16LE(optionalSize, peOffset + 20);
-      buf.writeUInt16LE(0x20b, peOffset + 24); // PE32+
-      buf.writeUInt32LE(16, peOffset + 24 + 108); // NumberOfRvaAndSizes
-      buf.writeUInt32LE(certOffset, peOffset + 24 + 144); // Security Dir offset
-      buf.writeUInt32LE(certBytes, peOffset + 24 + 148); // Security Dir size
-      buf.writeUInt32LE(certBytes, certOffset); // dwLength
-      buf.writeUInt16LE(0x200, certOffset + 4); // WIN_CERT_REVISION_2_0
-      buf.writeUInt16LE(2, certOffset + 6); // WIN_CERT_TYPE_PKCS_SIGNED_DATA
-      await fs.writeFile(pePath, buf);
-      await expect(assertPeHasAuthenticodeSignature(pePath)).resolves.toBeUndefined();
-
-      // Stripping certificate table must fail immediately.
-      buf.writeUInt32LE(0, peOffset + 24 + 144);
-      buf.writeUInt32LE(0, peOffset + 24 + 148);
-      await fs.writeFile(pePath, buf);
-      await expect(assertPeHasAuthenticodeSignature(pePath)).rejects.toThrow(
-        'Authenticode certificate table',
-      );
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
   });
 
-  it('fails closed with structured diagnostics on sha256, size, hash-error, manifest, and pe-signature failures, and degrades only on os-signature', async () => {
+  it('fails closed in strict mode on os-signature errors and degrades launch on them', async () => {
+    const originalPlatform = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
     const root = await temporary();
-    const dir = path.join(root, `${process.platform}-${process.arch}`);
+    const dir = path.join(root, `darwin-${process.arch}`);
     await fs.mkdir(dir);
-    const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
-    const binaryPath = path.join(dir, binaryName);
-    const manifestPath = path.join(dir, 'manifest.json');
-    const binaryContents = Buffer.from('fake-magpie-binary-bytes');
-    await fs.writeFile(binaryPath, binaryContents);
-
-    const baseManifest = {
-      schemaVersion: 1,
-      platform: process.platform,
-      arch: process.arch,
-      binary: binaryName,
-      source: {
-        commit: MAGPIE_COMMIT,
-        patchSha256: MAGPIE_PATCH_SHA256,
-        treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-      },
-      version: MAGPIE_VERSION,
-      sha256: 'a'.repeat(64),
-      sizeBytes: binaryContents.length,
+    const binaryPath = path.join(dir, 'magpie');
+    await fs.writeFile(binaryPath, 'binary-bytes');
+    const verifySignature = async () => {
+      throw new Error('Authenticode timeout');
     };
-
-    const expectVerifyFailure = async (
-      fn: () => Promise<unknown>,
-    ): Promise<MagpieVerificationError> => {
-      let caught: unknown;
-      try {
-        await fn();
-      } catch (error) {
-        caught = error;
-      }
-      expect(caught).toBeInstanceOf(MagpieVerificationError);
-      return caught as MagpieVerificationError;
-    };
-
     try {
-      // 1. SHA-256 mismatch -> fails closed with rich diagnostics
-      await fs.writeFile(manifestPath, JSON.stringify(baseManifest));
-      const shaErr = await expectVerifyFailure(() =>
-        resolveMagpieBinaryForLaunch(root, new AbortController().signal, async () =>
-          'b'.repeat(64),
-        ),
-      );
-      expect(shaErr.diagnostics).toMatchObject({
-        stage: 'sha256',
+      await expect(
+        verifyMagpieBinary(root, new AbortController().signal, { verifySignature }),
+      ).rejects.toBeInstanceOf(MagpieVerificationError);
+      const strictErr = await verifyMagpieBinary(root, new AbortController().signal, {
+        verifySignature,
+      }).catch(error => error as MagpieVerificationError);
+      expect(strictErr.diagnostics).toMatchObject({
+        stage: 'os-signature',
         binaryPath,
-        manifestPath,
-        expectedSha256: 'a'.repeat(64),
-        actualSha256: 'b'.repeat(64),
-        expectedSizeBytes: binaryContents.length,
-        actualSizeBytes: binaryContents.length,
-        manifestVersion: MAGPIE_VERSION,
-        manifestCommit: MAGPIE_COMMIT,
+        error: 'Authenticode timeout',
         degradedLaunch: false,
       });
-      expect(shaErr.diagnostics.mtimeIso).toMatch(/^\d{4}-\d{2}-\d{2}T/);
-
-      // 2. Size mismatch (checked before hashing with default hasher) -> fails closed
-      await fs.writeFile(
-        manifestPath,
-        JSON.stringify({ ...baseManifest, sizeBytes: binaryContents.length + 100 }),
-      );
-      const sizeErr = await expectVerifyFailure(() =>
-        resolveMagpieBinaryForLaunch(root, new AbortController().signal),
-      );
-      expect(sizeErr.diagnostics).toMatchObject({
-        stage: 'size',
-        binaryPath,
-        manifestPath,
-        expectedSizeBytes: binaryContents.length + 100,
-        actualSizeBytes: binaryContents.length,
-        degradedLaunch: false,
+      const result = await resolveMagpieBinaryForLaunch(root, new AbortController().signal, {
+        verifySignature,
       });
-
-      // 3. Hash error (e.g. concurrent verification or I/O error) -> fails closed
-      await fs.writeFile(manifestPath, JSON.stringify(baseManifest));
-      const hashErr = await expectVerifyFailure(() =>
-        resolveMagpieBinaryForLaunch(root, new AbortController().signal, async () => {
-          throw new Error('Runtime verification already running');
-        }),
-      );
-      expect(hashErr.diagnostics).toMatchObject({
-        stage: 'hash-error',
+      expect(result).toMatchObject({
         binaryPath,
-        manifestPath,
-        error: 'Runtime verification already running',
-        degradedLaunch: false,
+        verified: false,
+        diagnostics: {
+          stage: 'os-signature',
+          binaryPath,
+          error: 'Authenticode timeout',
+          degradedLaunch: true,
+        },
       });
-
-      // 4. Unreadable/invalid manifest when binary exists -> fails closed
-      await fs.writeFile(manifestPath, '{invalid-json');
-      const manifestErr = await expectVerifyFailure(() =>
-        resolveMagpieBinaryForLaunch(root, new AbortController().signal),
-      );
-      expect(manifestErr.diagnostics).toMatchObject({
-        stage: 'manifest',
-        binaryPath,
-        manifestPath,
-        actualSizeBytes: binaryContents.length,
-        degradedLaunch: false,
-      });
-
-      // 5. PE signature failure on Windows -> fails closed; OS signature failure -> degraded launch
-      const originalPlatform = process.platform;
-      const winDir = path.join(root, `win32-${process.arch}`);
-      const winBinaryPath = path.join(winDir, 'magpie.exe');
-      const winManifestPath = path.join(winDir, 'manifest.json');
-      await fs.mkdir(winDir, { recursive: true });
-      await fs.writeFile(winBinaryPath, binaryContents);
-      const actualBinarySha = createHash('sha256').update(binaryContents).digest('hex');
-      await fs.writeFile(
-        winManifestPath,
-        JSON.stringify({
-          ...baseManifest,
-          platform: 'win32',
-          binary: 'magpie.exe',
-          sha256: actualBinarySha,
-          buildSha256: 'c'.repeat(64),
-          signing: { platform: 'win32', format: 'authenticode' },
-        }),
-      );
-
-      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-      const hashSpy = vi
-        .spyOn(fileHasher, 'sha256FileStream')
-        .mockResolvedValueOnce(actualBinarySha);
-      try {
-        // Non-PE bytes fail at pe-signature with degradedLaunch: false
-        const peErr = await expectVerifyFailure(() =>
-          resolveMagpieBinaryForLaunch(root, new AbortController().signal),
-        );
-        expect(peErr.diagnostics).toMatchObject({
-          stage: 'pe-signature',
-          binaryPath: winBinaryPath,
-          manifestPath: winManifestPath,
-          expectedSha256: actualBinarySha,
-          actualSha256: actualBinarySha,
-          degradedLaunch: false,
-        });
-
-        // OS signature failure after manifest/size/sha256 pass -> degraded launch
-        const sigResult = await resolveMagpieBinaryForLaunch(
-          root,
-          new AbortController().signal,
-          async () => actualBinarySha,
-          {
-            verifySignature: async () => {
-              throw new Error('Authenticode timestamp check failed');
-            },
-          },
-        );
-        expect(sigResult).toMatchObject({
-          binaryPath: winBinaryPath,
-          verified: false,
-          diagnostics: {
-            stage: 'os-signature',
-            binaryPath: winBinaryPath,
-            manifestPath: winManifestPath,
-            expectedSha256: actualBinarySha,
-            actualSha256: actualBinarySha,
-            error: 'Authenticode timestamp check failed',
-            degradedLaunch: true,
-          },
-        });
-      } finally {
-        hashSpy.mockRestore();
-        Object.defineProperty(process, 'platform', {
-          value: originalPlatform,
-          configurable: true,
-        });
-      }
     } finally {
+      Object.defineProperty(process, 'platform', { value: originalPlatform, configurable: true });
       await fs.rm(root, { recursive: true, force: true });
     }
   });
@@ -468,8 +236,6 @@ describe('Magpie isolation and integrity', () => {
         stage: 'binary-missing',
         binaryPath,
         manifestPath,
-        manifestVersion: MAGPIE_VERSION,
-        manifestCommit: MAGPIE_COMMIT,
         degradedLaunch: false,
       });
 

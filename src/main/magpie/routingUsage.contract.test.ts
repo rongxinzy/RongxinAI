@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -76,11 +74,7 @@ describe('magpie routing and usage API contract', () => {
           TMP: root,
         },
         verify: (dir, signal) =>
-          verifyMagpieBinary(dir, signal, async file => {
-            const hash = createHash('sha256');
-            for await (const chunk of createReadStream(file)) hash.update(chunk);
-            return hash.digest('hex');
-          }),
+          verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
       });
       const usage = new MagpieRoutingUsageService(manager);
       try {

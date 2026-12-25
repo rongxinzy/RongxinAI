@@ -3,16 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  MAGPIE_COMMIT,
-  MAGPIE_PATCH_SHA256,
-  MAGPIE_PATCHED_SOURCE_SHA256,
-  MAGPIE_VERSION,
-  verifyMagpieBinary,
-} from './integrity';
+import { verifyMagpieBinary } from './integrity';
 
 vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
-vi.mock('../libs/fileHasher', () => ({ sha256FileStream: vi.fn(async () => 'a'.repeat(64)) }));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -37,24 +30,6 @@ async function signedFixture() {
   binary.writeUInt16LE(0x200, 516);
   binary.writeUInt16LE(2, 518);
   await fs.writeFile(path.join(dir, 'magpie.exe'), binary);
-  await fs.writeFile(
-    path.join(dir, 'manifest.json'),
-    JSON.stringify({
-      schemaVersion: 1,
-      platform: process.platform,
-      arch: process.arch,
-      binary: 'magpie.exe',
-      source: {
-        commit: MAGPIE_COMMIT,
-        patchSha256: MAGPIE_PATCH_SHA256,
-        treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-      },
-      version: MAGPIE_VERSION,
-      sha256: 'a'.repeat(64),
-      buildSha256: 'b'.repeat(64),
-      signing: { platform: process.platform, format: 'authenticode' },
-    }),
-  );
   return root;
 }
 

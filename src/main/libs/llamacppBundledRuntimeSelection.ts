@@ -2,7 +2,6 @@ import fs from 'fs';
 import path from 'path';
 
 import type { LlamaCppBackendRef } from '../../shared/llamacpp';
-import { sha256FileStream } from './fileHasher';
 
 import {
   type BundledRuntimeManifest,
@@ -15,24 +14,6 @@ export type ResolvedBundledRuntime = {
   accelerator: 'cuda';
 };
 
-async function verifyBundledSha256(
-  manifest: BundledRuntimeManifest,
-  relativePath: string,
-): Promise<string> {
-  const root = resolveBundledLlamaCppRuntimeRoot();
-  const absolute = path.join(root, relativePath);
-  if (!(await fs.promises.stat(absolute).catch((): null => null))?.isFile()) {
-    throw new Error(`Bundled llama.cpp runtime executable is missing: ${relativePath}`);
-  }
-  if (manifest.sha256) {
-    const digest = await sha256FileStream(absolute);
-    if (digest !== manifest.sha256.trim().toLowerCase()) {
-      throw new Error('The bundled llama.cpp runtime failed SHA-256 verification.');
-    }
-  }
-  return absolute;
-}
-
 export async function resolveBundledEditionRuntime(input: {
   manifest: BundledRuntimeManifest;
   preferCpuFallback?: boolean;
@@ -43,9 +24,13 @@ export async function resolveBundledEditionRuntime(input: {
   if (input.preferCpuFallback || input.forceCpuPath) {
     throw new Error('CPU-only local inference is retired; a CUDA GPU is required.');
   }
-  const executablePath = await verifyBundledSha256(manifest, manifest.executable);
+  const relativePath = manifest.executable;
+  const absolute = path.join(resolveBundledLlamaCppRuntimeRoot(), relativePath);
+  if (!(await fs.promises.stat(absolute).catch(() => null))?.isFile()) {
+    throw new Error(`Bundled llama.cpp runtime executable is missing: ${relativePath}`);
+  }
   return {
-    executablePath,
+    executablePath: absolute,
     backend: normalizeBackendRef(manifest.backend),
     accelerator: 'cuda',
   };

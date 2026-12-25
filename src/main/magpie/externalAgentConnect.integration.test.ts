@@ -1,5 +1,3 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import os from 'node:os';
@@ -155,12 +153,7 @@ function createManager(root: string, binDir: string, gatewayPortRef: { value: nu
         gatewayPortRef.value = port;
       },
     },
-    verify: (dir, signal) =>
-      verifyMagpieBinary(dir, signal, async file => {
-        const hash = createHash('sha256');
-        for await (const chunk of createReadStream(file)) hash.update(chunk);
-        return hash.digest('hex');
-      }),
+    verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
   });
 }
 

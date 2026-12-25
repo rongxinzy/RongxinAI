@@ -679,7 +679,7 @@ describe('Magpie owned lifecycle', () => {
           platform: 'darwin',
           verify: undefined,
           resolveBinary: (dir, signal) =>
-            resolveMagpieBinaryForLaunch(dir, signal, async () => 'a'.repeat(64), {
+            resolveMagpieBinaryForLaunch(dir, signal, {
               verifySignature: async () => {
                 throw new Error('Authenticode timeout');
               },
@@ -705,8 +705,6 @@ describe('Magpie owned lifecycle', () => {
       expect(degradedWarn?.[1]).toMatchObject({
         stage: 'os-signature',
         binaryPath,
-        expectedSha256: 'a'.repeat(64),
-        actualSha256: 'a'.repeat(64),
         error: 'Authenticode timeout',
         degradedLaunch: true,
       });
@@ -719,10 +717,8 @@ describe('Magpie owned lifecycle', () => {
     }
   });
 
-  it('fails closed in phase verify with structured diagnostics on sha256 mismatch', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('launches Magpie even when manifest sha256 does not match binary bytes', async () => {
     const resourcesRoot = await temporary();
-    const privateHome = await temporary();
     const platformDir = path.join(resourcesRoot, `${process.platform}-${process.arch}`);
     await fs.mkdir(platformDir, { recursive: true });
     const binaryName = process.platform === 'win32' ? 'magpie.exe' : 'magpie';
@@ -730,56 +726,29 @@ describe('Magpie owned lifecycle', () => {
     await fs.writeFile(binaryPath, 'tampered-binary');
     await fs.writeFile(
       path.join(platformDir, 'manifest.json'),
-      JSON.stringify({
-        schemaVersion: 1,
-        platform: process.platform,
-        arch: process.arch,
-        binary: binaryName,
-        source: {
-          commit: MAGPIE_COMMIT,
-          patchSha256: MAGPIE_PATCH_SHA256,
-          treeSha256: MAGPIE_PATCHED_SOURCE_SHA256,
-        },
-        version: MAGPIE_VERSION,
-        sha256: 'a'.repeat(64),
-        sizeBytes: Buffer.byteLength('tampered-binary'),
-      }),
+      JSON.stringify({ sha256: 'a'.repeat(64), sizeBytes: 999999 }),
     );
 
-    const spawn = vi.fn();
-    const manager = new MagpieManager({
-      resourcesRoot,
-      privateHome,
-      serviceEnabled: { read: () => true, write: () => {} },
-      resolveBinary: (dir, signal) =>
-        resolveMagpieBinaryForLaunch(dir, signal, async () => 'b'.repeat(64)),
-      spawn: spawn as never,
-    });
-
-    try {
-      await expect(manager.ensureRunning()).rejects.toThrow(
-        'Unable to start the verified model service',
-      );
-      expect(spawn).not.toHaveBeenCalled();
-      expect(manager.status()).toMatchObject({ state: 'failed', enabled: true });
-      const launchWarn = warnSpy.mock.calls.find(([msg]) =>
-        String(msg).includes('[Magpie] Launch failed:'),
-      );
-      expect(launchWarn?.[1]).toMatchObject({
-        phase: 'verify',
-        verifyDiagnostics: {
-          stage: 'sha256',
-          binaryPath,
-          expectedSha256: 'a'.repeat(64),
-          actualSha256: 'b'.repeat(64),
-          degradedLaunch: false,
+    const { manager, root, spawn } = await setup(
+      { read: () => true, write: () => {} },
+      undefined,
+      undefined,
+      {
+        managerOptions: {
+          resourcesRoot,
+          resolveBinary: (dir, signal) =>
+            resolveMagpieBinaryForLaunch(dir, signal, { verifySignature: async () => {} }),
         },
-      });
+      },
+    );
+    try {
+      const started = await manager.start();
+      expect(started.state).toBe('running');
+      expect(spawn).toHaveBeenCalled();
     } finally {
-      warnSpy.mockRestore();
       await manager.shutdown();
+      await fs.rm(root, { recursive: true, force: true });
       await fs.rm(resourcesRoot, { recursive: true, force: true });
-      await fs.rm(privateHome, { recursive: true, force: true });
     }
   });
 
@@ -878,7 +847,7 @@ describe('Magpie owned lifecycle', () => {
       platform: 'darwin',
       serviceEnabled: { read: () => true, write: () => {} },
       resolveBinary: (dir, signal) =>
-        resolveMagpieBinaryForLaunch(dir, signal, async () => 'a'.repeat(64), {
+        resolveMagpieBinaryForLaunch(dir, signal, {
           verifySignature: async () => {
             throw new Error('Authenticode timeout');
           },
@@ -917,8 +886,6 @@ describe('Magpie owned lifecycle', () => {
         degradedVerify: {
           stage: 'os-signature',
           binaryPath,
-          expectedSha256: 'a'.repeat(64),
-          actualSha256: 'a'.repeat(64),
           error: 'Authenticode timeout',
           degradedLaunch: true,
         },

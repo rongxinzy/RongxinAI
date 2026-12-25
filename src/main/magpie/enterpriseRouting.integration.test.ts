@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import os from 'node:os';
@@ -39,12 +38,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: path.join(root, 'empty-bin') },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     const cases = [
       {
@@ -213,12 +207,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     const bridge = new ZhiyuanManagedProviderBridge();
     const dispose = bridge.registerSource({
