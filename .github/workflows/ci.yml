@@ -77,7 +77,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: ~/.cache/tla2tools
-          key: tla2tools-${{ runner.os }}-v1.8.0-14609307
+          key: tla2tools-${{ runner.os }}-v1.8.0-9b36e67c
       - name: Install checksum-pinned TLA+ model checker
         if: steps.tla2tools-cache.outputs.cache-hit != 'true'
         run: |
@@ -85,10 +85,10 @@ jobs:
           curl --fail --location --retry 3 --max-time 120 \
             https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar \
             -o "$HOME/.cache/tla2tools/tla2tools.jar"
-          echo "146093074e502bcb04763af8c32bb70d29f7ce7bc1a0f1107b139725385dcf89  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
+          echo "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
       - name: Verify TLA+ formal models with TLC
         run: |
-          echo "146093074e502bcb04763af8c32bb70d29f7ce7bc1a0f1107b139725385dcf89  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
+          echo "9b36e67cd0e1200c7c9cb7cb33ee3b23ace9df55d15e90a9a939f04a5a771ea1  $HOME/.cache/tla2tools/tla2tools.jar" | sha256sum --check
           bun run test:formal
 
   typecheck:
