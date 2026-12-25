@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import { APP_MANIFEST_FILE_NAME, buildAppDir } from './build-app-dir';
@@ -12,6 +13,7 @@ import {
   ReleaseChannel,
   resolveVelopackChannel,
   resolveVelopackFeedUrl,
+  resolveProductIdentity,
 } from './product-identity';
 
 const tempDirs: string[] = [];
@@ -27,6 +29,81 @@ afterEach(async () => {
 });
 
 describe('product-identity & build-app-dir (Two-package.json L1 staging)', () => {
+  test.each([false, true])(
+    'embeds the shortcut icon and Windows identity before signing (enterprise=%s)',
+    async enterprise => {
+      const project = await makeTempDir('zhiyuan-pe-');
+      const dist = path.join(project, 'node_modules', 'electron', 'dist');
+      const icon = path.join('build', 'icons', 'win', 'icon.ico');
+      const iconBytes = await fsp.readFile(icon);
+      const images = Data.IconFile.from(iconBytes).icons.map(item => item.data);
+      const version = '2026.12.25-build.3';
+      const identity = resolveProductIdentity(enterprise);
+      const original = NtExecutable.createEmpty(false, false);
+      const resources = NtExecutableResource.from(original);
+      Resource.IconGroupEntry.replaceIconsForResource(
+        resources.entries,
+        1,
+        1033,
+        images.slice(0, 1),
+      );
+      const language = { lang: 1033, codepage: 1200 };
+      Resource.VersionInfo.create(1033, {}, [
+        { ...language, values: { ProductName: 'Electron', SquirrelAwareVersion: '1' } },
+      ]).outputToResourceEntries(resources.entries);
+      resources.outputResource(original);
+      const electron = Buffer.from(original.generate());
+      for (const dir of [
+        dist,
+        path.join(project, path.dirname(icon)),
+        path.join(project, 'dist'),
+        path.join(project, 'dist-electron'),
+      ]) {
+        await fsp.mkdir(dir, { recursive: true });
+      }
+      await fsp.writeFile(
+        path.join(project, 'package.json'),
+        JSON.stringify({ name: 'app', version }),
+      );
+      await fsp.writeFile(path.join(dist, 'electron.exe'), electron);
+      await fsp.writeFile(path.join(project, icon), iconBytes);
+      const outputDir = path.join(project, 'stage');
+      const options = {
+        projectRoot: project,
+        outputDir,
+        platform: PackagingPlatform.Win32,
+        arch: PackagingArch.X64,
+        edition: enterprise ? PackagingEdition.Lite : PackagingEdition.Cuda,
+        enterprise,
+        withElectron: true,
+        resourceMappings: [],
+        runtimeDependencies: [],
+      };
+      const manifest = await buildAppDir(options);
+      const exe = NtExecutable.from(
+        await fsp.readFile(path.join(outputDir, manifest.executableName)),
+      );
+      const { entries } = NtExecutableResource.from(exe);
+      const [group] = Resource.IconGroupEntry.fromEntries(entries);
+      const bytes = (image: (typeof images)[number]) =>
+        Buffer.from(image.isIcon() ? image.generate() : image.bin);
+      expect(group.getIconItemsFromEntries(entries).map(bytes)).toEqual(images.map(bytes));
+      const [info] = Resource.VersionInfo.fromEntries(entries);
+      expect(info.getStringValues(language)).toMatchObject({
+        ProductName: identity.displayName,
+        FileDescription: identity.displayName,
+        OriginalFilename: manifest.executableName,
+        ProductVersion: version,
+        FileVersion: version,
+        SquirrelAwareVersion: '1',
+      });
+      expect(info.fixedInfo.fileVersionLS).toBe((25 << 16) | 3);
+      expect(await fsp.readFile(path.join(dist, 'electron.exe'))).toEqual(electron);
+      await fsp.unlink(path.join(project, icon));
+      await expect(buildAppDir(options)).rejects.toThrow('icon.ico');
+    },
+  );
+
   test('generates deterministic ASCII executable names and Velopack channel URLs', () => {
     expect(
       resolveVelopackChannel({
