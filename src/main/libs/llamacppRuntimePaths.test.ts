@@ -121,7 +121,6 @@ const mocks = vi.hoisted(() => ({
   manifest: vi.fn<() => BundledRuntimeManifest | undefined>(),
   bundled: vi.fn(() => true),
   nvidia: vi.fn<() => Promise<NvidiaSmiSnapshot | null>>(),
-  hash: vi.fn<() => Promise<string>>(),
   execFile: vi.fn(),
 }));
 
@@ -139,7 +138,6 @@ vi.mock('./llamacppNvidiaEnvironment', async importOriginal => ({
   ...(await importOriginal<typeof import('./llamacppNvidiaEnvironment')>()),
   getLlamaCppNvidiaSnapshot: mocks.nvidia,
 }));
-vi.mock('./fileHasher', () => ({ sha256FileStream: mocks.hash }));
 
 const originalPlatform = process.platform;
 
@@ -218,19 +216,8 @@ test('a missing bundled manifest does not select an unrelated executable', async
   await expect(findLlamaCppExecutable()).resolves.toBeNull();
 });
 
-test('bundled hash verification awaits the worker and rejects a modified CUDA executable', async () => {
+test('bundled CUDA executable resolves without manifest SHA-256 gating', async () => {
   mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
   manifest.sha256 = 'a'.repeat(64);
-  mocks.hash.mockResolvedValue('b'.repeat(64));
-  const readSync = vi.spyOn(fs, 'readFileSync');
-  await expect(findLlamaCppExecutable()).rejects.toThrow('SHA-256 verification');
-  expect(mocks.hash).toHaveBeenCalledWith(path.join(root, manifest.executable));
-  expect(readSync).not.toHaveBeenCalled();
-});
-
-test('bundled hash verification accepts the worker digest', async () => {
-  mocks.nvidia.mockResolvedValue(nvidiaSnapshot(['8.9']));
-  manifest.sha256 = 'a'.repeat(64);
-  mocks.hash.mockResolvedValue(manifest.sha256);
   await expect(findLlamaCppExecutable()).resolves.toBe(path.join(root, manifest.executable));
 });

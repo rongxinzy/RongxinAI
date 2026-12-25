@@ -3,8 +3,7 @@ import { build } from 'esbuild';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import fs from 'node:fs/promises';
-import { createReadStream } from 'node:fs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
@@ -90,12 +89,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
         TMP: root,
       },
       // Vitest runs TS without the emitted worker JS; production uses the bounded worker.
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     try {
       const started = await manager.start();
@@ -172,12 +166,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: process.env.PATH, TEMP: root, TMP: root },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     try {
       const started = await manager.start();
@@ -316,12 +305,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     const settings = async () => {
       const connection = manager.managementConnection();
@@ -457,12 +441,7 @@ it
       },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     let organization: AISphereService | undefined;
     const db = new Database(':memory:');
@@ -721,12 +700,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: process.env.PATH, TEMP: root, TMP: root },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     try {
       expect((await manager.start()).state).toBe('running');
@@ -786,12 +760,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: process.env.PATH, TEMP: root, TMP: root },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     try {
       expect((await manager.start()).state).toBe('running');
@@ -859,12 +828,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: process.env.PATH, TEMP: root, TMP: root },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     try {
       expect((await manager.start()).state).toBe('running');
@@ -922,12 +886,7 @@ it.skipIf(process.env.ZHIYUAN_MAGPIE_SMOKE !== '1')(
       environment: { HOME: root, USERPROFILE: root, PATH: process.env.PATH, TEMP: root, TMP: root },
       parseCatalog: async bytes =>
         projectMagpieCatalog(JSON.parse(new TextDecoder().decode(bytes))),
-      verify: (dir, signal) =>
-        verifyMagpieBinary(dir, signal, async file => {
-          const hash = createHash('sha256');
-          for await (const chunk of createReadStream(file)) hash.update(chunk);
-          return hash.digest('hex');
-        }),
+      verify: (dir, signal) => verifyMagpieBinary(dir, signal, { verifySignature: async () => {} }),
     });
     const readExposed = async (id: string) => {
       const connection = manager.managementConnection();
