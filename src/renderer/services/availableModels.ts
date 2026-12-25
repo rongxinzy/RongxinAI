@@ -83,11 +83,21 @@ function applyMagpieCatalog(
 }
 export async function refreshMagpieModels(): Promise<MagpieModelCatalog> {
   const request = ++catalogRequest;
-  const [catalog, eligibility, providers] = await Promise.all([
+  let providers: MagpieProviderSummary[] | undefined;
+  const metadata = readProviders().then(list => {
+    providers = list;
+  });
+  const [catalog, eligibility] = await Promise.all([
     window.electron.magpie.catalog(),
     readLocalEligibility(),
-    readProviders(),
   ]);
+  if (request !== catalogRequest) return catalog;
+  // A slow supplier lookup must not delay a local load or leave an unloaded model selectable.
+  if (!providers && (eligibility.size || localEligibility.size)) {
+    localEligibility = eligibility;
+    applyMagpieCatalog(catalog);
+  }
+  await metadata;
   if (request !== catalogRequest) return catalog;
   localEligibility = eligibility;
   applyMagpieCatalog(catalog, providers);
