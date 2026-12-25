@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit';
 
 import { ELECTRON_RUNTIME_DEPENDENCIES } from '../electron-runtime-dependencies.mjs';
 import { OFFLINE_SEEDS_DIR_NAME } from '../../src/main/toolchains/constants';
@@ -333,6 +334,42 @@ async function computeDirectoryTreeSha256(
   return { sha256: hash.digest('hex'), files };
 }
 
+async function brandWindowsExecutable(
+  executable: string,
+  iconPath: string,
+  identity: ProductIdentity,
+  version: string,
+): Promise<void> {
+  // Velopack creates and refreshes desktop shortcuts with mainExe,0. Edit only the unsigned staging copy.
+  const images = Data.IconFile.from(await fsp.readFile(iconPath)).icons.map(item => item.data);
+  const exe = NtExecutable.from(await fsp.readFile(executable));
+  const resources = NtExecutableResource.from(exe);
+  const { entries } = resources;
+  const [group] = Resource.IconGroupEntry.fromEntries(entries);
+  const [info] = Resource.VersionInfo.fromEntries(entries);
+  if (!images.length || !group || !info?.getAllLanguagesForStringValues().length) {
+    throw new Error('Missing Windows icon or executable version resources');
+  }
+  Resource.IconGroupEntry.replaceIconsForResource(entries, group.id, group.lang, images);
+  const numericVersion = version.replace(/-(?:build|acceptance)\.(\d+).*$/, '.$1').split(/[-+]/)[0];
+  info.setFileVersion(numericVersion);
+  info.setProductVersion(numericVersion);
+  for (const language of info.getAllLanguagesForStringValues()) {
+    info.setStringValues(language, {
+      CompanyName: 'ZhiYuanAgent',
+      ProductName: identity.displayName,
+      FileDescription: identity.displayName,
+      InternalName: identity.executableName,
+      OriginalFilename: path.basename(executable),
+      ProductVersion: version,
+      FileVersion: version,
+    });
+  }
+  info.outputToResourceEntries(entries);
+  resources.outputResource(exe);
+  await fsp.writeFile(executable, Buffer.from(exe.generate()));
+}
+
 async function assembleElectronRuntime(options: {
   projectRoot: string;
   outputDir: string;
@@ -358,6 +395,12 @@ async function assembleElectronRuntime(options: {
       throw new Error(`Expected electron.exe inside ${electronDist} for Windows packaging.`);
     }
     await fsp.rename(defaultExe, targetExe);
+    await brandWindowsExecutable(
+      targetExe,
+      path.join(options.projectRoot, 'build', 'icons', 'win', 'icon.ico'),
+      options.identity,
+      options.version,
+    );
 
     // Prune Chromium locales to the 8 pinned languages.
     const localesDir = path.join(options.outputDir, 'locales');
