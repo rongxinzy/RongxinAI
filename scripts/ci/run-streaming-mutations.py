@@ -151,8 +151,8 @@ M: dict[str, list[tuple[str, str, str]]] = {
     'M21 forwarder strips streamReopen again': [
         (
             'src/main/appBootstrap/piUiForwarder.ts',
-            '          content,\n          metadata,\n        });\n        return;',
-            '          content,\n          metadata: { ...metadata, streamReopen: undefined },\n        });\n        return;',
+            '            content: visible,\n            metadata: reopenMetadata,\n',
+            '            content: visible,\n            metadata: { ...reopenMetadata, streamReopen: undefined },\n',
         ),
     ],
     'M22 BoundedIdSet.delete no-op': [
@@ -170,15 +170,15 @@ M: dict[str, list[tuple[str, str, str]]] = {
         ),
     ],
     'M24a empty placeholder guard: persisted content length': [
-        (TR, '    if (existing.content.length > 0) return;\n', ''),
+        (TR, '      if (existing.content.length > 0) return false;\n', ''),
     ],
     'M24b empty placeholder guard: streamed content length': [
-        (TR, '    if (streamed.length > 0) return;\n', ''),
+        (TR, '    if (streamed.length > 0) return false;\n', ''),
     ],
     'M24c empty placeholder guard: in-memory answer text': [
         (
             TR,
-            '    const inMemory = active.answerText || active.retryPriorAnswer;\n    if (inMemory.length > 0) return;\n',
+            "    const inMemory =\n      kind === 'thinking' ? active.thinkingText : active.answerText || active.retryPriorAnswer;\n    if (inMemory.length > 0) return false;\n",
             '',
         ),
     ],
