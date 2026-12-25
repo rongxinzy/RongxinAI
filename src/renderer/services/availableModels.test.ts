@@ -116,6 +116,31 @@ test('running local models carry their agent eligibility so the picker can offer
   ]);
 });
 
+test('publishes local availability before supplier labels and ignores late labels after unload', async () => {
+  const metadata = Promise.withResolvers<MagpieProviderSummary[]>();
+  const id = LOCAL_GPU_MAGPIE_PROVIDER_ID + '/imported-gguf';
+  api.catalog.mockResolvedValue({
+    ...catalog,
+    models: [{ id, owned_by: LOCAL_GPU_MAGPIE_PROVIDER_ID }],
+  });
+  llamacpp.listRunningModels.mockResolvedValue([
+    { name: 'imported-gguf', runtime_context_length: 65536 },
+  ]);
+  api.providers.mockReturnValueOnce(metadata.promise);
+  const loading = refreshMagpieModels();
+  await vi.waitFor(() => {
+    expect(store.getState().model.availableModels).toMatchObject([
+      { id, llamaCppAgentEligibility: { eligible: true } },
+    ]);
+  });
+  api.catalog.mockResolvedValue({ ...catalog, models: [] });
+  llamacpp.listRunningModels.mockResolvedValue([]);
+  await refreshMagpieModels();
+  metadata.resolve([{ ...provider, id: LOCAL_GPU_MAGPIE_PROVIDER_ID }]);
+  await loading;
+  expect(store.getState().model.availableModels).toEqual([]);
+});
+
 test('an unavailable local service leaves the catalog without local eligibility', async () => {
   llamacpp.listRunningModels.mockRejectedValue(new Error('down'));
   api.catalog.mockResolvedValue(catalog);

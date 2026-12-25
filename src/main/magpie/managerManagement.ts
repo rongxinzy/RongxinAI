@@ -26,9 +26,17 @@ interface ManagementWrites {
   lanKey?: Promise<void>;
 }
 
+const CATALOG_WRITES = new Set([
+  '/api/provider/save',
+  '/api/provider/on',
+  '/api/provider/off',
+  '/api/provider/delete',
+]);
+
 /** Settings access and coalesced catalog reads for the owned process. */
 export class MagpieManagerManagement {
   private catalogRead?: { owner: AbortSignal; pending: Promise<MagpieModel[]> };
+  private catalogRevision = 0;
   private writes?: ManagementWrites;
   constructor(private readonly context: ManagementContext) {}
 
@@ -38,11 +46,26 @@ export class MagpieManagerManagement {
     if (state.state !== 'running' || !state.gatewayUrl || !owner || owner.aborted)
       return Promise.resolve([]);
     if (this.catalogRead?.owner === owner) return this.catalogRead.pending;
-    const pending = this.readModels(state.gatewayUrl, owner).finally(() => {
-      if (this.catalogRead?.pending === pending) this.catalogRead = undefined;
-    });
+    const pending = this.readCurrentModels(state.gatewayUrl, owner);
     this.catalogRead = { owner, pending };
     return pending;
+  }
+  private async readCurrentModels(gateway: string, owner: AbortSignal): Promise<MagpieModel[]> {
+    try {
+      // A provider write can overtake a read. Repeat it serially so callers still share one parser.
+      for (;;) {
+        owner.throwIfAborted();
+        const revision = this.catalogRevision;
+        try {
+          const models = await this.readModels(gateway, owner);
+          if (revision === this.catalogRevision) return models;
+        } catch (error) {
+          if (revision === this.catalogRevision || owner.aborted) throw error;
+        }
+      }
+    } finally {
+      if (this.catalogRead?.owner === owner) this.catalogRead = undefined;
+    }
   }
   private async readModels(gateway: string, owner: AbortSignal): Promise<MagpieModel[]> {
     const signal = AbortSignal.any([owner, AbortSignal.timeout(15_000)]);
@@ -138,6 +161,7 @@ export class MagpieManagerManagement {
     init.signal?.throwIfAborted();
     if (!response.ok)
       throw new Error(formatMagpieManagementError(response.status, response.statusText, text));
+    if (init.method === 'POST' && CATALOG_WRITES.has(route)) this.catalogRevision++;
     if (text.length > 1024 * 1024) throw new Error('Management response exceeds size limit');
     return JSON.parse(text);
   }
