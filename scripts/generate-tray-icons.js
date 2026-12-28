@@ -6,10 +6,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const projectRoot = path.resolve(__dirname, '..');
-const inputPath = path.resolve(
-  projectRoot,
-  process.argv[2] || 'public/zhiyuan-logo-light-1600.png',
-);
+const inputPath = path.resolve(projectRoot, process.argv[2] || 'build/icons/shi-res-mark.png');
 const outputDir = path.resolve(projectRoot, 'resources/tray');
 
 function run(cmd, args) {
@@ -49,10 +46,6 @@ function main() {
   const magick = ensureImageMagick();
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tray-icons-'));
 
-  const win16 = path.join(tmpDir, 'tray-16.png');
-  const win32 = path.join(tmpDir, 'tray-32.png');
-  const win48 = path.join(tmpDir, 'tray-48.png');
-
   const linuxPng = path.join(outputDir, 'tray-icon.png');
   const winIco = path.join(outputDir, 'tray-icon.ico');
   const macTemplate = path.join(outputDir, 'trayIconTemplate.png');
@@ -62,12 +55,37 @@ function main() {
   const macColorRaw = path.join(tmpDir, 'tray-icon-mac-raw.png');
   const macColor2xRaw = path.join(tmpDir, 'tray-icon-mac@2x-raw.png');
 
-  run(magick, [inputPath, '-resize', '48x48', linuxPng]);
+  run(magick, [
+    inputPath,
+    '-trim',
+    '+repage',
+    '-resize',
+    '28x28',
+    '-background',
+    'none',
+    '-gravity',
+    'center',
+    '-extent',
+    '32x32',
+    linuxPng,
+  ]);
 
-  run(magick, [inputPath, '-resize', '16x16', win16]);
-  run(magick, [inputPath, '-resize', '32x32', win32]);
-  run(magick, [inputPath, '-resize', '48x48', win48]);
-  run(magick, [win16, win32, win48, winIco]);
+  run(magick, [
+    inputPath,
+    '-trim',
+    '+repage',
+    '-resize',
+    '224x224',
+    '-background',
+    'none',
+    '-gravity',
+    'center',
+    '-extent',
+    '256x256',
+    '-define',
+    'icon:auto-resize=256,128,64,48,32,16',
+    winIco,
+  ]);
 
   // macOS template images: convert the white glyph to opaque pixels while
   // forcing the red background fully transparent, then center the glyph with
@@ -133,10 +151,6 @@ function main() {
     '+repage',
     '-resize',
     '16x16',
-    '-modulate',
-    '108,118,100',
-    '-sigmoidal-contrast',
-    '4,50%',
     '-background',
     'none',
     '-gravity',
@@ -152,10 +166,6 @@ function main() {
     '+repage',
     '-resize',
     '32x32',
-    '-modulate',
-    '108,118,100',
-    '-sigmoidal-contrast',
-    '4,50%',
     '-background',
     'none',
     '-gravity',

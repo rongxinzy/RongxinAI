@@ -7,11 +7,12 @@ packaging jobs do not need to regenerate them.
 
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SOURCE_LOGO = PROJECT_ROOT / "public" / "zhiyuan-logo-light-1600.png"
+SOURCE_LOGO = PROJECT_ROOT / "build" / "icons" / "shi-res-mark.png"
+PUBLIC_DIR = PROJECT_ROOT / "public"
 PNG_DIR = PROJECT_ROOT / "build" / "icons" / "png"
 WINDOWS_ICON = PROJECT_ROOT / "build" / "icons" / "win" / "icon.ico"
 MAC_ICON = PROJECT_ROOT / "build" / "icons" / "mac" / "icon.icns"
@@ -27,10 +28,11 @@ WINDOWS_ICON_BOUNDS = ICON_BOUNDS
 WINDOWS_ICON_RADIUS = ICON_RADIUS
 PNG_SIZES = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
 ICO_SIZES = ((16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256))
+FAVICON_SIZES = ((16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256))
 
 
 def make_gradient() -> Image.Image:
-    # Match the official website: cool white paper fading into a soft blue glow.
+    # Keep the existing application icon backdrop behind the brand mark.
     top = (255, 255, 255)
     bottom = (237, 245, 255)
     gradient = Image.new("RGBA", (CANVAS_SIZE, CANVAS_SIZE))
@@ -81,13 +83,9 @@ def make_master_icon(bounds: tuple[int, int, int, int], radius: int) -> Image.Im
     if bounding_box is None:
         raise RuntimeError(f"Logo has no visible pixels: {SOURCE_LOGO}")
 
-    wordmark = logo.crop(bounding_box)
-    logo_width = 748
-    logo_height = round(wordmark.height * logo_width / wordmark.width)
-    wordmark = wordmark.resize((logo_width, logo_height), Image.Resampling.LANCZOS)
-
-    position = ((CANVAS_SIZE - logo_width) // 2, (CANVAS_SIZE - logo_height) // 2 + 8)
-    canvas.alpha_composite(wordmark, position)
+    mark = ImageOps.contain(logo.crop(bounding_box), (748, 748), Image.Resampling.LANCZOS)
+    position = ((CANVAS_SIZE - mark.width) // 2, (CANVAS_SIZE - mark.height) // 2 + 8)
+    canvas.alpha_composite(mark, position)
     return canvas
 
 
@@ -103,6 +101,17 @@ def main() -> None:
     for size in PNG_SIZES:
         resized = master.resize((size, size), Image.Resampling.LANCZOS)
         resized.save(PNG_DIR / f"{size}x{size}.png", optimize=True)
+
+    # Retain the development Dock icon's inset on its 512px canvas.
+    dock = Image.new("RGBA", (512, 512))
+    dock.alpha_composite(master.resize((466, 466), Image.Resampling.LANCZOS), (23, 23))
+    dock.save(PNG_DIR / "mac-dev-dock.png", optimize=True)
+
+    favicon = master.resize((32, 32), Image.Resampling.LANCZOS)
+    for filename in ("favicon.png", "zhiyuan-icon-primary-32.png"):
+        favicon.save(PUBLIC_DIR / filename, optimize=True)
+    for filename in ("favicon.ico", "zhiyuan-icon-primary.ico"):
+        master.save(PUBLIC_DIR / filename, format="ICO", sizes=FAVICON_SIZES)
 
     windows_master.save(WINDOWS_ICON, format="ICO", sizes=ICO_SIZES)
     master.save(MAC_ICON, format="ICNS")
