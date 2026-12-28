@@ -2,8 +2,8 @@ import { getBranding } from '../shared/branding';
 
 const branding = getBranding();
 
-export const APP_NAME = branding.shortName;
-export const ENTERPRISE_APP_NAME = `${branding.shortName}企业版`;
+export const APP_NAME = branding.productName;
+export const ENTERPRISE_APP_NAME = `${branding.productName}企业版`;
 // Storage directory for the active brand; no migration from older directories.
 export const APP_DATA_DIR_NAME = branding.dataDirName;
 // Enterprise builds use a separate application data root so the two editions

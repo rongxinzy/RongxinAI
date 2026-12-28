@@ -40,8 +40,8 @@ describe('enterprise session UI', () => {
       }),
     );
 
-    expect(await screen.findByRole('heading', { name: '登录知远' })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Zhiyuan' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '登录秦曜政务智能体' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '秦曜政务智能体' })).toBeInTheDocument();
     expect(screen.getByLabelText('AEP 服务端地址')).toBeInTheDocument();
     expect(screen.queryByLabelText('企业 ID')).not.toBeInTheDocument();
     expect(screen.getByLabelText('用户名')).toBeInTheDocument();

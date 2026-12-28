@@ -26,7 +26,7 @@ export const zhMain2 = {
   llamacppCudaBackendFallbackCpuDriver:
     '检测到 NVIDIA 驱动与所选 CUDA 推理引擎可能不兼容，已自动改用 CPU 版推理引擎。请升级驱动或切换 CUDA 12/13 版本后重试。',
   llamacppCudaEditionUnsupportedGpu:
-    '当前 GPU 计算能力为 {capability}，CUDA 版仅支持 {required}（RTX 40 系列）。请安装 CPU 版知远智能体，或更换兼容显卡。',
+    '当前 GPU 计算能力为 {capability}，CUDA 版仅支持 {required}（RTX 40 系列）。请安装 CPU 版秦曜政务智能体，或更换兼容显卡。',
   llamacppLaunchContextClampedToTrainingLimit:
     '请求上下文 {requested} 已超过模型训练上限 {trained}，已按 {effective} 启动。',
   llamacppLoadModelLimitReached: '模型数量达到上限，请卸载模型后重试。',
@@ -51,7 +51,7 @@ export const zhMain2 = {
   llamacppServiceStartupUnknown: '本地推理服务启动失败，请稍后重试。',
   localInferenceImportRuntimeDialogTitle: '选择本地推理引擎',
   localInferenceImportRuntimeDialogMessage:
-    '请选择本地推理引擎主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。知远智能体将校验平台与版本类型后导入。',
+    '请选择本地推理引擎主包压缩包（zip 或 tar.gz）；如果已经解压，请进入目录后选择其中任意文件。秦曜政务智能体将校验平台与版本类型后导入。',
   imErrorPrefix: '处理消息时出错',
 
   // IM error replies (differentiated by error kind)

@@ -74,7 +74,7 @@ export const enMcpSkills: Record<string, string> = {
   skillContentRequired: 'Skill specification content is required',
   skillFillTemplate: 'Insert Template',
   skillCreatorPrompt:
-    'You are a senior Skill Architect. Please guide me through designing a brand new ZhiYuan Agent skill. First, inquire about the intended purpose, triggering scenarios, and input/output expectations. Then plan the skill directory layout and draft the SKILL.md file with valid YAML frontmatter.',
+    'You are a senior Skill Architect. Please guide me through designing a brand new Qinyao Government Services Agent skill. First, inquire about the intended purpose, triggering scenarios, and input/output expectations. Then plan the skill directory layout and draft the SKILL.md file with valid YAML frontmatter.',
   skillCreatorNotInstalled: 'Please install the skill-creator skill first',
   skillCreatorNotEnabled: 'Please enable the skill-creator skill first',
   remoteSkillImportDescription:
@@ -256,7 +256,7 @@ export const enMcpSkills: Record<string, string> = {
   mcpConnectionClosed: 'The MCP server connection closed unexpectedly. Try again.',
   mcpConnectTitle: 'Connect {name}',
   mcpConnectSubtitle:
-    'After authorization, ZhiYuan Agent will use this service within the scope you allow.',
+    'After authorization, Qinyao Government Services Agent will use this service within the scope you allow.',
   mcpConnectUsageTitle: 'How it works',
   mcpConnectUsageBody:
     "When you explicitly ask, the agent uses this service's tools to complete the task.",

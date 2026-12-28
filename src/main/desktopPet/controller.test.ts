@@ -272,7 +272,7 @@ test('double click cancels pending single-click feedback and toggles chat while 
   mocks.ipc.get(DesktopPetIpc.Open)!(sender);
   expect(mocks.hideChat).toHaveBeenCalledOnce();
   expect(mocks.main.show).not.toHaveBeenCalled();
-  petMenuItem(mocks.ipc.get(DesktopPetIpc.Menu)!, contents)('打开知远智能体').click!();
+  petMenuItem(mocks.ipc.get(DesktopPetIpc.Menu)!, contents)('打开秦曜政务智能体').click!();
   expect(mocks.main.show).toHaveBeenCalledOnce();
 });
 

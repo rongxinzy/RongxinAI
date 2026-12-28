@@ -20,9 +20,9 @@ describe('Product Branding Resolver', () => {
   it('defaults to ZhiYuan branding when no edition is specified', () => {
     const branding = getBranding();
     expect(branding.editionId).toBe('zhiyuan');
-    expect(branding.productName).toBe('知远智能体');
-    expect(branding.shortName).toBe('知远');
-    expect(branding.englishName).toBe('ZhiYuan Agent');
+    expect(branding.productName).toBe('秦曜政务智能体');
+    expect(branding.shortName).toBe('秦曜');
+    expect(branding.englishName).toBe('Qinyao Government Services Agent');
     expect(branding.dataDirName).toBe('ZhiYuanAgent');
     expect(branding.features.enableCommunityAuth).toBe(true);
     expect(branding.features.enableAISphere).toBe(false);

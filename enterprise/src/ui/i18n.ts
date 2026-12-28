@@ -2,8 +2,8 @@ import type { EnterpriseRendererLanguage } from '../renderer-contract.js';
 
 const translations = {
   zh: {
-    brand: 'Zhiyuan',
-    loginTitle: '登录知远',
+    brand: '秦曜政务智能体',
+    loginTitle: '登录秦曜政务智能体',
     loginDescription: '连接企业服务后使用企业账号继续',
     aepServerUrl: 'AEP 服务端地址',
     aepServerUrlPlaceholder: '例如 https://aep.example.com',
@@ -77,8 +77,8 @@ const translations = {
     modelCapabilityReasoning: '推理',
   },
   en: {
-    brand: 'Zhiyuan',
-    loginTitle: 'Sign in to Zhiyuan',
+    brand: 'Qinyao Government Services Agent',
+    loginTitle: 'Sign in to Qinyao Government Services Agent',
     loginDescription: 'Connect to your enterprise service to continue',
     aepServerUrl: 'AEP server address',
     aepServerUrlPlaceholder: 'For example, https://aep.example.com',

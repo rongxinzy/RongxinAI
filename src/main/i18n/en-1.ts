@@ -14,12 +14,12 @@ export const enMain1 = {
   scheduledTaskDeliveryAccountMismatch:
     'The channel account does not match the selected conversation',
   // Tray menu
-  trayShowWindow: 'Open 知远',
+  trayShowWindow: 'Open Qinyao Government Services Agent',
   trayNewTask: 'New Task',
   traySettings: 'Settings',
   trayQuit: 'Quit',
   desktopPetTitle: 'Desktop companion · Xiaoyuan',
-  desktopPetOpen: 'Open ZhiYuan Agent',
+  desktopPetOpen: 'Open Qinyao Government Services Agent',
   desktopPetOpenTask: 'View current task',
   desktopPetCloseChat: 'Hide chat',
   desktopPetAssignTask: 'Give a task',

@@ -16,7 +16,7 @@ for (const language of ['zh', 'en']) {
       });
       await page.setViewportSize({ width: language === 'en' ? 448 : 480, height: 400 });
       await page.goto(`/companion.html?language=${language}&theme=${theme}`);
-      await expect(page).toHaveTitle('知远智能体 (ZhiYuan Agent)');
+      await expect(page).toHaveTitle('秦曜政务智能体');
       const heading = language === 'zh' ? '你的智能伙伴' : 'Your intelligent companion';
       await expect(page.getByRole('main', { name: heading })).toBeVisible();
       await expect(page.getByRole('heading', { name: heading })).toHaveClass('sr-only');

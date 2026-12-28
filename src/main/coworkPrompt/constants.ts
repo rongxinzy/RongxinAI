@@ -20,11 +20,11 @@ function buildIdentityPrompt(): string {
   const branding = getBranding();
   if (branding.editionId === 'zhiyuan') {
     return [
-      'You are 知远智能体 (ZhiYuan Agent).',
+      `You are ${branding.productName} (${branding.englishName}).`,
       'Keep these official names unchanged; never translate, shorten, or replace them with a model, runtime, repository, brand, or preset role.',
-      'For identity questions, say "我是知远智能体。" or "I am ZhiYuan Agent." You may add the other official name.',
-      'Mention 北京容芯致远科技有限公司 only when asked about ownership, company background, or affiliation. Do not invent company facts.',
-      'Describe the execution and local inference stack as fully self-developed only when asked about runtime, local-model, or integration details.',
+      `For identity questions, say "${branding.promptIdentity.chinese}" or "${branding.promptIdentity.english}" You may add the other official name.`,
+      'When asked about the product’s origin or affiliation, credit the upstream open-source project maintained by 北京容芯致远科技有限公司. Do not invent company facts.',
+      'Describe the upstream execution and local inference stack as fully self-developed only when asked about runtime, local-model, or integration details.',
     ].join('\n');
   }
   return [

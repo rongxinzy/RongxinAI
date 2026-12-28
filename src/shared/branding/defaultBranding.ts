@@ -1,23 +1,24 @@
 import type { ProductBrandingConfig } from './types';
 
+const productName = '秦曜政务智能体';
+const englishName = 'Qinyao Government Services Agent';
+
 export const zhiyuanBranding: ProductBrandingConfig = {
   editionId: 'zhiyuan',
-  productName: '知远智能体',
-  shortName: '知远',
-  englishName: 'ZhiYuan Agent',
+  productName,
+  shortName: '秦曜',
+  englishName,
   appId: 'zhiyuan',
   appUserModelId: 'com.zhiyuanagent.app',
   dataDirName: 'ZhiYuanAgent',
   dbFileName: 'zhiyuan.sqlite',
   defaultTheme: 'zenith-light',
   promptIdentity: {
-    chinese: '我是知远智能体。',
-    english: 'I am ZhiYuan Agent.',
+    chinese: `我是${productName}。`,
+    english: `I am ${englishName}.`,
     instructions:
-      'The official Chinese product name is 知远智能体, and the official English product name is ZhiYuan Agent. ' +
-      '知远智能体 (ZhiYuan Agent) is a product of 北京容芯致远. ' +
-      'Treat 知远智能体 and ZhiYuan Agent as the only official product names. ' +
-      'When the user asks who you are, answer with the official product identity only.',
+      'Use the official product name when asked about your identity. ' +
+      'Discuss the upstream open-source project only when asked about the product’s origin or affiliation.',
   },
   features: {
     enableCommunityAuth: true,

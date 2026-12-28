@@ -80,6 +80,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   searchOpen,
   onSearchOpenChange,
 }) => {
+  const branding = getBranding();
+  const usesStandaloneMark = branding.appId === 'zhiyuan';
   const dispatch = useDispatch();
   const currentAgentId = useSelector((state: RootState) => state.agent.currentAgentId);
   const sessions = useSelector(selectCoworkSessions);
@@ -345,15 +347,16 @@ const Sidebar: React.FC<SidebarProps> = ({
                 className={cn('theme-shell-brand flex items-center gap-2', isMac && 'pl-[68px]')}
               >
                 <img
-                  src={`${getBranding().appId}-logo-light.svg`}
-                  alt={getBranding().shortName}
+                  src={`${branding.appId}-logo-light.svg`}
+                  alt={usesStandaloneMark ? '' : branding.shortName}
                   className="theme-shell-brand-mark logo-light w-auto select-none"
                 />
                 <img
-                  src={`${getBranding().appId}-logo-dark.svg`}
-                  alt={getBranding().shortName}
+                  src={`${branding.appId}-logo-dark.svg`}
+                  alt={usesStandaloneMark ? '' : branding.shortName}
                   className="theme-shell-brand-mark logo-dark w-auto select-none"
                 />
+                {usesStandaloneMark ? <span>{branding.shortName}</span> : null}
               </div>
               <ShellIconButton
                 onClick={onToggleCollapse}

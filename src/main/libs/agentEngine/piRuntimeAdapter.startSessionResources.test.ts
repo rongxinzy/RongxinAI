@@ -298,7 +298,7 @@ describe('PiRuntimeAdapter', () => {
       expect(loaderOptions.appendSystemPromptOverride()).toContain(
         'Only the explicitly selected chat prompt.',
       );
-      expect(loaderOptions.appendSystemPromptOverride().join('\n')).toContain('知远智能体');
+      expect(loaderOptions.appendSystemPromptOverride().join('\n')).toContain('秦曜政务智能体');
       expect(loaderOptions.appendSystemPromptOverride().join('\n')).not.toContain('Supabase');
 
       const sessionOptions = mockCreateAgentSession.mock.calls[0]?.[0] as {

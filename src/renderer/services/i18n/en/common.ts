@@ -482,7 +482,7 @@ export const enCommon: Record<string, string> = {
   taskFormStay: 'Keep Editing',
   addEmailInstance: 'Add Email Account',
   githubStarSidebarEntry: 'Star on GitHub',
-  githubStarBannerTitle: 'Finding ZhiYuan Agent helpful?',
+  githubStarBannerTitle: 'Finding Qinyao Government Services Agent helpful?',
   githubStarBannerDescription: 'Support open-source development with a quick Star on GitHub.',
   githubStarBannerAction: 'Star on GitHub',
   githubStarBannerDismiss: 'Not now',

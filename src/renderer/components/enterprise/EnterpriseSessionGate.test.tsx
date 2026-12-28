@@ -56,7 +56,7 @@ describe('EnterpriseSessionGate', () => {
       </EnterpriseSessionGate>,
     );
 
-    const frame = await screen.findByTitle('Zhiyuan');
+    const frame = await screen.findByTitle('秦曜政务智能体');
     expect(frame).toHaveAttribute('sandbox', 'allow-forms allow-scripts');
     expect(frame).toHaveAttribute('src', 'zhiyuan-enterprise-ui://renderer/index.html');
     expect(screen.queryByText('application')).not.toBeInTheDocument();
@@ -73,7 +73,7 @@ describe('EnterpriseSessionGate', () => {
     );
 
     expect(await screen.findByText('application')).toBeInTheDocument();
-    expect(screen.queryByTitle('Zhiyuan')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('秦曜政务智能体')).not.toBeInTheDocument();
   });
 
   test('keeps the gate open while a password change is required', async () => {
@@ -86,7 +86,7 @@ describe('EnterpriseSessionGate', () => {
       </EnterpriseSessionGate>,
     );
 
-    await waitFor(() => expect(screen.getByTitle('Zhiyuan')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTitle('秦曜政务智能体')).toBeInTheDocument());
     expect(screen.queryByText('application')).not.toBeInTheDocument();
   });
 
@@ -103,7 +103,7 @@ describe('EnterpriseSessionGate', () => {
 
     act(() => publishEnterpriseSessionResult({ ok: true, snapshot: { status: 'signed-out' } }));
 
-    expect(await screen.findByTitle('Zhiyuan')).toBeInTheDocument();
+    expect(await screen.findByTitle('秦曜政务智能体')).toBeInTheDocument();
     expect(screen.queryByText('application')).not.toBeInTheDocument();
   });
 });

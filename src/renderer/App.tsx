@@ -28,11 +28,8 @@ import type { SettingsOpenOptions } from './components/settings/types';
 import { prefetchFeatureView } from './components/featureViewPrefetch';
 import { CompanionWelcomeScreen } from './components/boot/CompanionWelcomeScreen';
 import { useAppToastDisplay } from './app/useAppToastDisplay';
-import { useGitHubStarPrompt } from './app/useGitHubStarPrompt';
 import { useLocalInferenceVisibility } from './app/useLocalInferenceVisibility';
-import { GitHubStarPromptBanner } from './components/githubStar/GitHubStarPromptBanner';
 import { useRuntimeInstallBackgroundNotifications } from './components/localInference/hooks/useRuntimeInstallBackgroundNotifications';
-import { useIsEnterpriseBuild } from './components/settings/useIsEnterpriseBuild';
 import Sidebar from './components/Sidebar';
 import AppUpdateSidebarEntry from './components/update/AppUpdateSidebarEntry';
 import WindowTitleBar from './components/window/WindowTitleBar';
@@ -40,7 +37,6 @@ import { agentService } from './services/agent';
 import { refreshMagpieModels } from './services/availableModels';
 import { configService } from './services/config';
 import { coworkService } from './services/cowork';
-import { shouldShowGitHubLinks } from './services/githubStarPrompt';
 import { i18nService } from './services/i18n';
 import { showAppErrorToast, showAppToast } from './services/toastNotification';
 import { workspaceService } from './services/workspace';
@@ -118,19 +114,6 @@ const App: React.FC = () => {
   );
   const isWindows = window.electron.platform === 'win32';
   const managedModelsOnly = managedProviderPolicy?.mode === ManagedProviderAccessMode.Exclusive;
-  const isEnterpriseBuild = useIsEnterpriseBuild();
-  const showGitHubLinks = shouldShowGitHubLinks({
-    isEnterpriseBuild,
-    hasEnterpriseConfig: Boolean(enterpriseConfig),
-    managedModelsOnly,
-  });
-  const starPrompt = useGitHubStarPrompt({
-    showGitHubLinks,
-    isInitialized,
-    bootScreenVisible,
-    initError,
-    hasPendingPermission: Boolean(pendingPermission),
-  });
   const [inferenceEdition, setInferenceEdition] = useState<InferenceEdition>(InferenceEdition.Lite);
   useEffect(() => {
     void window.electron.appInfo
@@ -548,14 +531,6 @@ const App: React.FC = () => {
             pendingPermission={pendingPermission}
             isInlineAskUserQuestion={isInlineAskUserQuestion}
             onRespondToPermission={handlePermissionResponse}
-            starPromptBanner={
-              starPrompt.visible ? (
-                <GitHubStarPromptBanner
-                  onStar={starPrompt.onStar}
-                  onDismiss={starPrompt.onDismiss}
-                />
-              ) : null
-            }
           />
         </div>
       </div>

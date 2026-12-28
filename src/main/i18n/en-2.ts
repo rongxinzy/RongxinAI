@@ -26,11 +26,11 @@ export const enMain2 = {
   llamacppLaunchContextExceedsTrainingLimit:
     'The requested load context {requested} exceeds the model training limit {trained}. Lower the context length before loading the model.',
   llamacppCudaBackendFallbackCpu:
-    'The CUDA runtime install or validation failed, so ZhiYuan Agent switched to the CPU inference engine automatically. Choose a CUDA runtime manually in Local Inference settings if needed.',
+    'The CUDA runtime install or validation failed, so Qinyao Government Services Agent switched to the CPU inference engine automatically. Choose a CUDA runtime manually in Local Inference settings if needed.',
   llamacppCudaBackendFallbackCpuDriver:
-    'The selected CUDA runtime may be incompatible with the installed NVIDIA driver. ZhiYuan Agent switched to the CPU inference engine automatically. Upgrade the driver or switch between CUDA 12/13 runtimes and retry.',
+    'The selected CUDA runtime may be incompatible with the installed NVIDIA driver. Qinyao Government Services Agent switched to the CPU inference engine automatically. Upgrade the driver or switch between CUDA 12/13 runtimes and retry.',
   llamacppCudaEditionUnsupportedGpu:
-    'This GPU reports compute capability {capability}. The CUDA edition requires {required} (RTX 40 series). Install the CPU edition of ZhiYuan Agent or use a compatible GPU.',
+    'This GPU reports compute capability {capability}. The CUDA edition requires {required} (RTX 40 series). Install the CPU edition of Qinyao Government Services Agent or use a compatible GPU.',
   llamacppLaunchContextClampedToTrainingLimit:
     'The requested context {requested} exceeds the model training limit {trained}. Started with {effective} instead.',
   llamacppLoadModelLimitReached: 'The model limit has been reached. Unload a model and try again.',
@@ -63,7 +63,7 @@ export const enMain2 = {
     'The Local Inference service failed to start. Please try again later.',
   localInferenceImportRuntimeDialogTitle: 'Select Local Inference runtime',
   localInferenceImportRuntimeDialogMessage:
-    'Select a Local Inference runtime archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. ZhiYuan Agent will validate the platform and runtime type before importing it.',
+    'Select a Local Inference runtime archive (zip or tar.gz). If it is already extracted, open that directory and choose any file inside it. Qinyao Government Services Agent will validate the platform and runtime type before importing it.',
   imErrorPrefix: 'Error processing message',
   // IM error replies (differentiated by error kind)
   imErrorAuthExpired:

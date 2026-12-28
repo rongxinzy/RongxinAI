@@ -15,7 +15,7 @@ export const enWorkbench: Record<string, string> = {
   agentNamePlaceholder: 'Project name',
   agentAvatarPickerTitle: 'Choose avatar',
   agentAvatarPickerDone: 'Done',
-  agentAvatarSvgZhiyuan: 'ZY',
+  agentAvatarSvgZhiyuan: 'QY',
   agentAvatarSvgCode: 'Code',
   agentAvatarSvgRepair: 'Repair',
   agentAvatarSvgBriefcase: 'Briefcase',

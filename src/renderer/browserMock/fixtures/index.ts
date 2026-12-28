@@ -377,7 +377,7 @@ export const mockScheduledTasks: ScheduledTask[] = [
 export const mockAgents: Agent[] = [
   {
     id: 'main',
-    name: 'ZhiYuan Agent',
+    name: '秦曜政务智能体',
     description: 'General purpose assistant',
     systemPrompt: '',
     identity: '',

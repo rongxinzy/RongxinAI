@@ -1,8 +1,8 @@
 // 工作台与 Agent 侧栏
 export const zhWorkbench: Record<string, string> = {
-  agentCompanionThinkingLabel: '知远正在思考',
-  agentCompanionCompletedLabel: '知远已完成回答',
-  agentCompanionIdleLabel: '知远未完成回答',
+  agentCompanionThinkingLabel: '秦曜正在思考',
+  agentCompanionCompletedLabel: '秦曜已完成回答',
+  agentCompanionIdleLabel: '秦曜未完成回答',
   agentPin: '置顶',
   agentUnpin: '取消置顶',
   agentPinFailed: '更新项目置顶失败',
@@ -15,7 +15,7 @@ export const zhWorkbench: Record<string, string> = {
   agentNamePlaceholder: '项目名称',
   agentAvatarPickerTitle: '选择头像',
   agentAvatarPickerDone: '完成',
-  agentAvatarSvgZhiyuan: '知远',
+  agentAvatarSvgZhiyuan: '秦曜',
   agentAvatarSvgCode: '代码',
   agentAvatarSvgRepair: '修理',
   agentAvatarSvgBriefcase: '公文包',

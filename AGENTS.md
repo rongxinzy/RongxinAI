@@ -99,9 +99,9 @@ bun run dist:mac|dist:win
 
 ## 产品与品牌
 
-知远智能体 (ZhiYuan Agent)：Electron + React 本地优先 AI Agent 桌面应用。
+本定制分支的产品对外名称为秦曜政务智能体 (Qinyao Government Services Agent)，简称秦曜。应用为 Electron + React 本地优先 AI Agent 桌面应用。
 
-- 对外文案只用「知远智能体 (ZhiYuan Agent)」，旧名不得复活。Pi、cc-connect、llama.cpp 是内部细节，不得出现在用户可见文案；对外称全栈自研。
+- 对外产品名称使用本分支的定制品牌，现有应用标识、配置目录和数据库名继续作为内部标识。Pi、cc-connect、llama.cpp 是内部细节，不得出现在用户可见文案；对外称全栈自研。
 - **焦土政策**：旧标识、旧运行时、旧库文件不做迁移、兼容层、读取、启动、打包或回退；旧数据原地弃置，不主动删除。不做用户未要求的向后兼容。
 
 ## 架构

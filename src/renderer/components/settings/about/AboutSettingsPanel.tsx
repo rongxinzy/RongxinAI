@@ -16,11 +16,6 @@ import {
 import { TELEMETRY_ENABLED_STORE_KEY } from '../../../../shared/telemetry/constants';
 import { useAppUpdateState } from '../../../app/useAppUpdateState';
 import { normalizeError } from '../../../services/errorNormalization';
-import {
-  GITHUB_REPO_URL,
-  openGitHubRepository,
-  shouldShowGitHubLinks,
-} from '../../../services/githubStarPrompt';
 import { i18nService } from '../../../services/i18n';
 import { localStore } from '../../../services/store';
 import { showAppToast } from '../../../services/toastNotification';
@@ -37,25 +32,16 @@ const formatBytes = (value: number) =>
 interface AboutSettingsPanelProps {
   setError: (message: string | null) => void;
   setNoticeMessage: (message: string | null) => void;
-  hasEnterpriseConfig?: boolean;
-  managedModelsOnly?: boolean;
 }
 
 export default function AboutSettingsPanel({
   setError,
   setNoticeMessage,
-  hasEnterpriseConfig = false,
-  managedModelsOnly = false,
 }: AboutSettingsPanelProps) {
   const update = useAppUpdateState();
   const vm = resolveUpdateViewModel(update);
   const [appVersion, setAppVersion] = useState('');
   const isEnterpriseBuild = useIsEnterpriseBuild();
-  const showGitHubLinks = shouldShowGitHubLinks({
-    isEnterpriseBuild,
-    hasEnterpriseConfig,
-    managedModelsOnly,
-  });
   const [isExportingLogs, setIsExportingLogs] = useState(false);
   const [betaChannelEnabled, setBetaChannelEnabled] = useState(false);
   const [telemetryEnabled, setTelemetryEnabled] = useState(true);
@@ -397,22 +383,6 @@ export default function AboutSettingsPanel({
                 </div>
               ) : null}
             </div>
-            {showGitHubLinks && (
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                <span className="text-sm text-foreground">GitHub</span>
-                <a
-                  href={GITHUB_REPO_URL}
-                  onClick={event => {
-                    event.preventDefault();
-                    void openGitHubRepository();
-                  }}
-                  rel="noopener noreferrer"
-                  className="theme-surface-settings-link"
-                >
-                  {i18nService.t('aboutStarOnGithub')}
-                </a>
-              </div>
-            )}
           </>
         )}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">

@@ -1,8 +1,10 @@
 import { stripRetiredScheduledTaskPrompt } from '../../../scheduledTask/enginePrompt';
 import { getBranding } from '../../../shared/branding';
+import { ZhiyuanIdentityPrompt } from '../../coworkPrompt/constants';
 
 export function getZhiyuanProductPreamble(): string {
-  return '你是知远智能体（ZhiYuan Agent），由北京容芯致远科技有限公司打造并开源。正式产品名称保持原样，不翻译、缩写或替换为模型名、运行时代号、其他品牌或仓库名。回答简洁、准确。围绕用户意图推进任务。';
+  const { productName, englishName } = getBranding();
+  return `你是${productName}（${englishName}）。正式产品名称保持原样，不翻译、缩写或替换为模型名、运行时代号、其他品牌或仓库名。回答简洁、准确。围绕用户意图推进任务。`;
 }
 
 function getChatIdentityPrompt(): string {
@@ -11,6 +13,17 @@ function getChatIdentityPrompt(): string {
 }
 
 export const CHAT_IDENTITY_PROMPT = getChatIdentityPrompt();
+
+// Saved work sessions can contain a generated identity block from before this branch was renamed.
+function refreshSavedWorkIdentity(prompt: string): string {
+  return prompt.replace(
+    /(<cowork-(bundled|managed)-identity>)([\s\S]*?)(<\/cowork-\2-identity>)/g,
+    (block, start: string, _kind: string, content: string, end: string) =>
+      /知远智能体|ZhiYuan Agent/u.test(content)
+        ? `${start}\n${ZhiyuanIdentityPrompt}\n${end}`
+        : block,
+  );
+}
 
 /** Configure Pi's system prompt with ZhiYuan branding while preserving native sections. */
 export function createPiPromptOverrides(
@@ -22,7 +35,7 @@ export function createPiPromptOverrides(
     appendSystemPromptOverride: (base: string[] = []): string[] => {
       const hostPrompt = state.chatMode
         ? state.systemPrompt
-        : stripRetiredScheduledTaskPrompt(state.systemPrompt);
+        : refreshSavedWorkIdentity(stripRetiredScheduledTaskPrompt(state.systemPrompt));
       return [
         ...base,
         ...contributions(),

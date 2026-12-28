@@ -81,6 +81,21 @@ function expectZhiyuanPrompt(prompt: string) {
   expect(prompt).toContain('Be concise in your responses');
 }
 
+test('replaces the generated identity in a saved work session without editing user instructions', () => {
+  const overrides = createPiPromptOverrides(
+    {
+      chatMode: false,
+      systemPrompt:
+        '<cowork-bundled-identity>你是知远智能体 (ZhiYuan Agent)。</cowork-bundled-identity>\n用户指令：对比知远智能体的公开功能。',
+    },
+    () => [],
+  );
+  const prompt = overrides.appendSystemPromptOverride().join('\n');
+  expect(prompt).toContain('我是秦曜政务智能体。');
+  expect(prompt).not.toContain('你是知远智能体 (ZhiYuan Agent)。');
+  expect(prompt).toContain('用户指令：对比知远智能体的公开功能。');
+});
+
 test('append override with ZhiYuan preamble preserves native tools and rules while eliminating docs and English preamble', async () => {
   const appended = createLoader({
     systemPromptOverride: () => getZhiyuanProductPreamble(),

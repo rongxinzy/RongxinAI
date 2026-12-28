@@ -21,7 +21,7 @@ const context = (): ZhiyuanEvaluationPolicyContext => ({
 
 test('loads product resources without outer control tools or completion interception', async () => {
   const policy = await createZhiyuanEvaluationPolicy(context());
-  expect(policy.systemPrompt).toContain('ZhiYuan Agent');
+  expect(policy.systemPrompt).toContain('Qinyao Government Services Agent');
   expect(policy.skillPaths).toEqual(['SKILLs']);
   expect(policy.customTools).toBeUndefined();
   expect(policy.onAgentEnd).toBeUndefined();

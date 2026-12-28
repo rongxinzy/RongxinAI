@@ -38,7 +38,7 @@ test('Email AI Diagnostics prefills and focuses after the first composer finishe
     });
   try {
     await page.goto(`${baseURL}${previewSearch()}`, { waitUntil: 'domcontentloaded' });
-    await expect(page).toHaveTitle('ZhiYuan Agent');
+    await expect(page).toHaveTitle('秦曜政务智能体');
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Messaging', exact: true }).click();
     await page

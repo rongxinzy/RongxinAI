@@ -43,9 +43,9 @@ export const enCowork: Record<string, string> = {
     'Editing message. Sending will replace this message and the conversation that follows.',
   coworkCancelMessageEdit: 'Cancel edit',
   coworkMessageEditFailed: 'Could not replace this message. The original conversation was kept.',
-  // ZhiYuan Agent
+  // Qinyao Government Services Agent
   cowork: 'ZhiYuan',
-  coworkSettings: 'ZhiYuan Agent Settings',
+  coworkSettings: 'Qinyao Government Services Agent Settings',
   coworkHistory: 'Task History',
   coworkNoSessions: 'No tasks yet',
   coworkNoSessionsHint: 'Start a new task with what you want to get done.',
@@ -70,17 +70,19 @@ export const enCowork: Record<string, string> = {
   winterShowSnow: 'Show snow',
   coworkWorkingDirectory: 'Working Directory',
   coworkWorkingDirectoryPlaceholder: 'Enter project path',
-  coworkWorkingDirectoryHint: 'ZhiYuan Agent will execute commands in this directory',
+  coworkWorkingDirectoryHint:
+    'Qinyao Government Services Agent will execute commands in this directory',
   coworkSystemPrompt: 'System Prompt',
-  coworkSystemPromptPlaceholder: 'Set custom instructions for ZhiYuan Agent...',
-  coworkSystemPromptHint: "Optional system prompt to customize ZhiYuan Agent's behavior",
+  coworkSystemPromptPlaceholder: 'Set custom instructions for Qinyao Government Services Agent...',
+  coworkSystemPromptHint:
+    "Optional system prompt to customize Qinyao Government Services Agent's behavior",
   coworkModelSettingsRequired: 'Choose an available model in Model Settings first.',
   coworkLocalModelsHeading: 'Local models',
   coworkUseLocalModel: 'Use local model',
   coworkLocalModelNotReady: 'No local model ready',
   coworkModelSettingsTitle: 'Model Settings',
   coworkModelSettingsHint:
-    'ZhiYuan Agent uses the current model and provider configuration from Model Settings.',
+    'Qinyao Government Services Agent uses the current model and provider configuration from Model Settings.',
   coworkModelSettingsAction: 'Go to Model Settings',
   coworkApiConfigTitle: 'API Configuration',
   coworkApiConfigHint:
@@ -89,7 +91,7 @@ export const enCowork: Record<string, string> = {
   coworkAgentEnginePi: 'ZhiYuan Core',
   coworkAgentEnginePiHint: 'Built-in unified agent runtime, always ready.',
   coworkEngineArchInfo:
-    'ZhiYuan Agent runs a dual-kernel architecture with both engines running simultaneously, each with fixed responsibilities:',
+    'Qinyao Government Services Agent runs a dual-kernel architecture with both engines running simultaneously, each with fixed responsibilities:',
   coworkEnginePiRole:
     'Handles Cowork task execution and direct chat. Runs in-process, ready out of the box.',
   coworkAgentEngineClaudeLegacy: 'Cowork',
@@ -177,7 +179,8 @@ export const enCowork: Record<string, string> = {
     'Base URL only — do not include /embeddings path. e.g. https://api.openai.com/v1',
   coworkMemoryEmbeddingRemoteApiKey: 'API Key',
   coworkMemoryEmbeddingRemoteApiKeyHint: 'API key for the remote embedding service',
-  coworkConfigSaveFailed: 'Failed to save ZhiYuan Agent settings. Please try again.',
+  coworkConfigSaveFailed:
+    'Failed to save Qinyao Government Services Agent settings. Please try again.',
   coworkApiProviderModel: 'Select from provider models',
   coworkApiProviderModelCustom: 'Custom',
   coworkApiProviderModelHint: 'Only shows enabled providers with configured API key and base URL.',

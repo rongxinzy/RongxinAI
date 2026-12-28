@@ -87,7 +87,7 @@ export const zhLocalInferenceCatalog: Record<string, string> = {
   localInferenceLoadFailedDismiss: '忽略',
   localInferenceFirstRunNoGpuTitle: '未检测到 NVIDIA 显卡',
   localInferenceFirstRunNoGpuDescription:
-    '本地推理需要 NVIDIA CUDA 显卡。您仍可在模型设置中配置云端模型使用知远智能体。',
+    '本地推理需要 NVIDIA CUDA 显卡。您仍可在模型设置中配置云端模型使用秦曜政务智能体。',
   localInferenceConfigureCloudModels: '配置云端模型',
   localInferenceFirstRunStep1Title: '第 1 步：安装推理引擎',
   localInferenceFirstRunStep1Description:

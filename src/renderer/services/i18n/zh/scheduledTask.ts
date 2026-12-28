@@ -10,7 +10,7 @@ export const zhScheduledTask: Record<string, string> = {
   scheduledTasksNewTask: '新建自动化',
   scheduledTasksNewTab: '新建',
   scheduledTasksEmptyState: '暂无定时任务',
-  scheduledTasksEmptyHint: '设定计划后，知远会按时为您自动处理',
+  scheduledTasksEmptyHint: '设定计划后，秦曜会按时为您自动处理',
   scheduledTasksHistoryEmptyDesc: '任务运行后，每次执行结果与耗时都会记录在这里',
   scheduledTasksFilterNoResultsDesc: '请尝试调整状态或日期范围后重试',
   scheduledTasksLoadFailed: '任务列表加载失败',

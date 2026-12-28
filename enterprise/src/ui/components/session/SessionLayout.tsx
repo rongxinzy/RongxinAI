@@ -17,18 +17,13 @@ export function SessionLayout({ language, title, description, children }: Sessio
     <main className="flex min-h-full items-center justify-center bg-background p-4 sm:p-6">
       <section className="flex w-full max-w-md flex-col gap-6 rounded-xl border border-border bg-surface p-5 shadow-lg sm:p-6">
         <header className="flex flex-col gap-5">
-          <div className="flex items-center gap-3">
-            <img
-              src={logoLightUrl}
-              alt={translate(language, 'brand')}
-              className="h-6 w-auto select-none dark:hidden"
-            />
-            <img
-              src={logoDarkUrl}
-              alt=""
-              aria-hidden="true"
-              className="hidden h-6 w-auto select-none dark:block"
-            />
+          <div
+            className="flex items-center gap-3"
+            role="img"
+            aria-label={translate(language, 'brand')}
+          >
+            <img src={logoLightUrl} alt="" className="h-6 w-auto select-none dark:hidden" />
+            <img src={logoDarkUrl} alt="" className="hidden h-6 w-auto select-none dark:block" />
           </div>
           <div className="flex flex-col gap-1.5">
             <h1 className="text-lg font-semibold leading-snug">{title}</h1>

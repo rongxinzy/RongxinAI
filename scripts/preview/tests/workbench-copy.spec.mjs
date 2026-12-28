@@ -26,10 +26,14 @@ async function openWorkbench(page, language, theme) {
           });
           value.appInfo.getSystemLocale = async () => (language === 'zh' ? 'zh-CN' : 'en-US');
           const get = value.store.get;
-          value.store.get = async key =>
-            key === 'app_config'
+          value.store.get = async key => {
+            if (key === 'github.starPromptState.v1') {
+              return { completedTaskCount: 3, dismissed: false, starred: false };
+            }
+            return key === 'app_config'
               ? { ...(await get(key)), language, theme: 'system', language_initialized: true }
               : get(key);
+          };
           const enrich = messages =>
             messages.map(message =>
               message.type === 'assistant'
@@ -71,7 +75,7 @@ async function openWorkbench(page, language, theme) {
   );
   await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
   await page.goto('/?previewSkipBoot=1');
-  await expect(page).toHaveTitle('ZhiYuan Agent');
+  await expect(page).toHaveTitle('秦曜政务智能体');
   await expect(page.locator('vite-error-overlay')).toHaveCount(0);
   await expect(page.getByTestId('sidebar-new-conversation')).toBeVisible();
   await page.getByText('Build a React calculator app', { exact: true }).first().click();
@@ -190,6 +194,8 @@ for (const language of ['zh', 'en'])
             title: 'Your intelligent companion',
           };
     const sidebar = page.getByRole('complementary');
+    await expect(sidebar.getByText('秦曜', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /GitHub.*Star|Star.*GitHub/ })).toHaveCount(0);
     await expect(sidebar.getByRole('button', { name: strings.account, exact: true })).toHaveCount(
       0,
     );
@@ -201,11 +207,9 @@ for (const language of ['zh', 'en'])
     await expect(sleep).toBeChecked();
     await page.screenshot({ path: `/tmp/companion-copy-${language}-general.png` });
     await page.getByRole('button', { name: strings.about, exact: true }).click();
-    await expect(
-      page
-        .getByRole('region', { name: strings.about, exact: true })
-        .getByText(strings.title, { exact: true }),
-    ).toBeVisible();
+    const about = page.getByRole('region', { name: strings.about, exact: true });
+    await expect(about.getByText(strings.title, { exact: true })).toBeVisible();
+    await expect(about.getByRole('link', { name: /GitHub/i })).toHaveCount(0);
     const beta = page.getByRole('switch', { name: strings.beta, exact: true });
     await expect(beta).not.toBeChecked();
     await beta.click();

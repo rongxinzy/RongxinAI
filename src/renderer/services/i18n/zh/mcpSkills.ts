@@ -71,7 +71,7 @@ export const zhMcpSkills: Record<string, string> = {
   skillContentRequired: '技能规约内容不能为空',
   skillFillTemplate: '填充模板',
   skillCreatorPrompt:
-    '你是一位资深的技能设计架构师。请协助我创建一个全新的知远智能体技能。首先，请询问我这个技能的目标用途、触发场景和输入输出规范。随后为我规划技能结构，并编写包含标准 YAML frontmatter 的 SKILL.md。',
+    '你是一位资深的技能设计架构师。请协助我创建一个全新的秦曜政务智能体技能。首先，请询问我这个技能的目标用途、触发场景和输入输出规范。随后为我规划技能结构，并编写包含标准 YAML frontmatter 的 SKILL.md。',
   skillCreatorNotInstalled: '请先安装 skill-creator 技能',
   skillCreatorNotEnabled: '请先启用 skill-creator 技能',
   remoteSkillImportDescription:
@@ -196,7 +196,7 @@ export const zhMcpSkills: Record<string, string> = {
   configureCloudMcp: '配置云端连接器',
   importMcpJsonTitle: '导入连接器配置 (JSON)',
   importMcpJsonPlaceholder: '在此粘贴包含 mcpServers 的标准 MCP 配置 JSON...',
-  importMcpJsonTip: '支持粘贴 Claude Desktop 或知远标准 MCP JSON 配置',
+  importMcpJsonTip: '支持粘贴 Claude Desktop 或秦曜标准 MCP JSON 配置',
   importMcpChooseFile: '选择配置文件 (.json)',
   importMcpContentLabel: '配置内容 (JSON)',
   importMcpInsertSample: '填充示例',
@@ -244,7 +244,7 @@ export const zhMcpSkills: Record<string, string> = {
   mcpConnectTimedOut: '连接超时，请检查浏览器授权是否完成后重试',
   mcpConnectionClosed: 'MCP 服务连接意外中断，请重试。',
   mcpConnectTitle: '连接 {name}',
-  mcpConnectSubtitle: '授权后，知远智能体将在您允许的范围内使用此服务。',
+  mcpConnectSubtitle: '授权后，秦曜政务智能体将在您允许的范围内使用此服务。',
   mcpConnectUsageTitle: '如何使用',
   mcpConnectUsageBody: '当您明确要求时，智能体会调用该服务提供的工具来完成任务。',
   mcpConnectDataTitle: '数据与权限',

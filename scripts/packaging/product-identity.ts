@@ -1,3 +1,5 @@
+import { zhiyuanBranding } from '../../src/shared/branding/defaultBranding';
+
 export const PackagingEdition = {
   Lite: 'lite',
   Cpu: 'cpu',
@@ -45,7 +47,7 @@ export const STANDARD_PRODUCT_IDENTITY: ProductIdentity = {
   packId: 'ZhiYuanAgent',
   appId: 'com.zhiyuanagent.app',
   executableName: 'ZhiYuan',
-  displayName: '知远智能体 (ZhiYuan Agent)',
+  displayName: zhiyuanBranding.productName,
   userDataDirName: 'ZhiYuanAgent',
   protocolScheme: 'zhiyuan',
   enterprise: false,
@@ -55,7 +57,7 @@ export const ENTERPRISE_PRODUCT_IDENTITY: ProductIdentity = {
   packId: 'ZhiYuanAgentEnterprise',
   appId: 'com.zhiyuanagent.enterprise',
   executableName: 'ZhiYuanEnterprise',
-  displayName: '知远企业版',
+  displayName: `${zhiyuanBranding.productName}企业版`,
   userDataDirName: 'ZhiYuanAgentEnterprise',
   protocolScheme: 'zhiyuan',
   enterprise: true,

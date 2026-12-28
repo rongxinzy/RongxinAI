@@ -299,14 +299,7 @@ export default function SettingsPage({
         return <ChannelsPage onAskAi={onAskAi} />;
 
       case 'about':
-        return (
-          <AboutSettingsPanel
-            setError={setError}
-            setNoticeMessage={setNoticeMessage}
-            hasEnterpriseConfig={Boolean(enterpriseConfig)}
-            managedModelsOnly={managedModelsOnly}
-          />
-        );
+        return <AboutSettingsPanel setError={setError} setNoticeMessage={setNoticeMessage} />;
 
       default:
         return null;

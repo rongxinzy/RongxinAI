@@ -89,7 +89,7 @@ for (const language of ['zh', 'en'])
       );
       await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
       await page.goto('/?previewSkipBoot=1');
-      await expect(page).toHaveTitle('ZhiYuan Agent');
+      await expect(page).toHaveTitle('秦曜政务智能体');
       await expect(page.locator('vite-error-overlay')).toHaveCount(0);
       await page.getByText('Build a React calculator app', { exact: true }).first().click();
       const input = page.getByRole('textbox').last();
