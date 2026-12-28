@@ -52,7 +52,7 @@ export const zhSettings: Record<string, string> = {
   about: '关于',
   aboutTagline: '您的智能伙伴',
   aboutUsLabel: '关于我们',
-  aboutCompanyName: '北京容芯致远科技有限公司',
+  aboutCompanyName: '陕西科控技术产业研究院',
   aboutVersion: '版本',
   aboutUpdateBetaChannel: '接收测试版更新',
   aboutUpdateBetaChannelHint: '关闭后只接收正式版更新。',

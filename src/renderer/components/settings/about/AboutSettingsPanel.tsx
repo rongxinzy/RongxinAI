@@ -5,7 +5,7 @@ import { Progress } from '@shared/components/ui/progress';
 import { Switch } from '@shared/components/ui/switch';
 import { cn } from '@shared/lib/utils';
 import { Loader2 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useState } from 'react';
 
 import {
   AppUpdateChannelPreference,
@@ -22,7 +22,13 @@ import { showAppToast } from '../../../services/toastNotification';
 import { useIsEnterpriseBuild } from '../useIsEnterpriseBuild';
 import { resolveUpdateViewModel, UpdateRetryAction, UpdateViewMode } from './updateViewModel';
 
-const OFFICIAL_WEBSITE_URL = 'https://www.rongxzyai.com';
+const OFFICIAL_WEBSITE_URL = 'http://www.shi-res.com/';
+const UPDATE_DOWNLOAD_FALLBACK_URL = 'https://www.rongxzyai.com';
+
+function openOfficialWebsite(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  void window.electron.shell.openExternal(OFFICIAL_WEBSITE_URL);
+}
 
 const formatBytes = (value: number) =>
   value < 1024 * 1024
@@ -324,7 +330,7 @@ export default function AboutSettingsPanel({
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            const url = update.info?.url || OFFICIAL_WEBSITE_URL;
+                            const url = update.info?.url || UPDATE_DOWNLOAD_FALLBACK_URL;
                             void window.electron.shell.openExternal(url);
                           }}
                         >
@@ -389,10 +395,7 @@ export default function AboutSettingsPanel({
           <span className="text-sm text-foreground">{i18nService.t('aboutOfficialWebsite')}</span>
           <a
             href={OFFICIAL_WEBSITE_URL}
-            onClick={event => {
-              event.preventDefault();
-              void window.electron.shell.openExternal(OFFICIAL_WEBSITE_URL);
-            }}
+            onClick={openOfficialWebsite}
             rel="noopener noreferrer"
             className="theme-surface-settings-link"
           >
@@ -402,8 +405,8 @@ export default function AboutSettingsPanel({
         <div className="flex items-center justify-between px-4 py-3">
           <span className="text-sm text-foreground">{i18nService.t('aboutUsLabel')}</span>
           <a
-            href="http://www.rongxzy.com/"
-            target="_blank"
+            href={OFFICIAL_WEBSITE_URL}
+            onClick={openOfficialWebsite}
             rel="noopener noreferrer"
             className="theme-surface-settings-link"
           >

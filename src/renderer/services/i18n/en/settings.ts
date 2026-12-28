@@ -56,7 +56,7 @@ export const enSettings: Record<string, string> = {
   aboutTagline: 'Your intelligent companion',
   aboutUsLabel: 'About Us',
   // TODO: translate
-  aboutCompanyName: 'Beijing Rongxin Zhiyuan Technology Co., Ltd.',
+  aboutCompanyName: '陕西科控技术产业研究院',
   aboutVersion: 'Version',
   aboutUpdateBetaChannel: 'Receive beta updates',
   aboutUpdateBetaChannelHint: 'Turn off to receive stable updates only.',

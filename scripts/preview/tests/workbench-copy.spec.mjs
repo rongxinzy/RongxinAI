@@ -210,6 +210,12 @@ for (const language of ['zh', 'en'])
     const about = page.getByRole('region', { name: strings.about, exact: true });
     await expect(about.getByText(strings.title, { exact: true })).toBeVisible();
     await expect(about.getByRole('link', { name: /GitHub/i })).toHaveCount(0);
+    const website = 'http://www.shi-res.com/';
+    await expect(about.getByRole('link', { name: website })).toHaveAttribute('href', website);
+    await expect(about.getByRole('link', { name: '陕西科控技术产业研究院' })).toHaveAttribute(
+      'href',
+      website,
+    );
     const beta = page.getByRole('switch', { name: strings.beta, exact: true });
     await expect(beta).not.toBeChecked();
     await beta.click();

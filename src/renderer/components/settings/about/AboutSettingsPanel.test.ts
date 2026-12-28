@@ -60,7 +60,7 @@ beforeEach(() => {
   });
 });
 
-test('opens the official website and omits GitHub Star promotion', async () => {
+test('opens the institute website from both About links and omits GitHub Star promotion', async () => {
   render(
     createElement(AboutSettingsPanel, {
       setError: vi.fn(),
@@ -68,10 +68,13 @@ test('opens the official website and omits GitHub Star promotion', async () => {
     }),
   );
 
-  const website = 'https://www.rongxzyai.com';
-  const link = await screen.findByRole('link', { name: website });
-  expect(link).toHaveAttribute('href', website);
+  const website = 'http://www.shi-res.com/';
+  const websiteLink = await screen.findByRole('link', { name: website });
+  const instituteLink = screen.getByRole('link', { name: 'aboutCompanyName' });
+  expect(websiteLink).toHaveAttribute('href', website);
+  expect(instituteLink).toHaveAttribute('href', website);
   expect(screen.queryByRole('link', { name: 'aboutStarOnGithub' })).toBeNull();
-  fireEvent.click(link);
-  expect(openExternal).toHaveBeenCalledWith(website);
+  fireEvent.click(websiteLink);
+  fireEvent.click(instituteLink);
+  expect(openExternal.mock.calls).toEqual([[website], [website]]);
 });
