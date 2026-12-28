@@ -16,9 +16,9 @@ export interface AppPathsContext {
   homeDir: string;
 }
 
-const STANDARD_LOCAL_DIR_NAME = 'ZhiYuanAgent';
+const STANDARD_LOCAL_DIR_NAME = 'ZhiYuanAgentData';
 const STANDARD_DEV_LOCAL_DIR_NAME = 'ZhiYuanAgentDev';
-const ENTERPRISE_LOCAL_DIR_NAME = 'ZhiYuanAgentEnterprise';
+const ENTERPRISE_LOCAL_DIR_NAME = 'ZhiYuanAgentEnterpriseData';
 const ENTERPRISE_DEV_LOCAL_DIR_NAME = 'ZhiYuanAgentEnterpriseDev';
 
 function getRuntimeContext(overrides?: Partial<AppPathsContext>): AppPathsContext {
@@ -78,15 +78,11 @@ export function resolveOfflineSeedsDir(overrides?: Partial<AppPathsContext>): st
 }
 
 /**
- * Resolve the default L2 content-addressed toolchains root directory.
- * Standard and Enterprise builds stay strictly isolated.
+ * Velopack replaces the whole packId directory during Setup, including unknown children.
+ * Keep mutable libraries and toolchains in a sibling directory.
  */
-export function resolveDefaultToolchainsRoot(overrides?: Partial<AppPathsContext>): string {
+export function resolveWindowsDataRoot(overrides?: Partial<AppPathsContext>): string {
   const ctx = getRuntimeContext(overrides);
-  const envOverride = ctx.env.ZHIYUAN_TOOLCHAINS_ROOT?.trim();
-  if (envOverride) {
-    return path.resolve(envOverride);
-  }
   const productDir = ctx.isEnterprise
     ? ctx.isPackaged
       ? ENTERPRISE_LOCAL_DIR_NAME
@@ -94,10 +90,15 @@ export function resolveDefaultToolchainsRoot(overrides?: Partial<AppPathsContext
     : ctx.isPackaged
       ? STANDARD_LOCAL_DIR_NAME
       : STANDARD_DEV_LOCAL_DIR_NAME;
-  if (ctx.platform === 'win32') {
-    const localAppData = ctx.env.LOCALAPPDATA?.trim() || path.join(ctx.homeDir, 'AppData', 'Local');
-    return path.join(localAppData, productDir, TOOLCHAINS_DIR_NAME);
-  }
+  const localAppData = ctx.env.LOCALAPPDATA?.trim() || path.join(ctx.homeDir, 'AppData', 'Local');
+  return path.join(localAppData, productDir);
+}
+
+export function resolveDefaultToolchainsRoot(overrides?: Partial<AppPathsContext>): string {
+  const ctx = getRuntimeContext(overrides);
+  const envOverride = ctx.env.ZHIYUAN_TOOLCHAINS_ROOT?.trim();
+  if (envOverride) return path.resolve(envOverride);
+  if (ctx.platform === 'win32') return path.join(resolveWindowsDataRoot(ctx), TOOLCHAINS_DIR_NAME);
   return path.join(ctx.userDataPath, TOOLCHAINS_DIR_NAME);
 }
 

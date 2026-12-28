@@ -44,7 +44,7 @@ export function retainLocalInferenceModelForRun(modelNameOrId: string): () => vo
   return activeLocalInferenceRuntime.retainModel(modelName);
 }
 
-export function createLocalInferenceRuntime(getStore: () => SqliteStore) {
+export function createLocalInferenceRuntime(getStore: () => SqliteStore, isEnterprise = false) {
   let runtime: ActiveLocalInferenceRuntime | undefined;
 
   return {
@@ -62,11 +62,11 @@ export function createLocalInferenceRuntime(getStore: () => SqliteStore) {
         path.join(resources, LOCAL_MODEL_CATALOG_FILE),
         app.getPath('userData'),
       );
-      const readConfig = () => getLlamaCppServiceConfig(getStore());
-      const marketplace = new MarketplaceService(
-        () => resolveLlamaCppModelsDir(readConfig()),
-        catalog,
-      );
+      const readConfig = () => {
+        const config = getLlamaCppServiceConfig(getStore());
+        return { ...config, modelsDir: resolveLlamaCppModelsDir(config, isEnterprise) };
+      };
+      const marketplace = new MarketplaceService(() => readConfig().modelsDir, catalog);
       const manager = new LlamaCppManager(readConfig, marketplace);
       manager.initializeModelsDir();
       runtime = registerLlamaCppIpcHandlers(manager, {

@@ -22,6 +22,41 @@ beforeEach(() => {
 });
 
 describe('llamacppModelGpuPlacement', () => {
+  test.each([
+    [undefined, false, LlamaCppModelLoadFailureReason.RuntimeUnavailable],
+    ['engine.exe', true, LlamaCppModelLoadFailureReason.GpuProbeTimeout],
+    ['engine.exe', false, LlamaCppModelLoadFailureReason.GpuProbeFailed],
+  ] as const)(
+    'keeps probe failure details for %s, timedOut=%s',
+    async (executablePath, deviceProbeTimedOut, reason) => {
+      const result = await planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({}),
+        runtimeCapabilities: {
+          ...gpuCapabilities(),
+          deviceProbeSucceeded: false,
+          executablePath,
+          deviceProbeTimedOut,
+          error: 'probe detail',
+        },
+        nvidiaSnapshot: availableSnapshot([{ index: 0, memoryFreeMiB: 16000 }]),
+      });
+      expect(result).toEqual({ success: false, reason, detail: 'probe detail' });
+    },
+  );
+
+  test('a failed driver query is not a device enumeration failure', async () => {
+    await expect(
+      planLlamaCppModelGpuPlacement({
+        launchInput: modelLaunchInput({}),
+        runtimeCapabilities: gpuCapabilities(),
+        nvidiaSnapshot: null,
+      }),
+    ).resolves.toMatchObject({
+      success: false,
+      reason: LlamaCppModelLoadFailureReason.DriverQueryFailed,
+    });
+  });
+
   test('writes llama.cpp device IDs for automatically selected GPUs', async () => {
     const result = await planLlamaCppModelGpuPlacement({
       launchInput: modelLaunchInput({ options: { ctxSize: 8192 } }),

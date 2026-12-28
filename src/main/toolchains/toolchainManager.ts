@@ -19,6 +19,7 @@ import {
   type ToolchainReadyMarker,
 } from './constants';
 import { extractTarZstSafely } from './tarZst';
+import { renameWithRetry, rmWithRetry } from '../libs/win32FsRetry';
 import {
   resolveDefaultToolchainsRoot,
   resolveOfflineSeedsDir,
@@ -410,6 +411,15 @@ function isMarkerValidSync(
       const exePath = path.join(targetDir, ...seed.entryExecutable.split('/'));
       if (!fs.existsSync(exePath)) return false;
     }
+    // The CUDA seed's entry is its manifest, which alone does not make the engine runnable.
+    if (
+      seed.kind === ToolchainKind.LlamaCpp &&
+      manifest?.platform === 'win32' &&
+      !fs
+        .statSync(path.join(targetDir, 'bin', 'llama-server.exe'), { throwIfNoEntry: false })
+        ?.isFile()
+    )
+      return false;
     return true;
   } catch {
     return false;
@@ -736,12 +746,17 @@ export class ToolchainManager {
           await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
         } else {
           const staleDir = `${targetDir}.stale.${Date.now()}`;
-          await fsp.rename(targetDir, staleDir).catch(() => {});
-          await fsp.rename(stagingDir, targetDir);
-          await fsp.rm(staleDir, { recursive: true, force: true }).catch(() => {});
+          await renameWithRetry(targetDir, staleDir);
+          try {
+            await renameWithRetry(stagingDir, targetDir);
+          } catch (error) {
+            if (!fs.existsSync(targetDir)) await renameWithRetry(staleDir, targetDir);
+            throw error;
+          }
+          await rmWithRetry(staleDir, { recursive: true, force: true }).catch(() => {});
         }
       } else {
-        await fsp.rename(stagingDir, targetDir);
+        await renameWithRetry(stagingDir, targetDir);
       }
 
       console.log(
@@ -758,7 +773,7 @@ export class ToolchainManager {
       }
       return targetDir;
     } catch (error) {
-      await fsp.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
+      await rmWithRetry(stagingDir, { recursive: true, force: true }).catch(() => {});
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[ToolchainManager] failed to unpack ${seed.kind} (${seed.sha256}):`, error);
       if (emitState) {
@@ -872,6 +887,12 @@ function getToolchainManager(): ToolchainManager {
 
 export function setToolchainManagerForBootstrap(manager: ToolchainManager | null): void {
   activeManager = manager;
+}
+
+/** Join startup extraction, or retry a failed deployment when the user requests the runtime. */
+export async function ensureManagedToolchain(kind: ToolchainKind): Promise<void> {
+  const manager = activeManager;
+  if (manager && !manager.getReadyToolchainDirSync(kind)) await manager.ensureToolchain(kind);
 }
 
 export function getReadyManagedToolchainDirSync(kind: ToolchainKind): string | null {

@@ -23,6 +23,7 @@ type ExecFileRunner = (
     encoding: 'utf8';
     maxBuffer: number;
     timeout: number;
+    signal?: AbortSignal;
     windowsHide: boolean;
   },
 ) => Promise<{ stdout: string; stderr: string }>;
@@ -145,6 +146,7 @@ export function buildLlamaCppServeEnv(
 export async function listLlamaCppRuntimeHelpFlags(input: {
   executablePath: string;
   platform: NodeJS.Platform;
+  signal?: AbortSignal;
   baseEnv?: NodeJS.ProcessEnv;
   runner?: ExecFileRunner;
 }): Promise<{
@@ -164,6 +166,7 @@ export async function listLlamaCppRuntimeHelpFlags(input: {
       encoding: 'utf8',
       maxBuffer: 512 * 1024,
       timeout: LLAMACPP_HELP_PROBE_TIMEOUT_MS,
+      signal: input.signal,
       windowsHide: true,
     });
     const rawOutput = [stdout, stderr].filter(Boolean).join(stderr ? '\n' : '');

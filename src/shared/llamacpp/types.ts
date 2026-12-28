@@ -166,6 +166,7 @@ export type LlamaCppRuntimeDevice = {
 
 export type LlamaCppRuntimeListDevicesResult = {
   success: boolean;
+  timedOut?: boolean;
   executablePath?: string;
   runtimeTargetId?: string;
   backend?: LlamaCppBackendRef;
@@ -181,6 +182,7 @@ export type LlamaCppRuntimeCapabilities = {
   runtimeTargetId?: string;
   flags: string[];
   deviceProbeSucceeded: boolean;
+  deviceProbeTimedOut?: boolean;
   devices: LlamaCppRuntimeDevice[];
   backendKinds: string[];
   gpuDeviceCount: number;

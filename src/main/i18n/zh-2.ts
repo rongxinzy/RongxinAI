@@ -31,7 +31,11 @@ export const zhMain2 = {
     '请求上下文 {requested} 已超过模型训练上限 {trained}，已按 {effective} 启动。',
   llamacppLoadModelLimitReached: '模型数量达到上限，请卸载模型后重试。',
   llamacppLoadModelGpuNotFound: '未检测到可用 GPU，请检查显卡驱动或 CUDA 环境后重试。',
-  llamacppLoadModelGpuProbeFailed: 'GPU 环境检测失败，请检查显卡驱动或 CUDA 环境后重试。',
+  llamacppLoadModelGpuProbeFailed: '本地推理引擎检测显卡失败，请查看模型启动日志。',
+  llamacppLoadModelGpuProbeTimeout: '显卡初始化超时，自动重试仍未完成。请稍后重新加载模型。',
+  llamacppLoadModelDriverQueryFailed: '无法读取 NVIDIA 显卡信息，请检查驱动是否正常运行。',
+  llamacppLoadModelRuntimeUnavailable:
+    '本地推理引擎未就绪，请检查磁盘空间和目录权限后重新加载模型。',
   llamacppLoadModelVramInsufficient: '显存不足，请检查显存余量或卸载模型后重试。',
   llamacppLoadModelSystemMemoryInsufficient: '系统内存不足，请关闭其他程序后重试。',
   llamacppLoadModelContextTooLarge: '模型上下文过大，系统已尝试降低配置后仍无法加载。',
@@ -42,6 +46,8 @@ export const zhMain2 = {
   llamacppModelLoadCancelled: '模型启动已取消。',
   llamacppLoadModelUnknown: '模型加载失败，请稍后重试。',
   llamacppModelLoadInProgress: '已有模型正在加载，请等待完成后再试。',
+  llamacppModelsDirInsideInstall:
+    '模型目录不能与应用安装目录重叠，请另选目录，避免覆盖安装时丢失模型。',
   llamacppModelsDirChangeBusy:
     '本地推理正在处理任务，暂时无法更改模型目录。请等待当前任务完成后再试。',
   llamacppLanAccessChangeBusy:

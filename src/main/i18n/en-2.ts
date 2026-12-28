@@ -37,7 +37,13 @@ export const enMain2 = {
   llamacppLoadModelGpuNotFound:
     'No available GPU was detected. Check your GPU driver or CUDA environment and try again.',
   llamacppLoadModelGpuProbeFailed:
-    'GPU environment detection failed. Check your GPU driver or CUDA environment and try again.',
+    'The local inference engine could not query GPU devices. Check the model startup log.',
+  llamacppLoadModelGpuProbeTimeout:
+    'GPU initialization timed out after a retry. Try loading the model again shortly.',
+  llamacppLoadModelDriverQueryFailed:
+    'Unable to read NVIDIA GPU information. Check that the driver is working.',
+  llamacppLoadModelRuntimeUnavailable:
+    'The local inference engine is not ready. Check disk space and directory permissions, then reload the model.',
   llamacppLoadModelVramInsufficient:
     'Insufficient VRAM. Check available VRAM or unload models and try again.',
   llamacppLoadModelSystemMemoryInsufficient:
@@ -53,6 +59,8 @@ export const enMain2 = {
   llamacppModelLoadCancelled: 'Model startup was cancelled.',
   llamacppLoadModelUnknown: 'Model loading failed. Please try again later.',
   llamacppModelLoadInProgress: 'A model is already loading. Wait for it to finish and try again.',
+  llamacppModelsDirInsideInstall:
+    'Choose a model directory separate from the app installation to keep your models safe during reinstallation.',
   llamacppModelsDirChangeBusy:
     'Cannot change the models folder while local inference is actively handling a request. Wait for active tasks to finish and try again.',
   llamacppLanAccessChangeBusy:

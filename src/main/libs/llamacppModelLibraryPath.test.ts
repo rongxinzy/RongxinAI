@@ -6,11 +6,13 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { LlamaCppManager } from './llamacppManager';
 
+const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 let tempRoot: string | undefined;
 
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  Object.defineProperty(process, 'platform', originalPlatform);
   if (tempRoot) {
     await rm(tempRoot, { recursive: true, force: true });
     tempRoot = undefined;
@@ -33,5 +35,5 @@ test('uses LocalAppData for the default Windows model library', async () => {
 
   const manager = new LlamaCppManager(() => ({}), { resolveModel: vi.fn() });
 
-  expect(manager.getModelsDir()).toBe(path.join(localAppData, 'ZhiYuanAgent', 'models'));
+  expect(manager.getModelsDir()).toBe(path.join(localAppData, 'ZhiYuanAgentData', 'models'));
 });

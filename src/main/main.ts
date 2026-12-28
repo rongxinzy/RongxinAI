@@ -110,7 +110,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   registerCommunityAuthBootstrap();
   registerCoreIpc({ getStore });
-  const localInference = createLocalInferenceRuntime(getStore);
+  const localInference = createLocalInferenceRuntime(getStore, isEnterprise);
   const magpie = setupMagpieRuntime(localInference.readModelBindings);
   registerManagedProvidersIpc({
     isMagpieRunning: magpie.isRunning,

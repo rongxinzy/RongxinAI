@@ -3,6 +3,7 @@ import path from 'node:path';
 import { VelopackApp } from 'velopack';
 
 import { resolveDefaultToolchainsRoot } from '../paths/appPaths';
+import { recoverSetupModels, windowsModelPaths } from '../paths/windowsModelStorage';
 import {
   isManagedToolchainEntryName,
   resolveLocationPointerPath,
@@ -58,6 +59,12 @@ export function runVelopackBootstrap(options: VelopackBootstrapOptions): void {
   try {
     VelopackApp.build()
       .setAutoApplyOnStartup(false)
+      .onAfterInstallFastCallback(() => {
+        const paths = windowsModelPaths(options.isEnterprise);
+        if (path.relative(paths.install, path.dirname(path.dirname(process.execPath))) === '') {
+          recoverSetupModels(paths);
+        }
+      })
       .onFirstRun(version => {
         console.log(`[Velopack] first run after install (version=${version})`);
       })

@@ -1,16 +1,16 @@
 import { app } from 'electron';
 import path from 'path';
 import type { LlamaCppServiceConfig } from '../../shared/llamacpp';
+import { resolveWindowsDataRoot } from '../paths/appPaths';
 
-const DEFAULT_WINDOWS_MODEL_LIBRARY_APP_DIR = 'ZhiYuanAgent';
-
-export function resolveLlamaCppModelsDir(config: Pick<LlamaCppServiceConfig, 'modelsDir'>): string {
+export function resolveLlamaCppModelsDir(
+  config: Pick<LlamaCppServiceConfig, 'modelsDir'>,
+  isEnterprise = false,
+): string {
   const configured = config.modelsDir?.trim();
   if (configured) return configured;
   if (process.platform === 'win32') {
-    const localAppDataPath =
-      process.env.LOCALAPPDATA?.trim() || path.join(path.dirname(app.getPath('appData')), 'Local');
-    return path.join(localAppDataPath, DEFAULT_WINDOWS_MODEL_LIBRARY_APP_DIR, 'models');
+    return path.join(resolveWindowsDataRoot({ isEnterprise }), 'models');
   }
 
   return path.join(app.getPath('userData'), 'models', 'llamacpp');

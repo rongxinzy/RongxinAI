@@ -102,6 +102,9 @@ import {
 } from '../libs/agentEngine/piSessionStore';
 import { recoverSessionDirectoryRemovals } from '../removeSessionDirectory';
 import { resolveDefaultToolchainsRoot } from '../paths/appPaths';
+import { moveInstalledModels, windowsModelPaths } from '../paths/windowsModelStorage';
+import { LLAMACPP_SERVICE_CONFIG_KEY } from '../ipcHandlers/llamacpp/config';
+import type { LlamaCppServiceConfig } from '../../shared/llamacpp';
 import { TOOLCHAINS_ROOT_SETTING_KEY } from '../toolchains/constants';
 import { setToolchainManagerForBootstrap, ToolchainManager } from '../toolchains/toolchainManager';
 
@@ -219,6 +222,21 @@ export const initApp = async (
     try {
       store = await initStore();
       if (lifecycleRuntime.isQuitting) return;
+      if (app.isPackaged && process.platform === 'win32') {
+        const paths = windowsModelPaths(isEnterprise);
+        try {
+          await moveInstalledModels(paths);
+          const config = store.get<LlamaCppServiceConfig>(LLAMACPP_SERVICE_CONFIG_KEY);
+          if (
+            config?.modelsDir &&
+            !path.relative(path.join(paths.install, 'models'), config.modelsDir)
+          ) {
+            store.set(LLAMACPP_SERVICE_CONFIG_KEY, { ...config, modelsDir: paths.library });
+          }
+        } catch (error) {
+          console.error('[ModelLibrary] Could not relocate the installed model directory:', error);
+        }
+      }
       const persistedToolchainsRoot = store.get<string>(TOOLCHAINS_ROOT_SETTING_KEY) ?? null;
       const toolchainManager = new ToolchainManager({
         defaultRootDir: resolveDefaultToolchainsRoot({ isEnterprise }),

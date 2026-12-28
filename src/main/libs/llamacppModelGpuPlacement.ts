@@ -32,7 +32,14 @@ export type LlamaCppModelGpuPlacementInput = {
   runtimeCapabilities?:
     | (Pick<
         LlamaCppRuntimeCapabilities,
-        'success' | 'deviceProbeSucceeded' | 'devices' | 'gpuDeviceCount' | 'backendKinds'
+        | 'success'
+        | 'deviceProbeSucceeded'
+        | 'devices'
+        | 'gpuDeviceCount'
+        | 'backendKinds'
+        | 'deviceProbeTimedOut'
+        | 'error'
+        | 'executablePath'
       > & {
         supports?: LlamaCppRuntimeCapabilities['supports'];
       })
@@ -110,7 +117,11 @@ export async function planLlamaCppModelGpuPlacement(
     };
   }
 
-  if (hasExplicitGpuPlacement(input.launchInput)) {
+  const explicit = hasExplicitGpuPlacement(input.launchInput);
+  const probeFailure = getGpuProbeFailure(input);
+  if (probeFailure && (!explicit || input.runtimeCapabilities?.deviceProbeSucceeded === false))
+    return probeFailure;
+  if (explicit) {
     const denseMoeCacheOverride =
       needsDenseMoeCacheGuard(input) && isConfirmedDenseModel(await getMetadata()) ? 0 : undefined;
     return {
@@ -125,9 +136,6 @@ export async function planLlamaCppModelGpuPlacement(
             },
     };
   }
-
-  const probeFailure = getGpuProbeFailure(input);
-  if (probeFailure) return probeFailure;
 
   const placementMetadata = await getMetadata();
   const selectedGpuIndexes = selectGpuIndexes(input, placementMetadata.kvBytesPerToken);
@@ -211,11 +219,16 @@ function isCudaRuntimeDevice(device: LlamaCppRuntimeCapabilities['devices'][numb
 function getGpuProbeFailure(
   input: LlamaCppModelGpuPlacementInput,
 ): Extract<LlamaCppModelGpuPlacementResult, { success: false }> | null {
-  if (input.runtimeCapabilities?.deviceProbeSucceeded === false) {
+  const capabilities = input.runtimeCapabilities;
+  if (capabilities?.deviceProbeSucceeded === false) {
     return {
       success: false,
-      reason: LlamaCppModelLoadFailureReason.GpuProbeFailed,
-      detail: input.nvidiaSnapshot?.error ?? 'The llama.cpp runtime failed to probe GPU devices.',
+      reason: capabilities.deviceProbeTimedOut
+        ? LlamaCppModelLoadFailureReason.GpuProbeTimeout
+        : !capabilities.executablePath
+          ? LlamaCppModelLoadFailureReason.RuntimeUnavailable
+          : LlamaCppModelLoadFailureReason.GpuProbeFailed,
+      detail: capabilities.error ?? 'The local inference engine failed to probe GPU devices.',
     };
   }
 
@@ -234,7 +247,7 @@ function getGpuProbeFailure(
   if (!input.nvidiaSnapshot?.available) {
     return {
       success: false,
-      reason: LlamaCppModelLoadFailureReason.GpuProbeFailed,
+      reason: LlamaCppModelLoadFailureReason.DriverQueryFailed,
       detail: input.nvidiaSnapshot?.error ?? 'GPU memory snapshot is unavailable.',
     };
   }

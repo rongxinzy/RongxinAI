@@ -266,8 +266,20 @@ export function registerLlamaCppModelHandlers(ctx: LlamaCppModelHandlerContext):
           }
 
           const runtimeCapabilities = await ctx.manager
-            .getRuntimeCapabilities()
-            .catch((): null => null);
+            .getRuntimeCapabilities(controller.signal)
+            .catch(error => {
+              assertServiceCurrent();
+              const failure =
+                error instanceof LlamaCppModelLoadError
+                  ? error
+                  : new LlamaCppModelLoadError({
+                      reason: LlamaCppModelLoadFailureReason.RuntimeUnavailable,
+                      detail: error instanceof Error ? error.message : String(error),
+                    });
+              launchLogger.error(LlamaCppModelLaunchLogPhase.Failed, undefined, failure);
+              throw toUserFacingLlamaCppModelLoadError(failure);
+            });
+          assertServiceCurrent();
           let nvidiaSnapshot = await getNvidiaSmiSnapshot().catch((): null => null);
           assertServiceCurrent();
           const parallel =

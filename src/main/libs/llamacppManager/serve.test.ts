@@ -40,6 +40,37 @@ test('initializes the configured model library directory', () => {
   }
 });
 
+test('device enumeration completes before help starts and retains a failure without probing help', async () => {
+  const manager = new LlamaCppManager(() => ({}), { resolveModel: vi.fn() });
+  using resolved = vi
+    .spyOn(runtimePaths, 'findLlamaCppExecutable')
+    .mockResolvedValue(process.execPath);
+  using flags = vi
+    .spyOn(runtimeServe, 'listLlamaCppRuntimeHelpFlags')
+    .mockResolvedValue({ success: true, flags: [] });
+  const deferred =
+    Promise.withResolvers<Awaited<ReturnType<typeof runtimeDevices.listLlamaCppRuntimeDevices>>>();
+  using devices = vi
+    .spyOn(runtimeDevices, 'listLlamaCppRuntimeDevices')
+    .mockReturnValue(deferred.promise);
+  const check = manager.getRuntimeCapabilities();
+  await vi.waitFor(() => expect(devices).toHaveBeenCalledOnce());
+  expect(flags).not.toHaveBeenCalled();
+  deferred.resolve({
+    success: false,
+    devices: [],
+    error: 'cold enumeration timeout',
+    timedOut: true,
+  });
+  await expect(check).resolves.toMatchObject({
+    success: false,
+    deviceProbeTimedOut: true,
+    error: 'cold enumeration timeout',
+  });
+  expect(flags).not.toHaveBeenCalled();
+  expect(resolved).toHaveBeenCalledOnce();
+});
+
 test('probes the newly resolved executable for both flags and devices after a backend change', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'llamacpp-capability-probe-'));
   const first = path.join(root, 'first');
