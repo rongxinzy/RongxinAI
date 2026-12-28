@@ -27,11 +27,7 @@ test('discovers and saves a custom model provider without an API key', async ({
   });
   await home(page, baseURL, '?previewSkipBoot=1');
   await expect(page).toHaveTitle('ZhiYuan Agent');
-  await page
-    .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-    .first()
-    .click();
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Model', exact: true }).click();
   await page.getByRole('button', { name: 'Add Provider', exact: true }).click();
 

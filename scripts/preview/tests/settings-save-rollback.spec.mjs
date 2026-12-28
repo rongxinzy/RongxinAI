@@ -42,11 +42,7 @@ for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await home(page, baseURL, '?previewSkipBoot=1');
     const openSettings = async () => {
-      await page
-        .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-        .first()
-        .click();
-      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByText('Use System Proxy', { exact: true }).first().click();
     };
     await openSettings();

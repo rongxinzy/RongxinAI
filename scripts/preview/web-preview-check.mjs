@@ -206,11 +206,7 @@ async function walk(browser, scheme, out, failures) {
       await page.getByText('Calculator', { exact: true }).first().waitFor();
     });
     await step('settings', async () => {
-      await page
-        .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-        .first()
-        .click();
-      await page.getByRole('menuitem', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       for (const [name, label] of settingsTabs) {
         await page.getByRole('button', { name: label, exact: true }).first().click();
         await shot(page, out, `${name}-${scheme}.png`);

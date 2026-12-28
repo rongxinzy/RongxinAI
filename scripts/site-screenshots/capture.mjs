@@ -30,7 +30,6 @@ const LABELS = {
     marketplace: '模型市场',
     expert: '专家',
     skills: '技能',
-    login: '登录',
     settings: '设置',
     model: '模型',
     addProvider: '添加渠道',
@@ -42,7 +41,6 @@ const LABELS = {
     marketplace: 'Marketplace',
     expert: 'Expert',
     skills: 'Skills',
-    login: 'Login',
     settings: 'Settings',
     model: 'Model',
     addProvider: 'Add provider',
@@ -175,8 +173,7 @@ async function openModelPicker(page) {
 }
 
 async function openProviderDialog(page, L) {
-  await page.getByText(L.login, { exact: true }).first().click();
-  await page.getByRole('menuitem', { name: L.settings }).click();
+  await page.getByRole('button', { name: L.settings, exact: true }).click();
   await settle(page, 600);
   await page.getByRole('button', { name: L.model, exact: true }).first().click();
   await settle(page, 600);

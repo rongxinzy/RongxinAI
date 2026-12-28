@@ -172,7 +172,8 @@ for (const language of ['zh', 'en'])
     const strings =
       language === 'zh'
         ? {
-            login: '知远账号',
+            account: '知远账号',
+            star: 'GitHub Star 支持',
             settings: '设置',
             sleep: '后台运行时防止自动休眠',
             about: '关于',
@@ -180,15 +181,20 @@ for (const language of ['zh', 'en'])
             title: '您的智能伙伴',
           }
         : {
-            login: 'Zhiyuan Account',
+            account: 'Zhiyuan Account',
+            star: 'Star on GitHub',
             settings: 'Settings',
             sleep: 'Prevent automatic sleep while running',
             about: 'About',
             beta: 'Receive beta updates',
             title: 'Your intelligent companion',
           };
-    await page.getByRole('button', { name: strings.login, exact: true }).click();
-    await page.getByRole('menuitem', { name: strings.settings, exact: true }).click();
+    const sidebar = page.getByRole('complementary');
+    await expect(sidebar.getByRole('button', { name: strings.account, exact: true })).toHaveCount(
+      0,
+    );
+    await expect(sidebar.getByRole('button', { name: strings.star, exact: true })).toHaveCount(0);
+    await sidebar.getByRole('button', { name: strings.settings, exact: true }).click();
     const sleep = page.getByRole('switch', { name: strings.sleep, exact: true });
     await expect(sleep).toBeVisible();
     await sleep.click();

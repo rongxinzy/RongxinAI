@@ -15,11 +15,7 @@ for (const platform of ['MacIntel', 'Win32']) {
       }, platform);
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
       await home(page, baseURL, '?previewSkipBoot=1');
-      await page
-        .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-        .first()
-        .click();
-      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByText('Shortcuts', { exact: true }).first().click();
 
       const globalShortcut = page.getByRole('textbox', {

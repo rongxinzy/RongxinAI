@@ -44,11 +44,7 @@ for (const colorScheme of ['light', 'dark']) {
     await captureTaskBridge(page);
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     await home(page, baseURL, '?previewSkipBoot=1');
-    await page
-      .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-      .first()
-      .click();
-    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Desktop companion', exact: true }).click();
     const group = page.locator('section[aria-label="Desktop companion"]');
     const enabled = group.getByRole('switch', { name: 'Show desktop companion', exact: true });
@@ -90,11 +86,7 @@ for (const colorScheme of ['light', 'dark']) {
       group.getByRole('switch', { name: 'Do not disturb', exact: true }),
     ).not.toBeChecked();
     await page.getByRole('button', { name: /^New Task/ }).click();
-    await page
-      .getByRole('button', { name: /^(Login|Zhiyuan Account)$/ })
-      .first()
-      .click();
-    await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('button', { name: 'Desktop companion', exact: true }).click();
     await expect(enabled).toBeChecked();
     await expect(appearance).toContainText('Youli');

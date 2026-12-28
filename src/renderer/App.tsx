@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { ManagedProviderAccessMode } from '../shared/managedProviders';
-import { getBranding } from '../shared/branding';
 import { shouldSkipPreviewBoot } from './browserMock/previewQuery';
 import { InitErrorView } from './app/InitErrorView';
 import { MainViewCanvas } from './app/MainViewCanvas';
@@ -513,8 +512,7 @@ const App: React.FC = () => {
             isCollapsed={isSidebarCollapsed}
             onToggleCollapse={handleToggleSidebar}
             updateEntry={updateEntry}
-            hideLogin={Boolean(enterpriseConfig) || !getBranding().features.enableCommunityAuth}
-            showGitHubStarEntry={showGitHubLinks}
+            hideLogin
             managedModelsOnly={managedModelsOnly}
             inferenceEdition={inferenceEdition}
             onPrefetchView={prefetchFeatureView}
