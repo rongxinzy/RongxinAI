@@ -1,5 +1,4 @@
 import { companionMessages } from '../../../shared/companion/messages';
-import { welcomeMessages } from '../../../shared/desktopPet/welcomeMessages';
 import { describe, expect, test } from 'vitest';
 
 import { enTranslations } from './en';
@@ -20,6 +19,7 @@ import { enSettings } from './en/settings';
 import { enTodoActivity } from './en/todoActivity';
 import { enWorkbench } from './en/workbench';
 import { translations } from './translations';
+import { welcomeMessages } from './welcomeMessages';
 import { zhTranslations } from './zh';
 import { zhArtifactsUpdates } from './zh/artifactsUpdates';
 import { zhChannels } from './zh/channels';

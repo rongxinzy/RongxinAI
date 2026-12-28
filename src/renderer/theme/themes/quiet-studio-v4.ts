@@ -121,22 +121,12 @@ export function quietStudioAppearances(): Partial<ComponentAppearances> {
         'background-color': 'var(--zy-warning)',
       },
     }),
-    'welcome-screen': recipe({
-      base: {
-        'background-color': 'var(--background)',
-        'background-image': 'none',
-        color: 'var(--foreground)',
-        'transition-property': 'opacity',
-        'transition-duration': '360ms',
-      },
-      exiting: { opacity: '0' },
-    }),
     'welcome-title': recipe({
       base: {
         'font-family': 'var(--zy-style-font-heading)',
         'font-size': 'var(--zy-component-text-2xl)',
         'line-height': 'var(--zy-component-text-2xl--line-height)',
-        'font-weight': 'var(--zy-component-font-weight-medium)',
+        'font-weight': 'var(--zy-component-font-weight-semibold)',
         'letter-spacing': '-0.022em',
         color: 'var(--zy-text-primary)',
       },

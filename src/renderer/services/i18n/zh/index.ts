@@ -1,5 +1,5 @@
 import { companionMessages } from '../../../../shared/companion/messages';
-import { welcomeMessages } from '../../../../shared/desktopPet/welcomeMessages';
+import { welcomeMessages } from '../welcomeMessages';
 import { zhLocalInferenceService } from './localInferenceService';
 import { zhLocalInferenceCatalog } from './localInferenceCatalog';
 import { zhCoding } from './coding';

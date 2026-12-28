@@ -36,31 +36,33 @@ async function holdBootstrap(page, theme, language) {
 }
 
 for (const theme of ['light', 'dark']) {
-  test(`seven companions welcome the user in ${theme} and leave when initialization is ready`, async ({
+  test(`shows the research institute brand in ${theme} until the workbench is ready`, async ({
     page,
-  }) => {
+  }, testInfo) => {
     const failures = [];
     attachConsoleGuards(page, failures, 'welcome');
     await page.emulateMedia({ colorScheme: theme });
     await holdBootstrap(page, theme, 'zh');
     await page.goto('/?previewScenario=empty');
-    const screen = page.getByTestId('companion-welcome');
-    await expect(screen.getByRole('heading')).toHaveText('你好，见到你真好。');
-    await expect(screen.getByRole('status')).toHaveText('正在准备…');
-    const art = screen.getByRole('img');
-    await expect(art).toHaveAttribute('alt', /小远、游栗、团团、绵绵、竹栗、云墨和麦小/);
+    const screen = page.getByTestId('app-welcome');
+    await expect(screen.getByRole('heading')).toHaveText('秦曜政务智能体');
+    await expect(screen.getByText('陕西科控技术产业研究院')).toBeVisible();
+    await expect(screen.getByRole('status')).toHaveText('正在准备工作台…');
+    await expect(screen).toHaveCSS('transition-duration', '0.25s');
+    const art = screen.locator('img');
+    await expect(art).toHaveAttribute('alt', '');
     await expect.poll(() => art.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     await expect(screen.getByRole('heading')).toHaveCSS('font-size', '24px');
-    await expect(screen.locator('figure')).toHaveCSS('opacity', '1');
+    await expect(art).toHaveCSS('opacity', '1');
     expect((await new AxeBuilder({ page }).analyze()).violations.map(item => item.id)).toEqual([]);
-    await page.screenshot({ path: `/tmp/companion-welcome-${theme}.png` });
+    await page.screenshot({ path: testInfo.outputPath(`welcome-${theme}.png`) });
     await page.setViewportSize({ width: 448, height: 560 });
     expect(
       await screen.evaluate(
         el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth,
       ),
     ).toBe(true);
-    await page.screenshot({ path: `/tmp/companion-welcome-${theme}-narrow.png` });
+    await page.screenshot({ path: testInfo.outputPath(`welcome-${theme}-narrow.png`) });
     for (const [width, height] of [
       [1280, 800],
       [1440, 900],
@@ -100,17 +102,17 @@ test('reduced motion disables the entrance and a missing image cannot block the 
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await holdBootstrap(page, 'dark', 'en');
-  await page.route('**/companions-welcome.webp*', route =>
-    route.request().resourceType() === 'image' ? route.abort() : route.continue(),
-  );
   await page.goto('/?previewScenario=empty');
-  const screen = page.getByTestId('companion-welcome');
-  await expect(screen.getByRole('heading')).toHaveText('Hello. It’s good to see you.');
-  await expect(screen.getByRole('img')).toHaveCount(0);
-  await expect(screen.locator('figure')).toHaveCSS('animation-name', 'none');
+  const screen = page.getByTestId('app-welcome');
+  await expect(screen.getByRole('heading')).toHaveText('Qinyao Government Services Agent');
+  const art = screen.locator('img');
+  await expect(art).toHaveCSS('animation-name', 'none');
   expect(
     await screen.evaluate(el => parseFloat(getComputedStyle(el).transitionDuration)),
   ).toBeLessThanOrEqual(0.00001);
+  await page.route('**/missing-welcome-mark.png', route => route.abort());
+  await art.evaluate(img => (img.src = '/missing-welcome-mark.png'));
+  await expect(art).toHaveCount(0);
   await page.evaluate(() => window.releaseWelcome());
   await expect(screen).toBeHidden();
   await expect(page.getByRole('button', { name: 'New Task', exact: true })).toBeVisible();

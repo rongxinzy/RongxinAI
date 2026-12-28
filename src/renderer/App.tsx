@@ -27,7 +27,7 @@ import { PromptDraftKey } from './components/cowork/promptInput/constants';
 import type { McpRegistryId } from './components/mcp/constants';
 import type { SettingsOpenOptions } from './components/settings/types';
 import { prefetchFeatureView } from './components/featureViewPrefetch';
-import { CompanionWelcomeScreen } from './components/boot/CompanionWelcomeScreen';
+import { AppWelcomeScreen } from './components/boot/AppWelcomeScreen';
 import { useAppToastDisplay } from './app/useAppToastDisplay';
 import { useLocalInferenceVisibility } from './app/useLocalInferenceVisibility';
 import { useRuntimeInstallBackgroundNotifications } from './components/localInference/hooks/useRuntimeInstallBackgroundNotifications';
@@ -441,7 +441,7 @@ const App: React.FC = () => {
     return (
       <div className="h-screen overflow-hidden flex flex-col">
         {windowsStandaloneTitleBar}
-        <CompanionWelcomeScreen
+        <AppWelcomeScreen
           exiting={isInitialized}
           failed={Boolean(initError)}
           onExitComplete={() => setBootScreenVisible(false)}
