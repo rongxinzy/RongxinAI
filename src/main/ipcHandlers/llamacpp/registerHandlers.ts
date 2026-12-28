@@ -2,6 +2,8 @@
 import { addAbortListener } from 'node:events';
 import { app, BrowserWindow } from 'electron';
 import fs from 'fs';
+import path from 'node:path';
+import { isPathInside } from '../../pathContainment';
 
 import type { LlamaCppInstallProgress, LlamaCppServiceConfig } from '../../../shared/llamacpp';
 import {
@@ -301,7 +303,16 @@ export function registerLlamaCppIpcHandlers(
     if (residency.hasActiveWork()) {
       throw new Error(t('llamacppModelsDirChangeBusy'));
     }
-    if (next.modelsDir) await fs.promises.mkdir(next.modelsDir, { recursive: true });
+    if (next.modelsDir) {
+      if (app.isPackaged && process.platform === 'win32') {
+        const root = path.dirname(path.dirname(process.execPath));
+        const target = await fs.promises.realpath(next.modelsDir).catch(() => next.modelsDir!);
+        if (isPathInside(target, root) || isPathInside(root, target)) {
+          throw new Error(t('llamacppModelsDirInsideInstall'));
+        }
+      }
+      await fs.promises.mkdir(next.modelsDir, { recursive: true });
+    }
     try {
       await suspendBindingReads(async () => {
         const runtime = await router.reconnect({ requireResponsive: true }).catch(error => {

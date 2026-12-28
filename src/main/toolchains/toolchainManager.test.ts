@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
   OFFLINE_SEEDS_MANIFEST_FILE,
@@ -13,7 +13,12 @@ import {
   type OfflineSeedsManifest,
 } from './constants';
 import { packDeterministicTarZst } from './tarZst';
-import { ToolchainManager, toolchainDirectoryName } from './toolchainManager';
+import {
+  ToolchainManager,
+  toolchainDirectoryName,
+  setToolchainManagerForBootstrap,
+  ensureManagedToolchain,
+} from './toolchainManager';
 
 const tempDirs: string[] = [];
 
@@ -67,10 +72,84 @@ async function createSeedFixture(
 }
 
 afterEach(async () => {
+  setToolchainManagerForBootstrap(null);
   await Promise.all(tempDirs.splice(0).map(dir => fsp.rm(dir, { recursive: true, force: true })));
 });
 
 describe('ToolchainManager', () => {
+  test('redeploys an incomplete Windows CUDA directory despite an intact ready marker', async () => {
+    const seedsDir = await makeTempDir('zy-cuda-seeds-');
+    const rootDir = await makeTempDir('zy-cuda-dest-');
+    const src = await makeTempDir('zy-cuda-src-');
+    await fsp.mkdir(path.join(src, 'bin'));
+    await fsp.writeFile(
+      path.join(src, 'manifest.json'),
+      JSON.stringify({ executable: 'bin/llama-server.exe' }),
+    );
+    await fsp.writeFile(path.join(src, 'bin', 'llama-server.exe'), 'fixture');
+    const archiveFile = 'llamacpp-cuda.tar.zst';
+    const packed = await packDeterministicTarZst(src, path.join(seedsDir, archiveFile));
+    await fsp.writeFile(
+      path.join(seedsDir, OFFLINE_SEEDS_MANIFEST_FILE),
+      JSON.stringify({
+        schemaVersion: OFFLINE_SEEDS_SCHEMA_VERSION,
+        platform: 'win32',
+        arch: 'x64',
+        seeds: {
+          [ToolchainKind.LlamaCpp]: {
+            ...packed,
+            kind: ToolchainKind.LlamaCpp,
+            version: '1',
+            archiveFile,
+            entryExecutable: 'manifest.json',
+          },
+        },
+      }),
+    );
+    const manager = new ToolchainManager({ seedsDir, defaultRootDir: rootDir });
+    const dir = (await manager.ensureToolchain(ToolchainKind.LlamaCpp))!;
+    const binary = path.join(dir, 'bin', 'llama-server.exe');
+    await fsp.unlink(binary);
+    expect(manager.getReadyToolchainDirSync(ToolchainKind.LlamaCpp)).toBeNull();
+    await manager.ensureToolchain(ToolchainKind.LlamaCpp);
+    expect(await fsp.readFile(binary, 'utf8')).toBe('fixture');
+  });
+  test('retries transient Windows publication errors while sharing extraction with a caller', async () => {
+    const seedsDir = await makeTempDir('zy-seeds-');
+    const rootDir = await makeTempDir('zy-managed-');
+    await createSeedFixture(seedsDir, '1', 'data');
+    const manager = new ToolchainManager({ seedsDir, defaultRootDir: rootDir });
+    setToolchainManagerForBootstrap(manager);
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    using rename = vi
+      .spyOn(fsp, 'rename')
+      .mockRejectedValueOnce(Object.assign(new Error('temporarily occupied'), { code: 'EPERM' }));
+    try {
+      Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+      const warmup = manager.ensureAllToolchains();
+      await ensureManagedToolchain(ToolchainKind.Python);
+      expect(manager.getReadyToolchainDirSync(ToolchainKind.Python)).not.toBeNull();
+      await warmup;
+      expect(rename).toHaveBeenCalledTimes(2);
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+  });
+  test('allows on-demand recovery after a failed initial deployment', async () => {
+    const seedsDir = await makeTempDir('zy-seeds-');
+    const rootDir = await makeTempDir('zy-managed-');
+    await createSeedFixture(seedsDir, '1', 'data');
+    const manager = new ToolchainManager({ seedsDir, defaultRootDir: rootDir });
+    setToolchainManagerForBootstrap(manager);
+    using rename = vi
+      .spyOn(fsp, 'rename')
+      .mockRejectedValueOnce(Object.assign(new Error('out of space'), { code: 'ENOSPC' }));
+    await manager.ensureAllToolchains();
+    expect(manager.getSnapshot().entries.python?.status).toBe(ToolchainStatus.Error);
+    await ensureManagedToolchain(ToolchainKind.Python);
+    expect(manager.getSnapshot().entries.python?.status).toBe(ToolchainStatus.Ready);
+    expect(rename).toHaveBeenCalledTimes(2);
+  });
   test('unpacks offline seeds without mutating read-only seedsDir and deduplicates concurrent calls', async () => {
     const seedsDir = await makeTempDir('zhiyuan-seeds-');
     const rootDir = await makeTempDir('zhiyuan-tc-root-');

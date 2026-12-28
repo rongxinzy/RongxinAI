@@ -358,6 +358,7 @@ export class LlamaCppManager extends EventEmitter {
 
   private async probeRuntimeDevices(
     executablePath: string | null,
+    signal?: AbortSignal,
   ): Promise<LlamaCppRuntimeListDevicesResult> {
     if (!executablePath) {
       return {
@@ -378,11 +379,13 @@ export class LlamaCppManager extends EventEmitter {
       executablePath,
       platform: process.platform,
       baseEnv: process.env,
+      signal,
     });
   }
 
-  async getRuntimeCapabilities(): Promise<LlamaCppRuntimeCapabilities> {
+  async getRuntimeCapabilities(signal?: AbortSignal): Promise<LlamaCppRuntimeCapabilities> {
     const executablePath = await findLlamaCppExecutable(this.getServiceConfig());
+    signal?.throwIfAborted();
     if (!executablePath) {
       return {
         success: false,
@@ -396,26 +399,42 @@ export class LlamaCppManager extends EventEmitter {
       };
     }
 
-    const [helpFlagsResult, devicesResult] = await Promise.all([
-      listLlamaCppRuntimeHelpFlags({
+    // Finish the cold CUDA launch before starting the optional flag probe.
+    const devicesResult = await this.probeRuntimeDevices(executablePath, signal);
+    signal?.throwIfAborted();
+    if (!devicesResult.success) {
+      return {
+        success: false,
         executablePath,
-        platform: process.platform,
-        baseEnv: process.env,
-      }),
-      this.probeRuntimeDevices(executablePath),
-    ]);
+        flags: [],
+        deviceProbeSucceeded: false,
+        deviceProbeTimedOut: devicesResult.timedOut,
+        devices: [],
+        backendKinds: [],
+        gpuDeviceCount: 0,
+        supports: {},
+        error: devicesResult.error,
+      };
+    }
+    const helpFlagsResult = await listLlamaCppRuntimeHelpFlags({
+      executablePath,
+      platform: process.platform,
+      baseEnv: process.env,
+      signal,
+    });
+    signal?.throwIfAborted();
 
     const metadata = resolveLlamaCppRuntimeMetadata(executablePath);
-    const devices = devicesResult.success ? devicesResult.devices : [];
+    const devices = devicesResult.devices;
     const backendKinds = Array.from(new Set(devices.map(device => device.backend).filter(Boolean)));
     const gpuDeviceCount = devices.filter(device => isGpuLikeRuntimeDevice(device)).length;
     return {
-      success: helpFlagsResult.success || devicesResult.success,
+      success: true,
       executablePath,
       version: metadata.runtimeVersion,
       runtimeTargetId: devicesResult.runtimeTargetId,
       flags: helpFlagsResult.flags,
-      deviceProbeSucceeded: devicesResult.success,
+      deviceProbeSucceeded: true,
       devices,
       backendKinds,
       gpuDeviceCount,
@@ -427,7 +446,7 @@ export class LlamaCppManager extends EventEmitter {
       }),
       ...(helpFlagsResult.success
         ? {}
-        : { error: helpFlagsResult.error ?? devicesResult.error ?? 'Failed to probe runtime.' }),
+        : { error: helpFlagsResult.error ?? 'Failed to probe runtime flags.' }),
     };
   }
 

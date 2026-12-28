@@ -14,6 +14,7 @@ import {
   LlamaCppModelResidencyState,
 } from '../../libs/llamacppModelResidencyManager';
 import * as nvidiaSmi from '../../libs/nvidiaSmi';
+import { t } from '../../i18n';
 import * as systemMemory from '../../libs/systemMemory';
 import { registerLlamaCppModelHandlers, type LlamaCppModelHandlerContext } from './modelHandlers';
 
@@ -121,6 +122,22 @@ function createHarness(overrides?: {
 }
 
 describe('registerLlamaCppModelHandlers', () => {
+  test('does not start the router or blame the GPU when deployment failed', async () => {
+    const listRunningModels = vi.fn();
+    const { invoke, ensureModel } = createHarness({
+      listLocalModels: vi.fn().mockResolvedValue([{ name: 'target', path: '/models/target.gguf' }]),
+      getRuntimeCapabilities: vi
+        .fn()
+        .mockRejectedValue(new Error('EPERM: rename staging directory')),
+      listRunningModels,
+    });
+    await expect(invoke('loadModel', { model: 'target' })).rejects.toThrow(
+      t('llamacppLoadModelRuntimeUnavailable'),
+    );
+    expect(listRunningModels).not.toHaveBeenCalled();
+    expect(ensureModel).not.toHaveBeenCalled();
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
   });

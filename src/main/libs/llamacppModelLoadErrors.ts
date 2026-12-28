@@ -2,6 +2,9 @@ export const LlamaCppModelLoadFailureReason = {
   ModelsLimitReached: 'models_limit_reached',
   GpuNotFound: 'gpu_not_found',
   GpuProbeFailed: 'gpu_probe_failed',
+  GpuProbeTimeout: 'gpu_probe_timeout',
+  DriverQueryFailed: 'driver_query_failed',
+  RuntimeUnavailable: 'runtime_unavailable',
   VramInsufficient: 'vram_insufficient',
   SystemMemoryInsufficient: 'system_memory_insufficient',
   ContextTooLarge: 'context_too_large',
@@ -183,6 +186,12 @@ export function getLlamaCppModelLoadFailureI18nKey(reason: LlamaCppModelLoadFail
       return 'llamacppLoadModelGpuNotFound';
     case LlamaCppModelLoadFailureReason.GpuProbeFailed:
       return 'llamacppLoadModelGpuProbeFailed';
+    case LlamaCppModelLoadFailureReason.GpuProbeTimeout:
+      return 'llamacppLoadModelGpuProbeTimeout';
+    case LlamaCppModelLoadFailureReason.DriverQueryFailed:
+      return 'llamacppLoadModelDriverQueryFailed';
+    case LlamaCppModelLoadFailureReason.RuntimeUnavailable:
+      return 'llamacppLoadModelRuntimeUnavailable';
     case LlamaCppModelLoadFailureReason.VramInsufficient:
       return 'llamacppLoadModelVramInsufficient';
     case LlamaCppModelLoadFailureReason.SystemMemoryInsufficient:

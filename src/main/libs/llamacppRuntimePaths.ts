@@ -12,6 +12,9 @@ import type {
 } from '../../shared/llamacpp';
 import { LlamaCppRuntimeBackend, LlamaCppRuntimeCudaMajor } from '../../shared/llamacpp';
 import { isPathInside } from './llamacppModelCatalog';
+import { ToolchainKind } from '../toolchains/constants';
+import { ensureManagedToolchain } from '../toolchains/toolchainManager';
+import { LlamaCppModelLoadError, LlamaCppModelLoadFailureReason } from './llamacppModelLoadErrors';
 import {
   LlamaCppRuntimeTargetId,
   resolveLlamaCppRuntimeTargetId,
@@ -36,6 +39,7 @@ export async function findLlamaCppExecutable(
   // selection as installation, rather than finding the primary CUDA binary
   // by filename on hosts where its driver cannot be loaded.
   if (usesBundledLlamaCppRuntime()) {
+    await ensureManagedToolchain(ToolchainKind.LlamaCpp);
     const manifest = readBundledLlamaCppRuntimeManifest();
     if (!manifest) return null;
     if (config.runtimeBackend === LlamaCppRuntimeBackend.Cpu) {
@@ -43,11 +47,20 @@ export async function findLlamaCppExecutable(
     }
     if (manifest.backend.backend.includes('cuda')) {
       const snapshot = await getLlamaCppNvidiaSnapshot();
+      if (!snapshot?.available) {
+        throw new LlamaCppModelLoadError({
+          reason: LlamaCppModelLoadFailureReason.DriverQueryFailed,
+          detail: snapshot?.error ?? 'GPU driver query failed',
+        });
+      }
       const unsupportedGpu =
         !hasAvailableNvidiaGpu(snapshot) ||
         (shouldEnforceCudaEditionGpuPolicy() && !hasAnySupportedCudaEditionGpu(snapshot));
       if (unsupportedGpu) {
-        throw new Error(resolveCudaEditionGpuMessage(snapshot));
+        throw new LlamaCppModelLoadError({
+          reason: LlamaCppModelLoadFailureReason.GpuNotFound,
+          detail: resolveCudaEditionGpuMessage(snapshot),
+        });
       }
     }
     return (await resolveBundledEditionRuntime({ manifest })).executablePath;

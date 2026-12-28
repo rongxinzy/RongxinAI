@@ -18,8 +18,10 @@ const tempRoot = process.env.RUNNER_TEMP || path.join(projectRoot, '.cache');
 const packageRoot = path.join(tempRoot, 'zhiyuan-acceptance-packages');
 const sandbox = path.join(tempRoot, 'zhiyuan-velopack-acceptance');
 fs.mkdirSync(evidence, { recursive: true });
-const installRoot = path.join(sandbox, 'install');
-const toolchainRoot = path.join(sandbox, 'l2-toolchains');
+const installRoot = path.join(sandbox, 'ZhiYuanAgent');
+const dataRoot = path.join(sandbox, 'ZhiYuanAgentData');
+const toolchainRoot = path.join(dataRoot, 'toolchains');
+const modelLibrary = path.join(dataRoot, 'models');
 const userDataDir = path.join(sandbox, 'l3-user-data');
 const versions = ['1.0.0', '1.0.1', '1.0.2'];
 const setupName = 'ZhiYuanAgent-win-x64-lite-stable-Setup.exe';
@@ -53,7 +55,7 @@ const report = {
 };
 const env = {
   ...process.env,
-  ZHIYUAN_TOOLCHAINS_ROOT: toolchainRoot,
+  LOCALAPPDATA: sandbox,
   ZHIYUAN_MEMORY_LEAK_TEST_USER_DATA: userDataDir,
   ZHIYUAN_VELOPACK_FEED_URL: 'http://127.0.0.1:9/win-x64-lite-stable',
   NO_PROXY: '127.0.0.1,localhost',
@@ -349,6 +351,12 @@ async function main() {
   await startApp('v1-installed-app');
   const managedV1 = await assertToolchainsReady();
   await stopOwned();
+  // Reproduce a build.2 library inside the old install root before the new Setup replaces it.
+  const oldModels = path.join(installRoot, 'models', 'imported', 'preserved');
+  await fsp.mkdir(oldModels, { recursive: true });
+  await fsp.writeFile(path.join(oldModels, 'sample.gguf'), 'GGUF-preservation-test');
+  await fsp.mkdir(modelLibrary, { recursive: true });
+  await fsp.writeFile(path.join(modelLibrary, 'existing.gguf'), 'GGUF-existing');
   const afterV1 = await dataSnapshot();
   assert(afterV1.database, 'Installed app did not create its real L3 SQLite database');
   report.checks.coldLaunchAndRealDatabase = true;
@@ -356,6 +364,15 @@ async function main() {
 
   await runSetup(versions[1], { silent: true, name: 'v2' });
   await stopOwned();
+  const recovered = fs.globSync('**/imported/preserved/sample.gguf', { cwd: modelLibrary });
+  assert.equal(recovered.length, 1, 'Setup did not preserve exactly one previous GGUF');
+  const preservedModel = path.join(modelLibrary, recovered[0]);
+  assert.equal(
+    await fsp.readFile(path.join(modelLibrary, 'existing.gguf'), 'utf8'),
+    'GGUF-existing',
+  );
+  assert.equal(await fsp.readFile(preservedModel, 'utf8'), 'GGUF-preservation-test');
+  report.checks.setupMigratedModel = true;
   assertSameSnapshot(await dataSnapshot(), afterV1, 'Setup upgrade');
   assert.deepEqual(managedSnapshot(), managedV1, 'Setup upgrade replaced unchanged L2 toolchains');
   report.checks.standaloneSetupUpgrade = true;
@@ -408,6 +425,8 @@ async function main() {
   uninstalled = true;
   assert(!(await registryExists()), 'Velopack uninstall registry key remains');
   await assertShortcutsAbsent();
+  assert.equal(await fsp.readFile(preservedModel, 'utf8'), 'GGUF-preservation-test');
+  report.checks.modelSurvivedUninstall = true;
   const afterUninstall = await dataSnapshot();
   assertSameSnapshot(afterUninstall, afterV3, 'Uninstall');
   for (const entry of managedV1) {

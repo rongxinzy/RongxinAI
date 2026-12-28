@@ -707,7 +707,8 @@ export async function extractTarZstSafely(
             remaining -= chunkSize;
           }
           await new Promise<void>((resolve, reject) => {
-            out.once('finish', resolve);
+            // On Windows the directory rename can fail until the file handle is closed.
+            out.once('close', resolve);
             out.once('error', reject);
             out.end();
           });

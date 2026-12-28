@@ -58,8 +58,12 @@ describe('appPaths', () => {
       userDataPath: 'C:\\Users\\Alice\\AppData\\Roaming\\ZhiYuanAgentDev',
     });
 
-    expect(standard).toContain('ZhiYuanAgent');
-    expect(enterprise).toContain('ZhiYuanAgentEnterprise');
+    expect(standard).toBe(
+      path.join('C:\\Users\\Alice\\AppData\\Local', 'ZhiYuanAgentData', 'toolchains'),
+    );
+    expect(enterprise).toBe(
+      path.join('C:\\Users\\Alice\\AppData\\Local', 'ZhiYuanAgentEnterpriseData', 'toolchains'),
+    );
     expect(dev).toContain('ZhiYuanAgentDev');
     expect(standard).not.toBe(enterprise);
     expect(standard).not.toBe(dev);

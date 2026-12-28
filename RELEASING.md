@@ -10,6 +10,12 @@ Before tagging, run **Release preflight** (`release-preflight.yml`) with **`sour
 
 **Release discipline:** one release train contains only one foundation-level refactor (packaging, signing, update, install/upgrade/uninstall, runtime layout, or storage migration). Finish and rehearse that train before merging another foundation-level refactor into the next candidate; ordinary features may continue independently.
 
+Windows Setup replaces the entire install root. Keep local models and managed toolchains under
+`%LOCALAPPDATA%\ZhiYuanAgentData` (enterprise: `ZhiYuanAgentEnterpriseData`). The Windows
+lifecycle gate must exercise preservation of the former default library during Setup, subsequent
+delta update and uninstall. Back up any manually configured library inside the old installation
+before reinstalling. Prefer an in-app update for installations with existing models.
+
 ## 1. Signed release rehearsal (`release.yml`)
 
 After the candidate preflight passes and before creating a production tag, dispatch `release.yml` on `main`:
@@ -57,7 +63,7 @@ All product identities, executable names (`ZhiYuan.exe` / `ZhiYuanEnterprise.exe
 
 - Standard Linux releases are retired.
 - Every platform verifies the pinned Magpie gateway (`magpie:build` + `magpie:verify`) before packaging.
-- **Offline seeds & binary deltas**: Heavy toolchains (`python`, `uv`, `skill-python`, and `llamacpp` for `cuda`) are packed into deterministic `.tar.zst` archives (`scripts/packaging/build-offline-seeds.ts`) under read-only L1 `resources/offline-seeds/` and extracted on first launch by `ToolchainManager` into L2 (`%LocalAppData%\ZhiYuanAgent\toolchains\` or `~/Library/Application Support/ZhiYuanAgent/toolchains/`). Because L1 stays read-only and seed bytes are deterministic, unchanged toolchains produce 0-byte Velopack delta overhead.
+- **Offline seeds & binary deltas**: Heavy toolchains (`python`, `uv`, `skill-python`, and `llamacpp` for `cuda`) are packed into deterministic `.tar.zst` archives (`scripts/packaging/build-offline-seeds.ts`) under read-only L1 `resources/offline-seeds/` and extracted on first launch by `ToolchainManager` into L2 (`%LocalAppData%\ZhiYuanAgentData\toolchains\` or `~/Library/Application Support/ZhiYuanAgent/toolchains/`). Because L1 stays read-only and seed bytes are deterministic, unchanged toolchains produce 0-byte Velopack delta overhead.
 - **Full platform rehearsal**: `build-platforms.yml` is manual-only and runs the unsigned Windows + macOS Velopack matrix without publishing.
 
 ## 3. Promote → stable (`promote.yml`)
