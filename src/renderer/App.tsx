@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { ManagedProviderAccessMode } from '../shared/managedProviders';
+import { getBranding } from '../shared/branding';
 import { shouldSkipPreviewBoot } from './browserMock/previewQuery';
 import { InitErrorView } from './app/InitErrorView';
 import { MainViewCanvas } from './app/MainViewCanvas';
@@ -427,9 +428,9 @@ const App: React.FC = () => {
     [dispatch],
   );
 
-  const updateEntry = (
+  const updateEntry = getBranding().features.enableOnlineUpdate ? (
     <AppUpdateSidebarEntry collapsed={isSidebarCollapsed} onOpenAbout={handleOpenAbout} />
-  );
+  ) : null;
   const windowsStandaloneTitleBar = isWindows ? (
     <div className="draggable relative h-9 shrink-0 bg-surface-raised">
       <WindowTitleBar isOverlayActive={false} />

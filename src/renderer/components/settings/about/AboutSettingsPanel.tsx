@@ -13,11 +13,9 @@ import {
   AppUpdateInstallOutcome,
   AppUpdateStatus,
 } from '../../../../shared/appUpdate/constants';
-import { TELEMETRY_ENABLED_STORE_KEY } from '../../../../shared/telemetry/constants';
 import { useAppUpdateState } from '../../../app/useAppUpdateState';
 import { normalizeError } from '../../../services/errorNormalization';
 import { i18nService } from '../../../services/i18n';
-import { localStore } from '../../../services/store';
 import { showAppToast } from '../../../services/toastNotification';
 import { useIsEnterpriseBuild } from '../useIsEnterpriseBuild';
 import { resolveUpdateViewModel, UpdateRetryAction, UpdateViewMode } from './updateViewModel';
@@ -44,26 +42,22 @@ export default function AboutSettingsPanel({
   setError,
   setNoticeMessage,
 }: AboutSettingsPanelProps) {
-  const update = useAppUpdateState();
-  const vm = resolveUpdateViewModel(update);
-  const [appVersion, setAppVersion] = useState('');
+  const branding = getBranding();
   const isEnterpriseBuild = useIsEnterpriseBuild();
+  const showOnlineUpdate = branding.features.enableOnlineUpdate && !isEnterpriseBuild;
+  const update = useAppUpdateState(showOnlineUpdate);
+  const vm = resolveUpdateViewModel(update);
   const [isExportingLogs, setIsExportingLogs] = useState(false);
   const [betaChannelEnabled, setBetaChannelEnabled] = useState(false);
-  const [telemetryEnabled, setTelemetryEnabled] = useState(true);
   const [isInstallStarting, setIsInstallStarting] = useState(false);
 
   useEffect(() => {
-    void window.electron.appInfo.getVersion().then(setAppVersion);
+    if (!showOnlineUpdate) return;
     void window.electron.appUpdate
       .getChannel()
       .then(channel => setBetaChannelEnabled(channel === AppUpdateChannelPreference.Beta))
       .catch(() => setBetaChannelEnabled(false));
-    void localStore
-      .getItem<boolean>(TELEMETRY_ENABLED_STORE_KEY)
-      .then(enabled => setTelemetryEnabled(enabled !== false))
-      .catch(() => setTelemetryEnabled(true));
-  }, []);
+  }, [showOnlineUpdate]);
 
   useEffect(() => {
     if (update.status !== AppUpdateStatus.Ready && update.status !== AppUpdateStatus.Installing) {
@@ -209,22 +203,12 @@ export default function AboutSettingsPanel({
 
   return (
     <div className="flex min-h-full flex-col items-center pt-6 pb-3">
-      {/* Product identity. The sidebar owns the only brand mark. */}
-      <span className="text-xl font-semibold text-foreground">{getBranding().productName}</span>
-      <span className="text-xs text-muted-foreground mt-1">
-        {getBranding().englishName} · v{appVersion}
-      </span>
+      <span className="text-xl font-semibold text-foreground">{branding.productName}</span>
+      <span className="text-xs text-muted-foreground mt-1">{branding.englishName}</span>
       <span className="text-xs text-muted-foreground mt-0.5">{i18nService.t('aboutTagline')}</span>
 
-      {/* Info Card */}
       <Card className="w-full mt-8 py-0 gap-0">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <span className="text-sm text-foreground">{i18nService.t('aboutVersion')}</span>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">{appVersion}</span>
-          </div>
-        </div>
-        {!isEnterpriseBuild && (
+        {showOnlineUpdate && (
           <>
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
               <div className="min-w-0">
@@ -247,24 +231,6 @@ export default function AboutSettingsPanel({
                     setBetaChannelEnabled(next === AppUpdateChannelPreference.Beta);
                     void window.electron.appUpdate.checkNow({ manual: true });
                   });
-                }}
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
-              <div className="min-w-0">
-                <div className="text-sm text-foreground">
-                  {i18nService.t('aboutTelemetryEnabled')}
-                </div>
-                <div className="text-xs text-muted-foreground mt-0.5">
-                  {i18nService.t('aboutTelemetryEnabledHint')}
-                </div>
-              </div>
-              <Switch
-                checked={telemetryEnabled}
-                aria-label={i18nService.t('aboutTelemetryEnabled')}
-                onCheckedChange={checked => {
-                  setTelemetryEnabled(checked);
-                  void localStore.setItem(TELEMETRY_ENABLED_STORE_KEY, checked);
                 }}
               />
             </div>

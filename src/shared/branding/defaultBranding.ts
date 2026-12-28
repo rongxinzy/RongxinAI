@@ -22,7 +22,7 @@ export const zhiyuanBranding: ProductBrandingConfig = {
   },
   features: {
     enableCommunityAuth: true,
-    enableOnlineUpdate: true,
+    enableOnlineUpdate: false,
     enableAISphere: false,
   },
 };

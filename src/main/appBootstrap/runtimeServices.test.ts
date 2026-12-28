@@ -70,6 +70,7 @@ describe('runtimeServices sleep blocker', () => {
 const loadRuntimeServices = () => import('./runtimeServices');
 const loadStore = () => import('../sqliteStore');
 const loadLifecycleState = () => import('./lifecycleRuntimeState');
+const loadBranding = () => import('../../shared/branding');
 
 async function withStoreFixture(
   run: (fixture: {
@@ -153,6 +154,10 @@ it('closes a connection that arrives during quit before publishing it', async ()
 
 it('owns update checks across polling, resume and quit', async () => {
   await withStoreFixture(async ({ opening, store, runtime, lifecycle }) => {
+    const { getBranding } = await loadBranding();
+    const features = getBranding().features;
+    const previousOnlineUpdate = features.enableOnlineUpdate;
+    features.enableOnlineUpdate = true;
     const init = runtime.initStore();
     opening.resolve(store);
     await init;
@@ -188,6 +193,16 @@ it('owns update checks across polling, resume and quit', async () => {
     } finally {
       await runtime.shutdownAppUpdates();
       coordinator.dispose();
+      features.enableOnlineUpdate = previousOnlineUpdate;
     }
+  });
+});
+
+it('skips startup, periodic and resume checks when online updates are disabled', async () => {
+  await withStoreFixture(async ({ runtime }) => {
+    const initialTimerCount = vi.getTimerCount();
+    runtime.startAppUpdatePolling();
+    runtime.checkForAppUpdateOnResume();
+    expect(vi.getTimerCount()).toBe(initialTimerCount);
   });
 });

@@ -7,6 +7,7 @@ import {
   APP_UPDATE_STARTUP_DELAY_JITTER_MS,
   APP_UPDATE_STARTUP_DELAY_MIN_MS,
 } from '../../shared/appUpdate/constants';
+import { getBranding } from '../../shared/branding';
 import { TelemetryEvent } from '../../shared/telemetry/constants';
 import { TelemetryClient } from '../telemetry/telemetryClient';
 import { getRestartedUpdateVersion } from '../updater/velopackBootstrap';
@@ -152,11 +153,14 @@ export const reportAppStartTelemetry = (): void => {
 let appUpdateCoordinator: AppUpdateCoordinatorPort | undefined;
 let lastSuccessfulAppUpdateCheckAt = 0;
 
+const isOnlineUpdateEnabled = (): boolean =>
+  !isEnterprise && getBranding().features.enableOnlineUpdate;
+
 export const getAppUpdateCoordinator = (): AppUpdateCoordinatorPort => {
   if (!appUpdateCoordinator) {
     if (lifecycleRuntime.isQuitting) throw new Error('The application is shutting down.');
     appUpdateCoordinator = new VelopackUpdateCoordinator(getStore(), {
-      enterpriseBuild: isEnterprise,
+      onlineUpdateEnabled: isOnlineUpdateEnabled(),
       onTelemetryEvent: (event, detail) => {
         void getTelemetryClient().send(event, detail);
       },
@@ -166,7 +170,7 @@ export const getAppUpdateCoordinator = (): AppUpdateCoordinatorPort => {
 };
 
 const checkForAppUpdate = (): void => {
-  if (lifecycleRuntime.isQuitting) return;
+  if (!isOnlineUpdateEnabled() || lifecycleRuntime.isQuitting) return;
   void getAppUpdateCoordinator()
     .checkNow()
     .then(result => {
@@ -184,9 +188,7 @@ export const checkForAppUpdateOnResume = (): void => {
 let stopAppUpdateTimers: (() => void) | undefined;
 
 export const startAppUpdatePolling = (): void => {
-  // Enterprise builds receive updates through the enterprise distribution
-  // channel; the client never runs startup or periodic update checks.
-  if (isEnterprise || lifecycleRuntime.isQuitting || stopAppUpdateTimers) return;
+  if (!isOnlineUpdateEnabled() || lifecycleRuntime.isQuitting || stopAppUpdateTimers) return;
   const startupDelay =
     APP_UPDATE_STARTUP_DELAY_MIN_MS +
     Math.floor(Math.random() * APP_UPDATE_STARTUP_DELAY_JITTER_MS);

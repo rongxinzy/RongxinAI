@@ -53,6 +53,8 @@ const subscribe = (listener: () => void): (() => void) => {
   };
 };
 
+const subscribeDisabled = (): (() => void) => () => undefined;
+
 /**
  * Mirrors the main-process app update state for the components that show it.
  *
@@ -60,6 +62,8 @@ const subscribe = (listener: () => void): (() => void) => {
  * arrives about once per second while downloading, and holding it at the root
  * re-rendered the whole chat tree on every tick.
  */
-export function useAppUpdateState(): AppUpdateRuntimeState {
-  return useSyncExternalStore(subscribe, () => snapshot);
+export function useAppUpdateState(enabled = true): AppUpdateRuntimeState {
+  return useSyncExternalStore(enabled ? subscribe : subscribeDisabled, () =>
+    enabled ? snapshot : INITIAL_APP_UPDATE_STATE,
+  );
 }

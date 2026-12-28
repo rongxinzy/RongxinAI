@@ -1,25 +1,23 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { attachConsoleGuards } from '../shared/harness.mjs';
-import { AppUpdateChannelPreference } from '../../../src/shared/appUpdate/constants.ts';
+import { AppUpdateStatus } from '../../../src/shared/appUpdate/constants.ts';
 
 test.use({ actionTimeout: 15_000 });
 
 async function openWorkbench(page, language, theme) {
   await page.addInitScript(
-    ({ language, theme, stableChannel }) => {
+    ({ language, theme, readyUpdateStatus }) => {
       let api;
       Object.defineProperty(window, 'electron', {
         configurable: true,
         get: () => api,
         set(value) {
-          let channel = stableChannel;
-          value.appUpdate.getChannel = async () => channel;
-          value.appUpdate.setChannel = async next => (channel = next);
           const updateState = value.appUpdate.getState;
           value.appUpdate.getState = async () => ({
             ...(await updateState()),
-            info: null,
+            status: readyUpdateStatus,
+            info: { latestVersion: '2099.1.1' },
             progress: null,
             lastCheckedAt: null,
             lastInstallResult: null,
@@ -71,7 +69,7 @@ async function openWorkbench(page, language, theme) {
         },
       });
     },
-    { language, theme, stableChannel: AppUpdateChannelPreference.Stable },
+    { language, theme, readyUpdateStatus: AppUpdateStatus.Ready },
   );
   await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
   await page.goto('/?previewSkipBoot=1');
@@ -167,7 +165,7 @@ for (const language of ['zh', 'en'])
     });
 
 for (const language of ['zh', 'en'])
-  test(`settings describe actual approval, background and update behavior in ${language}`, async ({
+  test(`settings describe background behavior and show only the custom About actions in ${language}`, async ({
     page,
   }) => {
     const failures = [];
@@ -181,8 +179,10 @@ for (const language of ['zh', 'en'])
             settings: '设置',
             sleep: '后台运行时防止自动休眠',
             about: '关于',
-            beta: '接收测试版更新',
-            title: '您的智能伙伴',
+            tagline: '您的智能伙伴',
+            version: '版本',
+            update: '软件更新',
+            logs: '导出日志',
           }
         : {
             account: 'Zhiyuan Account',
@@ -190,8 +190,10 @@ for (const language of ['zh', 'en'])
             settings: 'Settings',
             sleep: 'Prevent automatic sleep while running',
             about: 'About',
-            beta: 'Receive beta updates',
-            title: 'Your intelligent companion',
+            tagline: 'Your intelligent companion',
+            version: 'Version',
+            update: 'Software Update',
+            logs: 'Export Logs',
           };
     const sidebar = page.getByRole('complementary');
     await expect(sidebar.getByText('秦曜', { exact: true })).toBeVisible();
@@ -200,6 +202,7 @@ for (const language of ['zh', 'en'])
       0,
     );
     await expect(sidebar.getByRole('button', { name: strings.star, exact: true })).toHaveCount(0);
+    await expect(sidebar.getByRole('button', { name: /2099\.1\.1/ })).toHaveCount(0);
     await sidebar.getByRole('button', { name: strings.settings, exact: true }).click();
     const sleep = page.getByRole('switch', { name: strings.sleep, exact: true });
     await expect(sleep).toBeVisible();
@@ -208,7 +211,14 @@ for (const language of ['zh', 'en'])
     await page.screenshot({ path: `/tmp/companion-copy-${language}-general.png` });
     await page.getByRole('button', { name: strings.about, exact: true }).click();
     const about = page.getByRole('region', { name: strings.about, exact: true });
-    await expect(about.getByText(strings.title, { exact: true })).toBeVisible();
+    await expect(about.getByText('秦曜政务智能体', { exact: true })).toBeVisible();
+    await expect(
+      about.getByText('Qinyao Government Services Agent', { exact: true }),
+    ).toBeVisible();
+    await expect(about.getByText(strings.tagline, { exact: true })).toBeVisible();
+    await expect(about.getByText(strings.version, { exact: true })).toHaveCount(0);
+    await expect(about.getByText(strings.update, { exact: true })).toHaveCount(0);
+    await expect(about.getByRole('switch')).toHaveCount(0);
     await expect(about.getByRole('link', { name: /GitHub/i })).toHaveCount(0);
     const website = 'http://www.shi-res.com/';
     await expect(about.getByRole('link', { name: website })).toHaveAttribute('href', website);
@@ -216,18 +226,9 @@ for (const language of ['zh', 'en'])
       'href',
       website,
     );
-    const beta = page.getByRole('switch', { name: strings.beta, exact: true });
-    await expect(beta).not.toBeChecked();
-    await beta.click();
-    await expect(beta).toBeChecked();
-    expect(await page.evaluate(() => window.electron.appUpdate.getChannel())).toBe(
-      AppUpdateChannelPreference.Beta,
-    );
-    await beta.click();
-    await expect(beta).not.toBeChecked();
-    expect(await page.evaluate(() => window.electron.appUpdate.getChannel())).toBe(
-      AppUpdateChannelPreference.Stable,
-    );
+    await expect(about.getByRole('link')).toHaveCount(2);
+    await expect(about.getByRole('button', { name: strings.logs, exact: true })).toBeVisible();
+    await expect(about.getByRole('button')).toHaveCount(1);
     await page.screenshot({ path: `/tmp/companion-copy-${language}-about.png` });
     expect(failures).toEqual([]);
   });

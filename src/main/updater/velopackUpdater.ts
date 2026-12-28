@@ -76,7 +76,7 @@ export interface VelopackClient {
 }
 
 export interface VelopackUpdaterOptions {
-  enterpriseBuild?: boolean;
+  onlineUpdateEnabled?: boolean;
   feedBaseUrl?: string;
   platform?: NodeJS.Platform;
   arch?: string;
@@ -234,7 +234,7 @@ type DownloadOutcome = 'ready' | 'newer' | 'failed' | 'aborted';
  */
 export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
   private readonly store: SqliteStore;
-  private readonly enterpriseBuild: boolean;
+  private readonly onlineUpdateEnabled: boolean;
   private readonly feedBaseUrl: string;
   private readonly platform: NodeJS.Platform;
   private readonly arch: string;
@@ -266,7 +266,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
 
   constructor(store: SqliteStore, options: VelopackUpdaterOptions = {}) {
     this.store = store;
-    this.enterpriseBuild = options.enterpriseBuild ?? false;
+    this.onlineUpdateEnabled = options.onlineUpdateEnabled ?? true;
     this.feedBaseUrl = options.feedBaseUrl ?? resolveVelopackFeedBaseUrl();
     this.platform = options.platform ?? process.platform;
     this.arch = options.arch ?? process.arch;
@@ -484,7 +484,7 @@ export class VelopackUpdateCoordinator implements AppUpdateCoordinatorPort {
     const source =
       options.source ?? (options.manual ? AppUpdateSource.Manual : AppUpdateSource.Auto);
 
-    if (this.enterpriseBuild || !SUPPORTED_VELOPACK_PLATFORMS.has(this.platform)) {
+    if (!this.onlineUpdateEnabled || !SUPPORTED_VELOPACK_PLATFORMS.has(this.platform)) {
       this.transitionToUpToDate(source);
       return { success: true, state: this.getState(), updateFound: false };
     }

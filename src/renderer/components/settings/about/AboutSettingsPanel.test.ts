@@ -60,7 +60,7 @@ beforeEach(() => {
   });
 });
 
-test('opens the institute website from both About links and omits GitHub Star promotion', async () => {
+test('shows the brand and three About actions without version or update controls', async () => {
   render(
     createElement(AboutSettingsPanel, {
       setError: vi.fn(),
@@ -69,11 +69,23 @@ test('opens the institute website from both About links and omits GitHub Star pr
   );
 
   const website = 'http://www.shi-res.com/';
+  expect(screen.getByText('秦曜政务智能体', { exact: true })).toBeVisible();
+  expect(screen.getByText('Qinyao Government Services Agent', { exact: true })).toBeVisible();
+  expect(screen.getByText('aboutTagline')).toBeVisible();
   const websiteLink = await screen.findByRole('link', { name: website });
   const instituteLink = screen.getByRole('link', { name: 'aboutCompanyName' });
   expect(websiteLink).toHaveAttribute('href', website);
   expect(instituteLink).toHaveAttribute('href', website);
   expect(screen.queryByRole('link', { name: 'aboutStarOnGithub' })).toBeNull();
+  expect(screen.getAllByRole('link')).toHaveLength(2);
+  expect(screen.getAllByRole('button')).toEqual([
+    screen.getByRole('button', { name: 'aboutExportLogs' }),
+  ]);
+  expect(screen.queryByText('aboutVersion')).toBeNull();
+  expect(screen.queryByText('updateSectionTitle')).toBeNull();
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(window.electron.appInfo.getVersion).not.toHaveBeenCalled();
+  expect(window.electron.appUpdate.getChannel).not.toHaveBeenCalled();
   fireEvent.click(websiteLink);
   fireEvent.click(instituteLink);
   expect(openExternal.mock.calls).toEqual([[website], [website]]);

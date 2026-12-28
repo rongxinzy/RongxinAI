@@ -95,22 +95,24 @@ describe('VelopackUpdateCoordinator', () => {
     ).toThrow(/not supported/);
   });
 
-  test('disables online update checks for enterprise builds and unsupported platforms', async () => {
+  test('skips the update feed when online updates are disabled or the platform is unsupported', async () => {
     const createClient = vi.fn();
-    const entCoordinator = new VelopackUpdateCoordinator(
+    const disabledCoordinator = new VelopackUpdateCoordinator(
       new MemoryStore() as unknown as SqliteStore,
       {
-        enterpriseBuild: true,
+        onlineUpdateEnabled: false,
         platform: 'win32',
         createClient,
         broadcastState: () => {},
       },
     );
 
-    const entResult = await entCoordinator.checkNow({ source: AppUpdateSource.Manual });
-    expect(entResult.success).toBe(true);
-    expect(entResult.updateFound).toBe(false);
-    expect(entResult.state.status).toBe(AppUpdateStatus.UpToDate);
+    const disabledResult = await disabledCoordinator.checkNow({ source: AppUpdateSource.Manual });
+    expect(disabledResult.success).toBe(true);
+    expect(disabledResult.updateFound).toBe(false);
+    expect(disabledResult.state.status).toBe(AppUpdateStatus.UpToDate);
+    await disabledCoordinator.retryDownload();
+    expect((await disabledCoordinator.installReadyUpdate()).success).toBe(false);
     expect(createClient).not.toHaveBeenCalled();
 
     const linuxCoordinator = new VelopackUpdateCoordinator(
