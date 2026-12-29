@@ -1,41 +1,29 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/zhiyuan-logo-dark-1600.png">
-    <img src="public/zhiyuan-logo-light-1600.png" alt="ZhiYuan Agent" width="160">
-  </picture>
+  <img src="build/icons/shi-res-mark.png" alt="Qinyao Government Services Agent" width="104">
 </p>
 
-<h1 align="center">ZhiYuan Agent</h1>
+<h1 align="center">Qinyao Government Services Agent</h1>
 
 <p align="center"><strong>The open-source, local-first desktop AI agent — bring your own API key (BYOK), run GGUF models locally on Windows CUDA or via Ollama, and assign tasks from WeChat, Feishu or DingTalk.</strong></p>
 
-<p align="center"><sub>Repo: <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · Product: ZhiYuan Agent (also distributed in English as <strong>Seriya</strong> on <a href="https://rongxzyai.com/en/">rongxzyai.com/en/</a>) · Site: <a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
+<p align="center"><sub>Official website · <a href="http://www.shi-res.com/">陕西科控技术产业研究院</a> | Upstream open-source project · <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a></sub></p>
 
 <p align="center">
-  <a href="https://github.com/rongxinzy/RongxinAI/stargazers"><img src="https://img.shields.io/github/stars/rongxinzy/RongxinAI?style=flat&logo=github" alt="Stars"></a>
-  <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/v/release/rongxinzy/RongxinAI?include_prereleases" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rongxinzy/RongxinAI" alt="AGPL-3.0"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/rongxinzy/RongxinAI/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey" alt="Platforms">
-  <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/downloads/rongxinzy/RongxinAI/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white" alt="Electron 44">
   <img src="https://img.shields.io/badge/Bun-1.4-fbf0df?logo=bun&logoColor=black" alt="Bun 1.4">
-  <a href="https://www.rongxzyai.com"><img src="https://img.shields.io/badge/Website-rongxzyai.com-0A66C2" alt="Website"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/discussions"><img src="https://img.shields.io/badge/Discussions-Welcome-brightgreen?logo=github" alt="Discussions"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.rongxzyai.com/#download"><b>⬇️ Download</b></a> ·
   <a href="#get-started">Quick start</a> ·
   <a href="#developer-quick-start">Build from source</a> ·
   <a href="README_zh.md">中文</a>
 </p>
 
-<p align="center">
-  <img src="public/readme/zhiyuan-ppt-demo.gif" alt="ZhiYuan creating a presentation from a natural-language task" width="960">
-</p>
-
-## Why ZhiYuan
+## Features
 
 - 🔑 **Bring Your Own API Key (BYOK)** — connect DeepSeek, OpenAI, Anthropic, OpenRouter, or any OpenAI-compatible API endpoint; keys stay encrypted locally in your OS keychain.
 - 💻 **Runs local models** — browse a model marketplace, pick a GGUF model & quantization, tune context / GPU / threads, powered by llama.cpp runtime (bundled in the **Windows x64 CUDA** installer; NVIDIA GPU required, no CPU fallback), or connect Ollama / any local OpenAI-compatible server.
@@ -45,12 +33,12 @@
 - 🔒 **Local first** — sessions, config and task metadata stored locally; approval modes for tool execution.
 
 <p align="center">
-  <img src="public/readme/zhiyuan-workspace.png" alt="ZhiYuan desktop workspace interface with task composer, model selector, and project sidebar" width="960">
+  <img src="public/readme/qinyao-workspace-en.png" alt="Qinyao workspace with the task composer, model selector, and project sidebar" width="960">
 </p>
 
 ## Get started
 
-1. **Download** from the [official website](https://www.rongxzyai.com/#download) or [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases):
+1. **Install** using the Qinyao installer supplied with your deployment, or [build an installer](#packaging) from this branch.
    - **macOS Lite (`.pkg`)** (Apple Silicon & Intel) — cloud/API models only (no bundled local inference).
    - **Windows x64 Lite (`.exe`)** — cloud/API models only (no bundled local inference).
    - **Windows x64 CUDA (`.exe`)** — built-in local inference; NVIDIA GPU required, **no CPU fallback**.
@@ -71,8 +59,8 @@ Local models reduce reliance on cloud inference. Web search, model downloads, re
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/local-inference-2026-10-22-dark.png">
-    <img src="docs/theme-previews/local-inference-2026-10-22-light.png" alt="Local Inference workspace with Local Models and Marketplace tabs and Local Settings" width="760">
+    <source media="(prefers-color-scheme: dark)" srcset="public/readme/qinyao-local-inference-dark.png">
+    <img src="public/readme/qinyao-local-inference-light.png" alt="Local Inference workspace with Local Models and Marketplace tabs and Local Settings" width="760">
   </picture>
 </p>
 
@@ -84,7 +72,7 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 
 ## How it compares
 
-| | ZhiYuan | Manus | Claude Desktop | Cherry Studio | Open Interpreter |
+| | Qinyao | Manus | Claude Desktop | Cherry Studio | Open Interpreter |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | Assign tasks from WeChat / Feishu / DingTalk | ✅ (also WeCom, QQ, email) | ❌ (Slack, Gmail connectors) | ❌ (Slack connector) | ❌ | ❌ |
 | Open-source desktop app | ✅ AGPL-3.0 | ❌ closed source | ❌ closed source | ✅ AGPL-3.0 | ❌ Apache-2.0 terminal app; GUI is a separate project |
@@ -93,29 +81,14 @@ Tool execution follows the permission mode chosen in the task composer. **Ask be
 | Local-first BYOK + local models + open source | ✅ BYOK + built-in Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ cloud subscription | ❌ cloud subscription | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
 | Agent: files + commands + browser | ✅ | ✅ | ✅ paid plans only (Cowork) | N/A | ✅ (browser via QA skill) |
 
----
-
-<p align="center">⭐ <b>If ZhiYuan helps you, please star the repo</b> — it helps more people find it and keeps us shipping.</p>
-
-## Star History
-
-<a href="https://star-history.com/#rongxinzy/RongxinAI&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=rongxinzy/RongxinAI&type=Date&theme=dark">
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=rongxinzy/RongxinAI&type=Date">
-  </picture>
-</a>
-
 ## Choose your workspace appearance
 
-ZhiYuan ships one registered theme plugin, **Zenith**, with paired **light** and **dark** appearances. Zenith is a premium futuristic design system: subtle glassmorphism, crisp typography, efficient spacing, and semantic tokens that define backgrounds, control recipes, and interaction states as a single package.
-
-In **Settings → Appearance**, pick the Zenith preview card (shown when only one plugin is bundled) and choose light, dark, or system mode. The preview follows the selected mode. Configurations that still reference removed theme IDs (Codex, Daming Fenghua, Changan Fengwu, Weiyang Jinshi, and earlier styles) resolve to Zenith automatically.
+Open **Settings → General** and choose **Light**, **Dark**, or **System** under **Color mode**.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/appearance-settings-dark.png">
-    <img src="docs/theme-previews/appearance-settings-light.png" alt="Appearance settings: Zenith style preview card and light, dark, and system mode selector" width="760">
+    <source media="(prefers-color-scheme: dark)" srcset="public/readme/qinyao-appearance-dark.png">
+    <img src="public/readme/qinyao-appearance-light.png" alt="Color mode options in General settings" width="760">
   </picture>
 </p>
 
@@ -126,8 +99,8 @@ To add another bundled theme later, start with the [theme authoring guide](src/r
 Install Git, Node.js **24.x**, and Bun **1.4.0**, as pinned in [`package.json`](package.json). Full desktop development (`bun run electron:dev` with the model service) also requires Go **1.26.8** (pinned in [`resources/magpie/upstream.json`](resources/magpie/upstream.json)) to build the local `magpie` gateway from source; `bun run web:preview` needs no Go. Native dependencies may require Python and a C/C++ toolchain when prebuilt binaries are unavailable. See the [contributing guide](CONTRIBUTING.md) for Windows build requirements.
 
 ```bash
-git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
-cd ZhiYuanAgent
+git clone --branch custom/shi-res --depth 1 https://github.com/rongxinzy/RongxinAI.git
+cd RongxinAI
 bun install
 bun run web:preview
 ```
@@ -218,7 +191,7 @@ The stack includes Electron, React, TypeScript, Vite, Tailwind CSS, Redux Toolki
 <summary>Desktop architecture</summary>
 
 <p align="center">
-  <img src="public/readme/zhiyuan_agent_architecture_en.svg" alt="ZhiYuan desktop architecture and module relationships" width="760">
+  <img src="public/readme/zhiyuan_agent_architecture_en.svg" alt="Qinyao desktop architecture and module relationships" width="760">
 </p>
 
 The renderer owns the UI, preload provides the communication boundary, and the main process owns sessions, execution, data, and service lifecycles. Task messages, tool status, and approval requests stream back to the UI. Dedicated services manage local inference, skills, MCP, and messaging channels.
@@ -246,10 +219,8 @@ The mock is only active in browser mode (`import.meta.env.DEV` + no `window.elec
 - [Contributing guide](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [`AGENTS.md`](AGENTS.md)
 - [Security policy](SECURITY.md) — report vulnerabilities privately; do not open public issues for unfixed security bugs
 
-Star the repository to follow the project, or share a workflow in Discussions.
-
 ## Acknowledgments and license
 
 Thanks to [AnySearch](https://github.com/anysearch-ai) for supporting the built-in web search capability. Its integration lives in [`SKILLs/web-search`](SKILLs/web-search).
 
-ZhiYuan Agent is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+Qinyao is based on the [ZhiYuan Agent](https://github.com/rongxinzy/RongxinAI) open-source project and is licensed under the [GNU Affero General Public License v3.0](LICENSE).

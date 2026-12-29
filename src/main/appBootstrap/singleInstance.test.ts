@@ -86,7 +86,9 @@ async function runSecondInstance() {
 test('takes over only the confirmed old AppImage holding this profile lock', async () => {
   await runSecondInstance();
 
-  expect(mocked.showMessageBox).toHaveBeenCalledOnce();
+  expect(mocked.showMessageBox).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ detail: expect.stringContaining('秦曜政务智能体 2.0.0') }),
+  );
   expect(process.kill).toHaveBeenCalledExactlyOnceWith(pid, 'SIGTERM');
   expect(mocked.relaunch).toHaveBeenCalledOnce();
 });

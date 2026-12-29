@@ -47,9 +47,9 @@ Use the web-search skill when you need:
 4. **Search Engine Layer** - Google primary, Bing fallback
 5. **Chrome Browser** - Headless by default; automatically retries once with a visible browser when headless search appears blocked
 
-## ZhiYuan/Pi execution
+## Desktop app execution
 
-Inside ZhiYuan, invoke the built-in search with `run_skill_script` and pass the query as an argv
+Inside the desktop app, invoke the built-in search with `run_skill_script` and pass the query as an argv
 item. The application calls its search gateway directly and returns Markdown results. Standalone
 CLI commands use the browser workflow unless the caller explicitly supplies gateway credentials.
 

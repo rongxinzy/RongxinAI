@@ -27,7 +27,7 @@ export const magpieTranslationsZh = {
   magpieSetDefault: '设为默认',
   magpieManagerDescription: '通过独立的模型服务管理本机 Agent 模型配置。',
 
-  magpieExternalKeepRunningNotice: '外部 Agent 需要知远保持运行，退出应用后网关将不可用。',
+  magpieExternalKeepRunningNotice: '外部 Agent 需要秦曜保持运行，退出应用后网关将不可用。',
   magpieExternalServiceRequired: '请先在「服务」中启用模型服务，然后刷新本页读取 Agent 状态。',
   magpieExternalDisconnectAll: '全部断开',
   magpieExternalDisconnectAllTitle: '断开全部外部 Agent？',
@@ -50,19 +50,19 @@ export const magpieTranslationsZh = {
   magpieExternalReapplyError: '网关漂移',
   magpieExternalGatewayTarget: '网关地址：{url}',
   magpieExternalSettingsLink: '接入外部 Agent',
-  magpieExternalSettingsLinkHint: '让本机 CLI 使用知远已配置的模型。',
+  magpieExternalSettingsLinkHint: '让本机 CLI 使用秦曜已配置的模型。',
   magpieExternalAgentClaude: 'Claude Code',
   magpieExternalAgentOpenCode: 'OpenCode',
   magpieExternalAgentGemini: 'Gemini CLI',
   magpieExternalAgentCodex: 'Codex',
   magpieExternalConnectHintClaude:
-    '将修改 ~/.claude/settings.json 中的 ANTHROPIC_BASE_URL 等环境变量，并写入知远网关模型。',
+    '将修改 ~/.claude/settings.json 中的 ANTHROPIC_BASE_URL 等环境变量，并写入秦曜网关模型。',
   magpieExternalConnectHintOpenCode:
-    '将修改 OpenCode 配置中的 provider 与模型项，使其经知远网关转发请求。',
-  magpieExternalConnectHintGemini: '将修改 Gemini CLI 配置中的模型与端点，使其经知远网关转发请求。',
-  magpieExternalConnectHintPi: '配置知远终端助手的模型网关连接，使其经知远统一路由转发请求。',
+    '将修改 OpenCode 配置中的 provider 与模型项，使其经秦曜网关转发请求。',
+  magpieExternalConnectHintGemini: '将修改 Gemini CLI 配置中的模型与端点，使其经秦曜网关转发请求。',
+  magpieExternalConnectHintPi: '配置终端助手的模型网关连接，使其经秦曜统一路由转发请求。',
   magpieExternalConnectHintCodex:
-    '将修改 ~/.codex/config.toml 中的 model 等字段，使其经知远网关转发请求（不启用 ChatGPT 订阅接入）。',
+    '将修改 ~/.codex/config.toml 中的 model 等字段，使其经秦曜网关转发请求（不启用 ChatGPT 订阅接入）。',
   magpieActivationNotice:
     '启用后，模型服务会读取并自动同步本机 Agent 配置。刷新管理状态也可能同步配置；选择模型后需点击“应用到 CLI”写入。',
   magpiePrivacyNotice:

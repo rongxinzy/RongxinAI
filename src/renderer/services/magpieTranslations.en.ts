@@ -31,7 +31,7 @@ export const magpieTranslationsEn = {
   magpieManagerDescription:
     'Manage local Agent model configuration through the standalone model service.',
   magpieExternalKeepRunningNotice:
-    'External Agents require ZhiYuan to keep running. The gateway is unavailable after you quit the app.',
+    'External Agents require Qinyao to keep running. The gateway is unavailable after you quit the app.',
   magpieExternalServiceRequired:
     'Enable the model service in Service first, then refresh this page to read Agent status.',
   magpieExternalDisconnectAll: 'Disconnect all',
@@ -56,7 +56,7 @@ export const magpieTranslationsEn = {
   magpieExternalReapplyError: 'Gateway drift',
   magpieExternalGatewayTarget: 'Gateway: {url}',
   magpieExternalSettingsLink: 'Connect external Agents',
-  magpieExternalSettingsLinkHint: 'Route local CLIs through models configured in ZhiYuan.',
+  magpieExternalSettingsLinkHint: 'Route local CLIs through models configured in Qinyao.',
   magpieExternalAgentClaude: 'Claude Code',
   magpieExternalAgentOpenCode: 'OpenCode',
   magpieExternalAgentGemini: 'Gemini CLI',
@@ -68,7 +68,7 @@ export const magpieTranslationsEn = {
   magpieExternalConnectHintGemini:
     'Updates Gemini CLI model and endpoint settings to route requests through the gateway.',
   magpieExternalConnectHintPi:
-    'Configures ZhiYuan CLI model gateway settings to route requests through the gateway.',
+    'Configures the terminal assistant model gateway settings to route requests through the gateway.',
   magpieExternalConnectHintCodex:
     'Updates model fields in ~/.codex/config.toml to route through the gateway (ChatGPT subscription join stays disabled).',
   magpieActivationNotice:
@@ -241,7 +241,7 @@ export const magpieTranslationsEn = {
   magpieGatewaySharingOff: 'Off',
   magpieGatewayPublicUrl: 'Public address',
   magpieGatewayLanAddresses: 'LAN addresses',
-  magpieNetworkHostManaged: 'Listening port and access rules are managed automatically by ZhiYuan.',
+  magpieNetworkHostManaged: 'Listening port and access rules are managed automatically by Qinyao.',
   magpieRedactSection: 'Redaction',
   magpieRedactSecrets: 'Mask secrets',
   magpieRedactSecretsHint:

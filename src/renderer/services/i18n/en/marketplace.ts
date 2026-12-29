@@ -142,7 +142,7 @@ export const enMarketplace: Record<string, string> = {
   marketplaceHardwarePerGpuFree: 'free',
   managedMemoryTitle: 'Memory',
   managedMemoryDescription:
-    'ZhiYuan remembers your preferences and project conventions so every conversation feels natural.',
+    'Qinyao remembers your preferences and project conventions so every conversation feels natural.',
   managedMemoryWorkspaceLabel: 'Project',
   managedMemoryWorkspaceEmpty: 'No project available',
   managedMemoryCreate: 'Add memory',
@@ -165,7 +165,7 @@ export const enMarketplace: Record<string, string> = {
   managedMemoryCreateTitle: 'Add memory',
   managedMemoryEditTitle: 'Edit memory',
   managedMemoryEditorDescription:
-    'Write down a preference, habit, or project convention you want ZhiYuan to remember.',
+    'Write down a preference, habit, or project convention you want Qinyao to remember.',
   managedMemoryFieldScope: 'Applies to',
   managedMemoryFieldTitle: 'Short title (optional)',
   managedMemoryFieldContent: 'What to remember',
@@ -189,7 +189,7 @@ export const enMarketplace: Record<string, string> = {
   managedMemoryEmptyTitle: 'Nothing remembered yet',
   managedMemorySessionEmptyTitle: 'No session summaries yet',
   managedMemoryEmptyDescription:
-    'Add your preferences anytime, or let ZhiYuan suggest helpful details from your conversations.',
+    'Add your preferences anytime, or let Qinyao suggest helpful details from your conversations.',
   managedMemoryEmptyProjectDescription:
     'No memories for this project yet. Add conventions, stack details, or recurring guidelines.',
   managedMemorySessionEmptyDescription:
@@ -222,7 +222,7 @@ export const enMarketplace: Record<string, string> = {
   managedMemorySourceConversation: 'From "{name}"',
   managedMemoryPromotedFromWorkspace: 'From project memory',
   managedMemoryPromotedFromSession: 'From "{name}"',
-  managedMemoryCandidatesHeading: 'ZhiYuan noted a few new memories. Remember them?',
+  managedMemoryCandidatesHeading: 'Qinyao noted a few new memories. Remember them?',
   managedMemoryConfirm: 'Remember',
   managedMemoryDismiss: 'Dismiss',
   managedMemoryConfirmed: 'Memory saved',
@@ -234,7 +234,7 @@ export const enMarketplace: Record<string, string> = {
   managedMemoryForgetAction: 'Forget',
   managedMemoryForgetTitle: 'Forget this memory?',
   managedMemoryForgetDescription:
-    'ZhiYuan will no longer refer to this memory in future conversations.',
+    'Qinyao will no longer refer to this memory in future conversations.',
   managedMemoryRejectDescription: 'Dismissed suggestions will not be saved to memory.',
   managedMemoryRejectCandidate: 'Dismiss',
   managedMemorySoftDelete: 'Forget',

@@ -44,7 +44,7 @@ export const enCowork: Record<string, string> = {
   coworkCancelMessageEdit: 'Cancel edit',
   coworkMessageEditFailed: 'Could not replace this message. The original conversation was kept.',
   // Qinyao Government Services Agent
-  cowork: 'ZhiYuan',
+  cowork: 'Qinyao',
   coworkSettings: 'Qinyao Government Services Agent Settings',
   coworkHistory: 'Task History',
   coworkNoSessions: 'No tasks yet',
@@ -88,7 +88,7 @@ export const enCowork: Record<string, string> = {
   coworkApiConfigHint:
     'Supports Anthropic-compatible and OpenAI-compatible APIs (OpenAI compatibility is bridged by a local adapter).',
   coworkAgentEngine: 'Agent Engine',
-  coworkAgentEnginePi: 'ZhiYuan Core',
+  coworkAgentEnginePi: 'Qinyao Core',
   coworkAgentEnginePiHint: 'Built-in unified agent runtime, always ready.',
   coworkEngineArchInfo:
     'Qinyao Government Services Agent runs a dual-kernel architecture with both engines running simultaneously, each with fixed responsibilities:',

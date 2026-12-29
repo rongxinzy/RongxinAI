@@ -1,56 +1,44 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/zhiyuan-logo-dark-1600.png">
-    <img src="public/zhiyuan-logo-light-1600.png" alt="知远智能体" width="160">
-  </picture>
+  <img src="build/icons/shi-res-mark.png" alt="秦曜政务智能体" width="104">
 </p>
 
-<h1 align="center">知远智能体</h1>
+<h1 align="center">秦曜政务智能体</h1>
 
 <p align="center"><strong>开源、本地优先的桌面 AI 智能体：支持自有 API Key（BYOK）、Windows CUDA 本地 GGUF 模型与 Ollama 接入，还能在微信、飞书、钉钉里直接派活。</strong></p>
 
-<p align="center"><sub>仓库：<a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a> · 产品：知远智能体 · 官网：<a href="https://www.rongxzyai.com">rongxzyai.com</a></sub></p>
+<p align="center"><sub>官方网站 · <a href="http://www.shi-res.com/">陕西科控技术产业研究院</a> | 上游开源项目 · <a href="https://github.com/rongxinzy/RongxinAI">rongxinzy/RongxinAI</a></sub></p>
 
 <p align="center">
-  <a href="https://github.com/rongxinzy/RongxinAI/stargazers"><img src="https://img.shields.io/github/stars/rongxinzy/RongxinAI?style=flat&logo=github" alt="Stars"></a>
-  <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/v/release/rongxinzy/RongxinAI?include_prereleases" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/rongxinzy/RongxinAI" alt="AGPL-3.0"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/rongxinzy/RongxinAI/ci.yml?branch=main&label=CI" alt="CI"></a>
   <img src="https://img.shields.io/badge/平台-Windows%20%7C%20macOS-lightgrey" alt="平台">
-  <a href="https://github.com/rongxinzy/RongxinAI/releases"><img src="https://img.shields.io/github/downloads/rongxinzy/RongxinAI/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Electron-44-47848F?logo=electron&logoColor=white" alt="Electron 44">
   <img src="https://img.shields.io/badge/Bun-1.4-fbf0df?logo=bun&logoColor=black" alt="Bun 1.4">
-  <a href="https://www.rongxzyai.com"><img src="https://img.shields.io/badge/Website-rongxzyai.com-0A66C2" alt="Website"></a>
   <a href="https://github.com/rongxinzy/RongxinAI/discussions"><img src="https://img.shields.io/badge/Discussions-欢迎提问-brightgreen?logo=github" alt="Discussions"></a>
 </p>
 
 <p align="center">
-  <a href="https://www.rongxzyai.com/#download"><b>⬇️ 下载安装</b></a> ·
   <a href="#开始使用">快速开始</a> ·
   <a href="#开发者快速开始">源码运行</a> ·
   <a href="README.md">English</a>
 </p>
 
-<p align="center">
-  <img src="public/readme/zhiyuan-ppt-demo.gif" alt="知远根据自然语言任务制作演示文稿" width="960">
-</p>
-
-## 为什么选知远
+## 主要功能
 
 - 🔑 **自带密钥（BYOK）**：自由接入 DeepSeek、OpenAI、Anthropic、OpenRouter 或任意 OpenAI 兼容接口，密钥仅加密保存在本机系统钥匙串。
 - 💻 **本地模型**：模型市场一键选择 GGUF 模型与量化版本，可调上下文、GPU、线程（基于 llama.cpp 运行时，随 **Windows x64 CUDA** 安装包内置，需兼容 NVIDIA 显卡与驱动，无 CPU 回退）；也支持接入 Ollama 等本地 OpenAI 兼容服务。
 - 🛠️ **真能干活**：读写文件、运行命令，安装 Playwright 连接器后可操作浏览器；产出 PPT、Word、PDF、Excel。
-- 💬 **接入常用 IM**：微信、企业微信、钉钉、飞书/Lark、QQ（英文界面另有 Telegram、Discord），另有邮件（IMAP/SMTP）技能。
+- 💬 **接入常用 IM**：微信、企业微信、钉钉、飞书/Lark、QQ，另有邮件（IMAP/SMTP）技能。
 - 🧩 **可扩展**：专家、技能（Skills）、MCP，支持定时任务。
 - 🔒 **本地优先**：会话、配置、任务数据存本地；工具执行有授权模式。
 
 <p align="center">
-  <img src="public/readme/zhiyuan-workspace.png" alt="知远智能体桌面工作台主界面：任务输入区、模型选择与项目侧边栏" width="960">
+  <img src="public/readme/qinyao-workspace-zh.png" alt="秦曜政务智能体的任务输入区、模型选择与项目侧边栏" width="960">
 </p>
 
 ## 开始使用
 
-1. **下载**：从[官网](https://www.rongxzyai.com/#download)或 [GitHub Releases](https://github.com/rongxinzy/RongxinAI/releases) 获取官方安装包：
+1. **安装**：使用项目交付的秦曜政务智能体安装包，或按[打包说明](#打包)从本分支构建。
    - **macOS 轻量版（`.pkg`）**（Apple Silicon 与 Intel）：不含本地推理，使用云端/API 模型。
    - **Windows x64 轻量版（`.exe`）**：不含本地推理，使用云端/API 模型。
    - **Windows x64 CUDA 版（`.exe`）**：内置本地推理，需兼容 NVIDIA 显卡与驱动，**无 CPU 回退**。
@@ -71,8 +59,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/local-inference-2026-10-22-dark.png">
-    <img src="docs/theme-previews/local-inference-2026-10-22-light.png" alt="本地推理工作台：本地模型、模型市场标签页与本地设置" width="760">
+    <source media="(prefers-color-scheme: dark)" srcset="public/readme/qinyao-local-inference-dark.png">
+    <img src="public/readme/qinyao-local-inference-light.png" alt="本地推理工作台：本地模型、模型市场标签页与本地设置" width="760">
   </picture>
 </p>
 
@@ -84,7 +72,7 @@
 
 ## 横向对比
 
-| | 知远 | Manus | Claude Desktop | Cherry Studio | Open Interpreter |
+| | 秦曜 | Manus | Claude Desktop | Cherry Studio | Open Interpreter |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | 在微信/飞书/钉钉里直接派任务 | ✅（另有企业微信、QQ、邮箱） | ❌（连接器有 Slack、Gmail） | ❌（有 Slack 连接器） | ❌ | ❌ |
 | 开源桌面应用 | ✅ AGPL-3.0 | ❌ 闭源 | ❌ 闭源 | ✅ AGPL-3.0 | ❌ 开源（Apache-2.0）但为终端工具，图形界面是另一个项目 |
@@ -93,29 +81,14 @@
 | 本地优先 BYOK + 本地模型 + 完全开源 | ✅ BYOK + 内置 Windows CUDA GGUF / Ollama + AGPL-3.0 | ❌ 仅云端订阅 | ❌ 仅云端订阅 | ✅ BYOK + Ollama / LM Studio + AGPL-3.0 | ✅ BYOK + Ollama / LM Studio |
 | 智能体：文件 + 命令 + 浏览器 | ✅ | ✅ | ✅ 仅付费版（Cowork） | N/A | ✅（浏览器经 QA 技能） |
 
----
-
-<p align="center">⭐ <b>觉得有用就点个 Star 吧</b>，这能帮更多人发现知远，也是我们持续更新的动力。</p>
-
-## Star History
-
-<a href="https://star-history.com/#rongxinzy/RongxinAI&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=rongxinzy/RongxinAI&type=Date&theme=dark">
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=rongxinzy/RongxinAI&type=Date">
-  </picture>
-</a>
-
 ## 选择一套喜欢的界面
 
-知远当前内置一套主题插件 **Zenith**，提供 **浅色** 与 **深色** 两种外观。Zenith 是面向桌面效率的未来感设计体系：轻量玻璃质感、清晰字阶、紧凑留白，以及统一定义背景、控件 recipe 与交互状态的语义 token。
-
-在「设置 → 外观」中选择 Zenith 预览卡片（仅注册一套主题时仍保留该入口），再选择浅色、深色或跟随系统；预览会随模式同步更新。仍保存旧主题 ID（Codex、大明风华、长安风物、未央金石等）的配置会自动回落到 Zenith。
+在「设置 → 通用」的配色模式中选择浅色、深色或跟随系统。
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/theme-previews/appearance-settings-dark.png">
-    <img src="docs/theme-previews/appearance-settings-light.png" alt="外观设置：Zenith 风格预览卡片与浅色、深色、跟随系统切换" width="760">
+    <source media="(prefers-color-scheme: dark)" srcset="public/readme/qinyao-appearance-dark.png">
+    <img src="public/readme/qinyao-appearance-light.png" alt="通用设置中的浅色、深色和跟随系统选项" width="760">
   </picture>
 </p>
 
@@ -126,8 +99,8 @@
 需要 Git、Node.js **24.x** 和 [`package.json`](package.json) 指定的 Bun **1.4.0**。完整桌面开发（`bun run electron:dev` 含模型服务）还需要 [`resources/magpie/upstream.json`](resources/magpie/upstream.json) 锁定的 Go **1.26.8** 用于从源码构建本地 `magpie` 网关；仅使用 `bun run web:preview` 预览界面无需安装 Go。原生依赖无法使用预编译包时，需要 Python 与 C/C++ 构建工具；Windows 构建环境见[贡献指南](CONTRIBUTING.md)。
 
 ```bash
-git clone --depth 1 https://github.com/rongxinzy/RongxinAI.git ZhiYuanAgent
-cd ZhiYuanAgent
+git clone --branch custom/shi-res --depth 1 https://github.com/rongxinzy/RongxinAI.git
+cd RongxinAI
 bun install
 bun run web:preview
 ```
@@ -210,7 +183,7 @@ bun run llamacpp:runtime:download
 <summary>查看桌面架构</summary>
 
 <p align="center">
-  <img src="public/readme/zhiyuan_agent_architecture_zh.svg" alt="知远桌面架构与模块关系" width="760">
+  <img src="public/readme/zhiyuan_agent_architecture_zh.svg" alt="秦曜桌面架构与模块关系" width="760">
 </p>
 
 渲染进程负责界面，Preload 提供通信边界，主进程负责会话、执行、数据与服务生命周期。任务消息、工具状态和授权请求通过事件回到界面；本地推理、技能、MCP 和消息渠道由对应服务管理。
@@ -236,10 +209,8 @@ bun run web:preview
 - [贡献指南](CONTRIBUTING.md) · [行为准则](CODE_OF_CONDUCT.md) · [`AGENTS.md`](AGENTS.md)
 - [安全政策](SECURITY.md) — 请通过私有渠道报告漏洞，勿在公开 Issue 讨论未修复的安全问题
 
-欢迎 Star 关注项目，或在 Discussions 分享你用知远完成的工作流。
-
 ## 致谢与许可证
 
 感谢 [AnySearch](https://github.com/anysearch-ai) 对内置联网搜索能力的支持，相关实现见 [`SKILLs/web-search`](SKILLs/web-search)。
 
-本项目采用 [GNU Affero General Public License v3.0](LICENSE)。
+秦曜政务智能体基于上游开源项目 [ZhiYuan Agent](https://github.com/rongxinzy/RongxinAI) 定制，采用 [GNU Affero General Public License v3.0](LICENSE)。

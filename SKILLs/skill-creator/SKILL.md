@@ -8,16 +8,16 @@ metadata:
 
 # 技能架构师 (Skill Creator)
 
-本技能赋能知远智能体（ZhiYuan Agent），指导智能体协助用户设计、开发、验证和迭代高质量的专属技能（Skill）。
+本技能赋能秦曜政务智能体，指导智能体协助用户设计、开发、验证和迭代高质量的专属技能（Skill）。
 
 ## 核心理念
 
-知远智能体采用轻量级、原生 Markdown 驱动的技能系统（兼容 Pi runtime 规范）。一个标准的技能即为一个独立的文件夹，核心为 `SKILL.md`，辅以可选的脚本（scripts/）、参考资料（references/）或元数据（zhiyuan/metadata.yaml）。
+秦曜政务智能体采用轻量级、原生 Markdown 驱动的技能系统（兼容 Pi runtime 规范）。一个标准的技能即为一个独立的文件夹，核心为 `SKILL.md`，辅以可选的脚本（scripts/）、参考资料（references/）或元数据（zhiyuan/metadata.yaml）。
 
 ```
 my-skill/
 ├── SKILL.md                  # 核心技能规约（必须，含 YAML frontmatter）
-├── zhiyuan/                  # 可选知远本地元数据
+├── zhiyuan/                  # 可选的本地技能元数据
 │   └── metadata.yaml
 ├── scripts/                  # 可选辅助自动化脚本（Python / Node.js / Shell）
 └── references/               # 可选业务知识库、SOP 参考文档
@@ -72,4 +72,4 @@ description: <触发式描述，明确说明在何种用户意图或任务下应
 
 ### 4. 固化与安装 (Persistence)
 - 协助用户检查 YAML frontmatter 是否合规。
-- 引导用户通过知远智能体界面中的「新建自定义技能」直接粘贴保存，或使用文件系统工具直接将目录写入智能体技能根目录中。
+- 引导用户通过秦曜政务智能体界面中的「新建自定义技能」直接粘贴保存，或使用文件系统工具直接将目录写入智能体技能根目录中。

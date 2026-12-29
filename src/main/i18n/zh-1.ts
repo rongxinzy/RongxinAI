@@ -1,4 +1,12 @@
 export const zhMain1 = {
+  appStartupFailed: '{productName}无法启动',
+  mcpOAuthReturnToApp: '你可以返回{productName}。',
+  secondInstanceTitle: '检测到旧版本正在运行',
+  secondInstanceMessage: '检测到旧版客户端{previousVersion}正在运行。',
+  secondInstanceDetail:
+    '启动{productName} {version}前需关闭旧版本，这将中断旧版客户端正在执行的任务。是否继续？',
+  secondInstanceConfirm: '关闭旧版本并启动新版本',
+  secondInstanceCancel: '取消',
   webSearchToolLabel: '联网搜索',
   webSearchInvalidInput: '搜索词或结果数量无效。',
   webSearchInvalidResponse: '搜索服务返回了无效或过大的结果。',

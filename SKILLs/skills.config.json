@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Default skill configuration for ZhiYuan Agent",
+  "description": "Default configuration for the bundled desktop skills",
   "retired": ["pptx", "viral-writer"],
   "defaults": {
     "docx": { "order": 10, "enabled": true },
@@ -8,7 +8,7 @@
     "deep-research": { "order": 16, "enabled": true },
     "deli-autoresearch": { "order": 17, "enabled": true },
     "xlsx": { "order": 20, "enabled": true },
-    "zhiyuan-ppt": { "order": 30, "enabled": true },
+    "zhiyuan-ppt": { "order": 30, "enabled": true, "displayName": "PowerPoint" },
     "pdf": { "order": 40, "enabled": true },
     "frontend-design": { "order": 100, "enabled": true },
     "imap-smtp-email": { "order": 211, "enabled": true },

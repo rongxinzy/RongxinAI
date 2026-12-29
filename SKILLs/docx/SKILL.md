@@ -26,9 +26,9 @@ Create, edit, and format DOCX documents via CLI tools or direct C# scripts built
 
 ## Setup
 
-## ZhiYuan/Pi execution
+## Desktop app execution
 
-When this skill is run inside ZhiYuan, use the `run_skill_script` tool for every bundled
+When this skill is run inside the desktop app, use the `run_skill_script` tool for every bundled
 `.py`, `.mjs`, or `.ps1` script. Do not invoke `bash`, `powershell`, `python3`, or `node`
 through a hand-built shell command. The application resolves the packaged Python, PowerShell,
 and Node runtimes and reports the exact unavailable runtime when one is missing.
@@ -45,7 +45,7 @@ Example:
 }
 ```
 
-**First time (CLI reference):** `python3 scripts/setup.py` (or `powershell scripts/setup.ps1` on Windows, `--minimal` to skip optional deps). Inside ZhiYuan, run the corresponding setup script with `run_skill_script`.
+**First time (CLI reference):** `python3 scripts/setup.py` (or `powershell scripts/setup.ps1` on Windows, `--minimal` to skip optional deps). Inside the desktop app, run the corresponding setup script with `run_skill_script`.
 
 **First operation in session:** `python3 scripts/env_check.py`. Do not proceed if `NOT READY`. `LIMITED` means that the bundled local Markdown converter can create a simple DOCX without downloads, but structural editing and template operations still require .NET 8+. (Skip on subsequent operations within the same session.)
 
@@ -86,7 +86,7 @@ python3 scripts/cli.py
 ```
 
 `cli.py` prefers the bundled self-contained runtime (`runtime/MiniMaxAIDocx.Cli.exe`, needs no
-.NET installed) and falls back to `dotnet run` on developer machines. Inside ZhiYuan, run it
+.NET installed) and falls back to `dotnet run` on developer machines. Inside the desktop app, run it
 through `run_skill_script` like any other bundled script.
 
 ## Pipeline routing

@@ -7,6 +7,8 @@ import type {
 import { session, shell } from 'electron';
 import http from 'http';
 
+import { getBranding } from '../../shared/branding';
+import { t } from '../i18n';
 import type { SqliteStore } from '../sqliteStore';
 import { McpCredentialVault } from './mcpCredentialVault';
 
@@ -185,7 +187,7 @@ class StoredOAuthProvider implements OAuthClientProvider {
     return this.redirectUri;
   }
   get clientMetadata(): OAuthClientMetadata {
-    return { client_name: 'ZhiYuan Agent', redirect_uris: [this.redirectUri] };
+    return { client_name: getBranding().englishName, redirect_uris: [this.redirectUri] };
   }
   clientInformation() {
     return this.session.clientInformation;
@@ -306,7 +308,9 @@ export class McpOAuthManager {
           const url = new URL(request.url || '/', redirectUri);
           const authorizationCode = url.searchParams.get('code');
           response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-          response.end('<html><body><p>You can return to ZhiYuan Agent.</p></body></html>');
+          const { productName, englishName } = getBranding();
+          const message = t('mcpOAuthReturnToApp', { productName, englishName });
+          response.end(`<!doctype html><html><body><p>${message}</p></body></html>`);
           if (!authorizationCode) finish(new Error('OAuth authorization code is missing'));
           else finish(undefined, authorizationCode);
         });

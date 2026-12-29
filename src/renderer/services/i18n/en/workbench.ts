@@ -1,8 +1,8 @@
 // Workbench and agent sidebar
 export const enWorkbench: Record<string, string> = {
-  agentCompanionThinkingLabel: 'ZhiYuan is thinking',
-  agentCompanionCompletedLabel: 'ZhiYuan completed the response',
-  agentCompanionIdleLabel: 'ZhiYuan did not complete the response',
+  agentCompanionThinkingLabel: 'Qinyao is thinking',
+  agentCompanionCompletedLabel: 'Qinyao completed the response',
+  agentCompanionIdleLabel: 'Qinyao did not complete the response',
   agentPin: 'Pin',
   agentUnpin: 'Unpin',
   agentPinFailed: 'Failed to update project pin',

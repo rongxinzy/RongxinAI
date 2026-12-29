@@ -170,9 +170,16 @@ test('explicit authorization opens the browser and exchanges the loopback callba
       signal: AbortSignal.timeout(1_000),
     });
     expect(response.ok).toBe(true);
-    await response.text();
+    expect(await response.text()).toContain('秦曜政务智能体');
     await expect(authorizing).resolves.toBe('fixture-explicit');
     expect(openExternal).toHaveBeenCalledOnce();
+    const registration = oauthFetch.mock.calls.find(
+      ([url]) => new URL(url).pathname === '/register',
+    );
+    expect(JSON.parse(String(registration?.[1]?.body))).toMatchObject({
+      client_name: 'Qinyao Government Services Agent',
+      redirect_uris: [authorizationUrl.searchParams.get('redirect_uri')],
+    });
   } finally {
     cancellation.abort();
     await authorizing.catch(() => undefined);

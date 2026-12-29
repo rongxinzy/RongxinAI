@@ -9,6 +9,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { app, dialog } from 'electron';
 
+import { getBranding } from '../../shared/branding';
+import { t } from '../i18n';
+
 type LinuxLockOwner = {
   pid: number;
   startTime: string;
@@ -122,21 +125,19 @@ export const handleSecondInstanceExit = (): void => {
 
       const version =
         stale.appImage && path.basename(stale.appImage).match(/-(\d+\.\d+\.\d+)\.AppImage/i);
-      const oldLabel = version ? `知远 ${version[1]}` : '旧版本的知远';
+      const { productName, englishName } = getBranding();
       console.warn(
-        `[Main] Detected running ${oldLabel} instance (pid ${stale.pid}); asking user before takeover.`,
+        `[Main] Detected an earlier version running (pid ${stale.pid}); asking user before takeover.`,
       );
       await app.whenReady();
       const { response } = await dialog.showMessageBox({
         type: 'question',
-        buttons: ['关闭旧版本并启动新版本', '取消'],
+        buttons: [t('secondInstanceConfirm'), t('secondInstanceCancel')],
         defaultId: 0,
         cancelId: 1,
-        title: '检测到旧版本正在运行',
-        message: `检测到 ${oldLabel} 正在运行。`,
-        detail:
-          `当前启动的是知远 ${app.getVersion()}。启动新版本需要先关闭旧版本,` +
-          '关闭旧版本将中断其中进行中的任务。是否继续?',
+        title: t('secondInstanceTitle'),
+        message: t('secondInstanceMessage', { previousVersion: version ? ` ${version[1]}` : '' }),
+        detail: t('secondInstanceDetail', { productName, englishName, version: app.getVersion() }),
       });
       if (response !== 0) return;
 

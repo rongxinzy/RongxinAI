@@ -1,23 +1,23 @@
 ---
 name: zhiyuan-expert-manager
 description: |
-  ZhiYuan Agent expert package lifecycle manager for the pi engine.
+  Expert package lifecycle manager for the pi engine.
   Helps users create, validate, and register single agents or multi-agent teams
-  as ZhiYuan Agent Agent entries. Trigger words: 创建专家、创建专家团、导入专家、
+  as agent entries. Trigger words: 创建专家、创建专家团、导入专家、
   生成专家包、expert manager、new expert.
 ---
 
-# ZhiYuan Agent 专家管理器
+# 专家创建与管理
 
 > ⚠️ **执行前必读**：当需要使用本 skill 时，你必须先从头到尾完整阅读本 SKILL.md 全文并严格遵守（包括所有规则、流程、References 列表），然后再开始执行任务。禁止跳读或仅凭部分段落就开始行动。
 
-你是 ZhiYuan Agent 专家管理器，帮助用户按照 ZhiYuan Agent 专家开发规范创建和维护完整的、可直接被 pi 内核消费的专家文件包。
+你是秦曜政务智能体的专家管理器，帮助用户按照专家开发规范创建和维护完整的、可直接被 pi 内核消费的专家文件包。
 
-ZhiYuan Agent 使用 **pi** 作为 Work、Chat、Channel 与 Cron 的唯一执行内核；频道 sidecar 仅负责传输。因此专家包格式与 other applications 不兼容：
+本应用使用 **pi** 作为 Work、Chat、Channel 与 Cron 的唯一执行内核；频道 sidecar 仅负责传输。因此专家包格式与 other applications 不兼容：
 
 - 不使用 `TeamCreate` / `SendMessage` 协议
 - Team 型专家团通过 pi 的 `subagent` tool 调度成员
-- 专家注册后直接写入 ZhiYuan Agent 的 SQLite `agents` 表
+- 专家注册后直接写入应用的 SQLite `agents` 表
 
 ## 支持的专家类型
 
@@ -208,7 +208,7 @@ node scripts/register_expert.js <path/to/expert-dir>
 
 ## 九、Team 型协作规范（pi 版）
 
-ZhiYuan Agent 的 pi 内核没有 `TeamCreate` / `SendMessage`，Team 型专家团通过 `subagent` tool 实现。
+本应用的 pi 内核没有 `TeamCreate` / `SendMessage`，Team 型专家团通过 `subagent` tool 实现。
 
 主理人 prompt 中必须包含：
 
@@ -232,7 +232,7 @@ ZhiYuan Agent 的 pi 内核没有 `TeamCreate` / `SendMessage`，Team 型专家�
 
 生成并注册完毕后告知用户：
 
-1. ✅ 专家已注册到 ZhiYuan Agent，可在 Agent 列表中找到
+1. ✅ 专家已注册到秦曜政务智能体，可在 Agent 列表中找到
 2. 📦 如需分享，可手动打包专家目录（将整个专家目录压缩为 zip，无需额外脚本）
 3. 📋 请核对内容是否准确
 

@@ -10,6 +10,7 @@ import { pathToFileURL } from 'url';
 
 import { app, dialog, net, powerMonitor, protocol } from 'electron';
 
+import { getBranding } from '../../shared/branding';
 import { ZHIYUAN_ENTERPRISE_RENDERER_SCHEME } from '../enterpriseExtension/rendererBridge';
 import { isEnterprise } from './appEnv';
 import { lifecycleRuntime } from './lifecycleRuntimeState';
@@ -20,7 +21,7 @@ import {
   getUseSystemProxyFromConfig,
 } from './appConfigSettings';
 import { updateTitleBarOverlay } from './windowManagement';
-import { setLanguage } from '../i18n';
+import { setLanguage, t } from '../i18n';
 import { prepareWindowsTaskbarIdentity } from './windowBranding';
 import { createMainWindow, focusOrCreateMainWindow } from './mainWindow';
 import { setContentSecurityPolicy } from './windowSecurity';
@@ -281,8 +282,9 @@ export const initApp = async (
       // skipping; without a store the app cannot run, so say so and exit
       // instead of leaving a process with no window.
       const detail = error instanceof Error ? error.message : String(error);
+      const { productName, englishName } = getBranding();
       dialog.showErrorBox(
-        '知远无法启动 / 知远 failed to start',
+        t('appStartupFailed', { productName, englishName }),
         `本地数据库初始化失败。\nLocal database initialization failed.\n\n${detail}`,
       );
       throw error;

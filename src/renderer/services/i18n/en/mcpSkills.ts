@@ -201,7 +201,7 @@ export const enMcpSkills: Record<string, string> = {
   configureCloudMcp: 'Configure Cloud Connector',
   importMcpJsonTitle: 'Import Connector Config (JSON)',
   importMcpJsonPlaceholder: 'Paste standard MCP JSON configuration with mcpServers here...',
-  importMcpJsonTip: 'Supports Claude Desktop or ZhiYuan standard MCP JSON configuration',
+  importMcpJsonTip: 'Supports Claude Desktop or standard MCP JSON configuration',
   importMcpChooseFile: 'Select Config File (.json)',
   importMcpContentLabel: 'Configuration Content (JSON)',
   importMcpInsertSample: 'Insert Example',

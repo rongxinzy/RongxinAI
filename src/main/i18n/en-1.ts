@@ -1,4 +1,12 @@
 export const enMain1 = {
+  appStartupFailed: '{englishName} failed to start',
+  mcpOAuthReturnToApp: 'You can return to {englishName}.',
+  secondInstanceTitle: 'An earlier version is running',
+  secondInstanceMessage: 'An earlier version{previousVersion} is already running.',
+  secondInstanceDetail:
+    'To open {englishName} {version}, close the earlier version. This will interrupt its active tasks. Continue?',
+  secondInstanceConfirm: 'Close and open the new version',
+  secondInstanceCancel: 'Cancel',
   webSearchToolLabel: 'Web search',
   webSearchInvalidInput: 'Invalid search query or result count.',
   webSearchInvalidResponse: 'Search returned an invalid or oversized response.',

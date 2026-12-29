@@ -7,7 +7,7 @@ metadata:
   category: productivity
 ---
 
-# ZhiYuan PPT
+# PowerPoint Deck Creation
 
 This is the sole workflow for a new deck. Never generate a deck from raw HTML/CSS, screenshots, or a generic Office library. The source of truth is a **DeckSpec** project that compiles directly to editable PowerPoint elements.
 
@@ -44,7 +44,7 @@ Create an isolated project directory:
 
 ## Tooling
 
-Inside ZhiYuan/Pi, use `run_skill_script` for the compiler so PowerPoint export does not depend on a user-installed Node.js. The skill's local `node_modules` remains the dependency boundary; the app supplies the Node-compatible runtime.
+Inside the desktop app, use `run_skill_script` for the compiler so PowerPoint export does not depend on a user-installed Node.js. The skill's local `node_modules` remains the dependency boundary; the app supplies the Node-compatible runtime.
 
 Install the compiler dependency once per bundled skill copy:
 

@@ -150,7 +150,7 @@ export function buildPiSkillDiscoveryTools(
     name: 'skill_discover',
     label: 'Discover Skills',
     description:
-      'Search installed ZhiYuan skills on demand without bloating context. Use this whenever a specialized workflow, domain guide, or script-backed skill might help, then call skill_load to read its instructions.',
+      'Search installed skills on demand without bloating context. Use this whenever a specialized workflow, domain guide, or script-backed skill might help, then call skill_load to read its instructions.',
     parameters: SkillDiscoverParameters,
     annotations: ReadOnlyAnnotations,
     async execute(_toolCallId, params) {
