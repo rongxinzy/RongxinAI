@@ -90,6 +90,7 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
       expect(group.getIconItemsFromEntries(entries).map(bytes)).toEqual(images.map(bytes));
       const [info] = Resource.VersionInfo.fromEntries(entries);
       expect(info.getStringValues(language)).toMatchObject({
+        CompanyName: '陕西科控技术产业研究院',
         ProductName: identity.displayName,
         FileDescription: identity.displayName,
         OriginalFilename: manifest.executableName,
@@ -209,7 +210,8 @@ describe('product-identity & build-app-dir (Two-package.json L1 staging)', () =>
 
     // Pure ASCII Windows exe name.
     expect(manifest.executableName).toBe('ZhiYuan.exe');
-    expect(manifest.packId).toBe('ZhiYuanAgent');
+    expect(manifest.packId).toBe('QinyaoAgent');
+    expect(manifest.appId).toBe('com.qinyaoagent.app');
     expect(manifest.runtimeDependencies).toEqual(['better-sqlite3', 'node-pty', 'velopack']);
 
     // Forbidden dev/renderer packages & secret/map files must never enter L1.

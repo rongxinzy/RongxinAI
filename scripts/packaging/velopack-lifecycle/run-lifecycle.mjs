@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
+import { zhiyuanBranding } from '../../../src/shared/branding/defaultBranding.ts';
 import { readVersionDuringApply } from './read-version-during-apply.mjs';
 
 const execute = promisify(execFile);
@@ -22,7 +23,6 @@ const installRoot = path.join(sandbox, 'install');
 const toolchainRoot = path.join(sandbox, 'l2-toolchains');
 const userDataDir = path.join(sandbox, 'l3-user-data');
 const versions = ['1.0.0', '1.0.1', '1.0.2'];
-const setupName = 'ZhiYuanAgent-win-x64-lite-stable-Setup.exe';
 const appPath = path.join(installRoot, 'current', 'ZhiYuan.exe');
 const stagedProduct = JSON.parse(
   fs.readFileSync(
@@ -37,10 +37,12 @@ const stagedProduct = JSON.parse(
     'utf8',
   ),
 );
+const packId = stagedProduct.zhiyuanPackaging.packId;
+const setupName = `${packId}-win-x64-lite-stable-Setup.exe`;
 const stubPath = path.join(installRoot, `${stagedProduct.productName}.exe`);
 const updatePath = path.join(installRoot, 'Update.exe');
 const sentinelPath = path.join(userDataDir, 'acceptance-sentinel.txt');
-const databasePath = path.join(userDataDir, 'zhiyuan.sqlite');
+const databasePath = path.join(userDataDir, zhiyuanBranding.dbFileName);
 const unrelatedL2Path = path.join(toolchainRoot, 'user-owned-keep.txt');
 const reportPath = path.join(evidence, 'lifecycle-report.json');
 const report = {
@@ -327,7 +329,7 @@ async function registryExists() {
       '-NoProfile',
       '-NonInteractive',
       '-Command',
-      "Test-Path -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ZhiYuanAgent'",
+      `Test-Path -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${packId}'`,
     ],
     { env, windowsHide: true },
   );

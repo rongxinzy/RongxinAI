@@ -50,10 +50,13 @@ describe('pack-velopack', () => {
       windowsSignExclude: '[\\\\/]magpie\\.exe$',
     });
 
-    expect(plan.packId).toBe('ZhiYuanAgent');
+    expect(plan.packId).toBe('QinyaoAgent');
     expect(plan.mainExe).toBe('ZhiYuan.exe');
     expect(plan.channel).toBe('win-x64-lite-stable');
     expect(plan.args).toContain('[win]');
+    expect(
+      plan.args.slice(plan.args.indexOf('--packAuthors'), plan.args.indexOf('--packAuthors') + 2),
+    ).toEqual(['--packAuthors', '陕西科控技术产业研究院']);
     expect(plan.args).toContain('--framework');
     expect(plan.args).toContain(WINDOWS_VCREDIST_FRAMEWORK);
     expect(plan.args).toContain('--splashImage');
@@ -96,7 +99,7 @@ describe('pack-velopack', () => {
       enterprise: true,
     });
 
-    expect(plan.packId).toBe('ZhiYuanAgentEnterprise');
+    expect(plan.packId).toBe('QinyaoAgentEnterprise');
     expect(plan.mainExe).toBe('ZhiYuanEnterprise.exe');
     expect(plan.args).toContain('--msi');
     expect(plan.args).toContain('--msiVersion');
@@ -147,7 +150,7 @@ describe('pack-velopack', () => {
     const packDir = await makeTempDir('zhiyuan-vpk-check-');
     expect(() =>
       assertPackDirMatchesPlan(packDir, {
-        packId: 'ZhiYuanAgent',
+        packId: 'QinyaoAgent',
         version: '2026.12.11',
         platform: PackagingPlatform.Win32,
       }),
@@ -159,22 +162,22 @@ describe('pack-velopack', () => {
       path.join(resourcesDir, APP_MANIFEST_FILE_NAME),
       JSON.stringify({
         schemaVersion: APP_MANIFEST_SCHEMA_VERSION,
-        packId: 'ZhiYuanAgent',
+        packId: 'QinyaoAgent',
         version: '2026.12.11',
       }),
     );
 
     expect(
       assertPackDirMatchesPlan(packDir, {
-        packId: 'ZhiYuanAgent',
+        packId: 'QinyaoAgent',
         version: '2026.12.11',
         platform: PackagingPlatform.Win32,
       }).packId,
-    ).toBe('ZhiYuanAgent');
+    ).toBe('QinyaoAgent');
 
     expect(() =>
       assertPackDirMatchesPlan(packDir, {
-        packId: 'ZhiYuanAgentEnterprise',
+        packId: 'QinyaoAgentEnterprise',
         version: '2026.12.11',
         platform: PackagingPlatform.Win32,
       }),

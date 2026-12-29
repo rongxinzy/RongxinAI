@@ -3,11 +3,13 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { zhiyuanBranding } from '../../../src/shared/branding/defaultBranding.ts';
+
 const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(E2E_DIR, '../../..');
 
 export const APP_DATA_DIR_NAME = 'ZhiYuanAgent';
-export const DB_FILENAME = 'zhiyuan.sqlite';
+export const DB_FILENAME = zhiyuanBranding.dbFileName;
 
 export const GLM_MODEL = process.env.ZHIYUAN_E2E_GLM_MODEL?.trim() || 'glm-4.7';
 

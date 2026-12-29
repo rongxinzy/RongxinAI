@@ -37,6 +37,9 @@ describe('shellPathValidation', () => {
       expect(isSensitivePath('/etc/passwd')).toBe(true);
       expect(isSensitivePath('C:\\Windows\\System32\\cmd.exe')).toBe(true);
       expect(isSensitivePath('/workspace/project/zhiyuan.sqlite')).toBe(true);
+      expect(isSensitivePath('/workspace/project/QINYAO.SQLITE')).toBe(true);
+      expect(isSensitivePath('/workspace/project/qinyao.sqlite-wal')).toBe(true);
+      expect(isSensitivePath('/workspace/project/qinyao.sqlite-shm')).toBe(true);
     });
 
     it('returns false for normal paths', () => {

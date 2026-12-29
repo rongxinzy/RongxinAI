@@ -1,5 +1,5 @@
 /**
- * 强制把知远 logo（build/icons/win/icon.ico）写入开发态 electron.exe。
+ * 强制把秦曜政务智能体 logo 写入开发态 electron.exe。
  * Windows 任务栏看的是 exe 内嵌图标，只调 BrowserWindow.setIcon 不够。
  */
 import { createHash } from 'node:crypto';
@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { zhiyuanBranding } from '../src/shared/branding/defaultBranding.ts';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, '..');
@@ -25,7 +26,7 @@ const APP_BUILDER_PATH = path.join(
   'x64',
   'app-builder.exe',
 );
-const PRODUCT_NAME = '知远智能体 (ZhiYuan Agent)';
+const PRODUCT_NAME = zhiyuanBranding.productName;
 const forcePatch =
   process.argv.includes('--force') || process.env.FORCE_PATCH_ELECTRON_ICON === '1';
 
@@ -64,7 +65,7 @@ function patchElectronIcon() {
     throw new Error(`electron.exe is missing: ${electronExePath}`);
   }
   if (!fs.existsSync(iconPath)) {
-    throw new Error(`知远 logo 不存在: ${iconPath}`);
+    throw new Error(`${PRODUCT_NAME} logo 不存在: ${iconPath}`);
   }
 
   const iconHash = fileSha256(iconPath);
@@ -90,7 +91,7 @@ function patchElectronIcon() {
   }
 
   ensureRcedit();
-  console.log('[patch-windows-electron-icon] 强制写入知远 logo:');
+  console.log(`[patch-windows-electron-icon] 强制写入${PRODUCT_NAME} logo:`);
   console.log(`  icon: ${iconPath}`);
   console.log(`  exe:  ${electronExePath}`);
 
@@ -125,7 +126,7 @@ function patchElectronIcon() {
     patchedAt: new Date().toISOString(),
     forced: true,
   });
-  console.log('[patch-windows-electron-icon] 已强制写入知远 logo。');
+  console.log(`[patch-windows-electron-icon] 已强制写入${PRODUCT_NAME} logo。`);
 }
 
 try {

@@ -1,6 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DB_FILENAME } from './appConstants';
+
 const ALLOWED_LOCALFILE_EXTENSIONS = new Set([
   '.png',
   '.jpg',
@@ -18,9 +20,8 @@ const SENSITIVE_PATH_PATTERNS = [
   '/.git/',
   '/.aws/',
   'node_modules',
+  DB_FILENAME.toLowerCase(),
   'zhiyuan.sqlite',
-  'zhiyuan.sqlite-wal',
-  'zhiyuan.sqlite-shm',
   'etc/passwd',
   'etc/shadow',
   'windows/system32',

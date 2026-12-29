@@ -118,18 +118,17 @@ export const prepareWindowsTaskbarIdentity = async (): Promise<void> => {
 };
 
 /**
- * Windows 任务栏：开发态必须有一条「相同 AUMID + 知远 .ico」的开始菜单快捷方式。
- * 文件名只用 ASCII，避免控制台/文件系统编码把「知远 (开发).lnk」写成乱码后对不上。
+ * Windows 任务栏通过同一 AUMID 的开始菜单快捷方式识别开发态图标。
  */
 const writeDevelopmentTaskbarShortcut = async (programsDir: string): Promise<void> => {
   const iconPath = path.join(__dirname, '..', 'build', 'icons', 'win', 'icon.ico');
   try {
     await fs.promises.access(iconPath);
   } catch {
-    console.warn('[Main] 知远 logo 不存在，无法绑定任务栏图标:', iconPath);
+    console.warn(`[Main] ${runtimeAppName} logo 不存在，无法绑定任务栏图标:`, iconPath);
     return;
   }
-  const shortcutPath = path.join(programsDir, 'ZhiYuan-Dev.lnk');
+  const shortcutPath = path.join(programsDir, 'Qinyao-Dev.lnk');
   try {
     await fs.promises.mkdir(programsDir, { recursive: true });
     // create：文件不存在时 replace 会失败且不抛错，快捷方式实际没写上，任务栏继续用原子图标缓存。

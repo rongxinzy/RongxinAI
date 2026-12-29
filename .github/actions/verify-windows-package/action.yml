@@ -82,7 +82,7 @@ runs:
           throw "Missing staged app-manifest.json at $manifestPath"
         }
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        $expectedPackId = if ($env:ENTERPRISE -eq 'true') { 'ZhiYuanAgentEnterprise' } else { 'ZhiYuanAgent' }
+        $expectedPackId = if ($env:ENTERPRISE -eq 'true') { 'QinyaoAgentEnterprise' } else { 'QinyaoAgent' }
         if ($manifest.packId -ne $expectedPackId) {
           throw "app-manifest.json packId mismatch: expected $expectedPackId, got $($manifest.packId)"
         }

@@ -35,7 +35,11 @@ import {
   piSessionDirFor,
   resolvePiSessionStoreFile,
 } from '../agentEngine/piSessionStore';
-import { SqliteBackupTrigger } from './constants';
+import {
+  SQLITE_BACKUP_DIR_NAME,
+  SQLITE_BACKUP_MANIFEST_FILE_NAME,
+  SqliteBackupTrigger,
+} from './constants';
 import {
   formatTimestampForLocalPath,
   openSqliteDatabaseWithRecovery,
@@ -81,6 +85,21 @@ test('verifyDatabaseHealth returns ok for a valid database', async () => {
   } finally {
     db.close();
   }
+});
+
+test('keeps Qinyao snapshots separate from the previous database backups', async () => {
+  const userDataPath = makeTempDir();
+  const legacyRoot = path.join(userDataPath, SQLITE_BACKUP_DIR_NAME);
+  const legacyManifest = path.join(legacyRoot, SQLITE_BACKUP_MANIFEST_FILE_NAME);
+  fs.mkdirSync(legacyRoot, { recursive: true });
+  fs.writeFileSync(legacyManifest, 'legacy-manifest');
+
+  const manager = new SqliteBackupManager(userDataPath);
+  expect(manager.getPaths().backupDir).toBe(path.join(legacyRoot, DB_FILENAME));
+  await expect(manager.restoreLatestBackup(path.join(userDataPath, DB_FILENAME))).resolves.toEqual({
+    restored: false,
+  });
+  expect(fs.readFileSync(legacyManifest, 'utf8')).toBe('legacy-manifest');
 });
 
 test('restoreLatestBackup replaces broken database with newest valid snapshot', async () => {

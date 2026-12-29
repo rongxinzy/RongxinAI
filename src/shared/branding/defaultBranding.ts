@@ -9,9 +9,9 @@ export const zhiyuanBranding: ProductBrandingConfig = {
   shortName: '秦曜',
   englishName,
   appId: 'zhiyuan',
-  appUserModelId: 'com.zhiyuanagent.app',
+  appUserModelId: 'com.qinyaoagent.app',
   dataDirName: 'ZhiYuanAgent',
-  dbFileName: 'zhiyuan.sqlite',
+  dbFileName: 'qinyao.sqlite',
   defaultTheme: 'zenith-light',
   promptIdentity: {
     chinese: `我是${productName}。`,

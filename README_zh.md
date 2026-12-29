@@ -132,6 +132,8 @@ bun run llamacpp:runtime:download
 
 ### 打包
 
+Windows 安装包标识为 `QinyaoAgent`，企业版为 `QinyaoAgentEnterprise`。新版首次启动会创建 `qinyao.sqlite`。旧版 `zhiyuan.sqlite` 及其备份保留在原处，旧会话和设置继续保存在旧库里。
+
 所有安装包都内置固定版本的模型网关，打包前需用锁定版本的 Go SDK 从源码构建。前置条件与构建命令见[贡献指南](CONTRIBUTING.md#packaging)。
 
 #### 已发布的安装包

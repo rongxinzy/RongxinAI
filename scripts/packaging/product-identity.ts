@@ -44,8 +44,8 @@ export interface ProductIdentity {
 }
 
 export const STANDARD_PRODUCT_IDENTITY: ProductIdentity = {
-  packId: 'ZhiYuanAgent',
-  appId: 'com.zhiyuanagent.app',
+  packId: 'QinyaoAgent',
+  appId: zhiyuanBranding.appUserModelId,
   executableName: 'ZhiYuan',
   displayName: zhiyuanBranding.productName,
   userDataDirName: 'ZhiYuanAgent',
@@ -54,14 +54,16 @@ export const STANDARD_PRODUCT_IDENTITY: ProductIdentity = {
 };
 
 export const ENTERPRISE_PRODUCT_IDENTITY: ProductIdentity = {
-  packId: 'ZhiYuanAgentEnterprise',
-  appId: 'com.zhiyuanagent.enterprise',
+  packId: 'QinyaoAgentEnterprise',
+  appId: 'com.qinyaoagent.enterprise',
   executableName: 'ZhiYuanEnterprise',
   displayName: `${zhiyuanBranding.productName}企业版`,
   userDataDirName: 'ZhiYuanAgentEnterprise',
   protocolScheme: 'zhiyuan',
   enterprise: true,
 };
+
+export const WINDOWS_COMPANY_NAME = '陕西科控技术产业研究院';
 
 export const VELOPACK_FEED_BASE_URL = 'https://updates.rongxzyai.com/v2/velopack';
 

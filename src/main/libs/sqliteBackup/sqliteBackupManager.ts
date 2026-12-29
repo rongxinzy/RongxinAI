@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+import { zhiyuanBranding } from '../../../shared/branding/defaultBranding';
 import { DB_FILENAME } from '../../appConstants';
 import {
   PI_COMPANION_SESSIONS_ROOT_DIR,
@@ -125,7 +126,12 @@ const computeFileSha256 = (filePath: string): Promise<string> =>
   sha256FileStream(filePath, { maxBytes: SQLITE_BACKUP_MAX_SNAPSHOT_BYTES });
 
 export const buildSqliteBackupPaths = (userDataPath: string): SqliteBackupPaths => {
-  const backupDir = path.join(userDataPath, SQLITE_BACKUP_DIR_NAME);
+  // The Qinyao database shares a profile with older builds but must not restore their snapshots.
+  const backupDir = path.join(
+    userDataPath,
+    SQLITE_BACKUP_DIR_NAME,
+    DB_FILENAME === zhiyuanBranding.dbFileName ? DB_FILENAME : '',
+  );
   return {
     backupDir,
     snapshotsDir: path.join(backupDir, SQLITE_BACKUP_SNAPSHOTS_DIR_NAME),

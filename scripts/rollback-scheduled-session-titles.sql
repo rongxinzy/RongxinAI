@@ -1,4 +1,4 @@
--- Close the app and open its zhiyuan.sqlite with a SQLite client.
+-- Close the app and open its qinyao.sqlite with a SQLite client.
 -- Run this whole file after reverting the title-normalization code.
 -- Only journaled, untouched titles are restored; new sessions and later renames
 -- (including rename-away-and-back) are preserved. No sessions/messages are removed.

@@ -13,6 +13,7 @@ import {
   PackagingPlatform,
   resolveMainExecutableFileName,
   resolveProductIdentity,
+  WINDOWS_COMPANY_NAME,
   type ProductIdentity,
 } from './product-identity';
 
@@ -356,7 +357,7 @@ async function brandWindowsExecutable(
   info.setProductVersion(numericVersion);
   for (const language of info.getAllLanguagesForStringValues()) {
     info.setStringValues(language, {
-      CompanyName: 'ZhiYuanAgent',
+      CompanyName: WINDOWS_COMPANY_NAME,
       ProductName: identity.displayName,
       FileDescription: identity.displayName,
       InternalName: identity.executableName,

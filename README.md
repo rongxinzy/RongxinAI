@@ -140,6 +140,8 @@ This builds `enterprise/`, loads this worktree's extension, and starts the same 
 
 ### Packaging
 
+The Windows installer uses the `QinyaoAgent` package ID (`QinyaoAgentEnterprise` for enterprise). The app starts with a new `qinyao.sqlite` database. Previous `zhiyuan.sqlite` files and their backups stay on disk and are kept separate.
+
 Every installer bundles a pinned model gateway that is built from source with an exact Go SDK before packaging. See [CONTRIBUTING.md](CONTRIBUTING.md#packaging) for the prerequisites and build commands.
 
 #### Shipped release artifacts

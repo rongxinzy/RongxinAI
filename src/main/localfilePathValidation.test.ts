@@ -34,6 +34,9 @@ describe('localfilePathValidation', () => {
     expect(isAllowedLocalfilePath('/home/user/project/.env.png', allowedRoot)).toBe(false);
     expect(isAllowedLocalfilePath('/home/user/project/.git/config.png', allowedRoot)).toBe(false);
     expect(isAllowedLocalfilePath('/home/user/app/zhiyuan.sqlite', allowedRoot)).toBe(false);
+    expect(isAllowedLocalfilePath('/home/user/app/qinyao.sqlite/snapshot.png', allowedRoot)).toBe(
+      false,
+    );
     expect(
       isAllowedLocalfilePath('/home/user/node_modules/package/malicious.png', allowedRoot),
     ).toBe(false);

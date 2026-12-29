@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import { DB_FILENAME } from './appConstants';
 import { isPathInside } from './pathContainment';
 
 const SENSITIVE_PATH_PATTERNS = [
@@ -13,9 +14,8 @@ const SENSITIVE_PATH_PATTERNS = [
   '/.git/',
   '/.git',
   'node_modules',
+  DB_FILENAME.toLowerCase(),
   'zhiyuan.sqlite',
-  'zhiyuan.sqlite-wal',
-  'zhiyuan.sqlite-shm',
   '/etc/passwd',
   '/etc/shadow',
   '/private/etc',

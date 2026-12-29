@@ -110,7 +110,7 @@ bun run dist:mac|dist:win
 
 ### 进程与安全边界
 
-- **Main**（`src/main/`）：窗口、SQLite（`userData/zhiyuan.sqlite`）、Pi 运行时、llama.cpp、Skill/MCP、IPC handler。安全基线：contextIsolation 开、nodeIntegration 关、sandbox 开。
+- **Main**（`src/main/`）：窗口、SQLite（`userData/qinyao.sqlite`）、Pi 运行时、llama.cpp、Skill/MCP、IPC handler。安全基线：contextIsolation 开、nodeIntegration 关、sandbox 开。
 - **Channel/Cron 传输**（`src/main/libs/ccConnect*`、`src/main/im/`）：只搬运事件与 cron 触发，不执行 Agent、不持有任务状态。对外渠道仅限微信、企业微信、钉钉、飞书/Lark、QQ、Email，旧 connector 不得重新暴露。
 - **Renderer**（`src/renderer/`）：只经 Preload（`window.electron`）访问主进程；非 UI 逻辑放 `src/renderer/services/`。
 - **渲染层两项防错**：全局提示只经 `showAppToast` / `showAppError`（`src/renderer/services/toastNotification.ts`、`appToast.ts`），禁止直接 `CustomEvent('app:showToast')`；`src/renderer/services/store.ts` 是 SQLite KV 的 IPC 适配器，Redux 在 `src/renderer/store/`，二者勿混。

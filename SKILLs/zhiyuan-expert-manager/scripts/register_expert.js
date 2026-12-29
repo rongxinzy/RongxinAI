@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Expert Register for ZhiYuan Agent.
+ * Expert Register for Qinyao Government Services Agent.
  *
- * Validates an expert package and registers its agents into the ZhiYuan Agent
+ * Validates an expert package and registers its agents into the app's
  * SQLite database so they appear in the Agent list.
  *
  * Usage:
  *   node register_expert.js <path/to/expert-dir> [--db-path <sqlite.db>] [--session-id <id>]
  *
- * If --db-path is omitted, the script looks for the default ZhiYuan Agent SQLite
+ * If --db-path is omitted, the script looks for the default SQLite
  * database in the user's app data directory.
  */
 
@@ -19,7 +19,7 @@ const path = require('path');
 const { validateExpert } = require('./validate_expert');
 const { resolveMcpIds } = require('./expert_package_metadata');
 
-const DEFAULT_DB_FILENAME = 'zhiyuan.sqlite';
+const DEFAULT_DB_FILENAME = 'qinyao.sqlite';
 
 const AGENT_SOURCE_EXPERT_PACKAGE = 'expert-package';
 const AGENT_SOURCE_EXPERT_PACKAGE_MEMBER = 'expert-package-member';

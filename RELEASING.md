@@ -88,7 +88,7 @@ Scheduled daily cleanup runs `bun run packaging:publish -- cleanup --keep-releas
 
 ## Enterprise
 
-Enterprise Windows builds do not use community OTA. Trigger **Build Zhiyuan Enterprise Windows package (manual)** (`enterprise-windows.yml`), which calls `build-windows-release.yml` with `enterprise-extension: true` to produce signed `ZhiYuanAgentEnterprise-win-x64-lite-stable-Setup.exe`, an offline `.msi`, `SHA256SUMS.txt`, and enterprise RC verification evidence.
+Enterprise Windows builds do not use community OTA. Trigger **Build Zhiyuan Enterprise Windows package (manual)** (`enterprise-windows.yml`), which calls `build-windows-release.yml` with `enterprise-extension: true` to produce signed `QinyaoAgentEnterprise-win-x64-lite-stable-Setup.exe`, an offline `.msi`, `SHA256SUMS.txt`, and enterprise RC verification evidence.
 
 ## Secrets & environments
 

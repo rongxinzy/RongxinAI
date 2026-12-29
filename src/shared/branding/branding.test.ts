@@ -23,6 +23,8 @@ describe('Product Branding Resolver', () => {
     expect(branding.productName).toBe('秦曜政务智能体');
     expect(branding.shortName).toBe('秦曜');
     expect(branding.englishName).toBe('Qinyao Government Services Agent');
+    expect(branding.appUserModelId).toBe('com.qinyaoagent.app');
+    expect(branding.dbFileName).toBe('qinyao.sqlite');
     expect(branding.dataDirName).toBe('ZhiYuanAgent');
     expect(branding.features.enableCommunityAuth).toBe(true);
     expect(branding.features.enableAISphere).toBe(false);

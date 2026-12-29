@@ -11,6 +11,7 @@ import {
   resolveMainExecutableFileName,
   resolveProductIdentity,
   resolveVelopackChannel,
+  WINDOWS_COMPANY_NAME,
 } from './product-identity';
 import { APP_MANIFEST_FILE_NAME, type StagedAppManifest } from './build-app-dir';
 
@@ -112,7 +113,7 @@ export function buildVelopackPackPlan(options: VelopackPackPlanOptions): Velopac
   args.push('--mainExe', mainExe);
 
   if (options.platform === PackagingPlatform.Win32) {
-    args.push('--runtime', `win-${options.arch}`);
+    args.push('--runtime', `win-${options.arch}`, '--packAuthors', WINDOWS_COMPANY_NAME);
     // Enterprise installs may run air-gapped; omit online VC++ bootstrapper for enterprise builds.
     if (!options.enterprise) {
       args.push('--framework', WINDOWS_VCREDIST_FRAMEWORK);

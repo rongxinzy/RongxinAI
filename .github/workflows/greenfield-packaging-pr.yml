@@ -99,15 +99,15 @@ jobs:
             mkdir -p "$SMOKE_DIR/resources"
             cp "$(which node)" "$SMOKE_DIR/ZhiYuan.exe"
             echo "seed-bytes-v1" > "$SMOKE_DIR/resources/seed.tar.zst"
-            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.0 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
+            vpk '[win]' pack --packId QinyaoAgent --packVersion 1.0.0 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
             echo "v2-app" > "$SMOKE_DIR/resources/app.txt"
-            vpk '[win]' pack --packId ZhiYuanAgent --packVersion 1.0.1 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
+            vpk '[win]' pack --packId QinyaoAgent --packVersion 1.0.1 --packDir "$SMOKE_DIR" --mainExe ZhiYuan.exe --outputDir "$OUT_DIR" --channel win-x64-lite-stable --splashImage build/installer-assets/splash.gif --splashProgressColor '#60A5FA'
             ls -la "$OUT_DIR"
             test -f "$OUT_DIR/releases.win-x64-lite-stable.json"
-            test -f "$OUT_DIR/ZhiYuanAgent-1.0.1-win-x64-lite-stable-delta.nupkg"
-            test -f "$OUT_DIR/ZhiYuanAgent-win-x64-lite-stable-Setup.exe"
+            test -f "$OUT_DIR/QinyaoAgent-1.0.1-win-x64-lite-stable-delta.nupkg"
+            test -f "$OUT_DIR/QinyaoAgent-win-x64-lite-stable-Setup.exe"
             SMOKE_INSTALL="$RUNNER_TEMP/vpk-exe-args-install"
-            timeout 120 "$OUT_DIR/ZhiYuanAgent-win-x64-lite-stable-Setup.exe" --silent --installto "$SMOKE_INSTALL" -- --smoke-arg value
+            timeout 120 "$OUT_DIR/QinyaoAgent-win-x64-lite-stable-Setup.exe" --silent --installto "$SMOKE_INSTALL" -- --smoke-arg value
             test -f "$SMOKE_INSTALL/current/ZhiYuan.exe"
             "$SMOKE_INSTALL/Update.exe" uninstall --silent --rootDir "$SMOKE_INSTALL"
           fi
@@ -151,10 +151,10 @@ jobs:
           mkdir -p "$packages"
           node scripts/build-windows.cjs --version 1.0.0
           cp -a "$channel_dir" "$packages/v1"
-          rm -f "$packages/v1/ZhiYuanAgent-win-x64-lite-stable-Portable.zip"
+          rm -f "$packages/v1/QinyaoAgent-win-x64-lite-stable-Portable.zip"
           node scripts/build-windows.cjs --skip-build --skip-rebuild --version 1.0.1
           cp -a "$channel_dir" "$packages/v2"
-          rm -f "$packages/v2/ZhiYuanAgent-win-x64-lite-stable-Portable.zip"
+          rm -f "$packages/v2/QinyaoAgent-win-x64-lite-stable-Portable.zip"
           node scripts/build-windows.cjs --skip-build --skip-rebuild --version 1.0.2
           cp -a "$channel_dir" "$packages/v3"
           bun run packaging:publish -- verify-local --channel win-x64-lite-stable --dir "$packages/v3" --version 1.0.2

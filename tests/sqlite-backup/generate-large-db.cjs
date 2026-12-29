@@ -7,7 +7,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const DEFAULTS = {
-  db: path.resolve(process.cwd(), 'zhiyuan.sqlite'),
+  db: path.resolve(process.cwd(), 'qinyao.sqlite'),
   sessions: 20,
   messagesPerSession: 5000,
   payloadKb: 8,
@@ -34,8 +34,8 @@ Options:
   --help                        Show this help
 
 Examples:
-  node tests/sqlite-backup/generate-large-db.cjs --db ~/tmp/zhiyuan.sqlite
-  node tests/sqlite-backup/generate-large-db.cjs --db ./tmp/zhiyuan.sqlite --sessions 50 --messages-per-session 10000 --payload-kb 16
+  node tests/sqlite-backup/generate-large-db.cjs --db ~/tmp/qinyao.sqlite
+  node tests/sqlite-backup/generate-large-db.cjs --db ./tmp/qinyao.sqlite --sessions 50 --messages-per-session 10000 --payload-kb 16
 `);
 }
 
